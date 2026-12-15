@@ -4,6 +4,7 @@ this file is only for attribution of yuechu
 #include "mediatek/xiaomi-mt6895-common.dtsi"
 #include "mediatek/yuechu_mt6895_camera_v4l2.dtsi"
 #include "mediatek/xiaomi_yuechu_mt6895_touch.dtsi"
+#include "mediatek/xiaomi-aristotle-mt6895-fingerprint.dtsi"
 #include "mediatek/yuechu-audio-overlay.dtsi"
 
 &odm {
