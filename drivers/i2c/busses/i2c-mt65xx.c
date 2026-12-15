@@ -1047,7 +1047,13 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
 
 	reinit_completion(&i2c->msg_complete);
 
-	if (i2c->dev_comp->apdma_sync &&
+	/*
+	 * MT6895/MT6983 (slave_addr_ver=1): downstream never writes
+	 * OFFSET_DEBUGCTRL. Writing I2C_RELIABILITY | I2C_DMAACK_ENABLE (0x18)
+	 * here poisons the I2C-APDMA handshake so subsequent DMA transfers
+	 * (> fifo_size) time out with -ETIMEDOUT even after APDMA finishes.
+	 */
+	if (i2c->dev_comp->apdma_sync && !i2c->dev_comp->slave_addr_ver &&
 	    i2c->op != I2C_MASTER_WRRD && num > 1) {
 		mtk_i2c_writew(i2c, 0x00, OFFSET_DEBUGCTRL);
 		writel(I2C_DMA_HANDSHAKE_RST | I2C_DMA_WARM_RST,
