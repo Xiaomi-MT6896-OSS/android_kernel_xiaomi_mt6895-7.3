@@ -4050,8 +4050,16 @@ void p2pFuncValidateRxActionFrame(IN struct ADAPTER *prAdapter,
 				sizeof(struct WLAN_PUBLIC_VENDOR_ACTION_FRAME))
 			break;
 
-		WLAN_GET_FIELD_BE24(prActFrame->ucActionDetails, &u4Oui);
-		ucOuiType = prActFrame->ucActionDetails[3];
+		/* ucActionDetails[] is declared as a 1-byte array at the end
+		 * of WLAN_ACTION_FRAME; use the full public-vendor action
+		 * struct so the sanitizer does not treat the details access
+		 * as an out-of-bounds array subscript (UBSAN_TRAP).
+		 */
+		prActPubVenFrame =
+			(struct WLAN_PUBLIC_VENDOR_ACTION_FRAME *)
+			prActFrame;
+		WLAN_GET_FIELD_BE24(prActPubVenFrame->ucOUI, &u4Oui);
+		ucOuiType = prActPubVenFrame->ucSubType;
 		DBGLOG(P2P, TRACE, "Action: oui: 0x%x, type: 0x%x\n",
 			u4Oui, ucOuiType);
 
@@ -4059,9 +4067,6 @@ void p2pFuncValidateRxActionFrame(IN struct ADAPTER *prAdapter,
 			break;
 
 		if (ucOuiType == P2P_OUI_TYPE) {
-			prActPubVenFrame =
-				(struct WLAN_PUBLIC_VENDOR_ACTION_FRAME *)
-				prActFrame;
 			p2pProcessActionResponse(prAdapter,
 				prActPubVenFrame->ucPubSubType);
 			if (prActPubVenFrame->ucPubSubType == P2P_GO_NEG_REQ)
@@ -4072,8 +4077,12 @@ void p2pFuncValidateRxActionFrame(IN struct ADAPTER *prAdapter,
 					&fgBufferFrame);
 			}
 		} else if (ucOuiType == DPP_OUI_TYPE) {
-			if (!p2pFuncIsAPMode(
-				prAdapter->rWifiVar.
+			/* ucRoleIdx is derived from the RX BSS and may not
+			 * be a P2P role index; keep the array access in
+			 * bounds so UBSAN_TRAP does not fire on DPP frames.
+			 */
+			if (ucRoleIdx >= BSS_P2P_NUM ||
+			    !p2pFuncIsAPMode(prAdapter->rWifiVar.
 					prP2PConnSettings[ucRoleIdx])) {
 				/* P2P doesn't support DPP */
 				return;
