@@ -27,6 +27,7 @@
 #include <linux/mmzone.h>
 #include <linux/module.h>
 #include <linux/rcupdate.h>
+#include <linux/proc_fs.h>
 #include <linux/refcount.h>
 #include <linux/sched.h>
 #include <linux/sched/signal.h>
@@ -1120,10 +1121,31 @@ static struct cftype xswapd_legacy_files[] = {
 
 static bool hooks_registered;
 
+
+static int mi_mempool_show(struct seq_file *m, void *v)
+{
+	struct sysinfo si;
+	 si_meminfo(&si);
+	seq_printf(m, "free_pages=%lu\n", si.freeram);
+	seq_printf(m, "swap_pages=%lu\n", si.totalswap);
+	seq_printf(m, "swap_free_pages=%lu\n", si.freeswap);
+	seq_printf(m, "xswapd_enabled=%u\n", xcfg.enable);
+	seq_printf(m, "xswapd_umrenable=%u\n", xcfg.umrenable);
+	return 0;
+}
+static int mi_mempool_open(struct inode *inode, struct file *file)
+{ return single_open(file, mi_mempool_show, NULL); }
+static const struct proc_ops mi_mempool_ops = {
+	.proc_open = mi_mempool_open, .proc_read = seq_read,
+	.proc_lseek = seq_lseek, .proc_release = single_release,
+};
+static struct proc_dir_entry *mi_mempool_proc;
+
 static int __init xaga_xswapd_init(void)
 {
 	int ret;
 
+	mi_mempool_proc = proc_create("mi_mempool", 0444, NULL, &mi_mempool_ops);
 	xswapd_task = kthread_run(xswapd_thread_fn, NULL, "xswapd0");
 	if (IS_ERR(xswapd_task)) {
 		ret = PTR_ERR(xswapd_task);
@@ -1152,6 +1174,7 @@ err_hooks:
 		tracepoint_synchronize_unregister();
 		hooks_registered = false;
 	}
+	if (mi_mempool_proc) { proc_remove(mi_mempool_proc); mi_mempool_proc = NULL; }
 	if (xswapd_task) {
 		kthread_stop(xswapd_task);
 		xswapd_task = NULL;
