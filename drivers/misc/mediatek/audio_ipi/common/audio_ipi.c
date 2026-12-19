@@ -180,19 +180,43 @@ static int parsing_ipi_msg_from_user_space(
 
 
 	/* get message size to read */
-	msg_len = msg_len_of_type(data_type);
-	if (msg_len > sizeof(struct ipi_msg_t))  {
-		pr_notice("msg_len %u > %zu!!",
-			  msg_len, sizeof(struct ipi_msg_t));
-		retval = -1;
-		goto parsing_exit;
-	}
-
 	memset(&ipi_msg, 0, sizeof(struct ipi_msg_t));
-	retval = copy_from_user(&ipi_msg, user_data_ptr, msg_len);
-	if (retval != 0) {
-		pr_notice("msg copy_from_user retval %d", retval);
-		goto parsing_exit;
+	if (data_type == AUDIO_IPI_PAYLOAD) {
+		retval = copy_from_user(&ipi_msg, user_data_ptr, IPI_MSG_HEADER_SIZE);
+		if (retval != 0) {
+			pr_notice("msg hdr copy_from_user retval %d", retval);
+			goto parsing_exit;
+		}
+		if (ipi_msg.payload_size > MAX_IPI_MSG_PAYLOAD_SIZE) {
+			pr_notice("payload_size %u > %u!!",
+				  ipi_msg.payload_size, MAX_IPI_MSG_PAYLOAD_SIZE);
+			retval = -1;
+			goto parsing_exit;
+		}
+		if (ipi_msg.payload_size > 0) {
+			retval = copy_from_user(
+				ipi_msg.payload,
+				(char __user *)user_data_ptr + IPI_MSG_HEADER_SIZE,
+				ipi_msg.payload_size);
+			if (retval != 0) {
+				pr_notice("msg payload copy_from_user retval %d", retval);
+				goto parsing_exit;
+			}
+		}
+		msg_len = IPI_MSG_HEADER_SIZE + ipi_msg.payload_size;
+	} else {
+		msg_len = msg_len_of_type(data_type);
+		if (msg_len > sizeof(struct ipi_msg_t))  {
+			pr_notice("msg_len %u > %zu!!",
+				  msg_len, sizeof(struct ipi_msg_t));
+			retval = -1;
+			goto parsing_exit;
+		}
+		retval = copy_from_user(&ipi_msg, user_data_ptr, msg_len);
+		if (retval != 0) {
+			pr_notice("msg copy_from_user retval %d", retval);
+			goto parsing_exit;
+		}
 	}
 	if (ipi_msg.data_type != data_type) { /* double check */
 		pr_notice("data_type %d != %d", ipi_msg.data_type, data_type);
@@ -324,13 +348,13 @@ static int parsing_ipi_msg_from_user_space(
 	}
 
 
-	/* write back ipi msg to hal */
+	/* write back ipi msg to hal (use exact msg_len so 112B and 240B userspace HALs never overflow) */
 	if (data_type == AUDIO_IPI_DMA) /* clear sensitive addr info */
 		memset(&ipi_msg.dma_info, 0, IPI_MSG_DMA_INFO_SIZE);
 
 	retval = copy_to_user(user_data_ptr,
 			      &ipi_msg,
-			      sizeof(struct ipi_msg_t));
+			      msg_len);
 	if (retval) {
 		pr_info("copy_to_user err, id = 0x%x", ipi_msg.msg_id);
 		retval = -EFAULT;

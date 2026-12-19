@@ -1261,33 +1261,34 @@ static long hf_manager_ioctl(struct file *filp,
 
 	memset(&packet, 0, sizeof(packet));
 
-	if (size != sizeof(struct ioctl_packet))
+	if (_IOC_TYPE(cmd) != 'a' || size == 0 ||
+	    size > sizeof(struct ioctl_packet))
 		return -EINVAL;
-	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+	if (copy_from_user(&packet, ubuf, size))
 		return -EFAULT;
 	sensor_type = packet.sensor_type;
 	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
 		return -EINVAL;
 
-	switch (cmd) {
-	case HF_MANAGER_REQUEST_REGISTER_STATUS:
+	switch (_IOC_NR(cmd)) {
+	case _IOC_NR(HF_MANAGER_REQUEST_REGISTER_STATUS):
 		packet.status = test_bit(sensor_type, sensor_list_bitmap);
-		if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		if (copy_to_user(ubuf, &packet, size))
 			return -EFAULT;
 		break;
-	case HF_MANAGER_REQUEST_BIAS_DATA:
+	case _IOC_NR(HF_MANAGER_REQUEST_BIAS_DATA):
 		client->request[sensor_type].bias = packet.status;
 		break;
-	case HF_MANAGER_REQUEST_CALI_DATA:
+	case _IOC_NR(HF_MANAGER_REQUEST_CALI_DATA):
 		client->request[sensor_type].cali = packet.status;
 		break;
-	case HF_MANAGER_REQUEST_TEMP_DATA:
+	case _IOC_NR(HF_MANAGER_REQUEST_TEMP_DATA):
 		client->request[sensor_type].temp = packet.status;
 		break;
-	case HF_MANAGER_REQUEST_TEST_DATA:
+	case _IOC_NR(HF_MANAGER_REQUEST_TEST_DATA):
 		client->request[sensor_type].test = packet.status;
 		break;
-	case HF_MANAGER_REQUEST_SENSOR_INFO:
+	case _IOC_NR(HF_MANAGER_REQUEST_SENSOR_INFO):
 		if (!test_bit(sensor_type, sensor_list_bitmap))
 			return -EINVAL;
 		memset(&info, 0, sizeof(info));
@@ -1296,10 +1297,10 @@ static long hf_manager_ioctl(struct file *filp,
 		if (sizeof(packet.byte) < sizeof(info))
 			return -EINVAL;
 		memcpy(packet.byte, &info, sizeof(info));
-		if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		if (copy_to_user(ubuf, &packet, size))
 			return -EFAULT;
 		break;
-	case HF_MANAGER_REQUEST_CUST_DATA:
+	case _IOC_NR(HF_MANAGER_REQUEST_CUST_DATA):
 		if (!test_bit(sensor_type, sensor_list_bitmap))
 			return -EINVAL;
 		if (sizeof(packet.byte) < sizeof(*cust_cmd))
@@ -1307,10 +1308,10 @@ static long hf_manager_ioctl(struct file *filp,
 		cust_cmd = (struct custom_cmd *)packet.byte;
 		if (hf_manager_custom_cmd(client, sensor_type, cust_cmd))
 			return -EINVAL;
-		if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		if (copy_to_user(ubuf, &packet, size))
 			return -EFAULT;
 		break;
-	case HF_MANAGER_REQUEST_READY_STATUS:
+	case _IOC_NR(HF_MANAGER_REQUEST_READY_STATUS):
 		mutex_lock(&client->core->device_lock);
 		packet.status = true;
 		list_for_each_entry(device, &client->core->device_list, list) {
@@ -1322,7 +1323,7 @@ static long hf_manager_ioctl(struct file *filp,
 			}
 		}
 		mutex_unlock(&client->core->device_lock);
-		if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		if (copy_to_user(ubuf, &packet, size))
 			return -EFAULT;
 		break;
 	default:

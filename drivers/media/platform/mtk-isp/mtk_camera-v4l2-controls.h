@@ -23,7 +23,7 @@
  * The base for the mediatek sensor driver controls
  * We reserve 48 controls for this driver.
  */
-#define V4L2_CID_USER_MTK_SENSOR_BASE		(V4L2_CID_USER_MTK_CAM_BASE + 0x200)
+#define V4L2_CID_USER_MTK_SENSOR_BASE		(V4L2_CID_USER_MTK_CAM_BASE + 0x250)
 
 /**
  * The base for the mediatek seninf driver controls
@@ -314,10 +314,10 @@ struct mtk_cam_pde_info {
 #define V4L2_CID_MTK_FRAME_DESC \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 23)
 
-#define V4L2_CID_MTK_SENSOR_STATIC_PARAM \
+#define V4L2_CID_MTK_SENSOR_POWER \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 24)
 
-#define V4L2_CID_MTK_SENSOR_POWER \
+#define V4L2_CID_MTK_SENSOR_STATIC_PARAM \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 25)
 
 #define V4L2_CID_MTK_MSTREAM_MODE \

@@ -268,7 +268,8 @@ static int auth_ca_name(void)
 
 	if(DEBUG_CALL) pr_err("pid dentry:%s\n",ca_path);
 
-	if(strncmp(ca_path,"/vendor/bin",11) == 0){
+	if (strncmp(ca_path, "/vendor/bin", 11) == 0 ||
+	    strncmp(ca_path, "/odm/bin", 8) == 0) {
 		return 0;
 	}
 
