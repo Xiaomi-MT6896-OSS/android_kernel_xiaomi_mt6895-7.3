@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0
+ccflags-y += -I$(srctree)/drivers/android -I$(srctree)/mm
+obj-$(CONFIG_XAGA_MEMORY) += xaga_xswapd.o millet_core.o millet_hs.o millet_pkg.o millet_sig.o millet_oem_cgroup.o

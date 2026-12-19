@@ -632,3 +632,5 @@ config XAGA_MARKER_WRITER
 	  before any console is up.
 
 	  Only the xaga config fragment enables this; leave it off elsewhere.
+
+source "drivers/misc/xaga_memory/Kconfig"

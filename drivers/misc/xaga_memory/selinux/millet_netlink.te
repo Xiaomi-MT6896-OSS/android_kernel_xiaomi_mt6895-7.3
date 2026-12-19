@@ -1,0 +1,3 @@
+# Millet monitor uses socket options while managing its Netlink channels.
+# This is the only AVC observed on the current enforcing device.
+allow millet self:netlink_socket { getopt setopt };

@@ -113,3 +113,5 @@ config FPGA_EARLY_PORTING
 	  Say Y here if you are doing FPGA early porting.
 	  If unsure, say N
 endmenu # Misc
+source "drivers/misc/mediatek/performance/Kconfig"
+source "drivers/misc/mediatek/sched/Kconfig"

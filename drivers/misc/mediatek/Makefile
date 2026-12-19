@@ -119,3 +119,5 @@ ifeq ($(PRODUCT_NAME),aristotle)
 subdir-ccflags-y += -DARISTOTLE_CAM
 endif
 obj-$(CONFIG_MI_CAMLOG) += cam_log/
+obj-y += performance/
+obj-y += sched/

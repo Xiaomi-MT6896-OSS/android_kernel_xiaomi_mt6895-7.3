@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0
+config XAGA_MEMORY
+	tristate "Xaga Millet and xswapd compatibility modules"
+	depends on MMU && CGROUPS && CGROUP_FREEZER
+	default m
+	help
+	  Independent 7.3-compatible Millet and xswapd modules.
+	  Does not modify GKI Binder or memcg core.

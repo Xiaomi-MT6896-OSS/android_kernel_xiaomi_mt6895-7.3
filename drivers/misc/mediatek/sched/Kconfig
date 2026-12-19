@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0
+config XAGA_SUGOV_EXT
+	tristate "Xaga frame-aware schedutil governor"
+	depends on m
+	depends on (TARGET_PRODUCT_XAGA || TARGET_PRODUCT_PEARL) && CPU_FREQ_DEFAULT_GOV_SCHEDUTIL && SMP
+	help
+	  Register sugov_ext alongside schedutil. Follow
+	  render activity while respecting cpufreq policy limits and uclamp.
+
+config XAGA_SCHEDULER
+	tristate "Xaga FPSGO task placement"
+	depends on XAGA_SUGOV_EXT && MTK_FPSGO_V3 && ANDROID_VENDOR_HOOKS && UCLAMP_TASK
+	help
+	  Coordinate frame boosts and prefer idle cores for clamped render work.
+
+config XAGA_CORE_CTL
+	tristate "Xaga per-cluster core control"
+	depends on XAGA_SCHEDULER
+	help
+	  Dynamically consolidate fair wakeups within cpufreq domains. Keep CPUs
+	  online to preserve affinity, real-time scheduling and emergency capacity.
