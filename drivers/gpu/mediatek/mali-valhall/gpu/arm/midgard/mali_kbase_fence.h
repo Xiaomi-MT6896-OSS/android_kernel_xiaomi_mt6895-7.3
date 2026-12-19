@@ -135,10 +135,40 @@ struct dma_fence *kbase_fence_out_new(struct kbase_jd_atom *katom);
 
 static inline struct kbase_kcpu_dma_fence *kbase_kcpu_dma_fence_get(struct dma_fence *fence)
 {
-	if (fence->ops == &kbase_fence_ops)
+	if (rcu_access_pointer(fence->ops) == &kbase_fence_ops)
 		return (struct kbase_kcpu_dma_fence *)fence;
 
 	return NULL;
+}
+
+static inline const char *kbase_fence_driver_name_safe(struct dma_fence *fence)
+{
+	const struct dma_fence_ops *ops;
+	const char *name = "signaled";
+
+	if (!fence)
+		return "null";
+	rcu_read_lock();
+	ops = rcu_dereference(fence->ops);
+	if (ops && ops->get_driver_name)
+		name = ops->get_driver_name(fence);
+	rcu_read_unlock();
+	return name ? name : "unknown";
+}
+
+static inline const char *kbase_fence_timeline_name_safe(struct dma_fence *fence)
+{
+	const struct dma_fence_ops *ops;
+	const char *name = "signaled";
+
+	if (!fence)
+		return "null";
+	rcu_read_lock();
+	ops = rcu_dereference(fence->ops);
+	if (ops && ops->get_timeline_name)
+		name = ops->get_timeline_name(fence);
+	rcu_read_unlock();
+	return name ? name : "unknown";
 }
 
 static inline void kbase_kcpu_dma_fence_meta_put(struct kbase_kcpu_dma_fence_meta *metadata)

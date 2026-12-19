@@ -7799,6 +7799,56 @@ void mtk_drm_layer_dispatch_to_dual_pipe(
 		plane_state_r->pending.width, plane_state_r->pending.height);
 }
 
+static bool mtk_crtc_assign_generic_plane_comp(struct drm_crtc *crtc,
+					       struct mtk_plane_state *plane_state,
+					       unsigned int plane_idx)
+{
+	struct mtk_drm_crtc *mtk_crtc = to_mtk_crtc(crtc);
+	struct mtk_ddp_comp *comp, *ovl_2l = NULL, *ovl = NULL;
+	unsigned int nr_2l = 0, nr_wide = 0, lye_id;
+	int i, j;
+
+	if (plane_state->comp_state.comp_id)
+		return true;
+
+	for_each_comp_in_cur_crtc_path(comp, mtk_crtc, i, j) {
+		if (mtk_ddp_comp_get_type(comp->id) != MTK_DISP_OVL)
+			continue;
+		if (comp->id == DDP_COMPONENT_OVL0_2L ||
+		    comp->id == DDP_COMPONENT_OVL1_2L ||
+		    comp->id == DDP_COMPONENT_OVL2_2L ||
+		    comp->id == DDP_COMPONENT_OVL3_2L) {
+			if (!ovl_2l)
+				ovl_2l = comp;
+		} else {
+			if (!ovl)
+				ovl = comp;
+		}
+	}
+
+	if (ovl_2l)
+		nr_2l = mtk_ovl_layer_num(ovl_2l);
+	if (ovl)
+		nr_wide = mtk_ovl_layer_num(ovl);
+	if (!nr_2l && !nr_wide)
+		return false;
+
+	if (nr_2l && plane_idx < nr_2l) {
+		comp = ovl_2l;
+		lye_id = plane_idx;
+	} else if (nr_wide && (plane_idx - nr_2l) < nr_wide) {
+		comp = ovl;
+		lye_id = plane_idx - nr_2l;
+	} else {
+		return false;
+	}
+
+	plane_state->comp_state.comp_id = comp->id;
+	plane_state->comp_state.lye_id = lye_id;
+	plane_state->comp_state.ext_lye_id = LYE_NORMAL;
+	return true;
+}
+
 void mtk_drm_crtc_plane_disable(struct drm_crtc *crtc, struct drm_plane *plane,
 			       struct mtk_plane_state *plane_state)
 {
@@ -7816,6 +7866,9 @@ void mtk_drm_crtc_plane_disable(struct drm_crtc *crtc, struct drm_plane *plane,
 	dma_addr_t addr;
 #endif
 	struct cmdq_pkt *cmdq_handle = state->cmdq_handle;
+
+	if (!mtk_crtc_assign_generic_plane_comp(crtc, plane_state, plane_index))
+		goto fence_update;
 
 	DDPINFO("%s+ plane_id:%d, comp_id:%d, comp_id:%d\n", __func__,
 		plane->index, comp->id, plane_state->comp_state.comp_id);
@@ -7878,6 +7931,7 @@ void mtk_drm_crtc_plane_disable(struct drm_crtc *crtc, struct drm_plane *plane,
 			}
 		}
 	}
+fence_update:
 #ifndef DRM_CMDQ_DISABLE
 	last_fence = *(unsigned int *)mtk_get_gce_backup_slot_va(mtk_crtc,
 		       DISP_SLOT_CUR_CONFIG_FENCE(mtk_get_plane_slot_idx(mtk_crtc, plane_index)));
@@ -7918,6 +7972,9 @@ void mtk_drm_crtc_plane_update(struct drm_crtc *crtc, struct drm_plane *plane,
 #endif
 	struct cmdq_pkt *cmdq_handle = state->cmdq_handle;
 	int need_skip = state->prop_val[CRTC_PROP_SKIP_CONFIG];
+
+	if (!mtk_crtc_assign_generic_plane_comp(crtc, plane_state, plane_index))
+		goto fence_update;
 
 	if (comp && !need_skip)
 		DDPINFO("%s+ plane_id:%d, comp_id:%d, comp_id:%d\n", __func__,
@@ -7975,6 +8032,7 @@ void mtk_drm_crtc_plane_update(struct drm_crtc *crtc, struct drm_plane *plane,
 		}
 	}
 
+fence_update:
 #ifndef DRM_CMDQ_DISABLE
 	last_fence = *(unsigned int *)mtk_get_gce_backup_slot_va(mtk_crtc,
 		       DISP_SLOT_CUR_CONFIG_FENCE(mtk_get_plane_slot_idx(mtk_crtc, plane_index)));
@@ -9112,6 +9170,25 @@ static void mtk_drm_crtc_attach_property(struct drm_crtc *crtc)
 			->crtc_property[index][i] = prop;
 			drm_object_attach_property(&crtc->base, prop,
 						   crtc_prop->val);
+		}
+	}
+
+	/* Expose immutable CAPS_BLOB_ID on primary CRTC for MTK pq_aidl FullPQ detection */
+	if (index == 0) {
+		static struct drm_property *caps_blob_prop;
+		struct drm_property_blob *caps_blob;
+		u8 caps_data[128] = {0};
+
+		if (!caps_blob_prop)
+			caps_blob_prop = drm_property_create(
+				dev, DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
+				"CAPS_BLOB_ID", 0);
+		if (caps_blob_prop) {
+			caps_data[0x64] = 0x90; /* FullPQ (0x10) | WCG (0x80) */
+			caps_blob = drm_property_create_blob(dev, sizeof(caps_data), caps_data);
+			if (!IS_ERR(caps_blob))
+				drm_object_attach_property(&crtc->base, caps_blob_prop,
+							   caps_blob->base.id);
 		}
 	}
 }

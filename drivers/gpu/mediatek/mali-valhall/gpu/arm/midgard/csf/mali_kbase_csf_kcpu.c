@@ -1606,17 +1606,17 @@ static void fence_timeout_callback(struct timer_list *timer)
 				kctx->tgid, kctx->id, kcpu_queue->id,
 				(kcpu_queue->fence_wait_command_timeout_counter * FENCE_WAIT_TIMEOUT_MS),
 				fence, info.name,
-				fence->ops->get_driver_name(fence), fence->ops->get_timeline_name(fence));
+				kbase_fence_driver_name_safe(fence), kbase_fence_timeline_name_safe(fence));
 #else /* CONFIG_MALI_MTK_LOG_BUFFER */
 			dev_info(kctx->kbdev->dev,
 				"ctx:%d_%d kcpu queue:%u Command - FENCE_WAIT timeout(%d ms) on fence[%pK] context#seqno:%s (driver=%s, timeline=%s)",
 				kctx->tgid, kctx->id, kcpu_queue->id,
 				(kcpu_queue->fence_wait_command_timeout_counter * FENCE_WAIT_TIMEOUT_MS),
 				fence, info.name,
-				fence->ops->get_driver_name(fence), fence->ops->get_timeline_name(fence));
+				kbase_fence_driver_name_safe(fence), kbase_fence_timeline_name_safe(fence));
 #endif /* CONFIG_MALI_MTK_LOG_BUFFER */
 		/* Check if fence wait on the display fence */
-			if(strstr(fence->ops->get_timeline_name(fence), "-P_0_")) {
+			if(strstr(kbase_fence_timeline_name_safe(fence), "-P_0_")) {
 				pr_info("KCPU Queue is blocked by display fence timeout");
 #if IS_ENABLED(CONFIG_MALI_MTK_LOG_BUFFER)
 				mtk_logbuffer_type_print(kctx->kbdev, MTK_LOGBUFFER_TYPE_CRITICAL | MTK_LOGBUFFER_TYPE_EXCEPTION,
@@ -2006,14 +2006,14 @@ static int kbasep_kcpu_fence_signal_process(struct kbase_kcpu_command_queue *kcp
 			mtk_logbuffer_type_print(kctx->kbdev, MTK_LOGBUFFER_TYPE_CRITICAL | MTK_LOGBUFFER_TYPE_EXCEPTION | MTK_LOGBUFFER_TYPE_DEFERRED,
 				"ctx:%d_%d kcpu queue:%u Command - fence[%pK] context#seqno:%s is signaled!! (driver=%s, timeline=%s)\n",
 				kctx->tgid, kctx->id, kcpu_queue->id, fence_info->fence, info.name,
-				fence_info->fence->ops->get_driver_name(fence_info->fence),
-				fence_info->fence->ops->get_timeline_name(fence_info->fence));
+				kbase_fence_driver_name_safe(fence_info->fence),
+				kbase_fence_timeline_name_safe(fence_info->fence));
 #else /* CONFIG_MALI_MTK_LOG_BUFFER */
 			dev_info(kctx->kbdev->dev,
 				"ctx:%d_%d kcpu queue:%u Command - fence[%pK] context#seqno:%s is signaled (driver=%s, timeline=%s)",
 				kctx->tgid, kctx->id, kcpu_queue->id, fence_info->fence, info.name,
-				fence_info->fence->ops->get_driver_name(fence_info->fence),
-				fence_info->fence->ops->get_timeline_name(fence_info->fence));
+				kbase_fence_driver_name_safe(fence_info->fence),
+				kbase_fence_timeline_name_safe(fence_info->fence));
 #endif /* CONFIG_MALI_MTK_LOG_BUFFER */
 		}
 		kcpu_queue->fence_signal_command_timeout_counter = 0;
@@ -2294,7 +2294,7 @@ static void kcpu_fence_timeout_dump(struct kbase_kcpu_command_queue *queue,
 				kctx->tgid, kctx->id, queue->id,
 				fence_signal_command_timeout_ms,
 				fence, info.name,
-				fence->ops->get_driver_name(fence), fence->ops->get_timeline_name(fence));
+				kbase_fence_driver_name_safe(fence), kbase_fence_timeline_name_safe(fence));
 
 			pid_struct = find_get_pid(kctx->tgid);
 			if (pid_struct) {
@@ -2319,21 +2319,21 @@ static void kcpu_fence_timeout_dump(struct kbase_kcpu_command_queue *queue,
 				kctx->tgid, kctx->id, queue->id,
 				fence_signal_command_timeout_ms,
 				fence, info.name,
-				fence->ops->get_driver_name(fence), fence->ops->get_timeline_name(fence));
+				kbase_fence_driver_name_safe(fence), kbase_fence_timeline_name_safe(fence));
 		}
 		mtk_logbuffer_type_print(kctx->kbdev, MTK_LOGBUFFER_TYPE_CRITICAL | MTK_LOGBUFFER_TYPE_EXCEPTION,
 			"ctx:%d_%d kcpu queue:%u Command - FENCE_SIGNAL timeout(%d ms) on fence[%pK] context#seqno:%s (driver=%s, timeline=%s)\n",
 			kctx->tgid, kctx->id, queue->id,
 			fence_signal_command_timeout_ms,
 			fence, info.name,
-			fence->ops->get_driver_name(fence), fence->ops->get_timeline_name(fence));
+			kbase_fence_driver_name_safe(fence), kbase_fence_timeline_name_safe(fence));
 #else /* CONFIG_MALI_MTK_LOG_BUFFER */
 		dev_info(kctx->kbdev->dev,
 			"ctx:%d_%d kcpu queue:%u Command - FENCE_SIGNAL timeout(%d ms) on fence[%pK] context#seqno:%s (driver=%s, timeline=%s)",
 			kctx->tgid, kctx->id, queue->id,
 			fence_signal_command_timeout_ms,
 			fence, info.name,
-			fence->ops->get_driver_name(fence), fence->ops->get_timeline_name(fence));
+			kbase_fence_driver_name_safe(fence), kbase_fence_timeline_name_safe(fence));
 #endif /* CONFIG_MALI_MTK_LOG_BUFFER */
 		if (kctx->kbdev->scheduler_kthread_exec_begin_time > kctx->kbdev->scheduler_kthread_exec_end_time) {
 			s64 blocked_time = ktime_to_ms(ktime_sub(ktime_get(), kctx->kbdev->scheduler_kthread_exec_begin_time));

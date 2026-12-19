@@ -1536,6 +1536,10 @@ static void mtk_get_ccorr_property(struct device_node *node)
 	else
 		g_prim_ccorr_force_linear = false;
 
+	/* Align MT6895 CCORR precision with aristotle-mt6895 (13-bit) for aristotle pq_aidl */
+	if (disp_ccorr_caps.ccorr_bit == 12)
+		disp_ccorr_caps.ccorr_bit = 13;
+
 	mtk_update_ccorr_base();
 
 }

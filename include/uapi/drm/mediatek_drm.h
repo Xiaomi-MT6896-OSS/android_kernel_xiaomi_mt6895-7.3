@@ -459,6 +459,7 @@ struct DISP_DITHER_PARAM {
 #define DRM_MTK_AAL_EVENTCTL	0x33
 #define DRM_MTK_AAL_INIT_DRE30	0x34
 #define DRM_MTK_AAL_GET_SIZE	0x35
+#define DRM_MTK_PQ_PROXY_IOCTL	0x37
 
 #define DRM_MTK_HDMI_GET_DEV_INFO	0x3A
 #define DRM_MTK_HDMI_AUDIO_ENABLE	0x3B
@@ -490,6 +491,41 @@ struct DISP_DITHER_PARAM {
 #define DRM_MTK_SET_CWB_ROI 0x56
 #define DRM_MTK_SET_CWB_STATUS 0x57
 #define DRM_MTK_GET_CWB_IMAGE 0x58
+#define DRM_MTK_GET_PANELS_INFO 0x5A
+#define DRM_MTK_PQ_FRAME_CONFIG 0x5C
+
+struct mtk_drm_pq_proxy_ctl {
+	__u32 crtc_id;
+	__u32 cmd;
+	__u32 size;
+	__u32 extra_size;
+	__u64 data;
+	__u64 extra_data;
+};
+
+struct mtk_drm_pq_param {
+	__u32 cmd;
+	__u32 size;
+	__u64 data;
+};
+
+struct mtk_drm_pq_config_ctl {
+	__u32 crtc_id;
+	__u8 check_trigger;
+	__u8 len;
+	__u16 reserved;
+	__u64 data;
+};
+
+struct mtk_drm_panels_info {
+	__u32 connector_cnt;
+	__u32 default_connector_id;
+	__u64 connector_obj_id;
+	__u64 possible_crtc;
+	__u64 panel_name;
+	__u64 panel_id;
+	__u64 reserved;
+};
 
 
 /* C3D */
@@ -1275,6 +1311,13 @@ struct DISP_AAL_HIST {
 
 #define DRM_IOCTL_MTK_HDMI_GET_CAPABILITY     DRM_IOWR(DRM_COMMAND_BASE + \
 		DRM_MTK_HDMI_GET_CAPABILITY, unsigned int)
+
+#define DRM_IOCTL_MTK_PQ_PROXY_IOCTL     DRM_IOWR(DRM_COMMAND_BASE + \
+		DRM_MTK_PQ_PROXY_IOCTL, struct mtk_drm_pq_proxy_ctl)
+#define DRM_IOCTL_MTK_GET_PANELS_INFO     DRM_IOWR(DRM_COMMAND_BASE + \
+		DRM_MTK_GET_PANELS_INFO, struct mtk_drm_panels_info)
+#define DRM_IOCTL_MTK_PQ_FRAME_CONFIG     DRM_IOWR(DRM_COMMAND_BASE + \
+		DRM_MTK_PQ_FRAME_CONFIG, struct mtk_drm_pq_config_ctl)
 
 #define MTK_DRM_ADVANCE
 #define MTK_DRM_FORMAT_DIM		fourcc_code('D', ' ', '0', '0')

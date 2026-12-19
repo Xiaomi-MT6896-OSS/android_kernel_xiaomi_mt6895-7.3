@@ -114,7 +114,7 @@ static void kbasep_csf_sync_print_kcpu_fence_wait_or_signal(char *buffer, int *l
 		return;
 
 	kbase_sync_fence_info_get(fence, &info);
-	timeline_name = fence->ops->get_timeline_name(fence);
+	timeline_name = kbase_fence_timeline_name_safe(fence);
 	is_signaled = info.status > 0;
 
 	*length += scnprintf(buffer + *length, CSF_SYNC_DUMP_SIZE - *length,

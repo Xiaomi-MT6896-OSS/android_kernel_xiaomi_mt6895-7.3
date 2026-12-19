@@ -4501,12 +4501,11 @@ static int mtk_drm_kms_init(struct drm_device *drm)
 	drm->mode_config.min_height = 1;
 
 	/*
-	 * set max width and height as default value(4096x4096).
-	 * this value would be used to check framebuffer size limitation
-	 * at drm_mode_addfb().
+	 * set max width and height to 8192x8192 so HWC initDimFbId()
+	 * (8192x8192 DRM_FORMAT_C8 dim layer) passes drm_mode_addfb().
 	 */
-	drm->mode_config.max_width = 4096;
-	drm->mode_config.max_height = 4096;
+	drm->mode_config.max_width = 8192;
+	drm->mode_config.max_height = 8192;
 	drm->mode_config.funcs = &mtk_drm_mode_config_funcs;
 
 	ret = component_bind_all(drm->dev, drm);
@@ -4710,6 +4709,296 @@ int mtk_drm_fm_lcm_auto_test(struct drm_device *dev, void *data,
 	return 0;
 }
 
+static int mtk_drm_pq_bridge_call(struct drm_device *dev,
+				  struct drm_file *file_priv,
+				  __u64 uptr, __u32 usize, size_t ksize,
+				  int (*fn)(struct drm_device *, void *,
+					    struct drm_file *),
+				  bool copy_in, bool copy_out)
+{
+	void *buf;
+	size_t n;
+	int ret;
+
+	buf = kvzalloc(ksize, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	n = min_t(size_t, usize, ksize);
+	if (copy_in && uptr && n) {
+		if (copy_from_user(buf, u64_to_user_ptr(uptr), n)) {
+			kvfree(buf);
+			return -EFAULT;
+		}
+	}
+
+	ret = fn(dev, buf, file_priv);
+	if (!ret && copy_out && uptr && n) {
+		if (copy_to_user(u64_to_user_ptr(uptr), buf, n))
+			ret = -EFAULT;
+	}
+
+	kvfree(buf);
+	return ret;
+}
+
+static int mtk_drm_pq_dispatch_cmd(struct drm_device *dev,
+				   struct drm_file *file_priv,
+				   __u32 cmd, __u64 uptr, __u32 usize)
+{
+	switch (cmd) {
+	case 0x000aed1c: /* PQ_VIRTUAL_GET_MASTER_INFO */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(int), mtk_drm_get_master_info_ioctl,
+			false, true);
+	case 0x000aed20: /* PQ_VIRTUAL_GET_LCM_INDEX */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(unsigned int), mtk_drm_ioctl_get_lcm_index,
+			false, true);
+	case 0x000aed21: /* getDispPqCaps */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct mtk_drm_pq_caps_info),
+			mtk_drm_ioctl_get_pq_caps, false, true);
+	case 0x000ceb8d: { /* getDispCcorrCaps */
+		struct mtk_drm_pq_caps_info caps = { 0 };
+		int ret = mtk_drm_ioctl_get_pq_caps(dev, &caps, file_priv);
+
+		if (ret || caps.ccorr_caps.ccorr_bit == 0) {
+			caps.ccorr_caps.ccorr_bit = 12;
+			caps.ccorr_caps.ccorr_number = 2;
+			caps.ccorr_caps.ccorr_linear = 1;
+		}
+		if (uptr && usize) {
+			size_t n = min_t(size_t, usize,
+					 sizeof(caps.ccorr_caps));
+			if (copy_to_user(u64_to_user_ptr(uptr),
+					 &caps.ccorr_caps, n))
+				return -EFAULT;
+		}
+		return 0;
+	}
+	case 0x000febf2: /* getDispC3DHWBinNum */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(unsigned int), mtk_drm_ioctl_c3d_get_bin_num,
+			false, true);
+	case 0x000febf3: { /* getDispC3DLutBit */
+		unsigned int lut_bit = 10;
+
+		if (uptr && usize >= sizeof(lut_bit)) {
+			if (copy_to_user(u64_to_user_ptr(uptr), &lut_bit,
+					 sizeof(lut_bit)))
+				return -EFAULT;
+		}
+		return 0;
+	}
+	case 0x0003ea62: /* getScreenResolution / AAL get size */
+	case 0x0007ec54: /* TDSHP / screen size */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_AAL_DISPLAY_SIZE),
+			mtk_drm_ioctl_aal_get_size, false, true);
+	case 0x0000012e: /* setPQIndex */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISPLAY_PQ_T),
+			mtk_drm_ioctl_set_pqindex, true, false);
+	case 0x00000132: /* setColorReg */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISPLAY_COLOR_REG),
+			mtk_drm_ioctl_set_color_reg, true, false);
+	case 0x00000133: /* setColorRegion / pq_set_window */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_PQ_WIN_PARAM),
+			mtk_drm_ioctl_pq_set_window, true, false);
+	case 0x000102bc: /* setDispDitherParam */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_DITHER_PARAM),
+			mtk_drm_ioctl_set_dither_param, true, false);
+	case 0x00030001: /* AAL eventctl */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(unsigned int),
+			mtk_drm_ioctl_aal_eventctl, true, false);
+	case 0x00030002: /* AAL init reg */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_AAL_INITREG),
+			mtk_drm_ioctl_aal_init_reg, true, false);
+	case 0x00030004: /* AAL set param */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_AAL_PARAM),
+			mtk_drm_ioctl_aal_set_param, true, false);
+	case 0x00030005: /* AAL init DRE30 */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_DRE30_INIT),
+			mtk_drm_ioctl_aal_init_dre30, true, false);
+	case 0x0003ea61: /* AAL get hist */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_AAL_HIST),
+			mtk_drm_ioctl_aal_get_hist, false, true);
+	case 0x00040064: /* setGammaLut (10-bit) */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_GAMMA_LUT_T),
+			mtk_drm_ioctl_set_gammalut, true, false);
+	case 0x00040065: /* set12BitGammaLut */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_GAMMA_12BIT_LUT_T),
+			mtk_drm_ioctl_set_12bit_gammalut, true, false);
+	case 0x00040067: /* bypassDispGamma */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(unsigned int),
+			mtk_drm_ioctl_bypass_disp_gamma, true, false);
+	case 0x00070258: /* setDispTDSHPReg */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_TDSHP_REG),
+			mtk_drm_ioctl_tdshp_set_reg, true, false);
+	case 0x000c0192: /* setCCorrCoef */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DRM_DISP_CCORR_COEF_T),
+			mtk_drm_ioctl_set_ccorr, true, false);
+	case 0x000f01f6: /* c3dSetLut */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(struct DISP_C3D_LUT),
+			mtk_drm_ioctl_c3d_set_lut, true, false);
+	default:
+		/* Safely acknowledge unsupported newer-gen PQ/OLED cmds */
+		return 0;
+	}
+}
+
+static int mtk_drm_ioctl_pq_proxy(struct drm_device *dev, void *data,
+				  struct drm_file *file_priv)
+{
+	struct mtk_drm_pq_proxy_ctl *ctl = data;
+
+	if (!ctl)
+		return -EINVAL;
+
+	return mtk_drm_pq_dispatch_cmd(dev, file_priv, ctl->cmd,
+				       ctl->data, ctl->size);
+}
+
+static int mtk_drm_ioctl_pq_frame_config(struct drm_device *dev, void *data,
+					 struct drm_file *file_priv)
+{
+	struct mtk_drm_pq_config_ctl *ctl = data;
+	struct mtk_drm_pq_param *params;
+	unsigned int i, count;
+	int ret = 0;
+
+	if (!ctl)
+		return -EINVAL;
+	if (!ctl->len || !ctl->data)
+		return 0;
+
+	count = ctl->len;
+	if (count > 64)
+		count = 64;
+
+	params = kcalloc(count, sizeof(*params), GFP_KERNEL);
+	if (!params)
+		return -ENOMEM;
+
+	if (copy_from_user(params, u64_to_user_ptr(ctl->data),
+			   count * sizeof(*params))) {
+		kfree(params);
+		return -EFAULT;
+	}
+
+	for (i = 0; i < count; i++) {
+		int r = mtk_drm_pq_dispatch_cmd(dev, file_priv,
+						params[i].cmd,
+						params[i].data,
+						params[i].size);
+		if (r && !ret)
+			ret = r;
+	}
+
+	kfree(params);
+	return ret;
+}
+
+static int mtk_drm_ioctl_get_panels_info(struct drm_device *dev, void *data,
+					 struct drm_file *file_priv)
+{
+	struct mtk_drm_panels_info *info = data;
+	struct drm_connector_list_iter conn_iter;
+	struct drm_connector *conn;
+	struct drm_crtc *crtc;
+	u32 conn_id = 0;
+	u32 crtc_id = 0;
+	u32 crtc_mask = 1;
+	u32 possible_crtcs[10] = { 0 };
+	static const char pname[] = "l16s_36_02_0a_dsc_vdo,0";
+
+	if (!info)
+		return -EINVAL;
+
+	drm_for_each_crtc(crtc, dev) {
+		crtc_id = crtc->base.id;
+		break;
+	}
+	possible_crtcs[0] = crtc_id;
+
+	drm_connector_list_iter_begin(dev, &conn_iter);
+	drm_for_each_connector_iter(conn, &conn_iter) {
+		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
+			conn_id = conn->base.id;
+			break;
+		}
+		if (!conn_id)
+			conn_id = conn->base.id;
+	}
+	drm_connector_list_iter_end(&conn_iter);
+
+	info->default_connector_id = conn_id;
+
+	if ((int)info->connector_cnt <= 0) {
+		info->connector_cnt = 1;
+		return 0;
+	}
+
+	info->connector_cnt = 1;
+
+	/*
+	 * Userspace layout of mtk_drm_panels_info (48 bytes):
+	 *   0x08 (connector_obj_id): u32 __user *
+	 *   0x10 (possible_crtc):    u32 __user * __user * (possible_crtc[i][10], 40 B)
+	 *   0x18 (panel_name):       char __user * __user * (panel_name[i], 64 B)
+	 *   0x28 (reserved):         u32 __user * (possible_crtc_mask[i])
+	 */
+	if (info->connector_obj_id) {
+		if (copy_to_user(u64_to_user_ptr(info->connector_obj_id),
+				 &conn_id, sizeof(conn_id)))
+			return -EFAULT;
+	}
+	if (info->possible_crtc) {
+		u64 crtc_ptr = 0;
+
+		if (!copy_from_user(&crtc_ptr,
+				    u64_to_user_ptr(info->possible_crtc),
+				    sizeof(crtc_ptr)) && crtc_ptr) {
+			if (copy_to_user(u64_to_user_ptr(crtc_ptr),
+					 possible_crtcs, sizeof(possible_crtcs)))
+				return -EFAULT;
+		}
+	}
+	if (info->panel_name) {
+		u64 str_ptr = 0;
+
+		if (!copy_from_user(&str_ptr,
+				    u64_to_user_ptr(info->panel_name),
+				    sizeof(str_ptr)) && str_ptr) {
+			if (copy_to_user(u64_to_user_ptr(str_ptr),
+					 pname, sizeof(pname)))
+				return -EFAULT;
+		}
+	}
+	if (info->reserved) {
+		if (copy_to_user(u64_to_user_ptr(info->reserved),
+				 &crtc_mask, sizeof(crtc_mask)))
+			return -EFAULT;
+	}
+
+	return 0;
+}
+
 static const struct drm_ioctl_desc mtk_ioctls[] = {
 	DRM_IOCTL_DEF_DRV(MTK_GEM_CREATE, mtk_gem_create_ioctl,
 			  DRM_AUTH | DRM_RENDER_ALLOW),
@@ -4737,7 +5026,7 @@ static const struct drm_ioctl_desc mtk_ioctls[] = {
 	DRM_IOCTL_DEF_DRV(MTK_WAIT_REPAINT, mtk_drm_wait_repaint_ioctl,
 			  DRM_AUTH | DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(MTK_GET_DISPLAY_CAPS, mtk_drm_get_display_caps_ioctl,
-			  DRM_AUTH | DRM_RENDER_ALLOW),
+			  DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(MTK_SET_DDP_MODE, mtk_drm_set_ddp_mode,
 			  DRM_AUTH | DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(MTK_GET_SESSION_INFO, mtk_drm_get_info_ioctl,
@@ -4835,6 +5124,15 @@ static const struct drm_ioctl_desc mtk_ioctls[] = {
 				0),
 	DRM_IOCTL_DEF_DRV(MTK_GET_CWB_IMAGE,
 				mtk_drm_ioctl_get_cwb_image,
+				0),
+	DRM_IOCTL_DEF_DRV(MTK_PQ_PROXY_IOCTL,
+				mtk_drm_ioctl_pq_proxy,
+				0),
+	DRM_IOCTL_DEF_DRV(MTK_GET_PANELS_INFO,
+				mtk_drm_ioctl_get_panels_info,
+				0),
+	DRM_IOCTL_DEF_DRV(MTK_PQ_FRAME_CONFIG,
+				mtk_drm_ioctl_pq_frame_config,
 				0),
 };
 
