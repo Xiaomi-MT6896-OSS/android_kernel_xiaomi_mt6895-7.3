@@ -777,7 +777,8 @@ static int ged_pdrv_probe(struct platform_device *pdev)
 		fastdvfs_proc_init();
 		fdvfs_init();
 		GED_LOGI("@%s: fdvfs init done\n", __func__);
-		g_is_bringup = (g_ged_gpu_freq_notify_support == 0)? 1: 0;
+		/* MT6896 DT lacks 6.12 gpu-freq-notify-support; query gpufreq bringup directly */
+		g_is_bringup = ged_gpufreq_bringup();
 	} else //Legacy non-gpueb platform
 		g_is_bringup = ged_gpufreq_bringup();
 

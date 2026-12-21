@@ -198,29 +198,6 @@ void mtk_common_cal_gpu_utilization(unsigned int *pui32Loading,
 	kbase_pm_get_dvfs_metrics(kbdev, &kbdev->pm.backend.metrics.dvfs_last,
 				  diff);
 
-	/* Guard against a frozen counter: with r54 kbase the GPU_ACTIVE
-	 * derived busy/idle values can stop advancing (the IPA control rate
-	 * is 0 until the first commit).  If two consecutive samples read
-	 * exactly the same, treat the GPU as idle instead of pinning the
-	 * policy at the last ratio forever.
-	 */
-	{
-		static u64 last_busy, last_idle;
-		static bool have_last;
-
-		if (have_last && diff->time_busy[0] == last_busy &&
-		    diff->time_idle[0] == last_idle) {
-			if (pui32Loading)
-				*pui32Loading = 0;
-			if (pui32Idle)
-				*pui32Idle = 100;
-			return;
-		}
-		last_busy = diff->time_busy[0];
-		last_idle = diff->time_idle[0];
-		have_last = true;
-	}
-
 	delta_time = max(diff->time_busy[0] + diff->time_idle[0], 1u);
 	for (index = 0; index < NUM_PERF_COUNTERS; index++) {
 		// delta time should be the same for all PMU, so simply reuse it
@@ -463,10 +440,10 @@ static bool mtk_runtime_tuned;
 static int mtk_resync_ticks;
 static unsigned int mtk_ipa_freq_khz;
 
-static unsigned int mtk_policy_enable_param = 1;
+static unsigned int mtk_policy_enable_param = 0;
 module_param_named(mtk_policy_enable, mtk_policy_enable_param, uint, 0644);
 MODULE_PARM_DESC(mtk_policy_enable,
-	"let the in-driver DVFS policy commit OPPs (default 1)");
+	"let the in-driver DVFS policy commit OPPs (default 0: GED owns DVFS)");
 
 static unsigned int mtk_dvfs_debug_param;
 module_param_named(mtk_dvfs_debug, mtk_dvfs_debug_param, uint, 0644);
@@ -778,9 +755,6 @@ static void mtk_dvfs_policy_fn(struct work_struct *work)
 	if (IS_ERR_OR_NULL(kbdev))
 		goto out;
 
-	if (!mtk_policy_enable_param)
-		goto out;
-
 	/* gpufreq rejects commits before the GPU is up; skip early ticks */
 	if (!kbdev->pm.backend.gpu_ready) {
 		mtk_model_stale = true;
@@ -795,7 +769,7 @@ static void mtk_dvfs_policy_fn(struct work_struct *work)
 
 	/* kbase programs its own defaults while loading the firmware, so the
 	 * idle hysteresis / DVFS period and the core mask have to be applied
-	 * afterwards.
+	 * afterwards. Once done, stop polling — GED owns runtime DVFS.
 	 */
 	if (!mtk_runtime_tuned && kbdev->csf.firmware_inited) {
 		extern u32 kbase_csf_firmware_set_gpu_idle_hysteresis_time(
@@ -805,23 +779,21 @@ static void mtk_dvfs_policy_fn(struct work_struct *work)
 			kbdev, 10ULL * NSEC_PER_MSEC);
 		kbdev->pm.dvfs_period = 20;
 
-		/* make sure every shader core is available (MTK normally
-		 * does this from GED, whose DVFS path is dead here)
-		 */
 		mtk_set_core_mask((u64)gpufreq_get_shader_present());
 
 		mtk_runtime_tuned = true;
-		pr_info("mtk-gpufreq: runtime tune applied (hysteresis 10ms, dvfs 20ms)\n");
+		pr_info("mtk-gpufreq: runtime tune applied (hysteresis 10ms, core_mask=0x%x, GED DVFS active)\n",
+			gpufreq_get_shader_present());
+		return;
 	}
 
-	/* Frequency arbitration lives in kbase_platform_dvfs_event(), driven
-	 * by kbase's own DVFS hrtimer. This work only does one-time setup.
-	 */
+	if (mtk_runtime_tuned)
+		return;
 
 out:
 	if (mtk_dvfs_policy_running)
 		schedule_delayed_work(&mtk_dvfs_policy_work,
-				      msecs_to_jiffies(20));
+				      msecs_to_jiffies(100));
 }
 
 /* Called by kbase_pm_get_dvfs_action() from the kbase DVFS hrtimer with the

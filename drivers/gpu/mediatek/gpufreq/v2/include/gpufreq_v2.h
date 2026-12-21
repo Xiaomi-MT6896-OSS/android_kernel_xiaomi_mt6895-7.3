@@ -113,8 +113,9 @@ enum gpuppm_limiter {
 	LIMIT_PBM,
 	LIMIT_APIBOOST,
 	LIMIT_FPSGO,
-	LIMIT_POWERHAL = 12,
-	LIMIT_NUM = 13,
+	LIMIT_NUM,
+	/* MT6896 GPUEB firmware exposes 11 limiters (0..10); map POWERHAL to FPSGO */
+	LIMIT_POWERHAL = LIMIT_FPSGO,
 };
 
 enum gpuppm_limit_type {
