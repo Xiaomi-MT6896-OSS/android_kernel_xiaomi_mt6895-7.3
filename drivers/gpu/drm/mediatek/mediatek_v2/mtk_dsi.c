@@ -3276,6 +3276,9 @@ static int mtk_drm_attach_bridge(struct drm_bridge *bridge,
 static int mtk_dsi_create_connector(struct drm_device *drm, struct mtk_dsi *dsi)
 {
 	int ret;
+	struct drm_property *conn_caps_prop;
+	struct drm_property_blob *caps_blob;
+	u32 conn_caps[62] = {0};
 
 	ret = drm_connector_init(drm, &dsi->conn, &mtk_dsi_connector_funcs,
 				 DRM_MODE_CONNECTOR_DSI);
@@ -3288,6 +3291,34 @@ static int mtk_dsi_create_connector(struct drm_device *drm, struct mtk_dsi *dsi)
 
 	dsi->conn.dpms = DRM_MODE_DPMS_OFF;
 	drm_connector_attach_encoder(&dsi->conn, &dsi->encoder);
+
+	/*
+	 * Expose immutable CAPS_BLOB_ID (248 bytes) on DSI connector for
+	 * aristotle VNDK 202504 HWC (DrmModeConnector::getCaps):
+	 *   offset 0x00: lcm_degree
+	 *   offset 0x04: lcm_color_mode (MTK_DRM_COLOR_MODE_DISPLAY_P3 = 9)
+	 */
+#ifdef CONFIG_MTK_LCM_PHYSICAL_ROTATION_HW
+	conn_caps[0] = 180;
+#else
+	conn_caps[0] = 0;
+#endif
+	if (dsi->ext && dsi->ext->params && dsi->ext->params->lcm_color_mode)
+		conn_caps[1] = dsi->ext->params->lcm_color_mode;
+	else
+		conn_caps[1] = 9; /* MTK_DRM_COLOR_MODE_DISPLAY_P3 */
+
+	conn_caps_prop = drm_property_create(
+		drm, DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
+		"CAPS_BLOB_ID", 0);
+	if (conn_caps_prop) {
+		caps_blob = drm_property_create_blob(drm, sizeof(conn_caps),
+						     conn_caps);
+		if (!IS_ERR(caps_blob))
+			drm_object_attach_property(&dsi->conn.base,
+						   conn_caps_prop,
+						   caps_blob->base.id);
+	}
 
 	return 0;
 }

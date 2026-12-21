@@ -3363,7 +3363,7 @@ static void mtk_crtc_update_ddp_state(struct drm_crtc *crtc,
 	int crtc_mask = 0x1 << index;
 	int need_skip = crtc_state->prop_val[CRTC_PROP_SKIP_CONFIG];
 	unsigned int prop_lye_idx;
-	unsigned int pan_disp_frame_weight = 4;
+	unsigned int pan_disp_frame_weight = 800;
 	bool hrt_valid = false;
 
 	mutex_lock(&mtk_drm->lyeblob_list_mutex);
@@ -5490,7 +5490,7 @@ void mtk_crtc_restore_plane_setting(struct mtk_drm_crtc *mtk_crtc)
 		if (mtk_crtc->enabled == false) {
 			unsigned int weight = mtk_crtc->qos_ctx->last_hrt_req ?
 					mtk_crtc->qos_ctx->last_hrt_req :
-					overlap_to_bw(crtc, 2);
+					overlap_to_bw(crtc, 400);
 
 			mtk_disp_set_hrt_bw(mtk_crtc, weight);
 		}
@@ -7554,7 +7554,7 @@ static void update_frame_weight(struct drm_crtc *crtc,
 	prop_lye_idx = crtc_state->prop_val[CRTC_PROP_LYE_IDX];
 	list_for_each_entry_safe(lyeblob_ids, next, &mtk_drm->lyeblob_head, list) {
 		if (lyeblob_ids->lye_idx == prop_lye_idx)
-				lyeblob_ids->frame_weight = phy_lay_num * 2;
+				lyeblob_ids->frame_weight = phy_lay_num * 400;
 	}
 	mutex_unlock(&mtk_drm->lyeblob_list_mutex);
 }

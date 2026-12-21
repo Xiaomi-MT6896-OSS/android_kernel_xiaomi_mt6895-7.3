@@ -575,13 +575,15 @@ static int disp_ccorr_wait_irq(struct drm_device *dev, unsigned long timeout)
 
 	if (atomic_read(&g_ccorr_get_irq) == 0) {
 		DDPDBG("%s: wait_event_interruptible ++ ", __func__);
-		ret = wait_event_interruptible(g_ccorr_get_irq_wq,
-			atomic_read(&g_ccorr_get_irq) == 1);
+		ret = wait_event_interruptible_timeout(g_ccorr_get_irq_wq,
+			atomic_read(&g_ccorr_get_irq) == 1,
+			msecs_to_jiffies(timeout ? timeout : 60));
 		DDPDBG("%s: wait_event_interruptible -- ", __func__);
-		DDPINFO("%s: get_irq = 1, waken up", __func__);
-		DDPINFO("%s: get_irq = 1, ret = %d", __func__, ret);
+		DDPINFO("%s: get_irq = 1, waken up, ret = %d", __func__, ret);
 		if (atomic_read(&g_irq_backlight_change))
 			atomic_set(&g_irq_backlight_change, 0);
+		if (ret > 0)
+			ret = 0;
 	} else {
 		/* If g_ccorr_get_irq is already set, */
 		/* means PQService was delayed */
@@ -1141,6 +1143,15 @@ int mtk_drm_ioctl_ccorr_get_irq(struct drm_device *dev, void *data,
 	if (disp_pq_copy_backlight_to_user((int *) data) < 0) {
 		DDPPR_ERR("%s: failed", __func__);
 		ret = -EFAULT;
+	} else if (*(int *)data == 0 &&
+		   atomic_read(&g_ccorr_is_clock_on[0]) == 1) {
+		/*
+		 * CONFIG_LEDS_BRIGHTNESS_CHANGED is disabled on pearl, so
+		 * g_pq_backlight stays 0. Report a valid non-zero backlight
+		 * while CCORR0 clock is active so PQService processes color
+		 * updates instead of treating the panel as powered off.
+		 */
+		*(int *)data = 1023;
 	}
 
 	return ret;

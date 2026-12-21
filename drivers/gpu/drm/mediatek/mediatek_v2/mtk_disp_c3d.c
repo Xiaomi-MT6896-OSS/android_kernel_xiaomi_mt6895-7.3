@@ -545,11 +545,19 @@ static int disp_c3d_write_3dlut_to_reg(struct mtk_ddp_comp *comp, const struct D
 
 	C3DFLOW_LOG("c3dBinNum: %d", c3dBinNum);
 	if (c3dBinNum == 17) {
-		if (copy_from_user(&g_c3d_reg_17bin,
+		if (!c3d_lut->lut3d) {
+			pr_notice_ratelimited("%s: 17bin lut3d ptr is NULL\n", __func__);
+		} else if (copy_from_user(&g_c3d_reg_17bin,
 				C3D_U32_PTR(c3d_lut->lut3d),
 				sizeof(g_c3d_reg_17bin)) == 0) {
-			C3DFLOW_LOG("%x, %x, %x", g_c3d_reg_17bin.lut3d_reg[14735],
-				g_c3d_reg_17bin.lut3d_reg[14737], g_c3d_reg_17bin.lut3d_reg[14738]);
+			pr_notice_ratelimited("%s: 17bin lut3d ok sample=[%u,%u,%u] tail=[%u,%u,%u]\n",
+				__func__,
+				g_c3d_reg_17bin.lut3d_reg[0],
+				g_c3d_reg_17bin.lut3d_reg[1],
+				g_c3d_reg_17bin.lut3d_reg[2],
+				g_c3d_reg_17bin.lut3d_reg[14736],
+				g_c3d_reg_17bin.lut3d_reg[14737],
+				g_c3d_reg_17bin.lut3d_reg[14738]);
 			mutex_lock(&c3d_lut_lock);
 			for (i = 0; i < C3D_3DLUT_SIZE_17BIN; i += 3) {
 				g_c3d_sram_cfg[i / 3] = g_c3d_reg_17bin.lut3d_reg[i] |
@@ -560,6 +568,9 @@ static int disp_c3d_write_3dlut_to_reg(struct mtk_ddp_comp *comp, const struct D
 
 			disp_c3d_update_sram(comp, true);
 			mutex_unlock(&c3d_lut_lock);
+		} else {
+			pr_notice_ratelimited("%s: 17bin copy_from_user failed ptr=0x%llx\n",
+				__func__, c3d_lut->lut3d);
 		}
 	} else if (c3dBinNum == 9) {
 		if (copy_from_user(&g_c3d_reg_9bin,

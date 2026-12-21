@@ -4751,14 +4751,79 @@ static int mtk_drm_pq_dispatch_cmd(struct drm_device *dev,
 		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
 			sizeof(int), mtk_drm_get_master_info_ioctl,
 			false, true);
+	case 0x000aed1d: { /* PQ_GET_IRQ */
+		u32 irq_buf[4] = { 0 };
+		int ret;
+
+		ret = mtk_drm_ioctl_ccorr_get_irq(dev, &irq_buf[0], file_priv);
+		if (ret < 0)
+			return ret;
+		irq_buf[1] = irq_buf[0];
+		irq_buf[2] = 60;
+		if (uptr && usize) {
+			size_t n = min_t(size_t, usize, sizeof(irq_buf));
+
+			if (copy_to_user(u64_to_user_ptr(uptr), irq_buf, n))
+				return -EFAULT;
+		}
+		return 0;
+	}
 	case 0x000aed20: /* PQ_VIRTUAL_GET_LCM_INDEX */
 		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
 			sizeof(unsigned int), mtk_drm_ioctl_get_lcm_index,
 			false, true);
-	case 0x000aed21: /* getDispPqCaps */
+	case 0x000aed21: { /* getDispPqCaps */
+		if (uptr && usize >= 19 * 3 * sizeof(u32)) {
+			u32 pq_caps[19][3];
+
+			memset(pq_caps, 0, sizeof(pq_caps));
+			/* COLOR (0), DITHER (1), AAL (3), GAMMA (4), TDSHP (7) */
+			pq_caps[0][0] = 1; pq_caps[0][1] = 1; pq_caps[0][2] = 1;
+			pq_caps[1][0] = 1; pq_caps[1][1] = 1; pq_caps[1][2] = 1;
+			pq_caps[3][0] = 1; pq_caps[3][1] = 1; pq_caps[3][2] = 1;
+			pq_caps[4][0] = 1; pq_caps[4][1] = 12; pq_caps[4][2] = 512;
+			pq_caps[7][0] = 1; pq_caps[7][1] = 1; pq_caps[7][2] = 1;
+			/* CCORR0 (12), CCORR1 (13) */
+			pq_caps[12][0] = 12; pq_caps[12][1] = 2; pq_caps[12][2] = 1;
+			pq_caps[13][0] = 12; pq_caps[13][1] = 2; pq_caps[13][2] = 1;
+			/* C3D0 (14), C3D1 (15): 10-bit, 17-bin */
+			pq_caps[14][0] = 10; pq_caps[14][1] = 17; pq_caps[14][2] = 1;
+			pq_caps[15][0] = 10; pq_caps[15][1] = 17; pq_caps[15][2] = 1;
+			if (copy_to_user(u64_to_user_ptr(uptr), pq_caps,
+					 sizeof(pq_caps)))
+				return -EFAULT;
+			return 0;
+		}
 		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
 			sizeof(struct mtk_drm_pq_caps_info),
 			mtk_drm_ioctl_get_pq_caps, false, true);
+	}
+	case 0x000a0386: { /* setRelayStateToHW */
+		struct {
+			u8 relay;
+			u8 wait_1t;
+			u16 pad;
+			u32 engines;
+			u32 caller;
+		} req = { 0 };
+		unsigned int bypass;
+
+		if (uptr && usize >= sizeof(req)) {
+			if (copy_from_user(&req, u64_to_user_ptr(uptr),
+					   sizeof(req)))
+				return -EFAULT;
+			bypass = req.relay ? 1 : 0;
+			pr_info_ratelimited("mtk_drm_pq: setRelayStateToHW relay=%u engines=0x%x caller=%u\n",
+					    bypass, req.engines, req.caller);
+			if (req.engines & 0x01)
+				mtk_drm_ioctl_bypass_color(dev, &bypass, file_priv);
+			if (req.engines & 0x04)
+				mtk_drm_ioctl_bypass_disp_gamma(dev, &bypass, file_priv);
+			if (req.engines & 0x30)
+				mtk_drm_ioctl_bypass_c3d(dev, &bypass, file_priv);
+		}
+		return 0;
+	}
 	case 0x000ceb8d: { /* getDispCcorrCaps */
 		struct mtk_drm_pq_caps_info caps = { 0 };
 		int ret = mtk_drm_ioctl_get_pq_caps(dev, &caps, file_priv);
@@ -4848,6 +4913,10 @@ static int mtk_drm_pq_dispatch_cmd(struct drm_device *dev,
 		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
 			sizeof(struct DISP_TDSHP_REG),
 			mtk_drm_ioctl_tdshp_set_reg, true, false);
+	case 0x000c0190: /* PQ_CCORR_EVENTCTL / setRefreshDisplay */
+		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
+			sizeof(int), mtk_drm_ioctl_ccorr_eventctl,
+			true, false);
 	case 0x000c0192: /* setCCorrCoef */
 		return mtk_drm_pq_bridge_call(dev, file_priv, uptr, usize,
 			sizeof(struct DRM_DISP_CCORR_COEF_T),
