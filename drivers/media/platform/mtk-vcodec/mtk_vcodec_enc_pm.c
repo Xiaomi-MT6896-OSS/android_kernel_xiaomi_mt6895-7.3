@@ -270,7 +270,7 @@ static void mtk_venc_hw_break(struct mtk_vcodec_dev *dev, int core_id)
 					core_id, readl(reg_base + 0x1228));
 			mtk_venc_do_gettimeofday(&tv_end);
 			usec = (tv_end.tv_sec - tv_start.tv_sec) * 1000000
-				+ (tv_end.tv_nsec - tv_start.tv_nsec);
+				+ (tv_end.tv_nsec - tv_start.tv_nsec) / 1000;
 			if (usec > timeout) {
 				timeout_fg = true;
 				break;

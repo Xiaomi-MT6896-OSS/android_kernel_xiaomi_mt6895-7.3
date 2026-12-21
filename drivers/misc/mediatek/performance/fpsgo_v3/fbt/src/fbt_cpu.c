@@ -4857,7 +4857,7 @@ void fpsgo_open_enable_controls(void)
 {
 	mutex_lock(&fbt_mlock);
 	open_controls = true;
-	powerRL_enable = 1;
+	powerRL_enable = 0;
 	rl_l2q_enable = 1;
 	mutex_unlock(&fbt_mlock);
 }

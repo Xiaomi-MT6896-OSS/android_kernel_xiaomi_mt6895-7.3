@@ -934,6 +934,13 @@ static int hf_manager_drive_device(struct hf_client *client,
 		cmd->padding);
 #endif
 
+	/*
+	 * Newer MTK libhfmanager packs down_sample flag into bit 4 of
+	 * cmd->action (0x10 | ENABLE = 17, 0x10 | DISABLE = 16).
+	 * Mask upper flag bits so the base action is handled cleanly.
+	 */
+	cmd->action &= 0x0f;
+
 	switch (cmd->action) {
 	case HF_MANAGER_SENSOR_ENABLE:
 	case HF_MANAGER_SENSOR_DISABLE:

@@ -216,7 +216,7 @@ static void mtk_vdec_hw_break(struct mtk_vcodec_dev *dev, int hw_id)
 			(is_ufo && ((ufo_cg_status & 0x11000) != 0x11000))) {
 			mtk_vdec_do_gettimeofday(&tv_end);
 			usec = (tv_end.tv_sec - tv_start.tv_sec) * 1000000 +
-				(tv_end.tv_nsec - tv_start.tv_nsec);
+				(tv_end.tv_nsec - tv_start.tv_nsec) / 1000;
 			if (usec > timeout) {
 				mtk_v4l2_err("VDEC HW break timeout. codec:0x%08x(%c%c%c%c) ufo %d",
 					fourcc, fourcc & 0xFF, (fourcc >> 8) & 0xFF,
@@ -291,7 +291,7 @@ static void mtk_vdec_hw_break(struct mtk_vcodec_dev *dev, int hw_id)
 		while (!((cg_status & 0x1) && (cg_status & 0x10))) {
 			mtk_vdec_do_gettimeofday(&tv_end);
 			usec = (tv_end.tv_sec - tv_start.tv_sec) * 1000000 +
-				(tv_end.tv_nsec - tv_start.tv_nsec);
+				(tv_end.tv_nsec - tv_start.tv_nsec) / 1000;
 			if (usec > timeout) {
 				mtk_v4l2_err("VDEC HW %d break timeout. codec:0x%08x(%c%c%c%c)",
 					hw_id, fourcc, fourcc & 0xFF, (fourcc >> 8) & 0xFF,

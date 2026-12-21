@@ -692,7 +692,13 @@ static inline struct mtk_vcodec_ctx *ctrl_to_ctx(struct v4l2_ctrl *ctrl)
 #define V4L2_PIX_FMT_P010M   v4l2_fourcc('P', '0', '1', '0')
 
 #define V4L2_PIX_FMT_H264_SLICE v4l2_fourcc('S', '2', '6', '4') /* H264 parsed slices */
-#define V4L2_PIX_FMT_H265     v4l2_fourcc('H', '2', '6', '5') /* H265 with start codes */
+/*
+ * Legacy pearl VCP firmware reports 'H265', while VNDK 202504 Codec2
+ * (libcodec2_mtk_venc/vdec.so) queries standard V4L2_PIX_FMT_HEVC ('HEVC').
+ * Alias V4L2_PIX_FMT_H265 to V4L2_PIX_FMT_HEVC and translate VCP caps on copy.
+ */
+#define V4L2_PIX_FMT_MTK_H265_LEGACY v4l2_fourcc('H', '2', '6', '5')
+#define V4L2_PIX_FMT_H265     V4L2_PIX_FMT_HEVC /* H265 with start codes */
 #define V4L2_PIX_FMT_HEIF     v4l2_fourcc('H', 'E', 'I', 'F') /* HEIF */
 
 #define V4L2_PIX_FMT_VP8_FRAME v4l2_fourcc('V', 'P', '8', 'F') /* VP8 parsed frames */

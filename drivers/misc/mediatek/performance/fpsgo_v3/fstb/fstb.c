@@ -286,6 +286,19 @@ static int fstb_arbitrate_target_fps(int raw_target_fps, int *margin,
 		}
 	}
 
+	if (!arb_num && final_target_fps > 0 &&
+	    (iter->quantile_cpu_time > 12000000 ||
+	     iter->quantile_gpu_time > 8000000)) {
+		if (final_target_fps < 60)
+			final_target_fps = 60;
+		else if (final_target_fps > 60 && final_target_fps < 90 &&
+			 dfps_ceiling >= 90)
+			final_target_fps = 90;
+		else if (final_target_fps > 90 && final_target_fps < 120 &&
+			 dfps_ceiling >= 120)
+			final_target_fps = 120;
+	}
+
 	if (final_target_fps > dfps_ceiling) {
 		final_target_fps = dfps_ceiling;
 		set_bit(4, &arb_num);

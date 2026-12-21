@@ -2369,6 +2369,21 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 		VOW_ASSERT(timeout != VOW_RECOVERY_WAIT);
 	}
 
+	/*
+	 * Android 14+ MTK sound_trigger HAL wraps every /dev/vow ioctl argument
+	 * in struct { unsigned long magic (0xdeadbeef); unsigned long arg; }
+	 * passed by user pointer. Unwrap transparently when magic matches while
+	 * preserving compatibility with legacy direct-arg callers.
+	 */
+	if (arg >= 0x10000UL) {
+		unsigned long wrap[2];
+
+		if (copy_from_user(wrap, (const void __user *)arg,
+				   sizeof(wrap)) == 0 &&
+		    wrap[0] == 0xdeadbeefUL)
+			arg = wrap[1];
+	}
+
 	//VOWDRV_DEBUG("%s(), cmd = %u, arg = %lu\n", __func__, cmd, arg);
 	switch ((unsigned int)cmd) {
 	case VOW_SET_CONTROL:

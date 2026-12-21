@@ -252,16 +252,33 @@ static void handle_query_cap_ack_msg(struct vdec_vcu_ipi_query_cap_ack *msg)
 	if (data == NULL)
 		return;
 	switch (msg->id) {
-	case GET_PARAM_VDEC_CAP_SUPPORTED_FORMATS:
+	case GET_PARAM_VDEC_CAP_SUPPORTED_FORMATS: {
+		struct mtk_video_fmt *fmts = (struct mtk_video_fmt *)msg->ap_data_addr;
+		int i;
+
 		size = sizeof(struct mtk_video_fmt);
 		memcpy((void *)msg->ap_data_addr, data,
 			 size * MTK_MAX_DEC_CODECS_SUPPORT);
+		for (i = 0; i < MTK_MAX_DEC_CODECS_SUPPORT; i++) {
+			if (fmts[i].fourcc == V4L2_PIX_FMT_MTK_H265_LEGACY)
+				fmts[i].fourcc = V4L2_PIX_FMT_HEVC;
+		}
 		break;
-	case GET_PARAM_VDEC_CAP_FRAME_SIZES:
+	}
+	case GET_PARAM_VDEC_CAP_FRAME_SIZES: {
+		struct mtk_codec_framesizes *fsizes =
+			(struct mtk_codec_framesizes *)msg->ap_data_addr;
+		int i;
+
 		size = sizeof(struct mtk_codec_framesizes);
 		memcpy((void *)msg->ap_data_addr, data,
 			size * MTK_MAX_DEC_CODECS_SUPPORT);
+		for (i = 0; i < MTK_MAX_DEC_CODECS_SUPPORT; i++) {
+			if (fsizes[i].fourcc == V4L2_PIX_FMT_MTK_H265_LEGACY)
+				fsizes[i].fourcc = V4L2_PIX_FMT_HEVC;
+		}
 		break;
+	}
 	default:
 		break;
 	}

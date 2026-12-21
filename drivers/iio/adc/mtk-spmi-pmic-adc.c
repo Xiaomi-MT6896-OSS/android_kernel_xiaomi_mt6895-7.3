@@ -395,13 +395,19 @@ static int pmic_adc_fwnode_xlate(struct iio_dev *indio_dev,
 				 const struct fwnode_reference_args *iiospec)
 {
 	int i;
+	int channel, channel2;
 
 	if (!iiospec->nargs)
 		return -EINVAL;
 
-	for (i = 0; i < indio_dev->num_channels; i++)
-		if (indio_dev->channels[i].channel == iiospec->args[0])
+	channel = DT_CHANNEL_CONVERT(iiospec->args[0]);
+	channel2 = DT_PURES_CONVERT(iiospec->args[0]);
+
+	for (i = 0; i < indio_dev->num_channels; i++) {
+		if (indio_dev->channels[i].channel == channel &&
+		    indio_dev->channels[i].channel2 == channel2)
 			return i;
+	}
 
 	return -EINVAL;
 }

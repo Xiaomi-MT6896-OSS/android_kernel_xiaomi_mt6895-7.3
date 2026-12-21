@@ -3615,8 +3615,9 @@ static int aw86927_effect_level(u16 vmax_mv)
 	if (vmax_mv >= AW86927_STRONG_MAGNITUDE)
 		return 0x80;	/* 128, full gain */
 	if (vmax_mv <= AW86927_LIGHT_MAGNITUDE)
-		return 0x1E;	/* 30, minimum */
-	return max_t(int, (vmax_mv - AW86927_LIGHT_MAGNITUDE) / 0x80, 0x1E);
+		return 0x44;	/* 68, crisp light floor */
+	return 0x44 + ((int)(vmax_mv - AW86927_LIGHT_MAGNITUDE) * (0x80 - 0x44)) /
+		(AW86927_STRONG_MAGNITUDE - AW86927_LIGHT_MAGNITUDE);
 }
 
 static int aw86927_haptic_effect_strength(struct aw86927 *aw86927)
