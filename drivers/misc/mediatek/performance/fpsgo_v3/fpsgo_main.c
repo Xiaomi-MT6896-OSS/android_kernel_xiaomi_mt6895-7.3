@@ -1465,7 +1465,7 @@ static void __exit fpsgo_exit(void)
 	if (kfpsgo_tsk)
 		kthread_stop(kfpsgo_tsk);
 
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) || IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
 	drm_unregister_fps_chg_callback(dfrc_fps_limit_cb);
 #endif
 	fbt_cpu_exit();
@@ -1540,7 +1540,7 @@ static int __init fpsgo_init(void)
 	fpsgo_set_rl_l2q_enable_fp = fpsgo_set_rl_l2q_enable;
 	fpsgo_set_rl_expected_l2q_us_fp = fpsgo_set_expected_l2q_us;
 
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) || IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
 	drm_register_fps_chg_callback(dfrc_fps_limit_cb);
 #endif
 
