@@ -236,8 +236,9 @@ static int mtk_camsv_init_cfg(struct v4l2_subdev *sd,
 
 	for (i = 0; i < sd->entity.num_pads; i++) {
 		mf = v4l2_subdev_state_get_format(cfg, i);
-		*mf = sv_mfmt_default;
-		pipe->cfg[i].mbus_fmt = sv_mfmt_default;
+		if (!pipe->cfg[i].mbus_fmt.width || !pipe->cfg[i].mbus_fmt.height)
+			pipe->cfg[i].mbus_fmt = sv_mfmt_default;
+		*mf = pipe->cfg[i].mbus_fmt;
 
 		dev_dbg(sv->cam_dev, "%s init pad:%d format:0x%x\n",
 			sd->name, i, mf->code);

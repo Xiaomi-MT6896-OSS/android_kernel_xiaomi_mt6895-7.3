@@ -43,7 +43,7 @@ struct mtk_awb_gain {
 };
 
 struct mtk_shutter_gain_sync {
-	__u32 shutter;
+	__u64 shutter;
 	__u32 gain;
 };
 
@@ -53,8 +53,8 @@ struct mtk_dual_gain {
 };
 
 struct mtk_ihdr_shutter_gain {
-	__u32 le_shutter;
-	__u32 se_shutter;
+	__u64 le_shutter;
+	__u64 se_shutter;
 	__u32 gain;
 };
 
@@ -65,12 +65,12 @@ struct mtk_pixel_mode {
 
 
 struct mtk_hdr_shutter {
-	__u32 le_shutter;
-	__u32 se_shutter;
+	__u64 le_shutter;
+	__u64 se_shutter;
 };
 
 struct mtk_shutter_frame_length {
-	__u32 shutter;
+	__u64 shutter;
 	__u32 frame_length;
 	__u32 auto_extend_en;
 };
@@ -176,14 +176,14 @@ struct mtk_hdr_atr {
 struct mtk_hdr_exposure {
 	union {
 		struct {
-			__u32 le_exposure;
-			__u32 me_exposure;
-			__u32 se_exposure;
-			__u32 sse_exposure;
-			__u32 ssse_exposure;
+			__u64 le_exposure;
+			__u64 me_exposure;
+			__u64 se_exposure;
+			__u64 sse_exposure;
+			__u64 ssse_exposure;
 		};
 
-		__u32 arr[IMGSENSOR_STAGGER_EXPOSURE_CNT];
+		__u64 arr[IMGSENSOR_STAGGER_EXPOSURE_CNT];
 	};
 
 };
@@ -206,8 +206,13 @@ struct mtk_hdr_gain {
 struct mtk_hdr_ae {
 	struct mtk_hdr_exposure exposure;
 	struct mtk_hdr_gain gain;
+	struct mtk_hdr_exposure w_exposure;
+	struct mtk_hdr_gain w_gain;
+	__s32 req_id;
 	__u32 actions;
 	__u32 subsample_tags;
+	__u32 readout_len;
+	__u32 read_margin;
 };
 
 struct mtk_seamless_switch_param {
@@ -327,10 +332,12 @@ struct mtk_sensor_value {
 struct mtk_sensor_static_param {
 	__u32 scenario_id;
 	__u32 fps;
+	__u32 reserved_08;
 	__u32 vblank;
 	__u32 hblank;
 	__u32 pixelrate;
 	__u32 cust_pixelrate;
+	__u32 reserved_1c[2];
 };
 
 enum mtk_mbus_frame_desc_dt_remap_type {

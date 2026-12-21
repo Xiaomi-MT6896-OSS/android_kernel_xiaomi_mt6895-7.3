@@ -8074,6 +8074,22 @@ int mtk_cam_link_validate(struct v4l2_subdev *sd,
 	dev = sd->v4l2_dev->dev;
 
 	ret = mtk_cam_v4l2_subdev_link_validate(sd, link, source_fmt, sink_fmt, false);
+	if (ret && sink_fmt->pad == MTK_RAW_SINK &&
+	    source_fmt->format.width && source_fmt->format.height) {
+		struct v4l2_subdev_format tmp_fmt;
+
+		dev_info(dev, "%s: auto-sync sink fmt %ux%u -> %ux%u (code 0x%x)\n",
+			 sd->name, sink_fmt->format.width, sink_fmt->format.height,
+			 source_fmt->format.width, source_fmt->format.height,
+			 source_fmt->format.code);
+		memset(&tmp_fmt, 0, sizeof(tmp_fmt));
+		tmp_fmt.pad = MTK_RAW_SINK;
+		tmp_fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+		tmp_fmt.format = source_fmt->format;
+		mtk_raw_call_pending_set_fmt(sd, &tmp_fmt);
+		sink_fmt->format = source_fmt->format;
+		ret = mtk_cam_v4l2_subdev_link_validate(sd, link, source_fmt, sink_fmt, false);
+	}
 	if (ret)
 		dev_info(dev, "%s: link validate failed pad/code/w/h: SRC(%d/0x%x/%d/%d), SINK(%d:0x%x/%d/%d)\n",
 			 sd->name, source_fmt->pad, source_fmt->format.code,

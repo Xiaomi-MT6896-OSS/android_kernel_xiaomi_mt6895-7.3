@@ -218,6 +218,7 @@ struct mtk_cam_shutter_gain {
 /* multiple exposure for m-stream(2 exposures) */
 struct mtk_cam_mstream_exposure {
 	struct mtk_cam_shutter_gain exposure[2];
+	unsigned int req_id;
 	unsigned int valid;
 };
 
@@ -247,6 +248,7 @@ struct mtk_raw_pipeline {
 	struct mtk_cam_video_device vdev_nodes[MTK_RAW_TOTAL_NODES];
 	struct mtk_raw *raw;
 	struct mtk_raw_pad_config cfg[MTK_RAW_PIPELINE_PADS_NUM];
+	struct mtk_raw_pad_config try_cfg[MTK_RAW_PIPELINE_PADS_NUM];
 	/* cached settings */
 	unsigned int enabled_raw;
 	unsigned long enabled_dmas;

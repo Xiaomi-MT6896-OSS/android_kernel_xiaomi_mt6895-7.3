@@ -305,10 +305,6 @@ static int mtk_raw_get_ctrl(struct v4l2_ctrl *ctrl)
 		user_res = (struct mtk_cam_resource *)ctrl->p_new.p;
 		user_res->sensor_res = pipeline->user_res.sensor_res;
 		user_res->raw_res = pipeline->user_res.raw_res;
-		if (user_res->sink_fmt)
-			ret = mtk_cam_res_copy_fmt_to_user(pipeline,
-							   user_res,
-							   pipeline->user_res.sink_fmt);
 	} else if (ctrl->id == V4L2_CID_MTK_CAM_RAW_RESOURCE_UPDATE) {
 		ctrl->val = pipeline->sensor_mode_update;
 		dev_info(dev,
@@ -385,25 +381,20 @@ mtk_cam_res_copy_fmt_from_user(struct mtk_raw_pipeline *pipeline,
 			       struct mtk_cam_resource *res_user,
 			       struct v4l2_mbus_framefmt *dest)
 {
-	long bytes;
 	struct device *dev = pipeline->raw->devs[pipeline->id];
 
-	if (!res_user->sink_fmt) {
+	if (!res_user->sensor_res.width || !res_user->sensor_res.height) {
 		dev_info(dev,
-			 "%s:pipe(%d): sink_fmt can't be NULL for res ctrl\n",
+			 "%s:pipe(%d): sensor_res width/height can't be 0 for res ctrl\n",
 			 __func__, pipeline->id);
 
 		return -EINVAL;
 	}
 
-	bytes = copy_from_user(dest, (void *)res_user->sink_fmt,
-			       sizeof(*dest));
-	if (bytes) {
-		dev_info(dev,
-			 "%s:pipe(%d): copy_from_user on sink_fmt failed (%ld)\n",
-			 __func__, pipeline->id, bytes);
-		return -EINVAL;
-	}
+	memset(dest, 0, sizeof(*dest));
+	dest->width = res_user->sensor_res.width;
+	dest->height = res_user->sensor_res.height;
+	dest->code = res_user->sensor_res.code;
 
 	return 0;
 }
@@ -413,18 +404,9 @@ mtk_cam_res_copy_fmt_to_user(struct mtk_raw_pipeline *pipeline,
 			     struct mtk_cam_resource *res_user,
 			     struct v4l2_mbus_framefmt *src)
 {
-	long bytes;
-	struct device *dev = pipeline->raw->devs[pipeline->id];
-
-	/* return the fmt to the users */
-	bytes = copy_to_user((void *)res_user->sink_fmt, src, sizeof(*src));
-	if (bytes) {
-		dev_info(dev,
-			 "%s:pipe(%d): copy_to_user on sink_fmt failed (%ld)\n",
-			 __func__, pipeline->id, bytes);
-
-		return -EINVAL;
-	}
+	res_user->sensor_res.width = src->width;
+	res_user->sensor_res.height = src->height;
+	res_user->sensor_res.code = src->code;
 
 	return 0;
 }
@@ -678,6 +660,22 @@ static int mtk_cam_raw_set_res_ctrl(struct v4l2_ctrl *ctrl)
 		return ret;
 
 	pipeline->res_config.sink_fmt = sink_fmt;
+	if (sink_fmt.width && sink_fmt.height) {
+		struct v4l2_subdev_format tmp_fmt;
+
+		memset(&tmp_fmt, 0, sizeof(tmp_fmt));
+		tmp_fmt.pad = MTK_RAW_SINK;
+		tmp_fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+		tmp_fmt.format = pipeline->cfg[MTK_RAW_SINK].mbus_fmt;
+		tmp_fmt.format.width = sink_fmt.width;
+		tmp_fmt.format.height = sink_fmt.height;
+		if (sink_fmt.code)
+			tmp_fmt.format.code = sink_fmt.code;
+		mtk_raw_call_pending_set_fmt(&pipeline->subdev, &tmp_fmt);
+		dev_info(dev, "%s:pipe(%d): synced MTK_RAW_SINK pending_fmt=%ux%u code=0x%x\n",
+			 __func__, pipeline->id, sink_fmt.width, sink_fmt.height,
+			 pipeline->cfg[MTK_RAW_SINK].mbus_fmt.code);
+	}
 	ret = mtk_cam_raw_try_res_ctrl(pipeline, res_user,
 				       &pipeline->res_config, &sink_fmt);
 
@@ -886,6 +884,8 @@ static int mtk_raw_try_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_MTK_CAM_MSTREAM_EXPOSURE:
 	case V4L2_CID_MTK_CAM_FEATURE:
 	case V4L2_CID_MTK_CAM_CAMSYS_HW_MODE:
+	case V4L2_CID_MTK_CAM_FRAME_SYNC:
+	case V4L2_CID_MTK_CAM_SUBDEV_S_FMT:
 		ret = 0;
 		break;
 	default:
@@ -898,6 +898,10 @@ static int mtk_raw_try_ctrl(struct v4l2_ctrl *ctrl)
 
 	return ret;
 }
+
+static int mtk_raw_set_fmt(struct v4l2_subdev *sd,
+			   struct v4l2_subdev_state *cfg,
+			   struct v4l2_subdev_format *fmt);
 
 static int mtk_raw_set_ctrl(struct v4l2_ctrl *ctrl)
 {
@@ -956,6 +960,15 @@ static int mtk_raw_set_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_MTK_CAM_PDE_INFO:
 		ret = mtk_raw_pde_try_set_ctrl(ctrl, CAM_SET_CTRL);
 		break;
+	case V4L2_CID_MTK_CAM_FRAME_SYNC:
+		ret = 0;
+		break;
+	case V4L2_CID_MTK_CAM_SUBDEV_S_FMT: {
+		struct v4l2_subdev_format *fmt =
+			(struct v4l2_subdev_format *)ctrl->p_new.p;
+		ret = mtk_raw_set_fmt(&pipeline->subdev, NULL, fmt);
+		break;
+	}
 	default:
 		ret = mtk_raw_set_res_ctrl(pipeline->raw->devs[pipeline->id],
 					   ctrl, &pipeline->res_config,
@@ -1204,6 +1217,29 @@ static const struct v4l2_ctrl_config mtk_camsys_hw_mode = {
 	.max = 0x7FFFFFFF,
 	.step = 1,
 	.def = HW_MODE_DEFAULT,
+};
+
+static const struct v4l2_ctrl_config cfg_subdev_s_fmt = {
+	.ops = &cam_ctrl_ops,
+	.id = V4L2_CID_MTK_CAM_SUBDEV_S_FMT,
+	.name = "subdev set fmt",
+	.type = V4L2_CTRL_COMPOUND_TYPES,
+	.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
+	.max = 0xffffffff,
+	.step = 1,
+	.dims = {sizeof(struct v4l2_subdev_format)},
+};
+
+static const struct v4l2_ctrl_config mtk_cam_frame_sync = {
+	.ops = &cam_ctrl_ops,
+	.id = V4L2_CID_MTK_CAM_FRAME_SYNC,
+	.name = "Mediatek camsys frame sync",
+	.type = V4L2_CTRL_TYPE_INTEGER,
+	.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
+	.min = 0,
+	.max = 0xFFFF,
+	.step = 1,
+	.def = 0,
 };
 
 void trigger_rawi(struct mtk_raw_device *dev, struct mtk_cam_ctx *ctx,
@@ -3386,8 +3422,9 @@ static int mtk_raw_init_cfg(struct v4l2_subdev *sd,
 
 	for (i = 0; i < sd->entity.num_pads; i++) {
 		mf = v4l2_subdev_state_get_format(cfg, i);
-		*mf = mfmt_default;
-		pipe->cfg[i].mbus_fmt = mfmt_default;
+		if (!pipe->cfg[i].mbus_fmt.width || !pipe->cfg[i].mbus_fmt.height)
+			pipe->cfg[i].mbus_fmt = mfmt_default;
+		*mf = pipe->cfg[i].mbus_fmt;
 
 		dev_dbg(raw->cam_dev, "%s init pad:%d format:0x%x\n",
 			sd->name, i, mf->code);
@@ -3424,8 +3461,13 @@ mtk_raw_pipeline_get_fmt(struct mtk_raw_pipeline *pipe,
 			 int padid, int which)
 {
 	/* format invalid and return default format */
-	if (which == V4L2_SUBDEV_FORMAT_TRY)
-		return v4l2_subdev_state_get_format(cfg, padid);
+	if (which == V4L2_SUBDEV_FORMAT_TRY) {
+		if (cfg)
+			return v4l2_subdev_state_get_format(cfg, padid);
+		if (WARN_ON(padid >= MTK_RAW_PIPELINE_PADS_NUM))
+			return &pipe->try_cfg[0].mbus_fmt;
+		return &pipe->try_cfg[padid].mbus_fmt;
+	}
 
 	if (WARN_ON(padid >= pipe->subdev.entity.num_pads))
 		return &pipe->cfg[0].mbus_fmt;
@@ -3439,8 +3481,13 @@ mtk_raw_pipeline_get_selection(struct mtk_raw_pipeline *pipe,
 			       int pad, int which)
 {
 	/* format invalid and return default format */
-	if (which == V4L2_SUBDEV_FORMAT_TRY)
-		return v4l2_subdev_state_get_crop(cfg, pad);
+	if (which == V4L2_SUBDEV_FORMAT_TRY) {
+		if (cfg)
+			return v4l2_subdev_state_get_crop(cfg, pad);
+		if (WARN_ON(pad >= MTK_RAW_PIPELINE_PADS_NUM))
+			return &pipe->try_cfg[0].crop;
+		return &pipe->try_cfg[pad].crop;
+	}
 
 	if (WARN_ON(pad >= pipe->subdev.entity.num_pads))
 		return &pipe->cfg[0].crop;
@@ -5959,6 +6006,9 @@ static void mtk_raw_pipeline_ctrl_setup(struct mtk_raw_pipeline *pipe)
 		&mtk_camsys_hw_mode, NULL);
 	if (ctrl)
 		ctrl->flags |= V4L2_CTRL_FLAG_EXECUTE_ON_WRITE;
+
+	v4l2_ctrl_new_custom(ctrl_hdlr, &mtk_cam_frame_sync, NULL);
+	v4l2_ctrl_new_custom(ctrl_hdlr, &cfg_subdev_s_fmt, NULL);
 
 	v4l2_ctrl_new_custom(ctrl_hdlr, &mstream_exposure, NULL);
 	pipe->res_config.hwn_limit_max = hwn_limit.def;

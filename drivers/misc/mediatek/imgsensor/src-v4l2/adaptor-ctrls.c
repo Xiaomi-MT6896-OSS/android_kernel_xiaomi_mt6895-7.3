@@ -331,6 +331,11 @@ static int set_hdr_exposure_tri(struct adaptor_ctx *ctx, struct mtk_hdr_exposure
 {
 	union feature_para para;
 	u32 len = 0;
+	u32 fsync_exp[3] = {
+		(u32)info->le_exposure,
+		(u32)info->me_exposure,
+		(u32)info->se_exposure,
+	};
 
 	para.u64[0] = info->le_exposure;
 	para.u64[1] = info->me_exposure;
@@ -348,7 +353,7 @@ static int set_hdr_exposure_tri(struct adaptor_ctx *ctx, struct mtk_hdr_exposure
 
 	notify_fsync_mgr_set_shutter(ctx,
 		SENSOR_FEATURE_SET_FRAMELENGTH,
-		3, info->arr);
+		3, fsync_exp);
 
 	return 0;
 }
@@ -372,6 +377,10 @@ static int set_hdr_exposure_dual(struct adaptor_ctx *ctx, struct mtk_hdr_exposur
 {
 	union feature_para para;
 	u32 len = 0;
+	u32 fsync_exp[2] = {
+		(u32)info->le_exposure,
+		(u32)info->me_exposure,
+	};
 
 	para.u64[0] = info->le_exposure;
 	para.u64[1] = info->me_exposure; // temporailly workaround, 2 exp should be NE/SE
@@ -388,7 +397,7 @@ static int set_hdr_exposure_dual(struct adaptor_ctx *ctx, struct mtk_hdr_exposur
 
 	notify_fsync_mgr_set_shutter(ctx,
 		SENSOR_FEATURE_SET_FRAMELENGTH,
-		2, info->arr);
+		2, fsync_exp);
 
 	return 0;
 }
@@ -723,6 +732,9 @@ static int imgsensor_g_volatile_ctrl(struct v4l2_ctrl *ctrl)
 #endif
 	case V4L2_CID_MTK_TEMPERATURE:
 		ret = g_volatile_temperature(ctx, ctrl);
+		break;
+	case V4L2_CID_MTK_DO_NOT_POWER_ON:
+		ctrl->val = 0;
 		break;
 	default:
 		ret = ext_ctrl(ctx, ctrl, ctx->cur_mode);
@@ -1233,6 +1245,8 @@ static int imgsensor_set_ctrl(struct v4l2_ctrl *ctrl)
 		if (ctrl->val)
 			adaptor_sensor_init(ctx);
 		break;
+	case V4L2_CID_MTK_SENSOR_RESET_S_STREAM:
+		break;
 	}
 
 	if (pmr > 0)
@@ -1659,6 +1673,28 @@ static const struct v4l2_ctrl_config cfg_sensor_init = {
 	.step = 1,
 };
 
+static const struct v4l2_ctrl_config cfg_sensor_reset_s_stream = {
+	.ops = &ctrl_ops,
+	.id = V4L2_CID_MTK_SENSOR_RESET_S_STREAM,
+	.name = "sensor_reset_s_stream",
+	.type = V4L2_CTRL_TYPE_BOOLEAN,
+	.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
+	.max = 1,
+	.step = 1,
+};
+
+static const struct v4l2_ctrl_config cfg_do_not_power_on = {
+	.ops = &ctrl_ops,
+	.id = V4L2_CID_MTK_DO_NOT_POWER_ON,
+	.name = "do_not_power_on",
+	.type = V4L2_CTRL_TYPE_INTEGER,
+	.flags = V4L2_CTRL_FLAG_VOLATILE,
+	.min = 0,
+	.max = 1,
+	.step = 1,
+	.def = 0,
+};
+
 void adaptor_sensor_init(struct adaptor_ctx *ctx)
 {
 	if (ctx && !ctx->is_sensor_inited) {
@@ -1905,6 +1941,8 @@ int adaptor_init_ctrls(struct adaptor_ctx *ctx)
 	v4l2_ctrl_new_custom(ctrl_hdlr, &cfg_n_1_mode, NULL);
 	v4l2_ctrl_new_custom(ctrl_hdlr, &cfg_sensor_reset, NULL);
 	v4l2_ctrl_new_custom(ctrl_hdlr, &cfg_sensor_init, NULL);
+	v4l2_ctrl_new_custom(ctrl_hdlr, &cfg_sensor_reset_s_stream, NULL);
+	v4l2_ctrl_new_custom(ctrl_hdlr, &cfg_do_not_power_on, NULL);
 
 	if (ctrl_hdlr->error) {
 		ret = ctrl_hdlr->error;

@@ -75,6 +75,10 @@
 	(V4L2_CID_USER_MTK_CAM_BASE + 20)
 #define V4L2_CID_MTK_CAM_CAMSYS_HW_MODE \
 	(V4L2_CID_USER_MTK_CAM_BASE + 21)
+#define V4L2_CID_MTK_CAM_FRAME_SYNC \
+	(V4L2_CID_USER_MTK_CAM_BASE + 22)
+#define V4L2_CID_MTK_CAM_SUBDEV_S_FMT \
+	(V4L2_CID_USER_MTK_CAM_BASE + 0x501)
 
 /* Allowed value of V4L2_CID_MTK_CAM_RAW_PATH_SELECT */
 #define V4L2_MTK_CAM_RAW_PATH_SELECT_BPC	1
@@ -149,6 +153,9 @@ struct mtk_cam_tg_flash_config {
  *
  */
 struct mtk_cam_resource_sensor {
+	__u32 width;
+	__u32 height;
+	__u32 code;
 	struct v4l2_fract interval;
 	__u32 hblank;
 	__u32 vblank;
@@ -199,24 +206,23 @@ struct mtk_cam_resource_raw {
 	__u8	pixel_mode;
 	__u64	throughput;
 	__s64	hw_mode;
+	__u32	freq;
+	__u32	img_wbuf_size;
+	__u32	img_wbuf_num;
+	__u32	slb_size;
 };
 
 /*
  * struct mtk_cam_resource - MTK camsys resoruces for format negotiation
  *
- * @sink_fmt: sink_fmt pad's format, it must be return by g_fmt or s_fmt
- *		from driver.
  * @sensor_res: senor information to calculate the required resource, it is
  *		read-only and camsys driver will not change it.
  * @raw_res: user hint and resource negotiation result.
- * @status:	TBC
  *
  */
 struct mtk_cam_resource {
-	struct v4l2_mbus_framefmt *sink_fmt;
 	struct mtk_cam_resource_sensor sensor_res;
 	struct mtk_cam_resource_raw raw_res;
-	__u8 status;
 };
 
 enum mtk_cam_ctrl_type {
@@ -281,68 +287,74 @@ struct mtk_cam_pde_info {
 #define V4L2_CID_MTK_HDR_TRI_GAIN \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 12)
 
-#define V4L2_CID_FRAME_SYNC \
+#define V4L2_CID_MTK_MAX_FPS \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 13)
 
-#define V4L2_CID_MTK_MAX_FPS \
+#define V4L2_CID_MTK_STAGGER_AE_CTRL \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 14)
 
-#define V4L2_CID_MTK_STAGGER_AE_CTRL \
+#define V4L2_CID_SEAMLESS_SCENARIOS \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 15)
 
-#define V4L2_CID_SEAMLESS_SCENARIOS \
+#define V4L2_CID_MTK_STAGGER_INFO \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 16)
 
-#define V4L2_CID_MTK_STAGGER_INFO \
+#define V4L2_CID_STAGGER_TARGET_SCENARIO \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 17)
 
-#define V4L2_CID_STAGGER_TARGET_SCENARIO \
+#define V4L2_CID_START_SEAMLESS_SWITCH \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 18)
 
-#define V4L2_CID_START_SEAMLESS_SWITCH \
+#define V4L2_CID_MTK_DEBUG_CMD \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 19)
 
-#define V4L2_CID_MTK_DEBUG_CMD \
+#define V4L2_CID_MAX_EXP_TIME \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 20)
 
-#define V4L2_CID_MAX_EXP_TIME \
+#define V4L2_CID_MTK_SENSOR_PIXEL_RATE \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 21)
 
-#define V4L2_CID_MTK_SENSOR_PIXEL_RATE \
+#define V4L2_CID_MTK_FRAME_DESC \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 22)
 
-#define V4L2_CID_MTK_FRAME_DESC \
+#define V4L2_CID_MTK_SENSOR_STATIC_PARAM \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 23)
 
 #define V4L2_CID_MTK_SENSOR_POWER \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 24)
 
-#define V4L2_CID_MTK_SENSOR_STATIC_PARAM \
+#define V4L2_CID_MTK_MSTREAM_MODE \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 25)
 
-#define V4L2_CID_MTK_MSTREAM_MODE \
+#define V4L2_CID_MTK_N_1_MODE \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 26)
 
-#define V4L2_CID_MTK_N_1_MODE \
+#define V4L2_CID_MTK_SENSOR_TEST_PATTERN_DATA \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 27)
 
-#define V4L2_CID_MTK_CUST_SENSOR_PIXEL_RATE \
+#define V4L2_CID_MTK_SENSOR_RESET \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 28)
 
-#define V4L2_CID_MTK_CSI_PARAM \
+#define V4L2_CID_MTK_SENSOR_INIT \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 29)
 
-#define V4L2_CID_MTK_SENSOR_TEST_PATTERN_DATA \
+#define V4L2_CID_MTK_SOF_TIMEOUT_VALUE \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 30)
 
-#define V4L2_CID_MTK_SENSOR_RESET \
+#define V4L2_CID_MTK_SENSOR_RESET_S_STREAM \
 	(V4L2_CID_USER_MTK_SENSOR_BASE + 31)
 
-#define V4L2_CID_MTK_SENSOR_INIT \
-	(V4L2_CID_USER_MTK_SENSOR_BASE + 32)
+#define V4L2_CID_MTK_DO_NOT_POWER_ON \
+	(V4L2_CID_USER_MTK_SENSOR_BASE + 39)
 
-#define V4L2_CID_MTK_SOF_TIMEOUT_VALUE \
-	(V4L2_CID_USER_MTK_SENSOR_BASE + 33)
+#define V4L2_CID_FRAME_SYNC \
+	(V4L2_CID_USER_MTK_SENSOR_BASE + 40)
+
+#define V4L2_CID_MTK_CUST_SENSOR_PIXEL_RATE \
+	(V4L2_CID_USER_MTK_SENSOR_BASE + 41)
+
+#define V4L2_CID_MTK_CSI_PARAM \
+	(V4L2_CID_USER_MTK_SENSOR_BASE + 42)
 
 
 

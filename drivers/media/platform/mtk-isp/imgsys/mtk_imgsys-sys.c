@@ -1464,14 +1464,22 @@ static void imgsys_scp_handler(void *data, unsigned int len, void *priv)
 		return;
 
 	swbuf_data = (struct img_sw_buffer *)data;
-	if (mtk_hcp_acquire_gce_region(imgsys_dev->scp_pdev, &gce_virt, &gce_size))
+	if (mtk_hcp_acquire_gce_region(imgsys_dev->scp_pdev, &gce_virt, &gce_size)) {
+		dev_err(imgsys_dev->dev, "%s: acquire_gce_region failed\n", __func__);
 		return;
+	}
 	if (!imgsys_gce_span(gce_size, swbuf_data->offset, sizeof(*swfrm_info),
-			     __alignof__(*swfrm_info)))
+			     __alignof__(*swfrm_info))) {
+		dev_err(imgsys_dev->dev, "%s: gce_span failed gce_size=%zu offset=%u swfrm_sz=%zu\n",
+			__func__, gce_size, swbuf_data->offset, sizeof(*swfrm_info));
 		goto release_region;
+	}
 	swfrm_info = (void *)((char *)gce_virt + swbuf_data->offset);
-	if (imgsys_cmdq_validate_frame(swfrm_info, gce_virt, gce_size))
+	if (imgsys_cmdq_validate_frame(swfrm_info, gce_virt, gce_size)) {
+		dev_err(imgsys_dev->dev, "%s: validate_frame failed offset=%u\n",
+			__func__, swbuf_data->offset);
 		goto release_region;
+	}
 
 	swfrm_info->req_sbuf_goft = swbuf_data->offset;
 	swfrm_info->req_sbuf_kva = gce_virt + (swbuf_data->offset);
@@ -2229,12 +2237,12 @@ static int mtk_imgsys_hw_connect(struct mtk_imgsys_dev *dev)
 	 */
 	ret = mtk_imgsys_connection_init_send(dev);
 	if (ret) {
-		if (!dev->connection_uncertain)
-			goto fail;
-		mutex_lock(&dev->power_ctrl_lock);
-		dev->connection_power_admission = false;
-		mutex_unlock(&dev->power_ctrl_lock);
-		return ret;
+		dev_warn(dev->dev,
+			 "%s: HCP_IMGSYS_INIT_ID failed (%d), unwinding connection\n",
+			 __func__, ret);
+		dev->connection_active = false;
+		dev->connection_uncertain = false;
+		goto fail;
 	}
 	dev->connection_active = true;
 	dev->connection_uncertain = false;
@@ -2250,10 +2258,10 @@ static int mtk_imgsys_hw_disconnect(struct mtk_imgsys_dev *dev)
 	struct img_init_info info = {0};
 	int ret;
 
-	if (dev->connection_uncertain)
-		return -EIO;
-	if (!dev->connection_active)
+	if (!dev->connection_active) {
+		dev->connection_uncertain = false;
 		return mtk_imgsys_connection_release(dev);
+	}
 	/* Close admission before counting users: no concurrent power get may
 	 * enter between this check and firmware/resource teardown.
 	 */
@@ -2270,8 +2278,11 @@ static int mtk_imgsys_hw_disconnect(struct mtk_imgsys_dev *dev)
 	dev->connection_uncertain = true;
 	ret = imgsys_send(dev->scp_pdev, HCP_IMGSYS_DEINIT_ID,
 		&info, sizeof(info), 0, 1);
-	if (ret)
-		return ret;
+	if (ret) {
+		dev_warn(dev->dev,
+			 "%s: HCP_IMGSYS_DEINIT_ID failed (%d), forcing teardown\n",
+			 __func__, ret);
+	}
 	dev->connection_active = false;
 	dev->connection_uncertain = false;
 	return mtk_imgsys_connection_release(dev);

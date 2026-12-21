@@ -762,7 +762,6 @@ struct timeval {
 
 struct swfrm_info_t {
 	uint32_t req_sbuf_goft;
-	void *req_sbuf_kva;
 	int swfrminfo_ridx;
 	int request_fd;
 	int request_no;
@@ -791,6 +790,8 @@ struct swfrm_info_t {
 	struct timeval eqtime;
 	int chan_id;
 	char *hw_ts_log;
+	/* Kernel-only cached kva moved to tail to match aristotle userspace swfrm_info_t ABI */
+	void *req_sbuf_kva;
 };
 #define HWTOKEN_MAX 100
 struct cleartoken_info_t {

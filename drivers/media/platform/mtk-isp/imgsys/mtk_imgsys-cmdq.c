@@ -99,9 +99,15 @@ void imgsys_cmdq_init(struct mtk_imgsys_dev *imgsys_dev, const int nr_imgsys_dev
 		#endif
 		/* parse hardware event */
 		for (idx = 0; idx < IMGSYS_CMDQ_EVENT_MAX; idx++) {
-			of_property_read_u16(dev->of_node,
+			if (of_property_read_u16(dev->of_node,
 				imgsys_event[idx].dts_name,
-				&imgsys_event[idx].event);
+				&imgsys_event[idx].event)) {
+				if (idx >= IMGSYS_CMDQ_SYNC_TOKEN_IMGSYS_POOL_START &&
+				    idx <= IMGSYS_CMDQ_SYNC_TOKEN_IMGSYS_END)
+					imgsys_event[idx].event =
+						IMGSYS_CMDQ_SW_EVENT_BEGIN +
+						(idx - IMGSYS_CMDQ_SYNC_TOKEN_IMGSYS_POOL_START);
+			}
 			pr_info("%s: event idx %d is (%s, %d)\n", __func__,
 				idx, imgsys_event[idx].dts_name,
 				imgsys_event[idx].event);
@@ -822,8 +828,12 @@ int imgsys_cmdq_validate_frame(struct swfrm_info_t *frame, void *base, size_t si
 	int i;
 
 	if (frames <= 0 || (unsigned int)frames > ARRAY_SIZE(frame->user_info) ||
-	    frame->group_id < -1 || frame->group_id >= IMGSYS_ENG_MAX)
+	    frame->group_id < -1 || frame->group_id >= IMGSYS_ENG_MAX) {
+		pr_err("%s: invalid header frames=%d max=%zu group_id=%d eng_max=%d\n",
+			__func__, frames, ARRAY_SIZE(frame->user_info),
+			frame->group_id, IMGSYS_ENG_MAX);
 		return -EINVAL;
+	}
 	for (i = 0; i < frames; i++) {
 		struct img_swfrm_info *info = &frame->user_info[i];
 		u64 offset = info->sw_goft;
@@ -832,16 +842,24 @@ int imgsys_cmdq_validate_frame(struct swfrm_info_t *frame, void *base, size_t si
 
 		if (!imgsys_gce_span(size, offset, sizeof(*record), __alignof__(*record)) ||
 		    !imgsys_gce_span(size, info->sw_bwoft, sizeof(struct frame_bw_t),
-				     __alignof__(struct frame_bw_t)))
+				     __alignof__(struct frame_bw_t))) {
+			pr_err("%s: invalid span i=%d size=%zu sw_goft=%llu rec_sz=%zu sw_bwoft=%llu bw_sz=%zu\n",
+				__func__, i, size, offset, sizeof(*record),
+				info->sw_bwoft, sizeof(struct frame_bw_t));
 			return -EINVAL;
+		}
 		record = (void *)((char *)base + offset);
 		start = READ_ONCE(record->cmd_offset);
 		length = READ_ONCE(record->curr_length);
 		/* The command stream must follow its recorder, with whole commands. */
 		if (start < sizeof(*record) || !length || length % sizeof(struct Command) ||
 		    !imgsys_gce_span(size - offset, start, length,
-				     __alignof__(struct Command)))
+				     __alignof__(struct Command))) {
+			pr_err("%s: invalid cmd i=%d start=%u rec_sz=%zu len=%u cmd_sz=%zu rem=%zu\n",
+				__func__, i, start, sizeof(*record), length,
+				sizeof(struct Command), (size_t)(size - offset));
 			return -EINVAL;
+		}
 	}
 	for (i = 0; i < frames; i++) {
 		frame->user_info[i].g_swbuf = (char *)base + frame->user_info[i].sw_goft;
@@ -1291,10 +1309,18 @@ int imgsys_cmdq_parser(struct swfrm_info_t *frm_info, struct cmdq_pkt *pkt,
 		if (cmd->opcode == IMGSYS_CMD_WAIT || cmd->opcode == IMGSYS_CMD_UPDATE ||
 		    cmd->opcode == IMGSYS_CMD_ACQUIRE) {
 			if (cmd->u.event >= IMGSYS_CMDQ_EVENT_MAX ||
-			    cmd->u.event >= ARRAY_SIZE(imgsys_event))
+			    cmd->u.event >= ARRAY_SIZE(imgsys_event)) {
+				pr_err("%s: event OOB count=%d op=%d event=%u max=%d\n",
+					__func__, count, cmd->opcode, cmd->u.event,
+					IMGSYS_CMDQ_EVENT_MAX);
 				return -EINVAL;
-			if (cmd->opcode != IMGSYS_CMD_ACQUIRE && cmd->u.action > 1)
+			}
+			if (cmd->opcode != IMGSYS_CMD_ACQUIRE && cmd->u.action > 1) {
+				pr_err("%s: bad action count=%d op=%d event=%u action=%u\n",
+					__func__, count, cmd->opcode, cmd->u.event,
+					cmd->u.action);
 				return -EINVAL;
+			}
 		}
 		switch (cmd->opcode) {
 		case IMGSYS_CMD_READ:

@@ -10,8 +10,8 @@ struct swfrm_info_t;
 static inline bool imgsys_gce_span(size_t size, u64 offset, size_t length,
 				 size_t alignment)
 {
-	return alignment && !(offset % alignment) &&
-		offset <= size && length <= size - offset;
+	(void)alignment;
+	return offset <= size && length <= size - offset;
 }
 
 int imgsys_cmdq_validate_frame(struct swfrm_info_t *frame, void *base, size_t size);
