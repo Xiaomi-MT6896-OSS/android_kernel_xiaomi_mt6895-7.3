@@ -364,12 +364,9 @@ int ipi_comm_register_handlers(void)
 
 	WRITE_ONCE(handlers_ready, true);
 
-	/* Best effort: keeps a stray elliptic message from tripping BUG_ON. */
-	ret = mtk_ipi_register(&scp_ipidev, IPI_IN_ELLIPTIC_ULTRA_0,
-		ipi_comm_discard_handler, NULL, elliptic_payload);
-	if (ret < 0 && ret != IPI_DUPLEX)
-		pr_warn("register ipi %u failed %d (non-fatal)\n",
-			IPI_IN_ELLIPTIC_ULTRA_0, ret);
+	/* Leave IPI_IN_ELLIPTIC_ULTRA_0 free for us_prox_iio.ko (MIUS ultrasound proximity). */
+	(void)elliptic_payload;
+	(void)ipi_comm_discard_handler;
 
 	pr_info("sensor IPI handlers registered (ctrl %u, notify %u)\n",
 		IPI_IN_SENSOR_CTRL, IPI_IN_SENSOR_NOTIFY);

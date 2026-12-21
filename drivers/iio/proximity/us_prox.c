@@ -118,7 +118,7 @@ int32_t mius_debug_io_open(void)
 			scp_get_reserve_mem_size(SCP_ELLIPTIC_DEBUG_MEM);
 		debug_segment.reserved = 1;
 	}
-	return 1;
+	return 0;
 
 }
 
@@ -308,7 +308,9 @@ static ssize_t us_show_dump_output(struct device *dev,
 	struct us_prox_data *data;
 	unsigned long value;
 
-	data = *((struct us_prox_data **)iio_priv(dev_get_drvdata(dev)));
+	data = *((struct us_prox_data **)iio_priv(dev_to_iio_dev(dev)));
+	if (!data)
+		return -ENODEV;
 
 	mutex_lock(&data->mutex);
 	value = data->raw_data;
@@ -468,20 +470,21 @@ static int us_prox_probe(struct platform_device *pdev)
 
 	mutex_init(&us_prox->mutex);
 	ret = us_proximity_iio_setup(&pdev->dev, us_prox);
-
-	ret = mius_debug_io_open();
-
 	if (ret < 0) {
 		pr_err("%s: iio setup failed ret = %d\n", __func__, ret);
 		return ret;
 	}
-	if (mtk_ipi_register(&scp_ipidev, IPI_IN_ELLIPTIC_ULTRA_0,
+
+	mius_debug_io_open();
+
+	ret = mtk_ipi_register(&scp_ipidev, IPI_IN_ELLIPTIC_ULTRA_0,
 			(mbox_pin_cb_t)mius_data_io_ipi_handler,
-			NULL, &usnd_ipi_receive) != SCP_IPI_DONE) {
+			NULL, &usnd_ipi_receive);
+	if (ret != SCP_IPI_DONE) {
 		pr_err("%s: scp registration failed ret = %d\n", __func__, ret);
 	}
 	pr_info("%s: end\n", __func__);
-	return ret;
+	return 0;
 }
 
 static void us_prox_remove(struct platform_device *pdev)
