@@ -28,6 +28,7 @@ static DEFINE_MUTEX(adsp_wakelock_lock);
 
 #define IPIMSG_SHARE_MEM (1024)
 #define DSP_IRQ_LOOP_COUNT (3)
+#define ADSP_WAKELOCK_RESET_MAGIC (0xdead)
 static int adsp_wakelock_count;
 static struct wakeup_source *adsp_audio_wakelock;
 static int ktv_status;
@@ -127,7 +128,12 @@ static int dsp_wakelock_set(struct snd_kcontrol *kcontrol,
 	int val = ucontrol->value.integer.value[0];
 
 	mutex_lock(&adsp_wakelock_lock);
-	if (val) {
+	if (val == ADSP_WAKELOCK_RESET_MAGIC) {
+		if (adsp_wakelock_count > 0)
+			aud_wake_unlock(adsp_audio_wakelock);
+		adsp_wakelock_count = 0;
+		pr_info("%s reset adsp_wakelock_count\n", __func__);
+	} else if (val) {
 		adsp_wakelock_count++;
 		if (adsp_wakelock_count == 1)
 			aud_wake_lock(adsp_audio_wakelock);
@@ -292,7 +298,7 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 		       smartpa_swdsp_process_enable_set),
 	SOC_SINGLE_EXT("ktv_status", SND_SOC_NOPM, 0, 0x1, 0,
 		       ktv_status_get, ktv_status_set),
-	SOC_SINGLE_EXT("audio_dsp_wakelock", SND_SOC_NOPM, 0, 0x1, 0,
+	SOC_SINGLE_EXT("audio_dsp_wakelock", SND_SOC_NOPM, 0, 0xffff, 0,
 		       dsp_wakelock_get, dsp_wakelock_set),
 };
 
