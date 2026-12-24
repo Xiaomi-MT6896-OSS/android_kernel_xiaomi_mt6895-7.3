@@ -5068,6 +5068,39 @@ static int mtk_drm_ioctl_get_panels_info(struct drm_device *dev, void *data,
 	return 0;
 }
 
+static int mtk_drm_ioctl_kick_idle(struct drm_device *dev, void *data,
+				   struct drm_file *file_priv)
+{
+	unsigned int *crtc_id = data;
+	struct drm_crtc *crtc;
+
+	if (!crtc_id)
+		return -EINVAL;
+
+	crtc = drm_crtc_find(dev, file_priv, *crtc_id);
+	if (!crtc)
+		return -ENOENT;
+
+	mtk_drm_idlemgr_kick(__func__, crtc, 0);
+	return 0;
+}
+
+static int mtk_drm_hwvsync_on_ioctl(struct drm_device *dev, void *data,
+				    struct drm_file *file_priv)
+{
+	struct mtk_drm_hwvsync_on_info *args = data;
+	struct drm_crtc *crtc;
+
+	if (!args)
+		return -EINVAL;
+
+	crtc = drm_crtc_find(dev, file_priv, args->crtc_id);
+	if (!crtc)
+		return -ENOENT;
+
+	return 0;
+}
+
 static const struct drm_ioctl_desc mtk_ioctls[] = {
 	DRM_IOCTL_DEF_DRV(MTK_GEM_CREATE, mtk_gem_create_ioctl,
 			  DRM_AUTH | DRM_RENDER_ALLOW),
@@ -5203,13 +5236,35 @@ static const struct drm_ioctl_desc mtk_ioctls[] = {
 	DRM_IOCTL_DEF_DRV(MTK_PQ_FRAME_CONFIG,
 				mtk_drm_ioctl_pq_frame_config,
 				0),
+	DRM_IOCTL_DEF_DRV(MTK_KICK_IDLE,
+				mtk_drm_ioctl_kick_idle,
+				0),
+	DRM_IOCTL_DEF_DRV(MTK_HWVSYNC_ON,
+				mtk_drm_hwvsync_on_ioctl,
+				0),
 };
+
+static long mtk_drm_unlocked_ioctl(struct file *filp, unsigned int cmd,
+				   unsigned long arg)
+{
+	if (cmd == _IOC(_IOC_READ | _IOC_WRITE, DRM_IOCTL_BASE,
+			DRM_COMMAND_BASE + DRM_MTK_LAYERING_RULE, 0x180)) {
+		struct drm_file *file_priv = filp->private_data;
+
+		if (!file_priv || !file_priv->minor || !file_priv->minor->dev)
+			return -ENODEV;
+		return mtk_layering_rule_v2_ioctl(file_priv->minor->dev,
+						  (void __user *)arg,
+						  file_priv);
+	}
+	return drm_ioctl(filp, cmd, arg);
+}
 
 static const struct file_operations mtk_drm_fops = {
 	.owner = THIS_MODULE,
 	.open = drm_open,
 	.release = drm_release,
-	.unlocked_ioctl = drm_ioctl,
+	.unlocked_ioctl = mtk_drm_unlocked_ioctl,
 	.mmap = mtk_drm_gem_mmap,
 	.poll = drm_poll,
 	.read = drm_read,

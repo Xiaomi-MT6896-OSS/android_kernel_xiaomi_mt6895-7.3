@@ -2248,9 +2248,11 @@ _copy_layer_info_by_disp(struct drm_mtk_layering_info *disp_info_user,
 				__LINE__);
 			ret = -EFAULT;
 		}
-		vfree(l_info->input_config[disp_idx]);
-		vfree(l_info->mml_cfg[disp_idx]);
 	}
+	vfree(l_info->input_config[disp_idx]);
+	l_info->input_config[disp_idx] = NULL;
+	vfree(l_info->mml_cfg[disp_idx]);
+	l_info->mml_cfg[disp_idx] = NULL;
 
 	return ret;
 }
@@ -3594,4 +3596,157 @@ int mtk_layering_rule_ioctl(struct drm_device *dev, void *data,
 		DDPPR_ERR("layering_rule_start error:%d\n", ret);
 
 	return 0;
+}
+
+/* MiCode 6.12 / VNDK 202504 (4-display, 0x180/0x48) layering rule ABI compat */
+#define LYE_CRTC_V2 4
+
+struct drm_mtk_layer_config_v2 {
+	__u32 ovl_id;
+	__u32 src_fmt;
+	int dataspace;
+	__u32 dst_offset_x, dst_offset_y;
+	__u32 dst_width, dst_height;
+	int ext_sel_layer;
+	__u32 src_offset_x, src_offset_y;
+	__u32 src_width, src_height;
+	__u32 layer_caps;
+	__u32 clip;
+	__u64 buffer_alloc_id;
+	__u8 compress;
+	__u8 secure;
+	__u8 wcg_force_gpu;
+	__u8 pad[5];
+};
+
+struct drm_mtk_layering_info_v2 {
+	__u64 input_config[LYE_CRTC_V2];
+	int disp_mode[LYE_CRTC_V2];
+	int disp_mode_idx[LYE_CRTC_V2];
+	int layer_num[LYE_CRTC_V2];
+	int gles_head[LYE_CRTC_V2];
+	int gles_tail[LYE_CRTC_V2];
+	__u32 disp_caps[LYE_CRTC_V2];
+	__u32 frame_idx[LYE_CRTC_V2];
+	int hrt_num;
+	__u32 disp_idx;
+	__u32 disp_list;
+	int res_idx;
+	__u32 hrt_weight;
+	__u32 hrt_idx;
+	__u64 mml_cfg[LYE_CRTC_V2];
+	__u8 tail[0x180 - 0xc8];
+};
+
+int mtk_layering_rule_v2_ioctl(struct drm_device *dev, void __user *arg,
+			       struct drm_file *file_priv)
+{
+	struct drm_mtk_layering_info_v2 v2;
+	struct drm_mtk_layering_info v1;
+	struct drm_mtk_layer_config_v2 *kcfg_v2[HRT_DISP_TYPE_NUM] = { NULL };
+	struct drm_mtk_layer_config *kcfg_v1[HRT_DISP_TYPE_NUM] = { NULL };
+	int d, i, ret = 0;
+
+	BUILD_BUG_ON(sizeof(struct drm_mtk_layer_config_v2) != 0x48);
+	BUILD_BUG_ON(sizeof(struct drm_mtk_layering_info_v2) != 0x180);
+
+	if (copy_from_user(&v2, arg, sizeof(v2)))
+		return -EFAULT;
+
+	memset(&v1, 0, sizeof(v1));
+	v1.hrt_num = v2.hrt_num;
+	v1.res_idx = v2.res_idx;
+	v1.hrt_weight = v2.hrt_weight;
+	v1.hrt_idx = v2.hrt_idx;
+
+	for (d = 0; d < HRT_DISP_TYPE_NUM; d++) {
+		int n = v2.layer_num[d];
+
+		v1.disp_mode[d] = v2.disp_mode[d];
+		v1.disp_mode_idx[d] = v2.disp_mode_idx[d];
+		v1.gles_head[d] = v2.gles_head[d];
+		v1.gles_tail[d] = v2.gles_tail[d];
+
+		if (n <= 0 || !v2.input_config[d]) {
+			v1.layer_num[d] = 0;
+			continue;
+		}
+		if (n > 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		kcfg_v2[d] = vmalloc(sizeof(*kcfg_v2[d]) * n);
+		kcfg_v1[d] = vzalloc(sizeof(*kcfg_v1[d]) * n);
+		if (!kcfg_v2[d] || !kcfg_v1[d]) {
+			ret = -ENOMEM;
+			goto out_free;
+		}
+		if (copy_from_user(kcfg_v2[d],
+				   (void __user *)(uintptr_t)v2.input_config[d],
+				   sizeof(*kcfg_v2[d]) * n)) {
+			ret = -EFAULT;
+			goto out_free;
+		}
+		for (i = 0; i < n; i++) {
+			kcfg_v1[d][i].ovl_id = kcfg_v2[d][i].ovl_id;
+			kcfg_v1[d][i].src_fmt = kcfg_v2[d][i].src_fmt;
+			kcfg_v1[d][i].dataspace = kcfg_v2[d][i].dataspace;
+			kcfg_v1[d][i].dst_offset_x = kcfg_v2[d][i].dst_offset_x;
+			kcfg_v1[d][i].dst_offset_y = kcfg_v2[d][i].dst_offset_y;
+			kcfg_v1[d][i].dst_width = kcfg_v2[d][i].dst_width;
+			kcfg_v1[d][i].dst_height = kcfg_v2[d][i].dst_height;
+			kcfg_v1[d][i].ext_sel_layer = kcfg_v2[d][i].ext_sel_layer;
+			kcfg_v1[d][i].src_offset_x = kcfg_v2[d][i].src_offset_x;
+			kcfg_v1[d][i].src_offset_y = kcfg_v2[d][i].src_offset_y;
+			kcfg_v1[d][i].src_width = kcfg_v2[d][i].src_width;
+			kcfg_v1[d][i].src_height = kcfg_v2[d][i].src_height;
+			kcfg_v1[d][i].layer_caps = kcfg_v2[d][i].layer_caps;
+			kcfg_v1[d][i].clip = kcfg_v2[d][i].clip;
+			kcfg_v1[d][i].compress = kcfg_v2[d][i].compress;
+			kcfg_v1[d][i].secure = kcfg_v2[d][i].secure;
+		}
+		v1.layer_num[d] = n;
+		v1.input_config[d] = kcfg_v1[d];
+	}
+
+	ret = layering_rule_start(&v1, 1, dev);
+	if (ret < 0)
+		DDPPR_ERR("layering_rule_start v2 error:%d\n", ret);
+
+	v2.hrt_num = v1.hrt_num;
+	v2.hrt_weight = v1.hrt_weight;
+	v2.hrt_idx = v1.hrt_idx;
+
+	for (d = 0; d < HRT_DISP_TYPE_NUM; d++) {
+		int n = v1.layer_num[d];
+
+		v2.gles_head[d] = v1.gles_head[d];
+		v2.gles_tail[d] = v1.gles_tail[d];
+		if (n <= 0 || !kcfg_v1[d] || !kcfg_v2[d])
+			continue;
+		for (i = 0; i < n; i++) {
+			kcfg_v2[d][i].ovl_id = kcfg_v1[d][i].ovl_id;
+			kcfg_v2[d][i].ext_sel_layer = kcfg_v1[d][i].ext_sel_layer;
+			kcfg_v2[d][i].layer_caps = kcfg_v1[d][i].layer_caps;
+			kcfg_v2[d][i].clip = kcfg_v1[d][i].clip;
+			kcfg_v2[d][i].compress = kcfg_v1[d][i].compress;
+		}
+		if (copy_to_user((void __user *)(uintptr_t)v2.input_config[d],
+				 kcfg_v2[d], sizeof(*kcfg_v2[d]) * n)) {
+			ret = -EFAULT;
+			goto out_free;
+		}
+	}
+
+	if (copy_to_user(arg, &v2, sizeof(v2)))
+		ret = -EFAULT;
+	else
+		ret = 0;
+
+out_free:
+	for (d = 0; d < HRT_DISP_TYPE_NUM; d++) {
+		vfree(kcfg_v2[d]);
+		vfree(kcfg_v1[d]);
+	}
+	return ret;
 }

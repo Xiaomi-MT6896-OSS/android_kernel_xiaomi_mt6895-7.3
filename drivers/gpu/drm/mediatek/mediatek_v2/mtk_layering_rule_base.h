@@ -222,6 +222,8 @@ bool mtk_is_layer_id_valid(struct drm_mtk_layering_info *disp_info,
 			   int disp_idx, int i);
 int mtk_layering_rule_ioctl(struct drm_device *drm, void *data,
 	struct drm_file *file_priv);
+int mtk_layering_rule_v2_ioctl(struct drm_device *drm, void __user *arg,
+	struct drm_file *file_priv);
 
 bool is_triple_disp(struct drm_mtk_layering_info *disp_info);
 #endif

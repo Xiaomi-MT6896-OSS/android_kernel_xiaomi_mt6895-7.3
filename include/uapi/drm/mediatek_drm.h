@@ -431,6 +431,7 @@ struct DISP_DITHER_PARAM {
 #define DRM_MTK_SET_MSYNC_PARAMS         0x0F
 #define DRM_MTK_GET_MSYNC_PARAMS         0x10
 #define DRM_MTK_FACTORY_LCM_AUTO_TEST    0x11
+#define DRM_MTK_HWVSYNC_ON               0x16
 
 /* PQ */
 #define DRM_MTK_SET_12BIT_GAMMALUT	0x1D
@@ -492,6 +493,7 @@ struct DISP_DITHER_PARAM {
 #define DRM_MTK_SET_CWB_STATUS 0x57
 #define DRM_MTK_GET_CWB_IMAGE 0x58
 #define DRM_MTK_GET_PANELS_INFO 0x5A
+#define DRM_MTK_KICK_IDLE       0x5B
 #define DRM_MTK_PQ_FRAME_CONFIG 0x5C
 
 struct mtk_drm_pq_proxy_ctl {
@@ -1312,6 +1314,15 @@ struct DISP_AAL_HIST {
 #define DRM_IOCTL_MTK_HDMI_GET_CAPABILITY     DRM_IOWR(DRM_COMMAND_BASE + \
 		DRM_MTK_HDMI_GET_CAPABILITY, unsigned int)
 
+struct mtk_drm_hwvsync_on_info {
+	__u32 crtc_id;
+	__u32 on;
+};
+
+#define DRM_IOCTL_MTK_HWVSYNC_ON          DRM_IOWR(DRM_COMMAND_BASE + \
+		DRM_MTK_HWVSYNC_ON, struct mtk_drm_hwvsync_on_info)
+#define DRM_IOCTL_MTK_KICK_IDLE           DRM_IOWR(DRM_COMMAND_BASE + \
+		DRM_MTK_KICK_IDLE, unsigned int)
 #define DRM_IOCTL_MTK_PQ_PROXY_IOCTL     DRM_IOWR(DRM_COMMAND_BASE + \
 		DRM_MTK_PQ_PROXY_IOCTL, struct mtk_drm_pq_proxy_ctl)
 #define DRM_IOCTL_MTK_GET_PANELS_INFO     DRM_IOWR(DRM_COMMAND_BASE + \
