@@ -71,6 +71,7 @@ struct MSG_P2P_SCAN_REQUEST {
 	uint32_t u4IELen;
 	u_int8_t fgIsAbort;
 	enum ENUM_SCAN_REASON eScanReason;
+	/* trailing array: length from u4NumChannel, buffer sized by the caller */
 	struct RF_CHANNEL_INFO arChannelListInfo[];
 };
 
@@ -205,6 +206,7 @@ struct MSG_P2P_ACS_REQUEST {
 	enum ENUM_MAX_BANDWIDTH_SETTING eChnlBw;
 	enum P2P_VENDOR_ACS_HW_MODE eHwMode;
 	uint32_t u4NumChannel;
+	/* trailing array: length from u4NumChannel, buffer sized by the caller */
 	struct RF_CHANNEL_INFO arChannelListInfo[];
 };
 

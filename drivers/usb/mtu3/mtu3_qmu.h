@@ -10,7 +10,16 @@
 #ifndef __MTK_QMU_H__
 #define __MTK_QMU_H__
 
-#define MAX_GPD_NUM		64
+/*
+ * MTP (MtpFfsHandle) submits AIO batches of up to 128 requests (2 MiB in
+ * 16 KiB chunks) on one endpoint. The vendor 5.10 driver uses 144 GPDs so
+ * such a batch fits without usb_ep_queue() returning -EAGAIN. With the
+ * upstream 64-entry ring MTP has to cancel pending requests mid-transfer,
+ * and mtu3_gadget_dequeue() flushes the whole GPD ring while leaving the
+ * other requests on req_list, wedging the endpoint with
+ * "no correct TX/RX req is found".
+ */
+#define MAX_GPD_NUM		144
 #define QMU_GPD_SIZE		(sizeof(struct qmu_gpd))
 #define QMU_GPD_RING_SIZE	(MAX_GPD_NUM * QMU_GPD_SIZE)
 

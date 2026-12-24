@@ -2940,7 +2940,7 @@ struct IE_INTOLERANT_CHNL_REPORT {
 	uint8_t ucId;
 	uint8_t ucLength;
 	uint8_t ucRegulatoryClass;
-	uint8_t aucChannelList[1];
+	uint8_t aucChannelList[];
 } __KAL_ATTRIB_PACKED__;
 
 /* 7.3.2.59 OBSS Scan Parameters element */
@@ -2997,7 +2997,7 @@ struct WLAN_ACTION_FRAME {
 	/* Action frame body */
 	uint8_t ucCategory;	/* Category */
 	uint8_t ucAction;	/* Action Value */
-	uint8_t ucActionDetails[1];	/* Action details */
+	uint8_t ucActionDetails[];	/* Action details */
 } __KAL_ATTRIB_PACKED__;
 
 /* public Action frame format */
