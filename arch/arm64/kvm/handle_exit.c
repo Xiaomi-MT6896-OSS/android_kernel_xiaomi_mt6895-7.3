@@ -18,6 +18,7 @@
 #include <asm/kvm_emulate.h>
 #include <asm/kvm_mmu.h>
 #include <asm/kvm_nested.h>
+#include <asm/kvm_pkvm.h>
 #include <asm/debug-monitors.h>
 #include <asm/stacktrace/nvhe.h>
 #include <asm/traps.h>
@@ -464,6 +465,8 @@ int handle_exit(struct kvm_vcpu *vcpu, int exception_index)
 		return 1;
 	case ARM_EXCEPTION_TRAP:
 		return handle_trap_exceptions(vcpu);
+	case ARM_EXCEPTION_PKVM_HYP_REQ:
+		return __pkvm_handle_vcpu_req(vcpu);
 	case ARM_EXCEPTION_HYP_GONE:
 		/*
 		 * EL2 has been reset to the hyp-stub. This happens when a guest
@@ -536,19 +539,19 @@ static bool nvhe_hyp_panic_host_s2_disabled(void)
 	       IS_ENABLED(CONFIG_PKVM_DISABLE_STAGE2_ON_PANIC);
 }
 
-static void print_nvhe_hyp_panic(const char *name, u64 panic_addr)
+static void print_nvhe_hyp_panic(const char *name, u64 panic_addr, u64 kaslr_off)
 {
 	/* Kallsyms might not be mapped in the host stage-2 */
 	if (nvhe_hyp_panic_host_s2_disabled())
 		kvm_err("nVHE hyp %s at: [<%016llx>] %pB!\n", name, panic_addr,
-			(void *)(panic_addr + kaslr_offset()));
+			(void *)(panic_addr + kaslr_off));
 	else
 		kvm_err("nVHE hyp %s at: %016llx!\n", name, panic_addr);
 }
 
-static void kvm_nvhe_report_cfi_failure(u64 panic_addr)
+static void kvm_nvhe_report_cfi_failure(u64 panic_addr, u64 kaslr_off)
 {
-	print_nvhe_hyp_panic("CFI failure", panic_addr);
+	print_nvhe_hyp_panic("CFI failure", panic_addr, kaslr_off);
 
 	if (IS_ENABLED(CONFIG_CFI_PERMISSIVE))
 		kvm_err(" (CONFIG_CFI_PERMISSIVE ignored for hyp failures)\n");
@@ -557,11 +560,19 @@ static void kvm_nvhe_report_cfi_failure(u64 panic_addr)
 void __noreturn __cold nvhe_hyp_panic_handler(u64 esr, u64 spsr,
 					      u64 elr_virt, u64 elr_phys,
 					      u64 par, uintptr_t vcpu,
-					      u64 far, u64 hpfar) {
+					      u64 far, u64 hpfar)
+{
 	u64 elr_in_kimg = __phys_to_kimg(elr_phys);
-	u64 hyp_offset = elr_in_kimg - kaslr_offset() - elr_virt;
+	u64 kaslr_off = kaslr_offset();
+	u64 hyp_offset = elr_in_kimg - kaslr_off - elr_virt;
 	u64 mode = spsr & PSR_MODE_MASK;
 	u64 panic_addr = elr_virt + hyp_offset;
+	u64 mod_addr = pkvm_el2_mod_kern_va(elr_virt);
+
+	if (mod_addr) {
+		panic_addr = mod_addr;
+		kaslr_off = 0;
+	}
 
 	if (mode != PSR_MODE_EL2t && mode != PSR_MODE_EL2h) {
 		kvm_err("Invalid host exception to nVHE hyp!\n");
@@ -572,7 +583,7 @@ void __noreturn __cold nvhe_hyp_panic_handler(u64 esr, u64 spsr,
 
 		/* All hyp bugs, including warnings, are treated as fatal. */
 		if (nvhe_hyp_panic_host_s2_disabled()) {
-			struct bug_entry *bug = find_bug(elr_in_kimg);
+			struct bug_entry *bug = find_bug(panic_addr + kaslr_off);
 
 			if (bug)
 				bug_get_file_line(bug, &file, &line);
@@ -581,23 +592,24 @@ void __noreturn __cold nvhe_hyp_panic_handler(u64 esr, u64 spsr,
 		if (file)
 			kvm_err("nVHE hyp BUG at: %s:%u!\n", file, line);
 		else
-			print_nvhe_hyp_panic("BUG", panic_addr);
+			print_nvhe_hyp_panic("BUG", panic_addr, kaslr_off);
 	} else if (IS_ENABLED(CONFIG_CFI) && esr_is_cfi_brk(esr)) {
-		kvm_nvhe_report_cfi_failure(panic_addr);
+		kvm_nvhe_report_cfi_failure(panic_addr, kaslr_off);
 	} else if (IS_ENABLED(CONFIG_UBSAN_KVM_EL2) &&
 		   ESR_ELx_EC(esr) == ESR_ELx_EC_BRK64 &&
 		   esr_is_ubsan_brk(esr)) {
 		print_nvhe_hyp_panic(report_ubsan_failure(esr & UBSAN_BRK_MASK),
-				     panic_addr);
+				     panic_addr, kaslr_off);
 	} else {
-		print_nvhe_hyp_panic("panic", panic_addr);
+		print_nvhe_hyp_panic("panic", panic_addr, kaslr_off);
 	}
 
 	/* Dump the nVHE hypervisor backtrace */
 	kvm_nvhe_dump_backtrace(hyp_offset);
 
 	/* Dump the faulting instruction */
-	dump_kernel_instr(panic_addr + kaslr_offset());
+	if (!mod_addr)
+		dump_kernel_instr(panic_addr + kaslr_offset());
 
 	/*
 	 * Hyp has panicked and we're going to handle that by panicking the

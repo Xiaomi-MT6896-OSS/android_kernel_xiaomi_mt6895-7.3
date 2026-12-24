@@ -384,9 +384,13 @@ struct kvm_vm *____vm_create(struct vm_shape shape)
 	}
 
 #ifdef __aarch64__
-	TEST_ASSERT(!vm->type, "ARM doesn't support test-provided types");
-	if (vm->pa_bits != 40)
-		vm->type = KVM_VM_TYPE_ARM_IPA_SIZE(vm->pa_bits);
+	if (vm->type == VM_TYPE_PROTECTED) {
+		vm->type = KVM_VM_TYPE_ARM_PROTECTED;
+	} else {
+		TEST_ASSERT(!vm->type, "Unsupported ARM VM type: 0x%lx", vm->type);
+		if (vm->pa_bits != 40)
+			vm->type = KVM_VM_TYPE_ARM_IPA_SIZE(vm->pa_bits);
+	}
 #endif
 
 	vm_open(vm);
@@ -793,6 +797,9 @@ __weak void vcpu_arch_free(struct kvm_vcpu *vcpu)
  */
 static void vm_vcpu_rm(struct kvm_vm *vm, struct kvm_vcpu *vcpu)
 {
+	if (vcpu->fd < 0)
+		return;
+
 	if (vcpu->dirty_gfns) {
 		kvm_munmap(vcpu->dirty_gfns, vm->dirty_ring_size);
 		vcpu->dirty_gfns = NULL;
@@ -816,8 +823,10 @@ void kvm_vm_release(struct kvm_vm *vmp)
 	list_for_each_entry_safe(vcpu, tmp, &vmp->vcpus, list)
 		vm_vcpu_rm(vmp, vcpu);
 
-	kvm_free_fd(vmp->fd);
-	kvm_free_fd(vmp->kvm_fd);
+	if (vmp->fd >= 0)
+		kvm_free_fd(vmp->fd);
+	if (vmp->kvm_fd >= 0)
+		kvm_free_fd(vmp->kvm_fd);
 
 	/* Free cached stats metadata and close FD */
 	kvm_stats_release(&vmp->stats);
@@ -1290,7 +1299,8 @@ void vm_mem_region_delete(struct kvm_vm *vm, u32 slot)
 	struct userspace_mem_region *region = memslot2region(vm, slot);
 
 	region->region.memory_size = 0;
-	vm_ioctl(vm, KVM_SET_USER_MEMORY_REGION2, &region->region);
+	if (vm->fd >= 0)
+		vm_ioctl(vm, KVM_SET_USER_MEMORY_REGION2, &region->region);
 
 	__vm_mem_region_delete(vm, region);
 }

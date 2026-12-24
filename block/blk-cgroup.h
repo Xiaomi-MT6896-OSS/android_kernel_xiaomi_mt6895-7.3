@@ -20,6 +20,7 @@
 #include <linux/blk-mq.h>
 #include <linux/llist.h>
 #include "blk.h"
+#include <linux/android_vendor.h>
 
 struct blkcg_gq;
 struct blkg_policy_data;
@@ -76,11 +77,9 @@ struct blkcg_gq {
 #ifdef CONFIG_BLK_CGROUP_PUNT_BIO
 	spinlock_t			async_bio_lock;
 	struct bio_list			async_bios;
+	struct work_struct		async_bio_work;
 #endif
-	union {
-		struct work_struct	async_bio_work;
-		struct work_struct	free_work;
-	};
+	struct work_struct		free_work;
 
 	atomic_t			use_delay;
 	atomic64_t			delay_nsec;
@@ -89,6 +88,8 @@ struct blkcg_gq {
 	int				last_use;
 
 	struct rcu_head			rcu_head;
+
+	ANDROID_OEM_DATA(1);
 };
 
 struct blkcg {
@@ -117,6 +118,8 @@ struct blkcg {
 #ifdef CONFIG_CGROUP_WRITEBACK
 	struct list_head		cgwb_list;
 #endif
+
+	ANDROID_OEM_DATA(1);
 };
 
 static inline struct blkcg *css_to_blkcg(struct cgroup_subsys_state *css)

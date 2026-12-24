@@ -17,10 +17,10 @@ SECTIONS {
 	HYP_SECTION(.data..ro_after_init)
 	HYP_SECTION(.rodata)
 #ifdef CONFIG_NVHE_EL2_TRACING
-	. = ALIGN(PAGE_SIZE);
 	BEGIN_HYP_SECTION(.event_ids)
 		*(SORT(.hyp.event_ids.*))
 	END_HYP_SECTION
+	HYP_SECTION(__patchable_function_entries)
 #endif
 
 	/*
@@ -34,4 +34,9 @@ SECTIONS {
 
 	HYP_SECTION(.bss)
 	HYP_SECTION(.data)
+
+	/DISCARD/ : {
+		*(.printk_index)
+		*(.init.*)
+	}
 }

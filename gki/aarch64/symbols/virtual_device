@@ -42,7 +42,6 @@
   debugfs_create_file_full
   debugfs_create_u32
   debugfs_create_u8
-  debug_locks
   default_llseek
   delayed_work_timer_fn
   destroy_workqueue
@@ -53,10 +52,12 @@
   device_create_file
   device_remove_file
   device_set_wakeup_capable
+  device_wakeup_disable
   device_wakeup_enable
   _dev_info
   dev_kfree_skb_any_reason
   dev_kfree_skb_irq_reason
+  __devm_add_action
   devm_clk_get
   devm_clk_hw_register
   devm_ioremap
@@ -65,10 +66,13 @@
   devm_kmalloc
   devm_platform_ioremap_resource
   devm_request_threaded_irq
+  devm_rtc_allocate_device
+  __devm_rtc_register_device
   _dev_notice
   _dev_printk
   __dev_queue_xmit
   _dev_warn
+  disable_work_sync
   dma_buf_export
   dma_fence_context_alloc
   dma_fence_init
@@ -277,7 +281,6 @@
   mutex_init_generic
   mutex_lock
   mutex_lock_interruptible
-  mutex_trylock
   mutex_unlock
   napi_complete_done
   napi_disable
@@ -351,7 +354,6 @@
   _raw_spin_unlock_bh
   _raw_spin_unlock_irq
   _raw_spin_unlock_irqrestore
-  rcu_is_watching
   __rcu_read_lock
   __rcu_read_unlock
   refcount_warn_saturate
@@ -365,6 +367,9 @@
   request_firmware
   request_threaded_irq
   rsi_present
+  rtc_time64_to_tm
+  rtc_tm_to_time64
+  rtc_update_irq
   rtnl_lock
   rtnl_unlock
   sched_set_fifo_low
@@ -415,7 +420,6 @@
   snd_pcm_set_ops
   snprintf
   sprintf
-  __srcu_check_read_flavor
   sscanf
   __stack_chk_fail
   strchr
@@ -528,6 +532,7 @@
   __vma_start_write
   vm_get_page_prot
   vzalloc_noprof
+  wait_for_completion_interruptible_timeout
   wait_for_completion_timeout
   __wake_up
   wake_up_process
@@ -602,7 +607,6 @@
   btbcm_set_bdaddr
   btbcm_setup_apple
   btbcm_setup_patchram
-  device_wakeup_disable
   disable_irq
   disable_irq_nosync
   enable_irq
@@ -745,7 +749,6 @@
   skb_queue_head
 
 # required by kfifo_buf.ko
-  __devm_add_action
   iio_buffer_init
   iio_buffer_put
   iio_device_attach_buffer
@@ -843,10 +846,12 @@
   dev_set_threaded
   dma_map_page_attrs
   dma_unmap_page_attrs
+  enable_delayed_work
   idr_get_next
   ieee80211_beacon_loss
   ieee80211_calc_rx_airtime
   ieee80211_channel_to_freq_khz
+  __ieee80211_create_tpt_led_trigger
   ieee80211_find_sta_by_ifaddr
   ieee80211_get_key_rx_seq
   ieee80211_next_txq
@@ -936,6 +941,11 @@
   vlan_vids_add_by_dev
   vlan_vids_del_by_dev
 
+# required by pkvm_iommu_temp.ko
+  pkvm_iommu_register_driver
+  pkvm_iommu_register_hyp_ops
+  __pkvm_load_el2_module
+
 # required by pl111_drm.ko
   __clk_get_name
   clk_hw_get_parent
@@ -965,7 +975,6 @@
   device_link_add
   device_link_remove
   device_remove_groups
-  disable_work_sync
   i2c_adapter_type
   i2c_bus_type
   i2c_client_type
@@ -1006,11 +1015,6 @@
 
 # required by rtc-test.ko
   add_timer
-  devm_rtc_allocate_device
-  __devm_rtc_register_device
-  rtc_time64_to_tm
-  rtc_tm_to_time64
-  rtc_update_irq
 
 # required by scmi_iio.ko
   devm_iio_device_alloc
@@ -1028,6 +1032,7 @@
 # required by snd-aloop.ko
   devm_kstrdup
   hrtimer_try_to_cancel
+  kstrdup
   snd_card_ref
   snd_card_rw_proc_new
   snd_ctl_boolean_mono_info
@@ -1084,6 +1089,7 @@
   idr_find
   idr_for_each
   kstrtoull
+  mutex_lock_killable
   v4l2_format_info
   video_device_alloc
   video_device_release
@@ -1301,8 +1307,10 @@
   __cpuhp_state_remove_instance
   cpus_read_lock
   cpus_read_unlock
+  disable_work
   dql_completed
   dql_reset
+  enable_work
   eth_commit_mac_addr_change
   eth_prepare_mac_addr_change
   ethtool_sprintf
@@ -1312,6 +1320,7 @@
   _find_next_bit
   flow_keys_basic_dissector
   __folio_put
+  ipv6_find_hdr
   __napi_alloc_frag_align
   napi_alloc_skb
   napi_consume_skb
@@ -1364,6 +1373,7 @@
   virtqueue_reset
   virtqueue_resize
   virtqueue_unmap_single_attrs
+  __vlan_get_protocol_offset
   xdp_convert_zc_to_xdp_frame
   xdp_do_flush
   xdp_do_redirect
@@ -1395,6 +1405,14 @@
   nvdimm_bus_unregister
   nvdimm_pmem_region_create
 
+# required by virtio_rtc.ko
+  get_device_system_crosststamp
+  ktime_get_snapshot_id
+  ns_to_timespec64
+  ptp_clock_register
+  ptp_clock_unregister
+  wait_for_completion_interruptible
+
 # required by virtio_snd.ko
   snd_card_free
   snd_card_new
@@ -1402,7 +1420,6 @@
   snd_jack_report
   snd_pcm_add_chmap_ctls
   snd_pcm_lib_ioctl
-  wait_for_completion_interruptible_timeout
 
 # required by vivid.ko
   cec_get_edid_phys_addr
@@ -1415,6 +1432,7 @@
   media_device_unregister
   media_entity_pads_init
   msleep_interruptible
+  mutex_trylock
   platform_device_register
   prandom_u32_state
   __refrigerator
@@ -1547,3 +1565,8 @@
   xa_erase
   xa_find
   xa_find_after
+
+# preserved by --additions-only
+  debug_locks
+  rcu_is_watching
+  __srcu_check_read_flavor

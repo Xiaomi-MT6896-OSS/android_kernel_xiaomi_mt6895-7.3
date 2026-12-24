@@ -5,6 +5,7 @@
  */
 
 #include <linux/kvm_host.h>
+#include <linux/overflow.h>
 #include <asm/kvm_hyp.h>
 #include <asm/kvm_mmu.h>
 #include <asm/kvm_pgtable.h>
@@ -16,6 +17,7 @@
 #include <nvhe/memory.h>
 #include <nvhe/mem_protect.h>
 #include <nvhe/mm.h>
+#include <nvhe/modules.h>
 #include <nvhe/spinlock.h>
 
 struct kvm_pgtable pkvm_pgtable;
@@ -32,6 +34,9 @@ struct hyp_fixmap_slot {
 	kvm_pte_t *ptep;
 };
 static DEFINE_PER_CPU(struct hyp_fixmap_slot, fixmap_slots);
+
+phys_addr_t host_s2_cma_base;
+phys_addr_t host_s2_cma_size;
 
 static int __pkvm_create_mappings(unsigned long start, unsigned long size,
 				  unsigned long phys, enum kvm_pgtable_prot prot)
@@ -86,9 +91,63 @@ int pkvm_alloc_private_va_range(size_t size, unsigned long *haddr)
 	ret = __pkvm_alloc_private_va_range(addr, size);
 	hyp_spin_unlock(&pkvm_pgd_lock);
 
-	*haddr = addr;
+	if (!ret)
+		*haddr = addr;
 
 	return ret;
+}
+
+/**
+ * pkvm_map_private_va_range() - Map a physical range into the private VA range
+ * @haddr:	The virtual address in the private range.
+ * @phys:	The physical address to map.
+ * @size:	The size of the range to map.
+ *
+ * The hypervisor VA @haddr must have been first allocated with
+ * pkvm_alloc_private_va_range(). The created mapping can later be removed
+ * with pkvm_remove_mappings().
+ *
+ * Return: 0 on success, negative error code on failure.
+ */
+int pkvm_map_private_va_range(void *haddr, phys_addr_t phys, size_t size)
+{
+	unsigned long addr = (unsigned long)haddr;
+	int ret;
+
+	if (!PAGE_ALIGNED(addr | phys | size))
+		return -EINVAL;
+
+	guard(hyp_spinlock)(&pkvm_pgd_lock);
+
+	if (addr < __io_map_base || addr >= __io_map_next)
+		return -EINVAL;
+
+	if (size > __io_map_next - addr)
+		return -EINVAL;
+
+	ret = kvm_pgtable_hyp_map(&pkvm_pgtable, addr, size, phys, PAGE_HYP);
+	if (ret)
+		kvm_pgtable_hyp_unmap(&pkvm_pgtable, addr, size);
+
+	return ret;
+}
+
+/**
+ * pkvm_private_va_range_pa - Translate a private VA to a physical address.
+ * @va:		The private virtual address to translate.
+ *
+ * Return: The physical address corresponding to @va.
+ */
+phys_addr_t pkvm_private_va_range_pa(void *va)
+{
+	kvm_pte_t pte;
+	s8 level;
+
+	guard(hyp_spinlock)(&pkvm_pgd_lock);
+	WARN_ON(kvm_pgtable_get_leaf(&pkvm_pgtable, (u64)va, &pte, &level, 0));
+	WARN_ON(!kvm_pte_valid(pte));
+
+	return kvm_pte_to_phys(pte) + ((u64)va & (kvm_granule_size(level) - 1));
 }
 
 int __pkvm_create_private_mapping(phys_addr_t phys, size_t size,
@@ -109,6 +168,96 @@ int __pkvm_create_private_mapping(phys_addr_t phys, size_t size,
 
 	*haddr = addr + offset_in_page(phys);
 	return err;
+}
+
+#ifdef CONFIG_PKVM_STRICT_CHECKS
+static unsigned long mod_range_start = ULONG_MAX;
+static unsigned long mod_range_end;
+static DEFINE_HYP_SPINLOCK(mod_range_lock);
+
+static void update_mod_range(unsigned long addr, size_t size)
+{
+	hyp_spin_lock(&mod_range_lock);
+	mod_range_start = min(mod_range_start, addr);
+	mod_range_end = max(mod_range_end, addr + size);
+	hyp_spin_unlock(&mod_range_lock);
+}
+
+void assert_in_mod_range(unsigned long addr, size_t size)
+{
+	/*
+	 * This is not entirely watertight if there are private range
+	 * allocations between modules being loaded, but in practice that is
+	 * probably going to be allocation initiated by the modules themselves.
+	 */
+	hyp_spin_lock(&mod_range_lock);
+	WARN_ON(addr < mod_range_start || mod_range_end < (addr + size));
+	hyp_spin_unlock(&mod_range_lock);
+}
+#else
+static inline void update_mod_range(unsigned long addr, size_t size) { }
+#endif
+
+void *__pkvm_alloc_module_va(u64 nr_pages)
+{
+	size_t size = nr_pages << PAGE_SHIFT;
+	unsigned long addr = 0;
+
+	if (!pkvm_alloc_private_va_range(size, &addr))
+		update_mod_range(addr, size);
+
+	return (void *)addr;
+}
+
+int __pkvm_map_module_pages(u64 pfn, void *va, u64 nr_pages, enum kvm_pgtable_prot prot,
+			    bool is_protected)
+{
+	phys_addr_t phys = hyp_pfn_to_phys(pfn);
+	unsigned long addr = (unsigned long)va;
+	size_t size;
+	int ret;
+
+	if (check_mul_overflow(nr_pages, PAGE_SIZE, &size))
+		return -EINVAL;
+
+	if (phys >= phys + size || va >= va + size)
+		return -EINVAL;
+
+	if (!PAGE_ALIGNED(va))
+		return -EINVAL;
+
+	assert_in_mod_range(addr, size);
+
+	if (!is_protected) {
+		ret = __pkvm_host_donate_hyp(pfn, nr_pages);
+		if (ret)
+			return ret;
+	}
+
+	ret = __pkvm_create_mappings(addr, size, phys, prot);
+	if (ret && !is_protected)
+		WARN_ON(__pkvm_hyp_donate_host(pfn, nr_pages));
+
+	return ret;
+}
+
+int __pkvm_unmap_module_pages(u64 pfn, void *va, u64 nr_pages)
+{
+	phys_addr_t phys = hyp_pfn_to_phys(pfn);
+	size_t size;
+
+	if (check_mul_overflow(nr_pages, PAGE_SIZE, &size))
+		return -EINVAL;
+
+	if (phys >= phys + size || va >= va + size)
+		return -EINVAL;
+
+	if (!PAGE_ALIGNED(va))
+		return -EINVAL;
+
+	pkvm_remove_mappings(va, va + size);
+
+	return 0;
 }
 
 int pkvm_create_mappings_locked(void *from, void *to, enum kvm_pgtable_prot prot)
@@ -147,6 +296,39 @@ int pkvm_create_mappings(void *from, void *to, enum kvm_pgtable_prot prot)
 	return ret;
 }
 
+unsigned long pkvm_remove_mappings_locked(void *from, void *to)
+{
+	unsigned long size = (unsigned long)to - (unsigned long)from;
+
+	hyp_assert_lock_held(&pkvm_pgd_lock);
+
+	return kvm_pgtable_hyp_unmap(&pkvm_pgtable, (u64)from, size);
+}
+
+/**
+ * pkvm_remove_mappings - Remove mappings from the hypervisor page-table
+ * @from:	The starting virtual address of the range to remove
+ * @to:		The ending virtual address of the range to remove
+ *
+ * The range [@from, @to) can be a subset of the range previously mapped by
+ * pkvm_create_mappings(), as the latter enforces PTE-level mappings. However,
+ * it cannot be a subset of a range mapped by pkvm_map_private_va_range() as
+ * that function allows block mappings which the hypervisor page-table does not
+ * split.
+ */
+void pkvm_remove_mappings(void *from, void *to)
+{
+	u64 size;
+
+	WARN_ON(from > to);
+	to = PTR_ALIGN(to, PAGE_SIZE);
+	from = PTR_ALIGN_DOWN(from, PAGE_SIZE);
+	size = (u64)to - (u64)from;
+
+	guard(hyp_spinlock)(&pkvm_pgd_lock);
+	WARN_ON(pkvm_remove_mappings_locked(from, to) != size);
+}
+
 int hyp_back_vmemmap(phys_addr_t back)
 {
 	unsigned long i, start, size, end = 0;
@@ -180,7 +362,7 @@ int hyp_back_vmemmap(phys_addr_t back)
 }
 
 static void *__hyp_bp_vect_base;
-int pkvm_cpu_set_vector(enum arm64_hyp_spectre_vector slot)
+int __pkvm_cpu_set_vector(enum arm64_hyp_spectre_vector slot, int cpu)
 {
 	void *vector;
 
@@ -203,9 +385,14 @@ int pkvm_cpu_set_vector(enum arm64_hyp_spectre_vector slot)
 	}
 
 	vector = __kvm_vector_slot2addr(vector, slot);
-	*this_cpu_ptr(&kvm_hyp_vector) = (unsigned long)vector;
+	*per_cpu_ptr(&kvm_hyp_vector, cpu) = (unsigned long)vector;
 
 	return 0;
+}
+
+int pkvm_cpu_set_vector(enum arm64_hyp_spectre_vector slot)
+{
+	return __pkvm_cpu_set_vector(slot, hyp_smp_processor_id());
 }
 
 int hyp_map_vectors(void)
@@ -486,7 +673,7 @@ static int check_page_ownership(phys_addr_t phys)
 			return -EPERM;
 	}
 
-	ret = kvm_pgtable_get_leaf(&host_mmu.pgt, phys, &pte, NULL);
+	ret = kvm_pgtable_get_leaf(&host_mmu.pgt, phys, &pte, NULL, 0);
 	if (ret)
 		return ret;
 
@@ -531,23 +718,31 @@ int pkvm_check_host_ownership(void)
 				BIT(pkvm_pgtable.ia_bits - 2), &walker);
 }
 
-static void *admit_host_page(void *arg)
+static void *admit_host_page(void *arg, unsigned long order)
 {
 	struct kvm_hyp_memcache *host_mc = arg;
+	unsigned long mc_order;
+	phys_addr_t p;
+	int ret;
 
 	if (!host_mc->nr_pages)
-		return NULL;
+		return ERR_PTR(-EINVAL);
 
+	if (FIELD_GET(~PAGE_MASK, host_mc->head) != order)
+		return ERR_PTR(-EINVAL);
+
+	p = host_mc->head & PAGE_MASK;
 	/*
 	 * The host still owns the pages in its memcache, so we need to go
 	 * through a full host-to-hyp donation cycle to change it. Fortunately,
 	 * __pkvm_host_donate_hyp() takes care of races for us, so if it
 	 * succeeds we're good to go.
 	 */
-	if (__pkvm_host_donate_hyp(hyp_phys_to_pfn(host_mc->head), 1))
-		return NULL;
+	ret = __pkvm_host_donate_hyp(hyp_phys_to_pfn(p), 1 << order);
+	if (ret)
+		return ERR_PTR(ret);
 
-	return pop_hyp_memcache(host_mc, hyp_phys_to_virt);
+	return pop_hyp_memcache(host_mc, hyp_phys_to_virt, &mc_order);
 }
 
 /* Refill our local memcache by popping pages from the one provided by the host. */
@@ -558,8 +753,79 @@ int refill_memcache(struct kvm_hyp_memcache *mc, unsigned long min_pages,
 	int ret;
 
 	ret =  __topup_hyp_memcache(mc, min_pages, admit_host_page,
-				    hyp_virt_to_phys, &tmp);
+				    hyp_virt_to_phys, &tmp, 0);
 	*host_mc = tmp;
 
 	return ret;
+}
+
+/* The host passed a mc, fill a pool with the pages in it. */
+int refill_hyp_pool(struct hyp_pool *pool, struct kvm_hyp_memcache *host_mc)
+{
+	struct kvm_hyp_memcache tmp = *host_mc;
+	unsigned long order;
+	void *p;
+	int ret;
+
+	while (tmp.nr_pages) {
+		order = FIELD_GET(~PAGE_MASK, tmp.head);
+		if (order > pool->max_order ||
+		    !IS_ALIGNED(tmp.head & PAGE_MASK, PAGE_SIZE << order))
+			return -EINVAL;
+
+		p = admit_host_page(&tmp, order);
+		if (IS_ERR_OR_NULL(p))
+			return p ? PTR_ERR(p) : -EINVAL;
+		*host_mc = tmp;
+
+		ret = hyp_pool_admit(pool, hyp_virt_to_page(p), order);
+		if (ret) {
+			push_hyp_memcache(host_mc, p, hyp_virt_to_phys, order);
+			WARN_ON(__pkvm_hyp_donate_host(hyp_virt_to_pfn(p), 1 << order));
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+/*
+ * Remove target pages from the pool and put them in a memcache,
+ * so the host can reclaim them.
+ *
+ * It is not possible to reclaim pages from the pool range unless:
+ *   * __hyp_pool_set_range_reclaimable()
+ *   * @force is set
+ */
+int reclaim_hyp_pool(struct hyp_pool *pool, struct kvm_hyp_memcache *host_mc, int nr_pages,
+		     bool force)
+{
+	u8 order = 0;
+	void *p;
+	int ret;
+
+	while (nr_pages > 0) {
+		p = hyp_alloc_pages(pool, 0);
+		if (!p)
+			return -ENOMEM;
+
+		/*
+		 * Pools with external pages can return higher order allocation
+		 * than requested, so rely on the actual order of the page in
+		 * the reclaim.
+		 */
+		order = hyp_virt_to_page(p)->order;
+		nr_pages -= 1 << order;
+
+		ret = hyp_pool_reclaim(pool, hyp_virt_to_page(p), order, force);
+		if (ret) {
+			hyp_put_page(pool, p);
+			return ret;
+		}
+
+		push_hyp_memcache(host_mc, p, hyp_virt_to_phys, order);
+		WARN_ON(__pkvm_hyp_donate_host(hyp_virt_to_pfn(p), 1 << order));
+	}
+
+	return 0;
 }

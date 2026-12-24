@@ -448,7 +448,7 @@ config UID_SYS_STATS
 
 config OPEN_DICE
 	tristate "Open Profile for DICE driver"
-	depends on OF_RESERVED_MEM
+	depends on OF_RESERVED_MEM || ACPI
 	depends on HAS_IOMEM
 	help
 	  This driver exposes a DICE reserved memory region to userspace via
@@ -575,6 +575,26 @@ config MCHP_LAN966X_PCI
 	    - lan966x-serdes (PHY_LAN966X_SERDES)
 	    - lan966x-miim (MDIO_MSCC_MIIM)
 	    - lan966x-switch (LAN966X_SWITCH)
+
+config PKVM_SMC_FILTER
+	tristate "pKVM SMC Filter"
+	depends on KVM && ARM64 && m
+	help
+	  Support SMC filtering from hypervisor, through a hardcoded configuration in the
+	  driver, this is intended to be a template and not shipped as is.
+
+	  Say N here unless you know what you are doing.
+
+config PKVM_IOMMU_TEMPLATE
+	tristate "pKVM IOMMU template driver"
+	depends on KVM && ARM64 && m
+	help
+	  This is just a template driver on how to implement a KVM IOMMU
+	  driver: a kernel module that loads its hypervisor part and
+	  registers empty IOMMU ops with pKVM, please check
+	  Documentation/virt/kvm/arm/pkvm-iommu.rst for more info.
+
+	  Say N here unless you know what you are doing.
 
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"

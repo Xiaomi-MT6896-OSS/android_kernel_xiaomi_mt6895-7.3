@@ -79,3 +79,5 @@ obj-$(CONFIG_SIMTRAY_STATUS) += simtray.o
 obj-$(CONFIG_XAGA_MARKER_WRITER)	+= xaga-marker-writer.o
 
 obj-$(CONFIG_XAGA_MEMORY) += xaga_memory/
+obj-$(CONFIG_PKVM_SMC_FILTER)	+= pkvm-smc/
+obj-$(CONFIG_PKVM_IOMMU_TEMPLATE) += pkvm-iommu-temp/

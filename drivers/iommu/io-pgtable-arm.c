@@ -20,7 +20,6 @@
 #include <asm/barrier.h>
 
 #include "io-pgtable-arm.h"
-#include "iommu-pages.h"
 
 #define ARM_LPAE_MAX_ADDR_BITS		52
 #define ARM_LPAE_S2_MAX_CONCAT_PAGES	16
@@ -82,6 +81,11 @@
 #define ARM_LPAE_PTE_SH_IS		(((arm_lpae_iopte)3) << 8)
 #define ARM_LPAE_PTE_NS			(((arm_lpae_iopte)1) << 5)
 #define ARM_LPAE_PTE_VALID		(((arm_lpae_iopte)1) << 0)
+#define ARM_LPAE_PTE_ATTR_LO_MASK	(((arm_lpae_iopte)0x3ff) << 2)
+/* Ignore the contiguous bit for block splitting */
+#define ARM_LPAE_PTE_ATTR_HI_MASK	(ARM_LPAE_PTE_XN | ARM_LPAE_PTE_DBM)
+#define ARM_LPAE_PTE_ATTR_MASK		(ARM_LPAE_PTE_ATTR_LO_MASK |	\
+					 ARM_LPAE_PTE_ATTR_HI_MASK)
 
 /* Software bit for solving coherency races */
 #define ARM_LPAE_PTE_SW_SYNC		(((arm_lpae_iopte)1) << 55)
@@ -147,6 +151,8 @@
 
 #define iopte_type(pte)					\
 	(((pte) >> ARM_LPAE_PTE_TYPE_SHIFT) & ARM_LPAE_PTE_TYPE_MASK)
+
+#define iopte_prot(pte)	((pte) & ARM_LPAE_PTE_ATTR_MASK)
 
 #define iopte_writeable_dirty(pte)				\
 	(((pte) & ARM_LPAE_PTE_AP_WR_CLEAN_MASK) == ARM_LPAE_PTE_DBM)
@@ -301,6 +307,7 @@ static void *__arm_lpae_alloc_pages(size_t size, gfp_t gfp,
 {
 	struct device *dev = cfg->iommu_dev;
 	void *pages;
+	int nid = dev ? dev_to_node(dev) : NUMA_NO_NODE;
 
 	/*
 	 * For very small starting-level translation tables the HW requires a
@@ -311,20 +318,26 @@ static void *__arm_lpae_alloc_pages(size_t size, gfp_t gfp,
 	if (cfg->alloc)
 		return __arm_lpae_cfg_alloc(size, gfp, cfg, cookie);
 
-	pages = iommu_alloc_pages_node_sz(dev_to_node(dev), gfp, size);
+	pages = __arm_lpae_alloc_dma(cfg, nid, gfp, size);
 	if (!pages)
 		return NULL;
 
+#ifdef __KVM_NVHE_HYPERVISOR__
+	/* Hypervisor pools zero pages through the cache. */
+	if (!cfg->coherent_walk)
+		iommu_pages_flush_incoherent(dev, pages, 0, size);
+#else
 	if (!cfg->coherent_walk) {
 		int ret = iommu_pages_start_incoherent(pages, dev);
 
 		if (ret) {
 			if (ret == -EOPNOTSUPP)
 				dev_err(dev, "Cannot accommodate DMA translation for IOMMU page tables\n");
-			iommu_free_pages(pages);
+			__arm_lpae_free_dma(cfg, pages, size);
 			return NULL;
 		}
 	}
+#endif
 
 	return pages;
 }
@@ -341,10 +354,14 @@ static void __arm_lpae_free_pages(void *pages, size_t size,
 		return;
 	}
 
+#ifdef __KVM_NVHE_HYPERVISOR__
+	__arm_lpae_free_dma(cfg, pages, size);
+#else
 	if (!cfg->coherent_walk)
 		iommu_pages_free_incoherent(pages, cfg->iommu_dev);
 	else
-		iommu_free_pages(pages);
+		__arm_lpae_free_dma(cfg, pages, size);
+#endif
 }
 
 static void __arm_lpae_sync_pte(arm_lpae_iopte *ptep, int num_entries,
@@ -599,6 +616,9 @@ static int arm_lpae_map_pages(struct io_pgtable_ops *ops, unsigned long iova,
 	if (WARN_ON(iaext || paddr >> cfg->oas))
 		return -ERANGE;
 
+	if ((cfg->quirks & IO_PGTABLE_QUIRK_IDMAP) && iova != paddr)
+		return -EINVAL;
+
 	if (!(iommu_prot & (IOMMU_READ | IOMMU_WRITE)))
 		return -EINVAL;
 
@@ -615,7 +635,8 @@ static int arm_lpae_map_pages(struct io_pgtable_ops *ops, unsigned long iova,
 }
 
 static void __arm_lpae_free_pgtable(struct arm_lpae_io_pgtable *data, int lvl,
-				    arm_lpae_iopte *ptep)
+				    arm_lpae_iopte *ptep,
+				    struct iommu_iotlb_gather *gather)
 {
 	arm_lpae_iopte *start, *end;
 	unsigned long table_size;
@@ -626,20 +647,19 @@ static void __arm_lpae_free_pgtable(struct arm_lpae_io_pgtable *data, int lvl,
 		table_size = ARM_LPAE_GRANULE(data);
 
 	start = ptep;
-
-	/* Only leaf entries at the last level */
-	if (lvl == ARM_LPAE_MAX_LEVELS - 1)
-		end = ptep;
-	else
-		end = (void *)ptep + table_size;
+	end = (void *)ptep + table_size;
 
 	while (ptep != end) {
 		arm_lpae_iopte pte = *ptep++;
 
-		if (!pte || iopte_leaf(pte, lvl, data->iop.fmt))
+		if (iopte_leaf(pte, lvl, data->iop.fmt)) {
+			io_pgtable_put_pages(&data->iop, iopte_to_paddr(pte, data),
+					     ARM_LPAE_BLOCK_SIZE(lvl, data), gather);
 			continue;
+		}
 
-		__arm_lpae_free_pgtable(data, lvl + 1, iopte_deref(pte, data));
+		if ((lvl != ARM_LPAE_MAX_LEVELS - 1) && pte)
+			__arm_lpae_free_pgtable(data, lvl + 1, iopte_deref(pte, data), gather);
 	}
 
 	__arm_lpae_free_pages(start, table_size, &data->iop.cfg, data->iop.cookie);
@@ -648,9 +668,68 @@ static void __arm_lpae_free_pgtable(struct arm_lpae_io_pgtable *data, int lvl,
 static void arm_lpae_free_pgtable(struct io_pgtable *iop)
 {
 	struct arm_lpae_io_pgtable *data = io_pgtable_to_data(iop);
+	struct io_pgtable_cfg *cfg = &iop->cfg;
 
-	__arm_lpae_free_pgtable(data, data->start_level, data->pgd);
-	kfree(data);
+	__arm_lpae_free_pgtable(data, data->start_level, data->pgd, NULL);
+	arm_lpae_free_data(cfg, data);
+}
+
+static size_t arm_lpae_split_blk_unmap(struct arm_lpae_io_pgtable *data,
+				       struct iommu_iotlb_gather *gather,
+				       unsigned long iova, size_t size,
+				       arm_lpae_iopte blk_pte, int lvl,
+				       arm_lpae_iopte *ptep, size_t pgcount)
+{
+	struct io_pgtable_cfg *cfg = &data->iop.cfg;
+	arm_lpae_iopte pte, *tablep;
+	phys_addr_t blk_paddr;
+	size_t tablesz = ARM_LPAE_GRANULE(data);
+	size_t block_sz = ARM_LPAE_BLOCK_SIZE(lvl - 1, data);
+	size_t split_sz = ARM_LPAE_BLOCK_SIZE(lvl, data);
+	int ptes_per_table = ARM_LPAE_PTES_PER_TABLE(data);
+	int num_entries = 0;
+	unsigned long blk_iova = iova & ~(block_sz - 1);
+
+	if (WARN_ON(lvl == ARM_LPAE_MAX_LEVELS))
+		return 0;
+
+	tablep = __arm_lpae_alloc_pages(tablesz, GFP_ATOMIC, cfg, data->iop.cookie);
+	if (!tablep)
+		return 0; /* Bytes unmapped */
+
+	blk_paddr = iopte_to_paddr(blk_pte, data);
+	pte = iopte_prot(blk_pte);
+
+	if (size == split_sz) {
+		int unmap_idx_start = ARM_LPAE_LVL_IDX(iova, lvl, data);
+		int max_entries = arm_lpae_max_entries(unmap_idx_start, data);
+		int suffix_start;
+
+		num_entries = min_t(int, pgcount, max_entries);
+		suffix_start = unmap_idx_start + num_entries;
+
+		if (unmap_idx_start > 0)
+			__arm_lpae_init_pte(data, blk_paddr, pte, lvl,
+					    unmap_idx_start, tablep);
+
+		if (suffix_start < ptes_per_table)
+			__arm_lpae_init_pte(data, blk_paddr + suffix_start * split_sz,
+					    pte, lvl, ptes_per_table - suffix_start,
+					    &tablep[suffix_start]);
+	} else {
+		__arm_lpae_init_pte(data, blk_paddr, pte, lvl, ptes_per_table, tablep);
+	}
+
+	pte = arm_lpae_install_table(tablep, ptep, blk_pte, data);
+	/* IDMAP table can't race. */
+	WARN_ON(pte != blk_pte);
+	/* Invalidate old block */
+	io_pgtable_tlb_add_page(&data->iop, gather, blk_iova, block_sz);
+
+	if (size == split_sz)
+		return num_entries * size;
+
+	return __arm_lpae_unmap(data, gather, iova, size, pgcount, lvl, tablep);
 }
 
 static size_t __arm_lpae_unmap(struct arm_lpae_io_pgtable *data,
@@ -693,19 +772,39 @@ static size_t __arm_lpae_unmap(struct arm_lpae_io_pgtable *data,
 				/* Also flush any partial walks */
 				io_pgtable_tlb_flush_walk(iop, iova + i * size, size,
 							  ARM_LPAE_GRANULE(data));
-				__arm_lpae_free_pgtable(data, lvl + 1, iopte_deref(pte, data));
+				__arm_lpae_free_pgtable(data, lvl + 1,
+							iopte_deref(pte, data), gather);
+			} else if (iop->cfg.put_pages) {
+				/*
+				 * put_pages() may release the page before it returns,
+				 * so the PTE is cleared and its invalidation queued
+				 * first.
+				 */
+				__arm_lpae_clear_pte(&ptep[i], &iop->cfg, 1);
+				if (gather && !iommu_iotlb_gather_queued(gather))
+					io_pgtable_tlb_add_page(iop, gather,
+								iova + i * size, size);
+				io_pgtable_put_pages(iop, iopte_to_paddr(pte, data),
+						     size, gather);
 			}
 		}
 
-		/* Clear the remaining entries */
-		__arm_lpae_clear_pte(ptep, &iop->cfg, i);
+		/* Clear the remaining entries, the loop above did it with put_pages() */
+		if (!iop->cfg.put_pages) {
+			__arm_lpae_clear_pte(ptep, &iop->cfg, i);
 
-		if (gather && !iommu_iotlb_gather_queued(gather))
-			for (int j = 0; j < i; j++)
-				io_pgtable_tlb_add_page(iop, gather, iova + j * size, size);
+			if (gather && !iommu_iotlb_gather_queued(gather))
+				for (int j = 0; j < i; j++)
+					io_pgtable_tlb_add_page(iop, gather, iova + j * size, size);
+		}
 
 		return i * size;
 	} else if (iopte_leaf(pte, lvl, iop->fmt)) {
+		/* Splitting is only supported for identity mapped page tables */
+		if (iop->cfg.quirks & IO_PGTABLE_QUIRK_IDMAP)
+			return arm_lpae_split_blk_unmap(data, gather, iova, size,
+							pte, lvl + 1, ptep, pgcount);
+
 		WARN_ONCE(true, "Unmap of a partial large IOPTE is not allowed");
 		return 0;
 	}
@@ -904,7 +1003,7 @@ static int arm_lpae_read_and_clear_dirty(struct io_pgtable_ops *ops,
 	return __arm_lpae_iopte_walk(data, &walk_data, ptep, lvl);
 }
 
-static void arm_lpae_restrict_pgsizes(struct io_pgtable_cfg *cfg)
+void arm_lpae_restrict_pgsizes(struct io_pgtable_cfg *cfg)
 {
 	unsigned long granule, page_sizes;
 	unsigned int max_addr_bits = 48;
@@ -946,6 +1045,7 @@ static void arm_lpae_restrict_pgsizes(struct io_pgtable_cfg *cfg)
 	cfg->ias = min(cfg->ias, max_addr_bits);
 	cfg->oas = min(cfg->oas, max_addr_bits);
 }
+EXPORT_SYMBOL(arm_lpae_restrict_pgsizes);
 
 static struct arm_lpae_io_pgtable *
 arm_lpae_alloc_pgtable(struct io_pgtable_cfg *cfg)
@@ -964,7 +1064,7 @@ arm_lpae_alloc_pgtable(struct io_pgtable_cfg *cfg)
 	if (cfg->oas > ARM_LPAE_MAX_ADDR_BITS)
 		return NULL;
 
-	data = kmalloc_obj(*data);
+	data = arm_lpae_alloc_data(cfg, *data);
 	if (!data)
 		return NULL;
 
@@ -1091,7 +1191,7 @@ arm_64_lpae_alloc_pgtable_s1(struct io_pgtable_cfg *cfg, void *cookie)
 	return &data->iop;
 
 out_free_data:
-	kfree(data);
+	arm_lpae_free_data(cfg, data);
 	return NULL;
 }
 
@@ -1103,7 +1203,8 @@ arm_64_lpae_alloc_pgtable_s2(struct io_pgtable_cfg *cfg, void *cookie)
 	typeof(&cfg->arm_lpae_s2_cfg.vtcr) vtcr = &cfg->arm_lpae_s2_cfg.vtcr;
 
 	if (cfg->quirks & ~(IO_PGTABLE_QUIRK_ARM_S2FWB |
-			    IO_PGTABLE_QUIRK_NO_WARN))
+			    IO_PGTABLE_QUIRK_NO_WARN |
+			    IO_PGTABLE_QUIRK_IDMAP))
 		return NULL;
 
 	data = arm_lpae_alloc_pgtable(cfg);
@@ -1187,7 +1288,7 @@ arm_64_lpae_alloc_pgtable_s2(struct io_pgtable_cfg *cfg, void *cookie)
 	return &data->iop;
 
 out_free_data:
-	kfree(data);
+	arm_lpae_free_data(cfg, data);
 	return NULL;
 }
 
@@ -1266,7 +1367,7 @@ arm_mali_lpae_alloc_pgtable(struct io_pgtable_cfg *cfg, void *cookie)
 	return &data->iop;
 
 out_free_data:
-	kfree(data);
+	arm_lpae_free_data(cfg, data);
 	return NULL;
 }
 

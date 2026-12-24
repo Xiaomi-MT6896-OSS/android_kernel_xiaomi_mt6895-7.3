@@ -3,6 +3,9 @@
 #define __ARM64_KVM_HYPTRACE_H_
 
 #include <linux/ring_buffer.h>
+#include <linux/trace_remote_event.h>
+
+#include <asm/hyp_image.h>
 
 struct hyp_trace_desc {
 	unsigned long			bpages_backing_start;
@@ -23,4 +26,15 @@ extern struct remote_event __hyp_events_end[];
 extern struct hyp_event_id __hyp_event_ids_start[];
 extern struct hyp_event_id __hyp_event_ids_end[];
 
+#define HYP_STRING_FMT_MAX_SIZE 127
+
+struct hyp_string_fmt {
+	const char	fmt[HYP_STRING_FMT_MAX_SIZE];
+	u8		nr_args;
+};
+
+extern const struct hyp_string_fmt __hyp_string_fmts_start[];
+extern const struct hyp_string_fmt __hyp_string_fmts_end[];
+
+extern unsigned long kvm_nvhe_sym(hyp_text_start_kern_va);
 #endif

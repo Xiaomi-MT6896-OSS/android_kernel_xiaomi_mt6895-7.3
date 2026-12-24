@@ -501,13 +501,6 @@ Kernel parameters
 			disable
 			  Disable amd-pstate preferred core.
 
-	amd_dynamic_epp=
-			[X86]
-			disable
-			  Disable amd-pstate dynamic EPP.
-			enable
-			  Enable amd-pstate dynamic EPP.
-
 	amijoy.map=	[HW,JOY] Amiga joystick support
 			Map of devices attached to JOY0DAT and JOY1DAT
 			Format: <a>,<b>
@@ -3251,6 +3244,37 @@ Kernel parameters
 			max_snp_asid == min_sev_asid-1, will effectively make
 			SEV-ES unusable.
 
+	kvm-arm.host_s2=
+			[KVM,ARM,EARLY] Configure the host stage-2 memory pool.
+			Format: <mode>[,keep=<size>]
+
+			cma: (default) Use a CMA region for the host stage-2
+			     memory pool, allowing it to be reclaimed by the
+			     host when not in use.
+
+			carveout: Use a static carveout for the host stage-2
+			          memory pool.
+
+			keep=<size>:
+				  Specify an amount of memory (in bytes, with
+				  optional K/M/G suffix) to retain in the
+				  hypervisor's host stage-2 pool after init,
+				  preventing the host from completely draining
+				  it at boot. This only makes sense with the
+				  mode "cma".
+
+	kvm-arm.hyp_lm_size_mb=
+			[KVM,ARM,EARLY] Maximum amount of contiguous memory mappable in
+			the pKVM hypervisor linear map, in MB. Any attempt to map more
+			memory than this into pKVM stage-1 at run-time may be fatal.
+
+	kvm-arm.iommu_pgt_mem=nn[KMG]
+			[KVM,ARM,EARLY]
+			Memory allocated for the IOMMU pool from the KVM carveout
+			when running in protected mode (See kvm-arm.mode=). If
+			unset or smaller than the IOMMU driver requires, the driver
+			fails to register and pKVM runs without DMA isolation.
+
 	kvm-arm.mode=
 			[KVM,ARM,EARLY] Select one of KVM/arm64's modes of
 			operation.
@@ -3275,6 +3299,17 @@ Kernel parameters
 			command-line.
 			"nested" and "protected" are experimental and should be
 			used with extreme caution.
+
+	kvm-arm.protected_modules=
+			[KVM,ARM] List of pKVM modules to load before the host
+			is deprevileged.
+
+			This option only applies when booting with
+			kvm-arm.mode=protected.
+
+	kvm-arm.protected_prefault=
+			[KVM,ARM] Minimum order for each protected VM fault.
+			This range from 0 (default) to 9.
 
 	kvm-arm.vgic_v3_group0_trap=
 			[KVM,ARM,EARLY] Trap guest accesses to GICv3 group-0
@@ -3339,6 +3374,22 @@ Kernel parameters
 	kvm-intel.nested=
 			[KVM,Intel] Control nested virtualization feature in
 			KVM/VMX. Default is 1 (enabled).
+
+	kvm-intel.pkvm= [KVM,Intel,EARLY] If CONFIG_PKVM_INTEL is set, control
+			whether to enable pKVM hypervisor, i.e. deprivilege the
+			host as a VM running in non-root VMX mode under the
+			control of pKVM hypervisor that is running in root VMX
+			mode and allows running guests whose state is protected
+			from the host. Default is 0 (disabled).
+
+	kvm-intel.pkvm_relax_cpu_bugs=
+			[KVM,Intel] If kvm-intel.pkvm=1, control whether run
+			pKVM hypervisor when pKVM is not able to mitigate all
+			CPU vulnerabilities. By default, this parameter is true
+			to allow pKVM hypervisor to run to enable pKVM usage
+			even when it cannot mitigate all CPU vulnerabilities
+			for the development purpose. It should be set to false
+			for the production purpose.
 
 	kvm-intel.unrestricted_guest=
 			[KVM,Intel] Control KVM's use of unrestricted guest
@@ -4810,6 +4861,16 @@ Kernel parameters
 			Example:
 			nvme.quirks=7710:2267:bogus_nid,^identify_cns-9900:7711:broken_msi
 
+	nvme_tcp.tls_handshake_timeout=
+			[NVME] NVMe/TCP host TLS handshake timeout in seconds.
+			Valid values range from 0 to the smaller of
+			UINT_MAX / 1000 and MAX_JIFFY_OFFSET / HZ. Default: 10
+
+	nvmet_tcp.tls_handshake_timeout=
+			[NVME] NVMe/TCP target TLS handshake timeout in seconds.
+			Valid values range from 0 to the smaller of
+			UINT_MAX / 1000 and MAX_JIFFY_OFFSET / HZ. Default: 10
+
 	ohci1394_dma=early	[HW,EARLY] enable debugging via the ohci1394 driver.
 			See Documentation/core-api/debugging-via-ohci1394.rst for more
 			info.
@@ -5579,6 +5640,13 @@ Kernel parameters
 	pty.legacy_count=
 			[KNL] Number of legacy pty's. Overwrites compiled-in
 			default number.
+
+	pvmfw=size[KMG][@offset[KMG]]
+			[KVM,X86-64] Physical memory region containing the Protected VM
+			Firmware (pvmfw) provided by the bootloader. If pKVM hypervisor
+			is enabled, it protects the pvmfw memory region from the host
+			and runs protected guests with pvmfw as their entry point
+			to ensure their secure boot.
 
 	quiet		[KNL,EARLY] Disable most log messages
 
@@ -6634,6 +6702,9 @@ Kernel parameters
 			12 megabytes of 4096 alignment for ramoops:
 
 			reserve_mem=12M:4096:oops ramoops.mem_name=oops
+
+			Both the size and the alignment must be multiples of
+			the page size.
 
 	reservetop=	[X86-32,EARLY]
 			Format: nn[KMG]
@@ -7847,6 +7918,25 @@ Kernel parameters
 
 			See also Documentation/trace/ftrace.rst "trace options"
 			section.
+
+	trace_remote=[remote-info]
+			[FTRACE] Configure a trace remote instance at boot.
+			Format: <name>[^option1[^option2...]][,event1[,event2...]]
+
+			Supported options:
+
+			dump_on_panic   - Enable dumping the trace buffer on
+					  panic.
+			dmesg           - Redirect tracing output to dmesg.
+			buf_size=<size> - Set the trace buffer size (e.g. 2M).
+			poll=<ms>       - Set the trace remote polling interval
+					  in milliseconds.
+
+			Events are a comma-separated list of events to enable.
+			If events are specified, tracing is automatically enabled.
+
+			Multiple remotes can be configured by specifying this
+			parameter multiple times.
 
 	trace_trigger=[trigger-list]
 			[FTRACE] Add an event trigger on specific events.

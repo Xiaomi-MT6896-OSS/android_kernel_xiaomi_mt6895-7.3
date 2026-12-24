@@ -143,11 +143,15 @@ KVM_NVHE_ALIAS(__hyp_rodata_end);
 #ifdef CONFIG_NVHE_EL2_TRACING
 KVM_NVHE_ALIAS(__hyp_event_ids_start);
 KVM_NVHE_ALIAS(__hyp_event_ids_end);
+KVM_NVHE_ALIAS(__hyp_string_fmts_start);
+#ifdef CONFIG_PKVM_FTRACE
+KVM_NVHE_ALIAS(__hyp_patchable_function_entries_start);
+KVM_NVHE_ALIAS(__hyp_patchable_function_entries_end);
+#endif
 #endif
 
 /* pKVM static key */
 KVM_NVHE_ALIAS(kvm_protected_mode_initialized);
-
 #endif /* CONFIG_KVM */
 
 #ifdef CONFIG_EFI_ZBOOT
