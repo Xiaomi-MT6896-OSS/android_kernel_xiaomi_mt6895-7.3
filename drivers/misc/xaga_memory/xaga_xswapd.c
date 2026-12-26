@@ -1140,6 +1140,10 @@ static const struct proc_ops mi_mempool_ops = {
 	.proc_lseek = seq_lseek, .proc_release = single_release,
 };
 static struct proc_dir_entry *mi_mempool_proc;
+module_param_named(memory_xswapd_enable, xcfg.enable, byte, 0644);
+MODULE_PARM_DESC(memory_xswapd_enable, "memory.xswapd.enable");
+module_param_named(memory_xswapd_umrenable, xcfg.umrenable, byte, 0644);
+MODULE_PARM_DESC(memory_xswapd_umrenable, "memory.xswapd.umrenable");
 
 static int __init xaga_xswapd_init(void)
 {
