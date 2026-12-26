@@ -261,7 +261,8 @@ static struct power_supply *bat_psy;
 
 static int uclamp_boost_enable;
 static int bhr;
-static int bhr_opp;
+/* Allow three OPPs of headroom for Xaga frame bursts. Keep module overrides. */
+static int bhr_opp = IS_ENABLED(CONFIG_TARGET_PRODUCT_XAGA) ? 3 : 0;
 static int bhr_opp_l;
 static int isolation_limit_cap;
 static int rescue_enable;
@@ -10000,7 +10001,7 @@ int __init fbt_cpu_init(void)
 	cluster_num = fpsgo_arch_nr_clusters();
 	nr_freq_cpu = fpsgo_arch_nr_max_opp_cpu();
 	bhr = 0;
-	bhr_opp = 0;
+	bhr_opp = clamp(bhr_opp, 0, max(nr_freq_cpu - 1, 0));
 	bhr_opp_l = fbt_get_l_min_bhropp();
 	isolation_limit_cap = 1;
 	rescue_enable = DEFAULT_RESCUE_ENABLE;
