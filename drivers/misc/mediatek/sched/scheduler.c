@@ -13,6 +13,9 @@ extern int unregister_get_fpsgo_is_boosting(void (*cb)(int));
 
 extern void xaga_mali_frame_hint(bool active);
 static void (*gpu_hint)(bool);
+static bool purge_enable = true;
+static atomic_long_t purge_moves;
+module_param(purge_enable, bool, 0644);
 static bool sf_enable = true;
 static atomic_long_t sf_moves, sf_rt_moves;
 module_param(sf_enable, bool, 0644);
@@ -31,6 +34,7 @@ static int moves_show(char *buf, const struct kernel_param *kp)
 }
 
 static const struct kernel_param_ops moves_ops = { .get = moves_show };
+module_param_cb(purge_moves, &moves_ops, &purge_moves, 0444);
 module_param_cb(sf_moves, &moves_ops, &sf_moves, 0444);
 module_param_cb(sf_rt_moves, &moves_ops, &sf_rt_moves, 0444);
 module_param_cb(frame_moves, &moves_ops, &frame_moves, 0444);
@@ -106,6 +110,38 @@ static void select_sf_rt(void *unused, struct task_struct *p, int prev, int sd,
 		place_sf(p, prev, flags, dest, true);
 }
 
+/* The Mali userspace purge worker can hold up the next draw. Prefer
+ * an idle performance CPU only for a direct RenderThread handoff.
+ */
+static void place_purge(struct task_struct *p, int prev, int *dest)
+{
+	unsigned long allowed;
+	int cpu;
+
+	if (!READ_ONCE(purge_enable) || p->tgid != current->tgid ||
+	    strncmp(p->comm, "mali-mem-purge", TASK_COMM_LEN) ||
+	    strncmp(current->comm, "RenderThread", TASK_COMM_LEN))
+		return;
+
+	allowed = cpumask_bits(p->cpus_ptr)[0] & cpumask_bits(cpu_active_mask)[0];
+	if ((allowed & BIT(prev)) &&
+	    arch_scale_cpu_capacity(prev) >= SCHED_CAPACITY_SCALE / 2 &&
+	    !READ_ONCE(cpu_rq(prev)->nr_running) && !READ_ONCE(cpu_rq(prev)->ttwu_pending))
+		return;
+
+	for_each_set_bit(cpu, &allowed, nr_cpu_ids) {
+		struct rq *rq = cpu_rq(cpu);
+
+		if (cpu == prev || READ_ONCE(rq->cpu_capacity) < SCHED_CAPACITY_SCALE / 2 ||
+		    READ_ONCE(rq->nr_running) || READ_ONCE(rq->ttwu_pending) ||
+		    READ_ONCE(rq->curr) != rq->idle)
+			continue;
+		*dest = cpu;
+		atomic_long_inc(&purge_moves);
+		return;
+	}
+}
+
 static void select_fair(void *unused, struct task_struct *p, int prev, int sd,
 			int flags, int *dest)
 {
@@ -119,6 +155,11 @@ static void select_fair(void *unused, struct task_struct *p, int prev, int sd,
 		return;
 	mask = READ_ONCE(preferred);
 	boost = xaga_frame_boosting();
+	if (boost && READ_ONCE(p->comm[0]) == 'm') {
+		place_purge(p, prev, dest);
+		if (*dest >= 0)
+			return;
+	}
 	if (boost && place_sf(p, prev, flags, dest, false))
 		return;
 	if (!boost && (mask & BIT(prev)))
