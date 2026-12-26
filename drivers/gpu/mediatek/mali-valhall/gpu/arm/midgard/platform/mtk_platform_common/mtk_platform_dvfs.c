@@ -489,6 +489,19 @@ static void mtk_common_notify_gpu_freq_change(void)
 	mtk_common_rate_change_notify_fp(kbdev, 0, (u32)freq_khz);
 }
 
+static bool fpsgo_hint, fpsgo_gpu_enable = true;
+static unsigned long fpsgo_gpu_samples;
+module_param(fpsgo_hint, bool, 0444);
+module_param(fpsgo_gpu_enable, bool, 0644);
+module_param(fpsgo_gpu_samples, ulong, 0444);
+
+void xaga_mali_frame_hint(bool active);
+void xaga_mali_frame_hint(bool active)
+{
+	WRITE_ONCE(fpsgo_hint, active);
+}
+EXPORT_SYMBOL_GPL(xaga_mali_frame_hint);
+
 /* Interpolate in working-index space. More samples at the low end
  * keep every bin reachable even where the OPP spacing is uneven.
  */
@@ -595,6 +608,12 @@ static void mtk_dvfs_apply(unsigned int loading)
 	}
 
 	target = mtk_target_idx(loading);
+	/* Only bias the local policy, after GED arbitration and before hysteresis. */
+	if (loading >= 20 && target > 0 && READ_ONCE(fpsgo_hint) &&
+	    READ_ONCE(fpsgo_gpu_enable)) {
+		target = max(0, target - 2);
+		WRITE_ONCE(fpsgo_gpu_samples, READ_ONCE(fpsgo_gpu_samples) + 1);
+	}
 
 	if (mtk_dvfs_debug_param)
 		pr_info("GDBG: util=%u cur=%d target=%d up=%d hold=%d down=%d\n",
