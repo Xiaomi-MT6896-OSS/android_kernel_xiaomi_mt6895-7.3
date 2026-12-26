@@ -158,6 +158,7 @@ GED_ERROR ged_dvfs_vsync_offset_event_switch(
 void ged_dvfs_vsync_offset_level_set(int i32level);
 int ged_dvfs_vsync_offset_level_get(void);
 
+void ged_mali_report_util(unsigned int load);
 unsigned int ged_dvfs_get_gpu_loading(void);
 unsigned int ged_dvfs_get_gpu_blocking(void);
 unsigned int ged_dvfs_get_gpu_idle(void);

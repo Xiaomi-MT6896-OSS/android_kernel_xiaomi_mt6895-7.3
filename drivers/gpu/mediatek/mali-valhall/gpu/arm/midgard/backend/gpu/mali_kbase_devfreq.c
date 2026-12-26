@@ -33,6 +33,9 @@
 
 #include <linux/version.h>
 #include <linux/pm_opp.h>
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+#include <mtk_gpufreq.h>
+#endif
 #include "mali_kbase_devfreq.h"
 #include <platform/mtk_platform_utils.h> /* MTK_INLINE */
 #include <mtk_ddk_define.h>  /* MTK_INLINE */
@@ -277,6 +280,45 @@ static int kbase_devfreq_status(struct device *dev, struct devfreq_dev_status *s
 
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+/* DT includes faster bins. Only trim a verified prefix, before devfreq and
+ * thermal cooling enumerate OPPs. Never modify the voltage or firmware OPPs.
+ */
+static void mtk_align_stack_opps(struct device *dev)
+{
+	unsigned long rates[64], hz = ULONG_MAX;
+	int n = gpufreq_get_opp_num(TARGET_STACK);
+	int count = dev_pm_opp_get_opp_count(dev);
+	int i, skip = count - n;
+
+	if (n <= 0 || n > count || count > ARRAY_SIZE(rates))
+		goto fallback;
+	for (i = 0; i < count; i++) {
+		struct dev_pm_opp *opp = dev_pm_opp_find_freq_floor(dev, &hz);
+
+		if (IS_ERR(opp))
+			goto fallback;
+		dev_pm_opp_put(opp);
+		rates[i] = hz;
+		if (i >= skip && hz != gpufreq_get_freq_by_idx(TARGET_STACK, i - skip) * 1000UL)
+			goto fallback;
+		hz--;
+	}
+	for (i = 0; i < skip; i++) {
+		if (dev_pm_opp_disable(dev, rates[i])) {
+			while (i > 0)
+				dev_pm_opp_enable(dev, rates[--i]);
+			goto fallback;
+		}
+	}
+	dev_info(dev, "STACK: %d working OPPs, %lu..%lu Hz\n",
+		 n, rates[skip], rates[count - 1]);
+	return;
+fallback:
+	dev_warn(dev, "STACK table unavailable or inconsistent, retaining DT OPPs\n");
+}
+#endif
 
 static int kbase_devfreq_init_freq_table(struct kbase_device *kbdev, struct devfreq_dev_profile *dp)
 {
@@ -682,12 +724,24 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 	dp->get_cur_freq = kbase_devfreq_cur_freq;
 	dp->exit = kbase_devfreq_exit;
 
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	mtk_align_stack_opps(kbdev->dev);
+	dp->initial_freq = gpufreq_get_cur_freq(TARGET_STACK) * 1000UL;
+#endif
+
 	if (kbase_devfreq_init_freq_table(kbdev, dp))
 		return -EFAULT;
 
 	if (dp->max_state > 0) {
 		/* Record the maximum frequency possible */
 		kbdev->gpu_props.gpu_freq_khz_max = dp->freq_table[0] / 1000;
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+		/* GPU properties describe the separate core clock. */
+		kbdev->gpu_props.gpu_freq_khz_max =
+			gpufreq_get_freq_by_idx(TARGET_GPU, 0) ?: kbdev->gpu_props.gpu_freq_khz_max;
+		if (!dp->initial_freq)
+			dp->initial_freq = dp->freq_table[dp->max_state - 1];
+#endif
 	}
 
 #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL) && !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL)

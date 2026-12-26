@@ -83,7 +83,9 @@ static int mtk_devfreq_governor_target(struct device *dev,
 
 	freq_khz = *freq / 1000;
 
-	if (mtk_common_gpufreq_bringup() || IS_ERR_OR_NULL(kbdev)) {
+	if (IS_ERR_OR_NULL(kbdev))
+		return -ENODEV;
+	if (mtk_common_gpufreq_bringup()) {
 		kbdev->current_nominal_freq = 0;
 		return 0;
 	}
@@ -122,7 +124,13 @@ static int mtk_common_devfreq_get_cur_freq(struct device *dev, unsigned long *fr
 	struct kbase_device *kbdev = (struct kbase_device *)mtk_common_get_kbdev();
 
 	if (!IS_ERR_OR_NULL(kbdev)) {
-		*freq = kbdev->current_nominal_freq;
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+		/* The dummy governor only runs on limit changes. Read live STACK. */
+		*freq = gpufreq_get_cur_freq(TARGET_STACK) * 1000UL;
+		if (*freq)
+			return 0;
+#endif
+		*freq = READ_ONCE(kbdev->current_nominal_freq);
 	} else {
 		*freq = 0;
 	}

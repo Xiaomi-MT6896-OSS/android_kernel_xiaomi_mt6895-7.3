@@ -76,7 +76,7 @@ static unsigned long mtk_ged_last_commit;
  * decide that a commit failed.
  */
 static bool mtk_model_stale = true;	/* adopt the readback on next tick */
-static int mtk_cur_gpu_idx = -1;	/* OPP the policy last committed */
+static int mtk_policy_idx = -1;	/* OPP the policy last committed */
 static int mtk_cur_stack_idx = -1;	/* STACK OPP that produced it */
 
 void mtk_common_ged_dvfs_commit(unsigned long ui32NewFreqID,
@@ -415,24 +415,19 @@ int mtk_dvfs_procfs_term(struct kbase_device *kbdev, struct proc_dir_entry *pare
  * decides the OPP, GPUEB applies it.
  * ------------------------------------------------------------------ */
 #if IS_ENABLED(CONFIG_MALI_MIDGARD_DVFS) && IS_ENABLED(CONFIG_MALI_MTK_DVFS_POLICY)
-#define MTK_OPP_MAX 64
 #define MTK_STACK_OPP_MAX 64
 
 static struct delayed_work mtk_dvfs_policy_work;
 static bool mtk_dvfs_policy_running;
-static int mtk_opp_freq[MTK_OPP_MAX];
-static int mtk_stack_freq[MTK_STACK_OPP_MAX];
-static int mtk_stack_last = -1;
-static int mtk_opp_index[MTK_OPP_MAX];	/* -> gpufreq OPP index */
-static int mtk_opp_last = -1;	/* lowest OPP index (highest numeric) */
-static int mtk_opp_max_freq;
+static int mtk_opp_last = -1;
+static unsigned int mtk_stack_freq[MTK_STACK_OPP_MAX];
 static int mtk_down_ticks;
 static int mtk_hold_ticks;
 static int mtk_up_ticks;
 static bool mtk_runtime_tuned;
 
 /* One resync per second; a single-step disagreement is the normal lag of the
- * shared status (and the rounding of the STACK -> GPU derivation), so only a
+ * shared status while a commit is in flight, so only a
  * two-step drift is treated as a real, external change.
  */
 #define MTK_DVFS_RESYNC_TICKS	50	/* 50 * 20 ms */
@@ -450,73 +445,24 @@ module_param_named(mtk_dvfs_debug, mtk_dvfs_debug_param, uint, 0644);
 MODULE_PARM_DESC(mtk_dvfs_debug,
 	"log every DVFS policy decision (default 0: quiet)");
 
+/* Only the setup worker queries the mailbox. Publish after validation. */
 static void mtk_opp_table_init(void)
 {
-	int num_gpu, num_def, i;
-	unsigned int f;
+	int n = gpufreq_get_opp_num(TARGET_DEFAULT);
+	int i;
 
-	mtk_opp_last = -1;
+	if (n <= 0 || n > MTK_STACK_OPP_MAX)
+		return;
+	for (i = 0; i < n; i++) {
+		unsigned int f = gpufreq_get_freq_by_idx(TARGET_DEFAULT, i);
 
-	/* table indices change, so the cached OPP has to be re-learned */
-	mtk_cur_gpu_idx = -1;
-	mtk_cur_stack_idx = -1;
-	mtk_model_stale = true;
-
-	/* The working table is much longer (it also lists signed/aging
-	 * frequency levels) while gpufreq_commit() only accepts the coarse
-	 * OPP indices, so build the policy table from the OPP index space.
-	 */
-	num_gpu = gpufreq_get_opp_num(TARGET_GPU);
-	num_def = gpufreq_get_opp_num(TARGET_DEFAULT);
-
-	if (num_gpu <= 0)
-		num_gpu = num_def;
-	if (num_gpu <= 0 || num_gpu > MTK_OPP_MAX)
-		num_gpu = MTK_OPP_MAX;
-
-	for (i = 0; i < num_gpu; i++) {
-		f = gpufreq_get_freq_by_idx(TARGET_GPU, i);
-		if (f == 0)
-			break;
-
-		/* Keep one entry per distinct frequency: the top OPP may
-		 * alias the next one on some firmware builds.
-		 */
-		if (mtk_opp_last >= 0 && mtk_opp_freq[mtk_opp_last] == (int)f)
-			continue;
-
-		mtk_opp_last++;
-		mtk_opp_freq[mtk_opp_last] = f;
-		mtk_opp_index[mtk_opp_last] = i;
+		if (!f || (i && f >= mtk_stack_freq[i - 1]))
+			return;
+		mtk_stack_freq[i] = f;
 	}
-
-	mtk_opp_max_freq = (mtk_opp_last >= 0) ? mtk_opp_freq[0] : 0;
-
-	pr_info("mtk-gpufreq: opp_num gpu=%d def=%d, using %d entries\n",
-		num_gpu, num_def, mtk_opp_last + 1);
-	for (i = 0; i <= mtk_opp_last; i++)
-		pr_info("mtk-gpufreq:   [%d] %u kHz (gpu idx %d)\n",
-			i, mtk_opp_freq[i], mtk_opp_index[i]);
-
-	/* stack (SLC/system-cache) domain: separate fine-grained table */
-	{
-		const struct gpufreq_opp_info *stbl =
-			gpufreq_get_working_table(TARGET_STACK);
-
-		mtk_stack_last = -1;
-		if (stbl) {
-			for (i = 0; i < MTK_STACK_OPP_MAX; i++) {
-				if (stbl[i].freq <= 0)
-					break;
-				mtk_stack_freq[i] = stbl[i].freq;
-				mtk_stack_last = i;
-			}
-		}
-		pr_info("mtk-gpufreq: stack table %d entries (%d..%d kHz)\n",
-			mtk_stack_last + 1,
-			mtk_stack_last >= 0 ? mtk_stack_freq[0] : 0,
-			mtk_stack_last >= 0 ? mtk_stack_freq[mtk_stack_last] : 0);
-	}
+	smp_store_release(&mtk_opp_last, n - 1);
+	pr_info("mtk-gpufreq: %d working OPPs (%u..%u kHz)\n",
+		n, mtk_stack_freq[0], mtk_stack_freq[n - 1]);
 }
 
 /* Push the current GPU clock into the IPA layer through its official
@@ -543,64 +489,41 @@ static void mtk_common_notify_gpu_freq_change(void)
 	mtk_common_rate_change_notify_fp(kbdev, 0, (u32)freq_khz);
 }
 
-/* Map a GPU OPP to the matching STACK OPP.
- *
- * Commits go out as TARGET_DEFAULT, which gpufreq_validate_target()
- * remaps to TARGET_STACK under dual-buck, and the firmware then derives
- * the GPU OPP from the constraint Fgpu >= 1.1 * Fstack (i.e. the highest
- * STACK OPP that still satisfies stack * 11 <= gpu * 10).  Picking the
- * "closest" STACK frequency instead collapses every high GPU OPP onto
- * the top STACK OPP, which makes the intermediate GPU OPPs unreachable.
+/* Interpolate in working-index space. More samples at the low end
+ * keep every bin reachable even where the OPP spacing is uneven.
  */
-static int mtk_stack_idx_for_gpu(int gpu_idx)
+static int mtk_target_idx(unsigned int load)
 {
-	int gpu_freq, i;
+	static const unsigned int util[] = { 0, 22, 45, 70, 90 };
+	static const unsigned int khz[] = { 555000, 721000, 800000 };
+	unsigned int i, lo = mtk_opp_last, hi;
 
-	if (mtk_stack_last < 0 || gpu_idx < 0 || gpu_idx > mtk_opp_last)
-		return gpu_idx;
-
-	gpu_freq = mtk_opp_freq[gpu_idx];
-
-	for (i = 0; i <= mtk_stack_last; i++) {
-		if (mtk_stack_freq[i] * 11 <= gpu_freq * 10)
-			return i;
+	if (load >= 90)
+		return 0;
+	for (i = 0; i < ARRAY_SIZE(khz); i++) {
+		hi = lo;
+		while (hi && mtk_stack_freq[hi] < khz[i])
+			hi--;
+		if (load <= util[i + 1])
+			break;
+		lo = hi;
 	}
-	return mtk_stack_last;
+	if (i == ARRAY_SIZE(khz))
+		hi = 0;
+	return lo - DIV_ROUND_CLOSEST((lo - hi) * (load - util[i]),
+				      util[i + 1] - util[i]);
 }
 
-/* Map a raw gpufreq GPU OPP index onto our de-duplicated table. */
-static int mtk_idx_from_raw(int raw_idx)
-{
-	int i;
-
-	if (raw_idx < 0)
-		return -1;
-
-	for (i = 0; i <= mtk_opp_last; i++)
-		if (mtk_opp_index[i] == raw_idx)
-			return i;
-
-	return -1;
-}
-
-/* Learn the OPP the GPU is actually running at.
- *
- * force: boot / power-on / GED hand-over, where the cached value is known to
- * be meaningless.  Otherwise only a drift of MTK_DVFS_RESYNC_STEP or more is
- * adopted, because the shared status lags a commit by up to a few hundred
- * milliseconds and a single step is what the STACK -> GPU derivation rounds
- * to anyway.
- */
 static void mtk_sync_from_readback(bool force)
 {
-	int idx = mtk_idx_from_raw(gpufreq_get_cur_oppidx(TARGET_GPU));
+	int idx = gpufreq_get_cur_oppidx(TARGET_DEFAULT);
 	int diff;
 
-	if (idx < 0)
+	if (idx < 0 || idx > mtk_opp_last)
 		return;
 
-	if (!force && mtk_cur_gpu_idx >= 0) {
-		diff = idx - mtk_cur_gpu_idx;
+	if (!force && mtk_policy_idx >= 0) {
+		diff = idx - mtk_policy_idx;
 		if (diff < 0)
 			diff = -diff;
 		if (diff < MTK_DVFS_RESYNC_STEP)
@@ -610,20 +533,20 @@ static void mtk_sync_from_readback(bool force)
 	/* The firmware (or a PPM limit) moved the GPU on its own: follow it
 	 * instead of pushing against it.
 	 */
-	if (mtk_cur_gpu_idx >= 0 && mtk_cur_gpu_idx != idx) {
+	if (mtk_policy_idx >= 0 && mtk_policy_idx != idx) {
 		if (force) {
 			if (mtk_dvfs_debug_param)
 				pr_info("GDBG resync: readback %d, expected %d\n",
-					idx, mtk_cur_gpu_idx);
+					idx, mtk_policy_idx);
 		} else {
 			pr_info_ratelimited(
 				"mtk-gpufreq: GPU OPP readback %d, expected %d (resync)\n",
-				idx, mtk_cur_gpu_idx);
+				idx, mtk_policy_idx);
 		}
 	}
 
-	mtk_cur_gpu_idx = idx;
-	/* the cached STACK index belongs to another GPU OPP */
+	mtk_policy_idx = idx;
+	/* Forget the last request after firmware arbitration. */
 	mtk_cur_stack_idx = -1;
 	mtk_up_ticks = 0;
 	mtk_hold_ticks = 0;
@@ -661,36 +584,24 @@ static void mtk_dvfs_apply(unsigned int loading)
 		return;
 	}
 
-	if (mtk_model_stale || mtk_cur_gpu_idx < 0) {
+	if (mtk_model_stale || mtk_policy_idx < 0) {
 		mtk_sync_from_readback(true);
 		mtk_model_stale = false;
-		if (mtk_cur_gpu_idx < 0)
+		if (mtk_policy_idx < 0)
 			return;	/* shared status not ready yet */
 	} else if (++mtk_resync_ticks >= MTK_DVFS_RESYNC_TICKS) {
 		mtk_resync_ticks = 0;
 		mtk_sync_from_readback(false);
 	}
 
-	if (loading >= 90)
-		target = 0;
-	else if (loading >= 70)
-		target = 1;
-	else if (loading >= 45)
-		target = 2;
-	else if (loading >= 20)
-		target = 3;
-	else
-		target = mtk_opp_last;	/* lowest available OPP */
-
-	if (target > mtk_opp_last)
-		target = mtk_opp_last;
+	target = mtk_target_idx(loading);
 
 	if (mtk_dvfs_debug_param)
 		pr_info("GDBG: util=%u cur=%d target=%d up=%d hold=%d down=%d\n",
-			loading, mtk_cur_gpu_idx, target, mtk_up_ticks,
+			loading, mtk_policy_idx, target, mtk_up_ticks,
 			mtk_hold_ticks, mtk_down_ticks);
 
-	if (target < mtk_cur_gpu_idx) {
+	if (target < mtk_policy_idx) {
 		/* Two consecutive samples before ramping keeps single-frame
 		 * spikes from pinning the GPU at max.
 		 */
@@ -699,13 +610,13 @@ static void mtk_dvfs_apply(unsigned int loading)
 		mtk_up_ticks = 0;
 		mtk_hold_ticks = 5;
 		mtk_down_ticks = 0;
-	} else if (target > mtk_cur_gpu_idx) {
+	} else if (target > mtk_policy_idx) {
 		mtk_up_ticks = 0;
 		if (mtk_hold_ticks > 0) {
 			mtk_hold_ticks--;
 			return;
 		}
-		/* Step down one OPP at a time after a short confirmation. */
+		/* Confirm a lower target before downscaling. */
 		if (++mtk_down_ticks < 8)	/* 160ms */
 			return;
 	} else {
@@ -718,7 +629,7 @@ static void mtk_dvfs_apply(unsigned int loading)
 	/* Committing the same STACK OPP again is a no-op for the firmware, so
 	 * only send the mailbox message when the request really changed.
 	 */
-	stack_idx = mtk_stack_idx_for_gpu(target);
+	stack_idx = target;
 	if (stack_idx == mtk_cur_stack_idx) {
 		mtk_up_ticks = 0;
 		mtk_hold_ticks = 0;
@@ -740,12 +651,12 @@ static void mtk_dvfs_apply(unsigned int loading)
 	}
 
 	/* The commit was acknowledged; trust it rather than the readback. */
-	mtk_cur_gpu_idx = target;
+	mtk_policy_idx = target;
 	mtk_cur_stack_idx = stack_idx;
 
 	if (mtk_dvfs_debug_param)
-		pr_info("GDBG commit: ->%d stack_idx=%d gpu_idx=%d\n",
-			target, stack_idx, mtk_opp_index[target]);
+		pr_info("GDBG commit: ->%d stack_idx=%d stack_khz=%u\n",
+			target, stack_idx, mtk_stack_freq[target]);
 }
 
 static void mtk_dvfs_policy_fn(struct work_struct *work)
@@ -806,7 +717,12 @@ out:
  */
 int kbase_platform_dvfs_event(struct kbase_device *kbdev, u32 utilisation)
 {
-	if (IS_ERR_OR_NULL(kbdev) || !mtk_policy_enable_param)
+	if (IS_ERR_OR_NULL(kbdev))
+		return 0;
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	ged_mali_report_util(kbdev->pm.backend.gpu_ready ? utilisation : 0);
+#endif
+	if (!mtk_policy_enable_param)
 		return 0;
 
 	if (!kbdev->pm.backend.gpu_ready) {
@@ -815,11 +731,8 @@ int kbase_platform_dvfs_event(struct kbase_device *kbdev, u32 utilisation)
 		return 0;
 	}
 
-	if (mtk_opp_last < 0) {
-		mtk_opp_table_init();
-		if (mtk_opp_last < 0)
-			return 0;
-	}
+	if (smp_load_acquire(&mtk_opp_last) < 0)
+		return 0;
 
 	if (mtk_ged_last_commit &&
 	    time_before(jiffies, mtk_ged_last_commit + 3 * HZ))

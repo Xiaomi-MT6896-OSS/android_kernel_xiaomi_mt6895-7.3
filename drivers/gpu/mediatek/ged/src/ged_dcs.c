@@ -129,7 +129,25 @@ GED_ERROR ged_dcs_init_platform_info(void)
 
 	dcs_node = of_find_compatible_node(NULL, NULL, "mediatek,gpu_dcs");
 	if (unlikely(!dcs_node)) {
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+		unsigned int mask = gpufreq_get_shader_present();
+
+		if (!mask)
+			return GED_ERROR_FAIL;
+		g_max_core_num = hweight32(mask);
+		g_core_mask_table = kcalloc(g_max_core_num, sizeof(*g_core_mask_table),
+					   GFP_KERNEL);
+		if (!g_core_mask_table)
+			return GED_ERROR_FAIL;
+		g_cur_core_num = g_max_core_num;
+		g_avail_mask_num = 1;
+		g_core_mask_table[0].num = g_max_core_num;
+		g_core_mask_table[0].mask = mask;
+		g_dcs_enable = 0;
+		GED_LOGI("MT6895 fixed shader mask %#x (%d cores)", mask, g_max_core_num);
+#else
 		GED_LOGE("Failed to find gpu_dcs node");
+#endif
 		return ret;
 	}
 

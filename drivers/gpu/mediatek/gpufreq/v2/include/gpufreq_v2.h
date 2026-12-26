@@ -238,6 +238,8 @@ enum gpuppm_limiter {
 	LIMIT_NUM          = 14,
 };
 
+#define GED_POWERHAL_LIMIT LIMIT_POWERHAL
+
 enum gpuppm_limit_type {
 	GPUPPM_CEILING = 0,
 	GPUPPM_FLOOR   = 1,

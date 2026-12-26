@@ -366,7 +366,7 @@ void ged_eb_dvfs_trace_dump(void)
 		trace_oplus_tracing_mark_write(5566, "limitter_floor",
 			ged_get_cur_limiter_floor());
 		#endif /*OPLUS_ARCH_EXTENDS*/
-		if (ged_get_cur_limiter_ceil() == LIMIT_POWERHAL) {
+		if (ged_get_cur_limiter_ceil() == GED_POWERHAL_LIMIT) {
 			custom_ceiling_info = ged_dvfs_get_custom_ceiling_gpu_freq_info();
 			trace_tracing_mark_write(5566, "limitter_ceil_pid",
 				custom_ceiling_info.pid);
@@ -384,7 +384,7 @@ void ged_eb_dvfs_trace_dump(void)
 			#endif /*OPLUS_ARCH_EXTENDS*/
 		}
 
-		if (ged_get_cur_limiter_floor() == LIMIT_POWERHAL) {
+		if (ged_get_cur_limiter_floor() == GED_POWERHAL_LIMIT) {
 			custom_boost_info = ged_dvfs_get_custom_boost_gpu_freq_info();
 			trace_tracing_mark_write(5566, "limitter_floor_pid",
 				custom_boost_info.pid);
@@ -586,7 +586,7 @@ void oplus_ged_eb_dvfs_trace_dump(void)
 		trace_oplus_tracing_mark_write(5566, "limitter_floor",
 			ged_get_cur_limiter_floor());
 		#endif /*OPLUS_ARCH_EXTENDS*/
-		if (ged_get_cur_limiter_ceil() == LIMIT_POWERHAL) {
+		if (ged_get_cur_limiter_ceil() == GED_POWERHAL_LIMIT) {
 			custom_ceiling_info = ged_dvfs_get_custom_ceiling_gpu_freq_info();
 			#ifdef OPLUS_ARCH_EXTENDS
 			trace_oplus_tracing_mark_write(5566, "limitter_ceil_pid",
@@ -693,7 +693,7 @@ void ged_eb_dvfs_frame_done_dump(void)
 	trace_oplus_tracing_mark_write(5566, "limitter_floor",
 		ged_get_cur_limiter_floor());
 	#endif /*OPLUS_ARCH_EXTENDS*/
-	if (ged_get_cur_limiter_ceil() == LIMIT_POWERHAL) {
+	if (ged_get_cur_limiter_ceil() == GED_POWERHAL_LIMIT) {
 		custom_ceiling_info = ged_dvfs_get_custom_ceiling_gpu_freq_info();
 		trace_tracing_mark_write(5566, "limitter_ceil_pid",
 			custom_ceiling_info.pid);
@@ -711,7 +711,7 @@ void ged_eb_dvfs_frame_done_dump(void)
 		#endif /*OPLUS_ARCH_EXTENDS*/
 	}
 
-	if (ged_get_cur_limiter_floor() == LIMIT_POWERHAL) {
+	if (ged_get_cur_limiter_floor() == GED_POWERHAL_LIMIT) {
 		custom_boost_info = ged_dvfs_get_custom_boost_gpu_freq_info();
 		trace_tracing_mark_write(5566, "limitter_floor_pid",
 			custom_boost_info.pid);

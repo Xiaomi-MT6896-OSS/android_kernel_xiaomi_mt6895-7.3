@@ -30,8 +30,11 @@ ccflags-y += -DMTK_GPU_BM_2
 ccflags-y += -DCONFIG_MTK_GPU_FW_IDLE
 ccflags-y += -DCONFIG_MTK_GPU_APO_SUPPORT
 ccflags-y += -DCONFIG_MTK_GPU_POWER_ON_OFF_TEST
+# MT6895 GPUEB exposes neither of these newer SYSRAM regions.
+ifeq ($(filter y m,$(CONFIG_MTK_GPU_MT6895_SUPPORT)),)
 ccflags-y += -DMTK_GPU_SLC_POLICY
 ccflags-y += -DMTK_GPU_MEMSYS_UTIL
+endif
 ifndef CONFIG_MTK_GPU_LEGACY
 ccflags-y += -DMTK_GPU_EB_SUPPORT
 endif

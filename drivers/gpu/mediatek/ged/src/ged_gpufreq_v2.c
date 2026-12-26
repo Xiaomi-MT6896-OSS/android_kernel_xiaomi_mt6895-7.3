@@ -105,7 +105,7 @@ GED_ERROR ged_gpufreq_init(void)
 	struct gpufreq_core_mask_info *core_mask_table;
 	struct device_node *async_dvfs_node = NULL;		// for dts
 	/* top/stack ratio for 1-on-1 mapping (w/o min stack freq), Ex: 2 */
-	int async_ratio_all;
+	int async_ratio_all = 0;
 
 	if (ged_gpufreq_bringup())
 		return GED_OK;
@@ -125,28 +125,50 @@ GED_ERROR ged_gpufreq_init(void)
 		g_min_stack_oppidx--;
 	}
 
-	opp_table  = gpufreq_get_working_table(TARGET_DEFAULT);
-	opp_top_table  = gpufreq_get_working_table(TARGET_GPU);
-	g_working_table = kcalloc(g_working_oppnum,
-						sizeof(struct gpufreq_opp_info), GFP_KERNEL);
-	g_working_top_table = kcalloc(g_working_oppnum,
-						sizeof(struct gpufreq_opp_info), GFP_KERNEL);
-
-	if (!g_working_table || !opp_table || !g_working_top_table) {
-		GED_LOGE("%s: Failed to init opp table", __func__);
+	/* GPUEB reuses one mailbox buffer for both tables. Snapshot STACK first. */
+	opp_table = gpufreq_get_working_table(TARGET_DEFAULT);
+	if (!opp_table)
 		return GED_ERROR_FAIL;
-	}
+	g_working_table = kmemdup_array(opp_table, g_working_oppnum,
+					 sizeof(*opp_table), GFP_KERNEL);
+	if (!g_working_table)
+		return GED_ERROR_FAIL;
 
-	for (i = 0; i < g_working_oppnum; i++) {
-		*(g_working_table + i) = *(opp_table + i);
-		*(g_working_top_table + i) = *(opp_top_table + i);
+	opp_top_table = gpufreq_get_working_table(TARGET_GPU);
+	g_working_top_table = kcalloc(g_working_oppnum,
+				      sizeof(*opp_top_table), GFP_KERNEL);
+	if (!opp_top_table || !g_working_top_table)
+		goto bad_table;
+
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	/* Six GPU clocks cover the entire STACK index space on MT6895. */
+	{
+		int nr = gpufreq_get_opp_num(TARGET_GPU);
+
+		if (nr <= 0 || nr > g_working_oppnum)
+			goto bad_table;
+		for (i = 0; i < g_working_oppnum; i++) {
+			for (j = nr - 1; j > 0; j--)
+				if (opp_top_table[j].freq * 10 >=
+				    g_working_table[i].freq * 11)
+					break;
+			g_working_top_table[i] = opp_top_table[j];
+		}
 	}
+#else
+	memcpy(g_working_top_table, opp_top_table,
+	       g_working_oppnum * sizeof(*opp_top_table));
+#endif
 
 	for (i = 0; i < g_working_oppnum; i++) {
 		GED_LOGD("[%02d*] Freq: %d, Volt: %d, Vsram: %d",
 			i, g_working_table[i].freq, g_working_table[i].volt,
 			g_working_table[i].vsram);
 	}
+
+	/* Subsequent GPUEB queries overwrite the shared debug window. */
+	opp_table = g_working_table;
+	opp_top_table = g_working_top_table;
 
 	/* init core mask table if support DCS policy*/
 	mutex_init(&g_ud_DCS_lock);
@@ -156,7 +178,12 @@ GED_ERROR ged_gpufreq_init(void)
 
 	async_dvfs_node = of_find_compatible_node(NULL, NULL, "mediatek,gpu_async_ratio");
 	if (unlikely(!async_dvfs_node)) {
-		GED_LOGE("Failed to find async_dvfs_node");
+		if (IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)) {
+			g_async_ratio_support = 0;
+			g_async_virtual_table_support = 0;
+		} else {
+			GED_LOGE("Failed to find async_dvfs_node");
+		}
 	} else {
 		of_property_read_u32(async_dvfs_node, "async-ratio-support",
 							&g_async_ratio_support);
@@ -202,14 +229,14 @@ GED_ERROR ged_gpufreq_init(void)
 	g_mask_table = kcalloc(g_avail_mask_num,
 					sizeof(struct gpufreq_core_mask_info), GFP_KERNEL);
 
-	for (i = 0; i < g_avail_mask_num; i++)
-		*(g_mask_table + i) = *(core_mask_table + i);
+
 
 	if (!core_mask_table || !g_mask_table) {
 		GED_LOGE("%s: Failed to init core mask table", __func__);
 		return GED_OK;
 	}
 
+	memcpy(g_mask_table, core_mask_table, g_avail_mask_num * sizeof(*g_mask_table));
 	for (i = 0; i < g_avail_mask_num; i++) {
 		GED_LOGD("[%02d*] MC0%d : 0x%llX",
 			i, g_mask_table[i].num, g_mask_table[i].mask);
@@ -383,6 +410,13 @@ GED_ERROR ged_gpufreq_init(void)
 	}
 
 	return GED_OK;
+
+bad_table:
+	kfree(g_working_table);
+	kfree(g_working_top_table);
+	g_working_table = NULL;
+	g_working_top_table = NULL;
+	return GED_ERROR_FAIL;
 }
 
 void ged_gpufreq_exit(void)
@@ -803,7 +837,7 @@ int ged_set_limit_ceil(int limiter, int ceil)
 			LIMIT_APIBOOST, ceil, GPUPPM_KEEP_IDX);
 	else
 		return gpufreq_set_limit(TARGET_DEFAULT,
-			LIMIT_POWERHAL, ceil, GPUPPM_KEEP_IDX);
+			GED_POWERHAL_LIMIT, ceil, GPUPPM_KEEP_IDX);
 }
 
 int ged_set_limit_floor(int limiter, int floor)
@@ -816,7 +850,7 @@ int ged_set_limit_floor(int limiter, int floor)
 			LIMIT_APIBOOST, GPUPPM_KEEP_IDX, floor);
 	else
 		return gpufreq_set_limit(TARGET_DEFAULT,
-			LIMIT_POWERHAL, GPUPPM_KEEP_IDX, floor);
+			GED_POWERHAL_LIMIT, GPUPPM_KEEP_IDX, floor);
 }
 
 int ged_check_ceil_in_min_working_opp(void)

@@ -354,9 +354,15 @@ static ssize_t gpu_utilization_show(struct kobject *kobj,
 	unsigned int block = 0;
 	unsigned int idle = 0;
 
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	/* One timer snapshot for both fields. No stall counter on this path. */
+	loading = ged_dvfs_get_gpu_loading();
+	idle = 100 - loading;
+#else
 	mtk_get_gpu_loading(&loading);
 	mtk_get_gpu_block(&block);
 	mtk_get_gpu_idle(&idle);
+#endif
 
 	return scnprintf(buf, PAGE_SIZE, "%u %u %u\n", loading, block, idle);
 }

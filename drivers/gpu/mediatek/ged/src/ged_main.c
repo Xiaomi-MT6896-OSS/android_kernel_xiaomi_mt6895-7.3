@@ -591,7 +591,9 @@ GED_ERROR check_eb_config(void)
 				&g_ged_fdvfs_support);
 		if (unlikely(ret_temp))
 			GED_LOGE("fail to read fdvfs-policy-support (%d)", ret_temp);
-		ret_temp = of_property_read_u32(fdvfs_node, "gpu-freq-notify-support",
+		ret_temp = IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT) &&
+			!of_property_present(fdvfs_node, "gpu-freq-notify-support") ? 0 :
+			of_property_read_u32(fdvfs_node, "gpu-freq-notify-support",
 				&g_ged_gpu_freq_notify_support);
 		if (unlikely(ret_temp))
 			GED_LOGE("fail to read gpu-freq-notify-support (%d)", ret_temp);
@@ -627,7 +629,9 @@ GED_ERROR check_apo_policy(void)
 		GED_LOGE("No mali node.");
 		g_ged_apo_support = 0;
 	} else {
-		ret_temp = of_property_read_u32(app_node, "adaptive-power-policy",
+		ret_temp = IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT) &&
+			!of_property_present(app_node, "adaptive-power-policy") ? 0 :
+			of_property_read_u32(app_node, "adaptive-power-policy",
 			&g_ged_apo_support);
 		if (unlikely(ret_temp))
 			GED_LOGE("fail to read APO policy (%d)", ret_temp);
@@ -654,13 +658,15 @@ GED_ERROR check_frame_base_optimize(void)
 	if (!app_node) {
 		GED_LOGE("No mali node.");
 	} else {
-		ret_temp = of_property_read_u32(app_node, "gpu-frame-base-optimize",
+		ret_temp = IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT) &&
+			!of_property_present(app_node, "gpu-frame-base-optimize") ? 0 :
+			of_property_read_u32(app_node, "gpu-frame-base-optimize",
 			&g_ged_frame_base_optimize);
 		if (unlikely(ret_temp))
 			GED_LOGE("fail to read gpu-frame-base-optimize (%d)", ret_temp);
 	}
 
-	GED_LOGE("%s. g_ged_frame_base_optimize: %d",
+	GED_LOGI("%s. g_ged_frame_base_optimize: %d",
 		__func__, g_ged_frame_base_optimize);
 
 	return ret;
@@ -683,6 +689,11 @@ static int ged_segment_id_init(struct platform_device *pdev)
 	unsigned int *efuse_buf;
 	size_t efuse_len;
 
+	/* MT6895 binning is applied by GPUEB, not the MT6985 cell. */
+	if (IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)) {
+		g_ged_segment_id = NO_SEGMENT;
+		return GED_OK;
+	}
 	efuse_cell = nvmem_cell_get(&pdev->dev, "mt6985_efuse_segment_cell");
 	if (IS_ERR(efuse_cell)) {
 		GED_LOGE("fail to get mt6985_efuse_segment_cell (%ld)", PTR_ERR(efuse_cell));

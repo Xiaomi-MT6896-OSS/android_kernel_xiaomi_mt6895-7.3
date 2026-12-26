@@ -1428,7 +1428,7 @@ bool ged_dvfs_gpu_freq_commit(unsigned long ui32NewFreqID,
 			trace_oplus_tracing_mark_write(5566, "limitter_floor",
 				ged_get_cur_limiter_floor());
 			#endif /*OPLUS_ARCH_EXTENDS*/
-			if (ged_get_cur_limiter_ceil() == LIMIT_POWERHAL) {
+			if (ged_get_cur_limiter_ceil() == GED_POWERHAL_LIMIT) {
 				trace_tracing_mark_write(5566, "limitter_ceil_pid",
 					g_cust_upbound_freq_id_info.pid);
 				trace_tracing_mark_write(5566, "limitter_ceil_id",
@@ -1445,7 +1445,7 @@ bool ged_dvfs_gpu_freq_commit(unsigned long ui32NewFreqID,
 				#endif /*OPLUS_ARCH_EXTENDS*/
 			}
 
-			if (ged_get_cur_limiter_floor() == LIMIT_POWERHAL) {
+			if (ged_get_cur_limiter_floor() == GED_POWERHAL_LIMIT) {
 				trace_tracing_mark_write(5566, "limitter_floor_pid",
 					g_cust_boost_freq_id_info.pid);
 				trace_tracing_mark_write(5566, "limitter_floor_id",
@@ -1646,7 +1646,7 @@ bool ged_dvfs_gpu_freq_dual_commit(unsigned long stackNewFreqID,
 		trace_oplus_tracing_mark_write(5566, "limitter_floor",
 			ged_get_cur_limiter_floor());
 		#endif /*OPLUS_ARCH_EXTENDS*/
-		if (ged_get_cur_limiter_ceil() == LIMIT_POWERHAL) {
+		if (ged_get_cur_limiter_ceil() == GED_POWERHAL_LIMIT) {
 			trace_tracing_mark_write(5566, "limitter_ceil_pid",
 				g_cust_upbound_freq_id_info.pid);
 			trace_tracing_mark_write(5566, "limitter_ceil_id",
@@ -1663,7 +1663,7 @@ bool ged_dvfs_gpu_freq_dual_commit(unsigned long stackNewFreqID,
 			#endif /*OPLUS_ARCH_EXTENDS*/
 		}
 
-		if (ged_get_cur_limiter_floor() == LIMIT_POWERHAL) {
+		if (ged_get_cur_limiter_floor() == GED_POWERHAL_LIMIT) {
 			trace_tracing_mark_write(5566, "limitter_floor_pid",
 				g_cust_boost_freq_id_info.pid);
 			trace_tracing_mark_write(5566, "limitter_floor_id",
@@ -4189,8 +4189,56 @@ unsigned long ged_dvfs_get_gpu_commit_opp_freq(void)
 	return ged_commit_opp_freq;
 }
 
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+/* kbase supplies a percentage from its DVFS timer, including in AP mode.
+ * Stop charging busy time when runtime suspend stops the sampler.
+ */
+static DEFINE_RAW_SPINLOCK(mali_util_lock);
+static u64 mali_last_us, mali_busy_pct_us, mali_elapsed_us;
+static unsigned int mali_load;
+
+void ged_mali_report_util(unsigned int load)
+{
+	unsigned long flags;
+	u64 now, delta;
+
+	raw_spin_lock_irqsave(&mali_util_lock, flags);
+	now = ktime_get_ns() / NSEC_PER_USEC;
+	load = min(load, 100U);
+	if (mali_last_us) {
+		delta = now - mali_last_us;
+		mali_elapsed_us += delta;
+		mali_busy_pct_us += (delta <= 100000 ? delta : 20000) * load;
+	}
+	mali_last_us = now;
+	mali_load = load;
+	raw_spin_unlock_irqrestore(&mali_util_lock, flags);
+}
+EXPORT_SYMBOL_GPL(ged_mali_report_util);
+
+static unsigned int mali_sample(u64 *busy, u64 *elapsed)
+{
+	unsigned long flags;
+	u64 age;
+	unsigned int load;
+
+	raw_spin_lock_irqsave(&mali_util_lock, flags);
+	age = ktime_get_ns() / NSEC_PER_USEC - mali_last_us;
+	load = age < 100000 ? mali_load : 0;
+	if (busy && elapsed) {
+		*busy = mali_busy_pct_us;
+		*elapsed = mali_elapsed_us + (mali_last_us ? age : 0);
+	}
+	raw_spin_unlock_irqrestore(&mali_util_lock, flags);
+	return load;
+}
+#endif
+
 unsigned int ged_dvfs_get_gpu_loading(void)
 {
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	return mali_sample(NULL, NULL);
+#else
 	unsigned int loading = 0;
 	union combineData tmp_multi = {0};
 
@@ -4201,6 +4249,7 @@ unsigned int ged_dvfs_get_gpu_loading(void)
 	}
 
 	return loading;
+#endif
 }
 
 unsigned int ged_dvfs_get_gpu_blocking(void)
@@ -4210,7 +4259,11 @@ unsigned int ged_dvfs_get_gpu_blocking(void)
 
 unsigned int ged_dvfs_get_gpu_idle(void)
 {
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	return 100 - ged_dvfs_get_gpu_loading();
+#else
 	return 100 - gpu_av_loading;
+#endif
 }
 
 void ged_dvfs_get_gpu_cur_freq(struct GED_DVFS_FREQ_DATA *psData)
@@ -4392,6 +4445,10 @@ int ged_dvfs_query_loading(u64 *sum_loading, u64 *sum_delta_time)
 		return -EINVAL;
 	}
 
+#if IS_ENABLED(CONFIG_MTK_GPU_MT6895_SUPPORT)
+	mali_sample(sum_loading, sum_delta_time);
+	return 0;
+#endif
 	*sum_loading = g_sum_loading;
 	*sum_delta_time = g_sum_delta_time;
 
