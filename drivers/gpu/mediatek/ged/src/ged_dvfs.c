@@ -4194,6 +4194,8 @@ unsigned long ged_dvfs_get_gpu_commit_opp_freq(void)
  * Stop charging busy time when runtime suspend stops the sampler.
  */
 static DEFINE_RAW_SPINLOCK(mali_util_lock);
+#define MALI_SAMPLE_TIMEOUT_US 100000
+#define MALI_RESUME_WINDOW_US 20000
 static u64 mali_last_us, mali_busy_pct_us, mali_elapsed_us;
 static unsigned int mali_load;
 
@@ -4208,7 +4210,8 @@ void ged_mali_report_util(unsigned int load)
 	if (mali_last_us) {
 		delta = now - mali_last_us;
 		mali_elapsed_us += delta;
-		mali_busy_pct_us += (delta <= 100000 ? delta : 20000) * load;
+		mali_busy_pct_us += (delta < MALI_SAMPLE_TIMEOUT_US ?
+				     delta : MALI_RESUME_WINDOW_US) * load;
 	}
 	mali_last_us = now;
 	mali_load = load;
@@ -4224,10 +4227,16 @@ static unsigned int mali_sample(u64 *busy, u64 *elapsed)
 
 	raw_spin_lock_irqsave(&mali_util_lock, flags);
 	age = ktime_get_ns() / NSEC_PER_USEC - mali_last_us;
-	load = age < 100000 ? mali_load : 0;
+	load = age < MALI_SAMPLE_TIMEOUT_US ? mali_load : 0;
 	if (busy && elapsed) {
 		*busy = mali_busy_pct_us;
-		*elapsed = mali_elapsed_us + (mali_last_us ? age : 0);
+		/* Both counters must end at the same completed DVFS sample.
+		 * During suspend report idle time, reserving the interval the
+		 * first sample after resume may still account as busy.
+		 */
+		*elapsed = mali_elapsed_us;
+		if (mali_last_us && age >= MALI_SAMPLE_TIMEOUT_US)
+			*elapsed += age - MALI_RESUME_WINDOW_US;
 	}
 	raw_spin_unlock_irqrestore(&mali_util_lock, flags);
 	return load;
