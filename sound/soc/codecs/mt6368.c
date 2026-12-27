@@ -1960,8 +1960,9 @@ static int mt_vow_aud_lpw_event(struct snd_soc_dapm_widget *w,
 		/* Enable Audio ADC 1st Stage LPW */
 		/* Enable Audio ADC 2nd & 3rd LPW */
 		/* Enable Audio ADC flash Audio ADC flash */
-		if (priv->vow_channel == 2) {
-			/* dul mic L + R */
+		if (priv->vow_channel == 2 ||
+		    priv->vow_single_mic_select == MIC_INDEX_IDLE) {
+			/* dul mic L + R (or fallback when single_mic_select is unset) */
 			/* L */
 			regmap_update_bits(priv->regmap, MT6368_AUDENC_ANA_CON6,
 					   0x0039, 0x0039);
@@ -2020,8 +2021,9 @@ static int mt_vow_aud_lpw_event(struct snd_soc_dapm_widget *w,
 		/* Disable Audio ADC 1st Stage LPW */
 		/* Disable Audio ADC 2nd & 3rd LPW */
 		/* Disable Audio ADC flash Audio ADC flash */
-		if (priv->vow_channel == 2) {
-			/* dul mic L + R */
+		if (priv->vow_channel == 2 ||
+		    priv->vow_single_mic_select == MIC_INDEX_IDLE) {
+			/* dul mic L + R (or fallback when single_mic_select is unset) */
 			/* L */
 			regmap_update_bits(priv->regmap, MT6368_AUDENC_ANA_CON7,
 					   RG_AUDADC1STSTAGEIDDTEST_MASK_SFT,

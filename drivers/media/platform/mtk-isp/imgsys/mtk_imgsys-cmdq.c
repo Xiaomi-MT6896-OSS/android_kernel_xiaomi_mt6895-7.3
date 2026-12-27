@@ -828,7 +828,7 @@ int imgsys_cmdq_validate_frame(struct swfrm_info_t *frame, void *base, size_t si
 	int i;
 
 	if (frames <= 0 || (unsigned int)frames > ARRAY_SIZE(frame->user_info) ||
-	    frame->group_id < -1 || frame->group_id >= IMGSYS_ENG_MAX) {
+	    frame->group_id < -1 || frame->group_id >= 16) {
 		pr_err("%s: invalid header frames=%d max=%zu group_id=%d eng_max=%d\n",
 			__func__, frames, ARRAY_SIZE(frame->user_info),
 			frame->group_id, IMGSYS_ENG_MAX);
@@ -916,7 +916,7 @@ int imgsys_cmdq_sendtask(struct mtk_imgsys_dev *imgsys_dev,
 	*may_run = false;
 	if (frm_info->total_frmnum <= 0 ||
 	    (unsigned int)frm_info->total_frmnum > ARRAY_SIZE(frm_info->user_info) ||
-	    frm_info->group_id < -1 || frm_info->group_id >= IMGSYS_ENG_MAX)
+	    frm_info->group_id < -1 || frm_info->group_id >= 16)
 		return -EINVAL;
 	frm_info->hw_ts_log = NULL;
 	submission = imgsys_cmdq_submission_create(imgsys_dev, frm_info);
@@ -1035,6 +1035,9 @@ int imgsys_cmdq_sendtask(struct mtk_imgsys_dev *imgsys_dev,
 			} else {
 				if (frm_info->group_id < IMGSYS_ENG_MAX) {
 					thd_idx = frm_info->group_id;
+					clt = imgsys_clt[thd_idx];
+				} else if (frm_info->group_id < 16) {
+					thd_idx = frm_info->group_id % IMGSYS_ENG_MAX;
 					clt = imgsys_clt[thd_idx];
 				} else {
 					pr_info(

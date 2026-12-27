@@ -734,7 +734,7 @@ static void mtk_imgsys_vb2_stop_streaming(struct vb2_queue *vq)
 	mutex_lock(&pipe->imgsys_dev->mdev.graph_mutex);
 	mutex_lock(&pipe->lock);
 	if (node->started) {
-		if (pipe->streaming || pipe->draining) {
+		if (pipe->streaming) {
 			ret = v4l2_subdev_call(&pipe->subdev, video, s_stream, 0);
 			if (ret)
 				dev_info(pipe->imgsys_dev->dev, "%s: streamoff failed %d\n",

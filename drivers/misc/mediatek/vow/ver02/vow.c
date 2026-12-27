@@ -91,6 +91,9 @@ static int vow_service_SearchSpeakerModelWithId(int id);
 static void vow_service_ReadPayloadDumpData(unsigned int buf_length);
 static DEFINE_MUTEX(vow_payloaddump_mutex);
 #endif
+static DECLARE_WAIT_QUEUE_HEAD(VowScpRecover_Wait_Queue);
+static atomic_t vow_scp_recover_event_flag = ATOMIC_INIT(0);
+static unsigned int vow_scp_recover_state;
 static DEFINE_MUTEX(vow_vmalloc_lock);
 static DEFINE_MUTEX(vow_extradata_mutex);
 static DEFINE_MUTEX(voicedata_mutex);
@@ -456,7 +459,7 @@ static void vow_service_Init(void)
 {
 	int I;
 	bool ret;
-	unsigned int vow_ipi_buf[3];
+	unsigned int vow_ipi_buf[4];
 
 	VOWDRV_DEBUG("%s(): %x\n", __func__, init_flag);
 	/* common part */
@@ -1209,29 +1212,38 @@ static void vow_service_ReadPayloadDumpData(unsigned int buf_length)
 	unsigned int tx_len;
 	unsigned int ret;
 
+	if (!vowserv.payloaddump_scp_ptr || !vowserv.payloaddump_user_addr ||
+	    !vowserv.payloaddump_user_return_size_addr || buf_length == 0)
+		return;
+
 	// copy from DRAM to get payload data
 	mutex_lock(&vow_payloaddump_mutex);
+	if (!vowserv.payloaddump_kernel_ptr) {
+		mutex_unlock(&vow_payloaddump_mutex);
+		return;
+	}
+	tx_len = buf_length;
+	if (tx_len > vowserv.payloaddump_user_max_size)
+		tx_len = vowserv.payloaddump_user_max_size;
 	memcpy(&vowserv.payloaddump_kernel_ptr[0],
-	       vowserv.payloaddump_scp_ptr, buf_length);
+	       vowserv.payloaddump_scp_ptr, tx_len);
 	mutex_unlock(&vow_payloaddump_mutex);
 
 	//copy to user space
-	tx_len = buf_length;
-	VOWDRV_DEBUG("[VOW PDR] buf_len=0x%x, MAX len=0x%x\n",
+	VOWDRV_DEBUG("[VOW PDR] buf_len=0x%x, MAX len=0x%lx\n",
 		     buf_length, vowserv.payloaddump_user_max_size);
-
-	if (buf_length > vowserv.payloaddump_user_max_size)
-		tx_len = vowserv.payloaddump_user_max_size;
 
 	ret = copy_to_user(
 		      (void __user *)(vowserv.payloaddump_user_return_size_addr),
 		      &tx_len,
 		      sizeof(unsigned int));
 	mutex_lock(&vow_payloaddump_mutex);
-	ret = copy_to_user(
-		      (void __user *)vowserv.payloaddump_user_addr,
-		      vowserv.payloaddump_kernel_ptr,
-		      tx_len);
+	if (vowserv.payloaddump_kernel_ptr) {
+		ret = copy_to_user(
+			      (void __user *)vowserv.payloaddump_user_addr,
+			      vowserv.payloaddump_kernel_ptr,
+			      tx_len);
+	}
 	mutex_unlock(&vow_payloaddump_mutex);
 }
 #endif
@@ -1960,6 +1972,32 @@ static bool VowDrv_SetMtkifType(unsigned int type)
 	return ret;
 }
 
+static unsigned int VowDrv_NormalizeMtkifType(unsigned long raw, bool is_enable)
+{
+	unsigned int type = (unsigned int)raw;
+	unsigned int mtkif_type = type & 0x0F;
+	unsigned int ch_num = type >> 4;
+
+	if (ch_num >= VOW_CH_MAX || (is_enable && mtkif_type == VOW_MTKIF_NONE)) {
+		/*
+		 * Android 14+ MTK Audio HAL packs 0xABCD0000 magic and extended
+		 * bitfields into upper bits of VOW_RECOG_ENABLE/DISABLE arg.
+		 * Normalize to ver02 SCP format: (ch_num << 4) | mtkif_type.
+		 */
+		ch_num = (type >> 4) & 0x03;
+		if (ch_num >= VOW_CH_MAX)
+			ch_num = VOW_MONO;
+		if (is_enable && (mtkif_type == VOW_MTKIF_NONE || mtkif_type >= VOW_MTKIF_MAX))
+			mtkif_type = VOW_MTKIF_AMIC;
+		else if (mtkif_type >= VOW_MTKIF_MAX)
+			mtkif_type = VOW_MTKIF_AMIC;
+		type = (ch_num << 4) | mtkif_type;
+		VOWDRV_DEBUG("VOW_RECOG normalize(%d) raw=0x%lx -> 0x%x (if=%u ch=%u)\n",
+			     is_enable, raw, type, mtkif_type, ch_num);
+	}
+	return type;
+}
+
 static bool VowDrv_CheckMtkifType(unsigned int type)
 {
 	unsigned int mtkif_type = type & 0x0F;
@@ -2511,31 +2549,37 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 		VowDrv_ChangeStatus();
 		VOWDRV_DEBUG("VOW_CHECK_STATUS(%lu)", arg);
 		break;
-	case VOW_RECOG_ENABLE:
+	case VOW_RECOG_ENABLE: {
+		unsigned int mtkif_arg = VowDrv_NormalizeMtkifType(arg, true);
+
 		pr_debug("+VOW_RECOG_ENABLE(%lu)+", arg);
 		pr_debug("KERNEL_VOW_DRV_VER %s", KERNEL_VOW_DRV_VER);
-		if (!VowDrv_CheckMtkifType((unsigned int)arg)) {
+		if (!VowDrv_CheckMtkifType(mtkif_arg)) {
 			pr_debug("+VOW_RECOG_ENABLE fail");
 			break;
 		}
-		VowDrv_SetMtkifType((unsigned int)arg);
+		VowDrv_SetMtkifType(mtkif_arg);
 		VowDrv_EnableHW(1);
 		VowDrv_ChangeStatus();
 		vow_service_Enable();
 		pr_debug("-VOW_RECOG_ENABLE(%lu)-", arg);
 		break;
-	case VOW_RECOG_DISABLE:
+	}
+	case VOW_RECOG_DISABLE: {
+		unsigned int mtkif_arg = VowDrv_NormalizeMtkifType(arg, false);
+
 		pr_debug("+VOW_RECOG_DISABLE(%lu)+", arg);
-		if (!VowDrv_CheckMtkifType((unsigned int)arg)) {
+		if (!VowDrv_CheckMtkifType(mtkif_arg)) {
 			pr_debug("+VOW_RECOG_DISABLE fail");
 			break;
 		}
-		VowDrv_SetMtkifType((unsigned int)arg);
+		VowDrv_SetMtkifType(mtkif_arg);
 		VowDrv_EnableHW(0);
 		VowDrv_ChangeStatus();
 		vow_service_Disable();
 		pr_debug("-VOW_RECOG_DISABLE(%lu)-", arg);
 		break;
+	}
 	case VOW_MODEL_START:
 		vow_service_SetModelStatus(VOW_MODEL_STATUS_START, arg);
 		break;
@@ -2595,16 +2639,20 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 	case VOW_SET_PAYLOADDUMP_INFO: {
 		struct vow_payloaddump_info_t payload;
 
-		copy_from_user((void *)&payload,
+		if (copy_from_user((void *)&payload,
 				 (const void __user *)arg,
-				 sizeof(struct vow_payloaddump_info_t));
+				 sizeof(struct vow_payloaddump_info_t))) {
+			VOWDRV_DEBUG("vow payload copy_from_user fail\n");
+			return -EFAULT;
+		}
 		/* add return condition */
 		if ((payload.return_payloaddump_addr == 0) ||
-		    (payload.max_payloaddump_size != VOW_VOICEDATA_SIZE)) {
-			VOWDRV_DEBUG("vow check payload fail: addr_%x, size_%x\n",
-			     (unsigned int)payload.return_payloaddump_addr,
-			     (unsigned int)payload.max_payloaddump_size);
-			return false;
+		    (payload.max_payloaddump_size == 0) ||
+		    (payload.max_payloaddump_size > 0x40000)) {
+			VOWDRV_DEBUG("vow check payload fail: addr_%lx, size_%lx\n",
+			     payload.return_payloaddump_addr,
+			     payload.max_payloaddump_size);
+			return -EINVAL;
 		}
 		vowserv.payloaddump_user_addr =
 		    payload.return_payloaddump_addr;
@@ -2630,8 +2678,33 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 	}
 		break;
 #endif
+	case VOW_GET_SCP_RECOVER_INFO: {
+		unsigned int state;
+		int wait_ret;
+
+		wait_ret = wait_event_interruptible(
+			VowScpRecover_Wait_Queue,
+			atomic_read(&vow_scp_recover_event_flag) != 0);
+		if (wait_ret != 0)
+			return wait_ret;
+		state = vow_scp_recover_state;
+		atomic_set(&vow_scp_recover_event_flag, 0);
+		if (arg >= 0x10000UL &&
+		    copy_to_user((void __user *)arg, &state, sizeof(state)))
+			ret = -EFAULT;
+	}
+		break;
+	case VOW_SET_VOW_MIC_NUMBER:
+	case VOW_SET_CHRE_AUDIO_OPEN:
+	case VOW_SET_VOW_DELAY_WAKEUP:
+	case VOW_SET_VOW_PAYLOAD_CALLBACK:
+	case VOW_SET_VOW_MIC_GAIN:
+		pr_debug("vow compat ioctl cmd=0x%x arg=%lu\n",
+			 (unsigned int)cmd, arg);
+		break;
 	default:
-		VOWDRV_DEBUG("vow WrongParameter(%lu)", arg);
+		pr_info_ratelimited("vow WrongParameter(cmd=0x%x, arg=%lu)\n",
+				    (unsigned int)cmd, arg);
 		break;
 	}
 	return ret;
@@ -3063,12 +3136,18 @@ static int vow_scp_recover_event(struct notifier_block *this,
 		}
 
 		vowserv.vow_recovering = false;
+		vow_scp_recover_state = 6;
+		atomic_set(&vow_scp_recover_event_flag, 1);
+		wake_up_interruptible(&VowScpRecover_Wait_Queue);
 		break;
 	}
 	case SCP_EVENT_STOP:
 		vowserv.scp_recovering = true;
 		VOWDRV_DEBUG("%s(), SCP_EVENT_STOP\n", __func__);
 		/* Check if VOW is running phase2.5, then stop this */
+		vow_scp_recover_state = 5;
+		atomic_set(&vow_scp_recover_event_flag, 1);
+		wake_up_interruptible(&VowScpRecover_Wait_Queue);
 		break;
 	}
 	return NOTIFY_DONE;

@@ -514,57 +514,35 @@ int adaptor_i2c_wr_u8_u8(struct i2c_client *i2c_client,
 int adaptor_i2c_wr_regs_u8_u8(struct i2c_client *i2c_client,
 		u16 addr, u16 *list, u32 len)
 {
-	struct cache_wr_regs_u8 *pmem;
-	struct i2c_msg *pmsg;
-	u8 *pbuf;
+	struct i2c_msg msg;
+	u8 buf[2];
 	u16 *plist;
-	int i, ret, sent, total, cnt;
+	int ret, sent, total;
 
-	pmem = kmalloc(sizeof(*pmem), GFP_KERNEL);
-	if (!pmem)
-		return -ENOMEM;
-
-	/* each msg contains 3 bytes: addr(u16) + val(u8) */
 	sent = 0;
 	total = len >> 1;
 	plist = list;
 
+	msg.addr = addr;
+	msg.flags = i2c_client->flags;
+	msg.len = 2;
+	msg.buf = buf;
+
 	while (sent < total) {
+		buf[0] = plist[0] & 0xff;
+		buf[1] = plist[1] & 0xff;
 
-		cnt = total - sent;
-		if (cnt > ARRAY_SIZE(pmem->msg))
-			cnt = ARRAY_SIZE(pmem->msg);
-
-		pbuf = pmem->buf;
-		pmsg = pmem->msg;
-
-		for (i = 0; i < cnt; i++) {
-
-			pbuf[0] = plist[0] & 0xff;
-			pbuf[1] = plist[1] & 0xff;
-
-			pmsg->addr = addr;
-			pmsg->flags = i2c_client->flags;
-			pmsg->len = 2;
-			pmsg->buf = pbuf;
-
-			plist += 2;
-			pbuf += 2;
-			pmsg++;
-		}
-
-		ret = i2c_transfer(i2c_client->adapter, pmem->msg, cnt);
-		if (ret != cnt) {
+		ret = i2c_transfer(i2c_client->adapter, &msg, 1);
+		if (ret != 1) {
 			dev_err(&i2c_client->dev,
-				"i2c transfer failed (%d)\n", ret);
-			kfree(pmem);
+				"i2c transfer failed (%d) at reg 0x%02x=0x%02x (idx %d/%d)\n",
+				ret, buf[0], buf[1], sent, total);
 			return -EIO;
 		}
 
-		sent += cnt;
+		plist += 2;
+		sent++;
 	}
-
-	kfree(pmem);
 
 	return 0;
 }

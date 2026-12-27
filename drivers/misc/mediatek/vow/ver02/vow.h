@@ -124,6 +124,12 @@
 #define VOW_SET_PAYLOADDUMP_INFO      _IOW(VOW_IOC_MAGIC, 0x16, unsigned int)
 #define VOW_READ_VOICE_DATA           _IOW(VOW_IOC_MAGIC, 0x17, unsigned int)
 #define VOW_READ_VOW_DUMP_DATA        _IOW(VOW_IOC_MAGIC, 0x18, unsigned int)
+#define VOW_GET_SCP_RECOVER_INFO      _IOW(VOW_IOC_MAGIC, 0x19, unsigned int)
+#define VOW_SET_VOW_MIC_NUMBER        _IOW(VOW_IOC_MAGIC, 0x1A, unsigned int)
+#define VOW_SET_CHRE_AUDIO_OPEN       _IOW(VOW_IOC_MAGIC, 0x1B, unsigned int)
+#define VOW_SET_VOW_DELAY_WAKEUP      _IOW(VOW_IOC_MAGIC, 0x1C, unsigned int)
+#define VOW_SET_VOW_PAYLOAD_CALLBACK  _IOW(VOW_IOC_MAGIC, 0x1D, unsigned int)
+#define VOW_SET_VOW_MIC_GAIN          _IOW(VOW_IOC_MAGIC, 0x1E, unsigned int)
 
 #ifdef VOW_ECHO_SW_SRC
 #define VOW_BARGEIN_AFE_MEMIF_SIZE    0x1E00

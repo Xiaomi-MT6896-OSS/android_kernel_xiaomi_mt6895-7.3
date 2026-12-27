@@ -1219,7 +1219,7 @@ static int lvts_init(struct lvts_data *lvts_data)
                 return ret;
 	}
 
-	if (!force_hw_init) {
+	if (!force_hw_init && !lvts_data->init_done) {
 		/*
 		 * The vendor's own init sequence does not reproduce what the
 		 * bootloader sets up here: forced through it, the zones report
@@ -1714,7 +1714,6 @@ static int lvts_resume_noirq(struct device *dev)
 
 	lvts_data = (struct lvts_data *) dev_get_drvdata(dev);
 	dev_info(dev, "[Thermal/LVTS]%s\n", __func__);
-
 
 	ret = lvts_init(lvts_data);
 	if (ret)

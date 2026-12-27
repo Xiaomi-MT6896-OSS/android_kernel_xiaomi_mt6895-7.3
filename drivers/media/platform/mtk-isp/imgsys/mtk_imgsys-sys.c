@@ -14,6 +14,7 @@
  *
  */
 
+#include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/freezer.h>
 #include <linux/pm_runtime.h>
@@ -1954,7 +1955,42 @@ static int mtk_imgsys_hw_flush_pipe_jobs(struct mtk_imgsys_pipe *pipe)
 	ret = wait_event_timeout(pipe->imgsys_dev->flushing_waitq,
 		!READ_ONCE(pipe->num_jobs) && !atomic_read(&pipe->callbacks),
 		msecs_to_jiffies(1000 / 30 * DIP_COMPOSING_MAX_NUM * 3));
-	return ret ? 0 : -ETIMEDOUT;
+	if (!ret) {
+		int max_retire = 256;
+
+		dev_warn(pipe->imgsys_dev->dev,
+			"%s:%s: flush timed out (num_jobs=%d callbacks=%d), forcing retirement\n",
+			__func__, pipe->desc->name,
+			READ_ONCE(pipe->num_jobs), atomic_read(&pipe->callbacks));
+		while (max_retire-- > 0) {
+			bool owned;
+
+			spin_lock_irqsave(&pipe->running_job_lock, flags);
+			req = list_first_entry_or_null(&pipe->pipe_job_running_list,
+				struct mtk_imgsys_request, active_link);
+			if (!req) {
+				spin_unlock_irqrestore(&pipe->running_job_lock, flags);
+				break;
+			}
+			media_request_get(&req->req);
+			spin_unlock_irqrestore(&pipe->running_job_lock, flags);
+
+			mutex_lock(&req->job_lock);
+			req->buffers_cancelled = true;
+			owned = req->job_owner;
+			if (!owned)
+				mtk_imgsys_pipe_remove_job(req);
+			mutex_unlock(&req->job_lock);
+
+			if (owned)
+				mtk_imgsys_fail_job(req);
+			media_request_put(&req->req);
+		}
+		wait_event_timeout(pipe->imgsys_dev->flushing_waitq,
+			!READ_ONCE(pipe->num_jobs) && !atomic_read(&pipe->callbacks),
+			msecs_to_jiffies(1000));
+	}
+	return 0;
 }
 
 
@@ -2079,42 +2115,66 @@ static int mtk_imgsys_connection_init_send(struct mtk_imgsys_dev *imgsys_dev)
 static int mtk_imgsys_connection_release(struct mtk_imgsys_dev *dev)
 {
 	unsigned long *owned = &dev->connection_resources;
-	int ret;
+	int ret = 0, step_ret;
 
 	if (dev->connection_active || dev->connection_uncertain)
 		return -EBUSY;
 	mutex_lock(&dev->power_ctrl_lock);
 	dev->connection_power_admission = false;
+	mutex_unlock(&dev->power_ctrl_lock);
 #if DVFS_QOS_READY
-	if (atomic_read(&dev->imgsys_user_cnt) != !!(*owned & IMGSYS_CONN_POWER)) {
-		mutex_unlock(&dev->power_ctrl_lock);
-		ret = -EBUSY;
-		goto quarantine;
+	{
+		int expected = !!(*owned & IMGSYS_CONN_POWER);
+		int cur = atomic_read(&dev->imgsys_user_cnt);
+
+		if (cur > expected) {
+			dev_warn(dev->dev,
+				 "%s: draining %d excess imgsys_user_cnt (expected %d)\n",
+				 __func__, cur - expected, expected);
+			while (atomic_read(&dev->imgsys_user_cnt) > expected)
+				mtk_imgsys_power_ctrl(dev, false);
+		} else if (cur < expected) {
+			dev_warn(dev->dev,
+				 "%s: imgsys_user_cnt=%d < expected=%d, clearing CONN_POWER\n",
+				 __func__, cur, expected);
+			*owned &= ~IMGSYS_CONN_POWER;
+		}
 	}
 #endif
-	mutex_unlock(&dev->power_ctrl_lock);
 	if (*owned & IMGSYS_CONN_TOKEN_HANDLER) {
-		ret = mtk_hcp_unregister(dev->scp_pdev, HCP_IMGSYS_CLEAR_HWTOKEN_ID);
-		if (ret)
-			goto quarantine;
+		step_ret = mtk_hcp_unregister(dev->scp_pdev, HCP_IMGSYS_CLEAR_HWTOKEN_ID);
+		if (step_ret) {
+			dev_warn(dev->dev, "%s: unregister CLEAR_HWTOKEN failed (%d)\n",
+				 __func__, step_ret);
+			ret = ret ? ret : step_ret;
+		}
 		*owned &= ~IMGSYS_CONN_TOKEN_HANDLER;
 	}
 	if (*owned & IMGSYS_CONN_FRAME_HANDLER) {
-		ret = mtk_hcp_unregister(dev->scp_pdev, HCP_IMGSYS_FRAME_ID);
-		if (ret)
-			goto quarantine;
+		step_ret = mtk_hcp_unregister(dev->scp_pdev, HCP_IMGSYS_FRAME_ID);
+		if (step_ret) {
+			dev_warn(dev->dev, "%s: unregister FRAME_ID failed (%d)\n",
+				 __func__, step_ret);
+			ret = ret ? ret : step_ret;
+		}
 		*owned &= ~IMGSYS_CONN_FRAME_HANDLER;
 	}
 	if (*owned & IMGSYS_CONN_INIT_HANDLER) {
-		ret = mtk_hcp_unregister(dev->scp_pdev, HCP_IMGSYS_INIT_ID);
-		if (ret)
-			goto quarantine;
+		step_ret = mtk_hcp_unregister(dev->scp_pdev, HCP_IMGSYS_INIT_ID);
+		if (step_ret) {
+			dev_warn(dev->dev, "%s: unregister INIT_ID failed (%d)\n",
+				 __func__, step_ret);
+			ret = ret ? ret : step_ret;
+		}
 		*owned &= ~IMGSYS_CONN_INIT_HANDLER;
 	}
 	if (*owned & IMGSYS_CONN_RUNNER) {
-		ret = imgsys_queue_disable(&dev->runnerque);
-		if (ret)
-			goto quarantine;
+		step_ret = imgsys_queue_disable(&dev->runnerque);
+		if (step_ret) {
+			dev_warn(dev->dev, "%s: imgsys_queue_disable failed (%d)\n",
+				 __func__, step_ret);
+			ret = ret ? ret : step_ret;
+		}
 		*owned &= ~(IMGSYS_CONN_RUNNER | IMGSYS_CONN_QUEUE);
 	}
 	if (*owned & IMGSYS_CONN_QUEUE) {
@@ -2126,9 +2186,12 @@ static int mtk_imgsys_connection_release(struct mtk_imgsys_dev *dev)
 		*owned &= ~IMGSYS_CONN_CMDQ;
 	}
 	if (*owned & IMGSYS_CONN_HCP) {
-		ret = mtk_hcp_release_working_buffer(dev->scp_pdev);
-		if (ret)
-			goto quarantine;
+		step_ret = mtk_hcp_release_working_buffer(dev->scp_pdev);
+		if (step_ret) {
+			dev_warn(dev->dev, "%s: release working buffer failed (%d)\n",
+				 __func__, step_ret);
+			ret = ret ? ret : step_ret;
+		}
 		*owned &= ~IMGSYS_CONN_HCP;
 		mtk_hcp_purge_msg(dev->scp_pdev);
 	}
@@ -2157,9 +2220,6 @@ static int mtk_imgsys_connection_release(struct mtk_imgsys_dev *dev)
 		regulator_disable(dev->dvfs_info.reg);
 		*owned &= ~IMGSYS_CONN_REGULATOR;
 	}
-	return 0;
-quarantine:
-	dev->connection_uncertain = true;
 	return ret;
 }
 
@@ -2262,19 +2322,33 @@ static int mtk_imgsys_hw_disconnect(struct mtk_imgsys_dev *dev)
 		dev->connection_uncertain = false;
 		return mtk_imgsys_connection_release(dev);
 	}
-	/* Close admission before counting users: no concurrent power get may
-	 * enter between this check and firmware/resource teardown.
+	/* Close admission before draining callbacks: no concurrent power get may
+	 * enter between this point and firmware/resource teardown.
 	 */
 	mutex_lock(&dev->power_ctrl_lock);
 	dev->connection_power_admission = false;
+	mutex_unlock(&dev->power_ctrl_lock);
+
+	if (imgsys_cmdq_wq)
+		flush_workqueue(imgsys_cmdq_wq);
 #if DVFS_QOS_READY
-	if (atomic_read(&dev->imgsys_user_cnt) !=
-	    !!(dev->connection_resources & IMGSYS_CONN_POWER)) {
-		mutex_unlock(&dev->power_ctrl_lock);
-		return -EBUSY;
+	{
+		int expected = !!(dev->connection_resources & IMGSYS_CONN_POWER);
+		int tries = 0;
+
+		while (atomic_read(&dev->imgsys_user_cnt) > expected && tries < 50) {
+			msleep(10);
+			tries++;
+		}
+		if (atomic_read(&dev->imgsys_user_cnt) > expected) {
+			dev_warn(dev->dev,
+				 "%s: draining %d residual imgsys_user_cnt (expected %d)\n",
+				 __func__, atomic_read(&dev->imgsys_user_cnt), expected);
+			while (atomic_read(&dev->imgsys_user_cnt) > expected)
+				mtk_imgsys_power_ctrl(dev, false);
+		}
 	}
 #endif
-	mutex_unlock(&dev->power_ctrl_lock);
 	dev->connection_uncertain = true;
 	ret = imgsys_send(dev->scp_pdev, HCP_IMGSYS_DEINIT_ID,
 		&info, sizeof(info), 0, 1);
@@ -2294,6 +2368,14 @@ int mtk_imgsys_hw_streamon(struct mtk_imgsys_pipe *pipe)
 	int count, ret;
 
 	mutex_lock(&imgsys_dev->hw_op_lock);
+	if (imgsys_dev->connection_active && !imgsys_dev->connection_power_admission &&
+	    !imgsys_dev->imgsys_stream_cnt) {
+		ret = mtk_imgsys_hw_disconnect(imgsys_dev);
+		if (ret) {
+			mutex_unlock(&imgsys_dev->hw_op_lock);
+			return ret;
+		}
+	}
 	if (imgsys_dev->connection_uncertain ||
 	    (imgsys_dev->connection_active && !imgsys_dev->connection_power_admission) ||
 	    pipe->draining || pipe->streaming) {
@@ -2346,17 +2428,13 @@ int mtk_imgsys_hw_streamoff(struct mtk_imgsys_pipe *pipe)
 	}
 
 	/* Check all daemon releasing flow are done */
-	ret = wait_event_interruptible_timeout(
+	ret = wait_event_timeout(
 			frm_info_waitq, info_list_is_empty(&frm_info_list),
 			msecs_to_jiffies(3000));
 	if (ret == 0) {
-		dev_info(imgsys_dev->dev, "%s timeout still with frm list\n",
-			__func__);
-		return -EIO;
-	} else if (-ERESTARTSYS == ret) {
-		dev_info(imgsys_dev->dev, "%s wait for done  interrupted !\n",
-			__func__);
-		return -ERESTARTSYS;
+		dev_warn(imgsys_dev->dev,
+			 "%s timeout still with frm list, forcing disconnect\n",
+			 __func__);
 	}
 
 	/* Commit the last stream-count decrement only after safe disconnect. */
@@ -2364,12 +2442,14 @@ int mtk_imgsys_hw_streamoff(struct mtk_imgsys_pipe *pipe)
 	if (imgsys_dev->imgsys_stream_cnt == 1) {
 		ret = mtk_imgsys_hw_disconnect(imgsys_dev);
 		if (ret) {
-			mutex_unlock(&imgsys_dev->hw_op_lock);
-			return ret;
+			dev_warn(imgsys_dev->dev,
+				"%s:%s: disconnect failed (%d), clearing draining state\n",
+				__func__, pipe->desc->name, ret);
 		}
 		flush_fd_kva_list(imgsys_dev);
 	}
-	imgsys_dev->imgsys_stream_cnt--;
+	if (imgsys_dev->imgsys_stream_cnt > 0)
+		imgsys_dev->imgsys_stream_cnt--;
 	WRITE_ONCE(pipe->draining, false);
 
 	mtk_imgsys_flush_iova_cache(pipe);

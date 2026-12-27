@@ -20,6 +20,7 @@
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
 #include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/firmware.h>
@@ -3603,11 +3604,11 @@ static irqreturn_t tfa98xx_irq(int irq, void *data)
 
 static int tfa98xx_ext_reset(struct tfa98xx *tfa98xx)
 {
-	if (tfa98xx && gpio_is_valid(tfa98xx->reset_gpio)) {
+	if (tfa98xx && tfa98xx->reset_gpiod) {
 		int reset = tfa98xx->reset_polarity;
-		gpio_set_value_cansleep(tfa98xx->reset_gpio, reset);
+		gpiod_set_value_cansleep(tfa98xx->reset_gpiod, reset);
 		mdelay(10);
-		gpio_set_value_cansleep(tfa98xx->reset_gpio, !reset);
+		gpiod_set_value_cansleep(tfa98xx->reset_gpiod, !reset);
 		mdelay(10);
 	}
 	return 0;
@@ -3617,9 +3618,7 @@ static int tfa98xx_parse_dt(struct device *dev, struct tfa98xx *tfa98xx,
 	struct device_node *np) {
 	u32 value;
 	int ret;
-	tfa98xx->reset_gpio = of_get_named_gpio(np, "reset-gpio", 0);
-	if (tfa98xx->reset_gpio < 0)
-		dev_dbg(dev, "No reset GPIO provided, will not HW reset device\n");
+	tfa98xx->reset_gpio = -1;
 
 	tfa98xx->irq_gpio = of_get_named_gpio(np, "irq-gpio", 0);
 	if (tfa98xx->irq_gpio < 0)
@@ -4327,11 +4326,16 @@ static int tfa98xx_i2c_probe(struct i2c_client *i2c)
 		tfa98xx->irq_gpio = -1;
 	}
 
-	if (gpio_is_valid(tfa98xx->reset_gpio)) {
-		ret = devm_gpio_request_one(&i2c->dev, tfa98xx->reset_gpio,
-			GPIOF_OUT_INIT_LOW, "TFA98XX_RST");
-		if (ret)
+	if (np && !no_reset_flag) {
+		tfa98xx->reset_gpiod = devm_gpiod_get_optional(&i2c->dev, "reset",
+							       GPIOD_OUT_LOW);
+		if (IS_ERR(tfa98xx->reset_gpiod)) {
+			ret = PTR_ERR(tfa98xx->reset_gpiod);
+			dev_err(&i2c->dev, "Failed to get reset GPIO: %d\n", ret);
 			return ret;
+		}
+		if (!tfa98xx->reset_gpiod)
+			dev_dbg(&i2c->dev, "No reset GPIO provided, will not HW reset device\n");
 	}
 
 	if (gpio_is_valid(tfa98xx->irq_gpio)) {

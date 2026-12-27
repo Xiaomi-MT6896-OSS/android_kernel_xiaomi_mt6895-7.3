@@ -151,6 +151,7 @@ struct Command {
 	} u;
 } __packed;
 
+extern struct workqueue_struct *imgsys_cmdq_wq;
 void imgsys_cmdq_init(struct mtk_imgsys_dev *imgsys_dev, const int nr_imgsys_dev);
 void imgsys_cmdq_release(struct mtk_imgsys_dev *imgsys_dev);
 void imgsys_cmdq_streamon(struct mtk_imgsys_dev *imgsys_dev);

@@ -1131,6 +1131,9 @@ EXPORT_SYMBOL(mtk_hcp_get_hwid_mem_virt);
 static int mtk_hcp_open(struct inode *inode, struct file *file)
 {
 	struct mtk_hcp *hcp_dev;
+	unsigned long flag;
+	struct msg *msg, *tmp;
+	int i;
 
 	hcp_dev = container_of(inode->i_cdev, struct mtk_hcp, hcp_cdev);
 	dev_dbg(hcp_dev->dev, "open inode->i_cdev = 0x%p\n", inode->i_cdev);
@@ -1138,7 +1141,19 @@ static int mtk_hcp_open(struct inode *inode, struct file *file)
 	/*  */
 	file->private_data = hcp_dev;
 
-	hcp_dev->is_open = true;
+	if (!hcp_dev->is_open) {
+		spin_lock_irqsave(&hcp_dev->msglock, flag);
+		for (i = 0; i < MODULE_MAX_ID; i++) {
+			list_for_each_entry_safe(msg, tmp,
+						 &hcp_dev->chans[i], entry) {
+				list_del(&msg->entry);
+				list_add_tail(&msg->entry, &hcp_dev->msg_list);
+			}
+		}
+		atomic_set(&hcp_dev->seq, 0);
+		spin_unlock_irqrestore(&hcp_dev->msglock, flag);
+		hcp_dev->is_open = true;
+	}
 	cm4_support_table_init(hcp_dev);
 
 	hcp_dev->current_task = current;
@@ -1172,16 +1187,29 @@ static int mtk_hcp_release(struct inode *inode, struct file *file)
 {
 	struct mtk_hcp *hcp_dev = (struct mtk_hcp *)file->private_data;
 	struct slbc_data slb;
-	int ret;
+	unsigned long flag;
+	struct msg *msg, *tmp;
+	int ret, i;
 
 	dev_dbg(hcp_dev->dev, "- E. hcp release.\n");
 
 	hcp_dev->is_open = false;
 
+	spin_lock_irqsave(&hcp_dev->msglock, flag);
+	for (i = 0; i < MODULE_MAX_ID; i++) {
+		list_for_each_entry_safe(msg, tmp, &hcp_dev->chans[i], entry) {
+			list_del(&msg->entry);
+			list_add_tail(&msg->entry, &hcp_dev->msg_list);
+		}
+	}
+	atomic_set(&hcp_dev->seq, 0);
+	spin_unlock_irqrestore(&hcp_dev->msglock, flag);
+
 	if (atomic_read(&(hcp_dev->have_slb)) > 0) {
 		slb.uid  = UID_SH_P2;
 		slb.type = TP_BUFFER;
 		ret = slbc_release(&slb);
+		atomic_set(&(hcp_dev->have_slb), 0);
 		if (ret < 0) {
 			dev_info(hcp_dev->dev, "Failed to release SLB buffer");
 			return -1;
@@ -1189,6 +1217,7 @@ static int mtk_hcp_release(struct inode *inode, struct file *file)
 	}
 
 	kfree(hcp_dev->extmem.d_va);
+	hcp_dev->extmem.d_va = NULL;
 	return 0;
 }
 
