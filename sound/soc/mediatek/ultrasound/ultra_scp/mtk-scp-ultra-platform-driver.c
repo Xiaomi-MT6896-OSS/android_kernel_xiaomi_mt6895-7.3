@@ -684,7 +684,11 @@ static int mtk_scp_ultra_pcm_new(struct snd_soc_component *component)
 #endif
 	ultra_suspend_lock = aud_wake_lock_init(NULL, "ultra wakelock");
 	pcm_dump_switch = false;
-	scp_ultra->usnd_state = SCP_ULTRA_STATE_IDLE;
+	/* Match the PCM probe and the HAL's OFF -> ON startup contract.
+	 * No SCP feature or wake lock is held during initial registration.
+	 * An IDLE (-1) mixer result is treated as a read error by this HAL.
+	 */
+	scp_ultra->usnd_state = SCP_ULTRA_STATE_OFF;
 
 	return ret;
 }

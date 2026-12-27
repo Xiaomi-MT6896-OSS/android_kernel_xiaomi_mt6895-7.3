@@ -569,6 +569,25 @@ static irqreturn_t mtk_disp_ccorr_irq_handler(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
+/*
+ * Only the blocking PQ proxy uses this wait. A 60 ms legacy IRQ timeout
+ * otherwise reports an event even while CCORR0 is gated. Do not enable
+ * any clocks here. Resume explicitly wakes us after register restoration.
+ * Bound the wait in case a different panel path never prepares CCORR0.
+ */
+int mtk_ccorr_wait_while_gated(void)
+{
+	long ret;
+
+	if (atomic_read(&g_ccorr_is_clock_on[0]))
+		return 0;
+
+	ret = wait_event_interruptible_timeout(g_ccorr_get_irq_wq,
+		atomic_read(&g_ccorr_is_clock_on[0]),
+		msecs_to_jiffies(1000));
+	return ret < 0 ? (int)ret : 0;
+}
+
 static int disp_ccorr_wait_irq(struct drm_device *dev, unsigned long timeout)
 {
 	int ret = 0;
@@ -1411,6 +1430,8 @@ static void mtk_ccorr_prepare(struct mtk_ddp_comp *comp)
 		mtk_ddp_write_mask_cpu(comp, CCORR_BYPASS_SHADOW,
 			DISP_REG_CCORR_SHADOW, CCORR_BYPASS_SHADOW);
 	ddp_ccorr_restore(comp);
+	if (comp->id == DDP_COMPONENT_CCORR0)
+		wake_up_interruptible(&g_ccorr_get_irq_wq);
 }
 
 static void mtk_ccorr_unprepare(struct mtk_ddp_comp *comp)

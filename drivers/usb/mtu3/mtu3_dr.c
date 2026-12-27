@@ -166,6 +166,17 @@ static void ssusb_mode_sw_work_locked(struct work_struct *work)
 	enum phy_mode phy_mode;
 	int i, ret;
 
+	/* A cable removal need not deliver a speed IRQ before the port
+	 * stops. Release even on NONE -> default role or failed role change.
+	 */
+	if (!device_attached) {
+		unsigned long flags;
+
+		spin_lock_irqsave(&mtu->lock, flags);
+		mtu3_data_link_power(mtu, false);
+		spin_unlock_irqrestore(&mtu->lock, flags);
+	}
+
 	current_role = ssusb->is_host ? USB_ROLE_HOST : USB_ROLE_DEVICE;
 
 	if (desired_role == USB_ROLE_NONE) {

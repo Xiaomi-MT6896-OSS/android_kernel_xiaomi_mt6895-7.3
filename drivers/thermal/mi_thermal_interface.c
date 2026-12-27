@@ -351,6 +351,34 @@ thermal_market_download_limit_store(struct device *dev,
 	atomic_set(&market_download_limit, val);
 	return len;
 }
+/* PowerKeeper writes a discrete UI jank level, not a temperature limit.
+ * Keep this mailbox separate from the cooling and frequency controls.
+ * 0 matches IPAPowerAllocatorHelper's fallback before its first sample.
+ */
+static atomic_t perf_status = ATOMIC_INIT(0);
+
+static ssize_t perf_status_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", atomic_read(&perf_status));
+}
+
+static ssize_t perf_status_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	int level, err;
+
+	err = kstrtoint(buf, 10, &level);
+	if (err)
+		return err;
+	if (level < -1 || level > 9)
+		return -ERANGE;
+	atomic_set(&perf_status, level);
+	return count;
+}
+static DEVICE_ATTR(perf_status, 0640, perf_status_show, perf_status_store);
+
 static DEVICE_ATTR(boost, 0644, thermal_boost_show, thermal_boost_store);
 
 static DEVICE_ATTR(sconfig, 0664, thermal_sconfig_show, thermal_sconfig_store);
@@ -561,6 +589,7 @@ static int of_parse_thermal_message(void)
 
 static struct attribute *mi_thermal_dev_attr_group[] = {
 	&dev_attr_temp_state.attr,
+	&dev_attr_perf_status.attr,
 	&dev_attr_cpu_limits.attr,
 	&dev_attr_sconfig.attr,
 #if IS_ENABLED(CONFIG_MI_DISP_NOTIFIER)

@@ -1919,14 +1919,15 @@ static int mt6375_get_message(struct tcpc_device *tcpc, u32 *payload,
 }
 
 /* message header (2byte) + data object (7*4) */
-#define MT6375_TRANSMIT_MAX_SIZE	(sizeof(u16) + sizeof(u32) * 7)
+/* The TX register stream includes its own byte count before the PD header. */
+#define MT6375_TRANSMIT_MAX_SIZE	32
 
 static int mt6375_transmit(struct tcpc_device *tcpc,
 			   enum tcpm_transmit_type type, u16 header,
 			   const u32 *data)
 {
 	int ret, data_cnt, packet_cnt;
-	u8 temp[MT6375_TRANSMIT_MAX_SIZE];
+	u8 temp[MT6375_TRANSMIT_MAX_SIZE] = { 0 };
 	struct mt6375_tcpc_data *ddata = tcpc_get_dev_data(tcpc);
 	long long t1 = 0, t2 = 0;
 
@@ -1935,6 +1936,8 @@ static int mt6375_transmit(struct tcpc_device *tcpc,
 	if (type < TCPC_TX_HARD_RESET) {
 		data_cnt = sizeof(u32) * PD_HEADER_CNT(header);
 		packet_cnt = data_cnt + sizeof(u16);
+		if (packet_cnt + 1 > sizeof(temp) || (data_cnt && !data))
+			return -EINVAL;
 
 		temp[0] = packet_cnt;
 		memcpy(temp + 1, (u8 *)&header, 2);

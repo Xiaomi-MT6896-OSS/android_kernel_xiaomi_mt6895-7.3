@@ -547,6 +547,8 @@ retry:
 		if(bq->i2c_error_count > 0)
 			bq->i2c_error_count = 0;
 	}
+	/* Never export the SOC fallback as a measured charge counter. */
+	WRITE_ONCE(bq->counter_rm, ret < 0 ? -ENODATA : (int)rm);
 	pre_rm = rm;
 	bq->rm = rm;
 	return rm;
@@ -1864,6 +1866,7 @@ static enum power_supply_property fg_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_FULL,
 	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
 	POWER_SUPPLY_PROP_CYCLE_COUNT,
+	POWER_SUPPLY_PROP_CHARGE_COUNTER,
 };
 
 #define SHUTDOWN_DELAY_VOL	3300
@@ -1971,9 +1974,15 @@ static int fg_get_property(struct power_supply *psy, enum power_supply_property 
 			val->intval = 4500;
 		val->intval *= 1000;
 		break;
-	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
-		val->intval = bq->rm * 1000;
+	case POWER_SUPPLY_PROP_CHARGE_COUNTER: {
+		int rm = READ_ONCE(bq->counter_rm);
+
+		if (rm < 0)
+			return -ENODATA;
+		/* Keep the same pack convention as CHARGE_FULL, in uAh. */
+		val->intval = rm * (bq->device_name == BQ_FG_BQ28Z610 ? 2000 : 1000);
 		break;
+	}
 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
 		val->intval = bq->cycle_count;
 		break;
@@ -2458,6 +2467,7 @@ static int fg_probe(struct i2c_client *client)
 	bq->shutdown_flag = false;
 	bq->fake_cycle_count = 0;
 	bq->raw_soc = -ENODATA;
+	bq->counter_rm = -ENODATA;
 	bq->last_soc = -EINVAL;
 	bq->i2c_error_count = 0;
 	mutex_init(&bq->i2c_rw_lock);

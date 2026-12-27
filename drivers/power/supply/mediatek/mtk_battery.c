@@ -403,8 +403,8 @@ static int battery_psy_get_property(struct power_supply *psy,
 		power_supply_get_property(gm->ti_bms_psy, POWER_SUPPLY_PROP_CHARGE_FULL, val);
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
-		power_supply_get_property(gm->ti_bms_psy, POWER_SUPPLY_PROP_CHARGE_COUNTER, val);
-		break;
+		return power_supply_get_property(gm->ti_bms_psy,
+				POWER_SUPPLY_PROP_CHARGE_COUNTER, val);
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 		/* 1 = META_BOOT, 4 = FACTORY_BOOT 5=ADVMETA_BOOT */
 		/* 6= ATE_factory_boot */

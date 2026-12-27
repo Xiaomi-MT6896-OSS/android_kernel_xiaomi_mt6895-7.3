@@ -4939,6 +4939,14 @@ static int mtk_drm_ioctl_pq_proxy(struct drm_device *dev, void *data,
 	if (!ctl)
 		return -EINVAL;
 
+	/* Do not delay the frame-config path or other PQ commands. */
+	if (ctl->cmd == 0x000aed1d && ctl->size == 4 * sizeof(u32) && ctl->data) {
+		int ret = mtk_ccorr_wait_while_gated();
+
+		if (ret < 0)
+			return ret;
+	}
+
 	return mtk_drm_pq_dispatch_cmd(dev, file_priv, ctl->cmd,
 				       ctl->data, ctl->size);
 }

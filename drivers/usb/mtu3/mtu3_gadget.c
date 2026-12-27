@@ -523,6 +523,8 @@ static int mtu3_gadget_pullup(struct usb_gadget *gadget, int is_on)
 	spin_lock_irqsave(&mtu->lock, flags);
 
 	is_on = !!is_on;
+	if (!is_on)
+		mtu3_data_link_power(mtu, false);
 	if (!mtu->is_active) {
 		/* save it for mtu3_start() to process the request */
 		mtu->softconnect = is_on;
@@ -613,6 +615,7 @@ static int mtu3_gadget_stop(struct usb_gadget *g)
 
 	spin_lock_irqsave(&mtu->lock, flags);
 
+	mtu3_data_link_power(mtu, false);
 	stop_activity(mtu);
 	mtu->gadget_driver = NULL;
 

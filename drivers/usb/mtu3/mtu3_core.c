@@ -729,6 +729,7 @@ static irqreturn_t mtu3_link_isr(struct mtu3 *mtu)
 	mtu->g.ep0->maxpacket = maxpkt;
 	mtu->ep0_state = MU3D_EP0_STATE_SETUP;
 	mtu->connected = !!(udev_speed != USB_SPEED_UNKNOWN);
+	mtu3_data_link_power(mtu, mtu->connected);
 
 	if (udev_speed == USB_SPEED_UNKNOWN) {
 		mtu3_gadget_disconnect(mtu);

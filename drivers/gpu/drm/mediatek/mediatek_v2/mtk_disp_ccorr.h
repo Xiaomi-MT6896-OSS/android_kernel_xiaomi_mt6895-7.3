@@ -21,6 +21,7 @@ int mtk_drm_ioctl_set_ccorr(struct drm_device *dev, void *data,
 	struct drm_file *file_priv);
 int mtk_drm_ioctl_ccorr_eventctl(struct drm_device *dev, void *data,
 	struct drm_file *file_priv);
+int mtk_ccorr_wait_while_gated(void);
 int mtk_drm_ioctl_ccorr_get_irq(struct drm_device *dev, void *data,
 	struct drm_file *file_priv);
 int mtk_drm_ioctl_support_color_matrix(struct drm_device *dev, void *data,

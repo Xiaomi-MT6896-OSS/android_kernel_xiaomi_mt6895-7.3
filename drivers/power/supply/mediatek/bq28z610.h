@@ -241,6 +241,8 @@ struct bq_fg_chip {
 	atomic_t fg_in_sleep;
         int slave_connect_gpio;
         int cell_supplier;
+	/* Last RM transaction result in mAh, or -ENODATA. */
+	int counter_rm;
 };
 
 #define BMS_SYSFS_FIELD_RW(_name, _prop)	\

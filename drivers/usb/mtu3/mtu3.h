@@ -390,11 +390,36 @@ struct mtu3 {
 	unsigned connected:1;
 	unsigned async_callbacks:1;
 	unsigned separate_fifo:1;
+	unsigned data_link_awake:1;
 
 	u8 address;
 	u8 test_mode_nr;
 	u32 hw_version;
 };
+
+/*
+ * A system suspend tears down D+ on this controller even if the host is
+ * still using the gadget. Protect an enumerating data link only. VBUS,
+ * a charger, and a requested pullup alone are not proof of a data link.
+ * Serialized with the link IRQ by mtu->lock. A bus reset may be followed
+ * by reconfiguration without a speed change, so it is not a detach.
+ */
+static inline void mtu3_data_link_power(struct mtu3 *mtu, bool link_up)
+{
+	struct otg_switch_mtk *otg = &mtu->ssusb->otg_switch;
+	bool hold = link_up && mtu->is_active && mtu->softconnect &&
+		    mtu->gadget_driver && otg->role_sw_used &&
+		    READ_ONCE(otg->desired_role) == USB_ROLE_DEVICE;
+
+	if (mtu->data_link_awake == hold)
+		return;
+
+	mtu->data_link_awake = hold;
+	if (hold)
+		pm_stay_awake(mtu->dev);
+	else
+		pm_relax(mtu->dev);
+}
 
 static inline struct mtu3 *gadget_to_mtu3(struct usb_gadget *g)
 {
