@@ -343,19 +343,22 @@ static void disp_c3d_write_3dlut_sram(struct mtk_ddp_comp *comp,
 
 	// Write 3D LUT to SRAM
 	if (!c3d_data->pkt_reused[cmd_type]) {
-		cmdq_pkt_write_value_addr_reuse(handle, comp->regs_pa + C3D_SRAM_RW_IF_0,
-			c3d_data->sram_start_addr, ~0, &reuse[0]);
-		reuse[0].val = c3d_data->sram_start_addr;
+		if (c3d_data->lut_bit == 12) {
+			cmdq_pkt_write_value_addr_reuse(handle, comp->regs_pa + C3D_SRAM_RW_IF_0,
+				c3d_data->sram_start_addr, ~0, &reuse[0]);
+			reuse[0].val = c3d_data->sram_start_addr;
+		}
 		for (sram_offset = c3d_data->sram_start_addr;
 			sram_offset <= c3d_data->sram_end_addr;
 				sram_offset += 4) {
 			if (c3d_data->lut_bit == 10) {
 				write_value = cfg[sram_offset/4];
 
-				// use cmdq reuse to save time
+				// MT6895 5.10 parity: write explicit SRAM address per entry
+				cmdq_pkt_write_value_addr_reuse(handle, comp->regs_pa + C3D_SRAM_RW_IF_0,
+					sram_offset, ~0, &reuse[sram_offset/4 * 2]);
 				cmdq_pkt_write_value_addr_reuse(handle, comp->regs_pa + C3D_SRAM_RW_IF_1,
-					write_value, ~0, &reuse[sram_offset/4 + 1]);
-				//reuse[sram_offset/4 + 1].val = write_value;
+					write_value, ~0, &reuse[sram_offset/4 * 2 + 1]);
 			}
 
 			if (c3d_data->lut_bit == 12) {
@@ -375,8 +378,8 @@ static void disp_c3d_write_3dlut_sram(struct mtk_ddp_comp *comp,
 			sram_offset <= c3d_data->sram_end_addr;
 				sram_offset += 4) {
 			if (c3d_data->lut_bit == 10) {
-				reuse[sram_offset/4 + 1].val = cfg[sram_offset/4];
-				cmdq_pkt_reuse_value(handle, &reuse[sram_offset/4 + 1]);
+				reuse[sram_offset/4 * 2 + 1].val = cfg[sram_offset/4];
+				cmdq_pkt_reuse_value(handle, &reuse[sram_offset/4 * 2 + 1]);
 			}
 
 			if (c3d_data->lut_bit == 12) {
@@ -951,17 +954,22 @@ static int disp_c3d_set_1dlut(struct mtk_ddp_comp *comp, struct cmdq_pkt *handle
 			c3d_lut1d[2], c3d_lut1d[3], c3d_lut1d[5], c3d_lut1d[6]);
 
 	mutex_lock(&primary_data->data_lock);
-	if (!c3d->has_set_1dlut )
+	if (!c3d->has_set_1dlut ||
+		memcmp(&primary_data->c3d_lut1d[0], c3d_lut1d,
+			sizeof(primary_data->c3d_lut1d)) != 0) {
 		memcpy(&primary_data->c3d_lut1d[0], c3d_lut1d,
 				sizeof(primary_data->c3d_lut1d));
 
-	cmdq_pkt_write(handle, comp->cmdq_base,
-		comp->regs_pa + C3D_CFG, 0x1 << 1, 0x1 << 1);
-	ret = disp_c3d_write_1dlut(comp, handle, 0);
-	if (comp->mtk_crtc->is_dual_pipe && comp_c3d1) {
-		cmdq_pkt_write(handle, comp_c3d1->cmdq_base,
-			comp_c3d1->regs_pa + C3D_CFG, 0x1 << 1, 0x1 << 1);
-		ret = disp_c3d_write_1dlut(comp_c3d1, handle, 0);
+		cmdq_pkt_write(handle, comp->cmdq_base,
+			comp->regs_pa + C3D_CFG, 0x1 << 1, 0x1 << 1);
+		ret = disp_c3d_write_1dlut(comp, handle, 0);
+		if (comp->mtk_crtc->is_dual_pipe && comp_c3d1) {
+			cmdq_pkt_write(handle, comp_c3d1->cmdq_base,
+				comp_c3d1->regs_pa + C3D_CFG, 0x1 << 1, 0x1 << 1);
+			ret = disp_c3d_write_1dlut(comp_c3d1, handle, 0);
+		}
+	} else {
+		ret = 0;
 	}
 	mutex_unlock(&primary_data->data_lock);
 

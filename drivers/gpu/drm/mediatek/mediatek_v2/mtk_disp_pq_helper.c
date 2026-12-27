@@ -1044,6 +1044,17 @@ int disp_pq_helper_frame_config(struct drm_crtc *crtc, struct cmdq_pkt *cmdq_han
 		}
 		mtk_vidle_user_power_keep_by_gce(DISP_VIDLE_USER_DISP_CMDQ, pq_cmdq_handle,
 				mtk_get_gpr(mtk_crtc, pq_cmdq_handle));
+		if (!mtk_crtc_is_frame_trigger_mode(crtc) &&
+		    is_pq_frame_cfg_need_wait_done(mtk_crtc, requests, cmds_len)) {
+			extern int get_path_wait_event(struct mtk_drm_crtc *mtk_crtc,
+						       enum CRTC_DDP_PATH ddp_path);
+			int eof_event = get_path_wait_event(mtk_crtc,
+				mtk_crtc_with_sub_path(crtc, mtk_crtc->ddp_mode) ?
+				DDP_SECOND_PATH : DDP_FIRST_PATH);
+
+			if (eof_event >= 0)
+				cmdq_pkt_clear_event(pq_cmdq_handle, eof_event);
+		}
 		if (mtk_crtc_with_sub_path(crtc, mtk_crtc->ddp_mode))
 			mtk_crtc_wait_frame_done(mtk_crtc, pq_cmdq_handle,
 				DDP_SECOND_PATH, 0);
