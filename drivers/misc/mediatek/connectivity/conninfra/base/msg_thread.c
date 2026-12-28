@@ -206,8 +206,12 @@ struct msg_op *msg_evt_get_free_op(struct msg_thread_ctx *ctx)
 		return op;
 	}
 	op = msg_evt_get_op_from_q(&ctx->free_op_q);
-	if (op)
-		osal_memset(op, 0, osal_sizeof(struct msg_op));
+	if (op) {
+		osal_memset(&(op->op), 0, sizeof(struct msg_op_data));
+		op->result = 0;
+		atomic_set(&op->ref_count, 0);
+		atomic_set(&op->op_state, 0);
+	}
 	return op;
 }
 
@@ -215,13 +219,16 @@ int msg_evt_put_op_to_active(struct msg_thread_ctx *ctx, struct msg_op *op)
 {
 	P_OSAL_SIGNAL signal = NULL;
 	int wait_ret = -1;
-	int ret = 0;
+	int ret = 0, cnt = 0;
+	unsigned int curr_timeoutValue = 0;
 
 	do {
 		if (!ctx || !op) {
 			pr_err("msg_thread_ctx(0x%p), op(0x%p)\n", ctx, op);
 			break;
 		}
+
+		atomic_inc(&op->op_state);
 
 		signal = &op->signal;
 		if (signal->timeoutValue) {
@@ -247,10 +254,12 @@ int msg_evt_put_op_to_active(struct msg_thread_ctx *ctx, struct msg_op *op)
 			break;
 		}
 
+		curr_timeoutValue = signal->timeoutValue;
+
 		/* wake up conninfra_cored */
 		osal_trigger_event(&ctx->evt);
 
-		if (signal->timeoutValue == 0) {
+		if (curr_timeoutValue == 0) {
 			//ret = -1;
 			/* Not set timeout, don't wait */
 			/* pr_info("[%s] timeout is zero", __func__);*/
@@ -262,17 +271,34 @@ int msg_evt_put_op_to_active(struct msg_thread_ctx *ctx, struct msg_op *op)
 		/*pr_info("osal_wait_for_signal_timeout:%d result=[%d]\n",
 							wait_ret, op->result);*/
 
-		if (wait_ret == 0)
-			pr_warn("opId(%d) completion timeout\n", op->op.op_id);
-		else if (op->result)
+		if (wait_ret == 0) {
+			pr_warn("opId(%d) completion timeout, op=[%d,%d,%d,%d]\n",
+				op->op.op_id,
+				op->op.op_data[0],
+				op->op.op_data[1],
+				op->op.op_data[2],
+				op->op.op_data[3]);
+			osal_op_history_print(&ctx->op_history, ctx->thread.threadName);
+		} else if (op->result)
 			pr_info("opId(%d) result:%d\n",
 					op->op.op_id, op->result);
+
+		atomic_dec(&op->op_state);
+		cnt = 0;
+		while (atomic_read(&op->op_state) >= 1) {
+			msleep(20);
+			if (((++cnt) % 50) == 0) {
+				pr_notice("[%s] op[%d] state=[%d] in_use", __func__,
+						op->op.op_id, atomic_read(&op->op_state));
+				osal_dump_thread_state(ctx->thread.threadName);
+			}
+		}
 
 		/* op completes, check result */
 		ret = op->result;
 	} while (0);
 
-	if (op != NULL && signal != NULL && signal->timeoutValue &&
+	if (op != NULL && signal != NULL && curr_timeoutValue &&
 		atomic_dec_and_test(&op->ref_count)) {
 		/* put Op back to freeQ */
 		msg_evt_put_op_to_free_queue(ctx, op);
@@ -284,21 +310,42 @@ int msg_evt_put_op_to_active(struct msg_thread_ctx *ctx, struct msg_op *op)
 
 int msg_thread_send(struct msg_thread_ctx *ctx, int opid)
 {
-	return msg_thread_send_2(ctx, opid, 0, 0);
+	return msg_thread_send_4(ctx, opid, 0, 0, 0, 0);
 }
 
 int msg_thread_send_1(struct msg_thread_ctx *ctx, int opid,
 						size_t param1)
 {
-	return msg_thread_send_2(ctx, opid, param1, 0);
+	return msg_thread_send_4(ctx, opid, param1, 0, 0, 0);
 }
 
 int msg_thread_send_2(struct msg_thread_ctx *ctx, int opid,
-						size_t param1, size_t param2)
+	size_t param1, size_t param2)
+{
+	return msg_thread_send_4(ctx, opid, param1, param2, 0, 0);
+}
+
+int msg_thread_send_3(struct msg_thread_ctx *ctx, int opid,
+	size_t param1, size_t param2,size_t param3)
+{
+	return msg_thread_send_4(ctx, opid, param1, param2, param3, 0);
+}
+
+int msg_thread_send_4(struct msg_thread_ctx *ctx, int opid,
+	size_t param1, size_t param2, size_t param3, size_t param4)
 {
 	struct msg_op *op = NULL;
 	P_OSAL_SIGNAL signal;
 	int ret;
+
+	if (ctx == NULL) {
+		pr_err("[%s] ctx is NULL", __func__);
+		return -1;
+	}
+	if (ctx->status == 0) {
+		pr_notice("[%s] msg ctx is not init successfully\n", __func__);
+		return -1;
+	}
 
 	op = msg_evt_get_free_op(ctx);
 	if (!op) {
@@ -308,6 +355,8 @@ int msg_thread_send_2(struct msg_thread_ctx *ctx, int opid,
 	op->op.op_id = opid;
 	op->op.op_data[0] = param1;
 	op->op.op_data[1] = param2;
+	op->op.op_data[2] = param3;
+	op->op.op_data[3] = param4;
 
 	signal = &op->signal;
 	//signal->timeoutValue = timeout > 0 ? timeout : MSG_OP_TIMEOUT;
@@ -358,6 +407,15 @@ int msg_thread_send_wait_4(struct msg_thread_ctx *ctx,
 	struct msg_op *op = NULL;
 	P_OSAL_SIGNAL signal;
 	int ret;
+
+	if (ctx == NULL) {
+		pr_err("[%s] msg ctx is NULL", __func__);
+		return -1;
+	}
+	if (ctx->status == 0) {
+		pr_notice("[%s] msg ctx is not init successfully\n", __func__);
+		return -1;
+	}
 
 	op = msg_evt_get_free_op(ctx);
 	if (!op) {
@@ -474,7 +532,7 @@ static int msg_evt_thread(void *pvData)
 	struct msg_thread_ctx *ctx = (struct msg_thread_ctx *)pvData;
 	P_OSAL_EVENT evt = NULL;
 	struct msg_op *op;
-	int ret;
+	int ret = 0, state;
 
 	if (ctx == NULL) {
 		pr_err("msg_evt_thread (NULL)\n");
@@ -503,9 +561,16 @@ static int msg_evt_thread(void *pvData)
 
 		/* TODO: save op history */
 		msg_op_history_save(&ctx->op_history, op);
-		msg_evt_set_current_op(ctx, op);
-		ret = msg_evt_opid_handler(ctx, &op->op);
-		msg_evt_set_current_op(ctx, NULL);
+		state = atomic_inc_return(&op->op_state);
+
+		if (state == 2) {
+			msg_evt_set_current_op(ctx, op);
+			ret = msg_evt_opid_handler(ctx, &op->op);
+			msg_evt_set_current_op(ctx, NULL);
+		} else
+			pr_notice("[%s] op not in_use, give up [%d]", __func__, state);
+
+		atomic_dec(&op->op_state);
 
 		if (ret)
 			pr_warn("opid (0x%x) failed, ret(%d)\n",
@@ -538,9 +603,11 @@ int msg_thread_init(struct msg_thread_ctx *ctx,
 
 	/* init thread inst */
 	p_thread = &ctx->thread;
+	memset(p_thread->threadName, '\0', sizeof(p_thread->threadName));
 
-	osal_strncpy(p_thread->threadName, thread_name,
-			sizeof(p_thread->threadName));
+	if (thread_name != NULL)
+		osal_strncpy(p_thread->threadName, thread_name,
+					MAX_THREAD_NAME_LEN - 1);
 
 	p_thread->pThreadData = (void *) ctx;
 	p_thread->pThreadFunc = (void *) msg_evt_thread;
@@ -573,6 +640,10 @@ int msg_thread_init(struct msg_thread_ctx *ctx,
 				p_thread, r);
 		return -2;
 	}
+
+	/* Init successfully */
+	ctx->status = 1;
+
 	return r;
 }
 

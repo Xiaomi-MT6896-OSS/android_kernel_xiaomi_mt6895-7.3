@@ -267,6 +267,10 @@ struct mml_frame_config {
 	struct list_head entry;
 	struct mml_frame_info info;
 	struct mml_frame_size frame_out[MML_MAX_OUTPUTS];
+	struct mml_frame_size frame_in;
+	struct mml_crop frame_in_crop[MML_MAX_OUTPUTS];
+	struct mml_frame_size frame_tile_sz;
+	u8 out_rotate[MML_MAX_OUTPUTS];
 	struct list_head tasks;
 	struct list_head await_tasks;
 	struct list_head done_tasks;
@@ -561,6 +565,8 @@ struct mml_tile_output {
 	u16 h_tile_cnt;
 	/* total vertical tile number */
 	u16 v_tile_cnt;
+	/* source crop with tile overhead */
+	struct mml_rect src_crop;
 	struct mml_tile_config *tiles;
 };
 

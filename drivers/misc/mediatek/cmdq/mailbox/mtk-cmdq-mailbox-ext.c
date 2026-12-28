@@ -105,6 +105,7 @@ cmdq_mminfra_gce_cg mminfra_gce_cg;
 #define CMDQ_TPR_EN			BIT(31)
 
 #define GCE_DBG_CTL			0x3000
+#define GCE_READ_TPR_CTL_VAL		0x500
 #define GCE_DBG0			0x3004
 #define GCE_DBG2			0x300C
 #define GCE_DBG3			0x3010
@@ -2945,6 +2946,38 @@ void cmdq_set_outpin_event(struct cmdq_client *cl, bool ena)
 	cmdq->outpin_en = ena;
 }
 EXPORT_SYMBOL(cmdq_set_outpin_event);
+
+void cmdq_check_thread_complete(struct mbox_chan *chan)
+{
+	struct cmdq *cmdq = container_of(chan->mbox, typeof(*cmdq), mbox);
+	struct cmdq_thread *thread = (struct cmdq_thread *)chan->con_priv;
+	unsigned long flags;
+
+	spin_lock_irqsave(&thread->chan->lock, flags);
+	if (!list_empty(&thread->task_busy_list))
+		cmdq_thread_irq_handler(cmdq, thread, &cmdq->irq_removes);
+	spin_unlock_irqrestore(&thread->chan->lock, flags);
+}
+EXPORT_SYMBOL(cmdq_check_thread_complete);
+
+u32 cmdq_mbox_get_tpr(void *chan)
+{
+	struct cmdq *cmdq = container_of(((struct mbox_chan *)chan)->mbox,
+					 typeof(*cmdq), mbox);
+	unsigned long flags;
+	u32 dbg3;
+
+	if (!cmdq->base)
+		return 0;
+
+	spin_lock_irqsave(&cmdq->lock, flags);
+	writel(GCE_READ_TPR_CTL_VAL, cmdq->base + GCE_DBG_CTL);
+	dbg3 = readl(cmdq->base + GCE_DBG3);
+	spin_unlock_irqrestore(&cmdq->lock, flags);
+
+	return dbg3 == U32_MAX ? 0 : dbg3;
+}
+EXPORT_SYMBOL(cmdq_mbox_get_tpr);
 
 module_init(cmdq_drv_init);
 

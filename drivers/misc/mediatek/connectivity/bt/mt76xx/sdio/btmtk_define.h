@@ -1,14 +1,6 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- *  Copyright (c) 2016 MediaTek Inc.
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License version 2 as
- *  published by the Free Software Foundation.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- *  See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef __BTMTK_DEFINE_H__
@@ -30,12 +22,8 @@
 	#define UNUSED(x) (void)(x)
 #endif
 
-#ifndef MIN
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
-#endif
-#ifndef MAX
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
-#endif
 
 /**
  * Log level definition

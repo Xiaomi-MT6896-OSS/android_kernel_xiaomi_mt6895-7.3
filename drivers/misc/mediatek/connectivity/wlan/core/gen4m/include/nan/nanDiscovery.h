@@ -1,13 +1,14 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef _NAN_DISCOVERY_H_
 #define _NAN_DISCOVERY_H_
 
 #if CFG_SUPPORT_NAN
+
+#define NAN_MAX_VENDOR_PAYLOAD_SIZE 256
 
 extern uint8_t g_u2IndPubId;
 extern uint8_t g_aucNanServiceId[6];
@@ -25,6 +26,13 @@ struct NAN_DISCOVERY_EVENT {
 	uint8_t aucSecurityInfo[32];
 	uint8_t ucSdf_match_filter_len;
 	uint8_t aucSdf_match_filter[NAN_FW_MAX_MATCH_FILTER_LEN];
+#if (defined(CFG_SUPPORT_NAN_R4_PAIRING) && CFG_SUPPORT_NAN_R4_PAIRING == 1)
+	/* For NAN Pairing */
+	uint8_t ucPairingEnable;
+	uint8_t aucRsvd2[3];
+	uint64_t u8NiraNonce;
+	uint64_t u8NiraTag;
+#endif /* CFG_SUPPORT_NAN_R4_PAIRING */
 };
 
 /* Followup event
@@ -38,6 +46,7 @@ struct NAN_FOLLOW_UP_EVENT {
 	 * This Id will be used in subsequent UnmatchInd/FollowupInd messages.
 	 */
 	uint32_t requestor_instance_id;
+	uint16_t transaction_id;
 	uint8_t addr[NAN_MAC_ADDR_LEN];
 
 	/* Flag which the DE uses to decide if received in a DW or a FAW */
@@ -51,12 +60,30 @@ struct NAN_FOLLOW_UP_EVENT {
 
 	/* Sequence of values indicating the service specific info in SDEA */
 	uint16_t sdea_service_specific_info_len;
-	uint8_t sdea_service_specific_info[NAN_SDEA_SERVICE_SPECIFIC_INFO_LEN];
+	uint8_t sdea_service_specific_info[NAN_FW_MAX_FOLLOW_UP_SDEA_LEN];
+
+	/* Tx status */
+	uint32_t tx_status;
+#if (defined(CFG_SUPPORT_NAN_R4_PAIRING) && CFG_SUPPORT_NAN_R4_PAIRING == 1)
+	/* Pairing Bootstrapping flow */
+	uint8_t bootstrapping_type;
+	uint8_t bootstrapping_status;
+	uint16_t bootstrapping_method;
+
+
+	/* For SKDA */
+	uint16_t key_length;
+	uint8_t key_data[NAN_KDE_ATTR_BUF_SIZE];
+#endif /* CFG_SUPPORT_NAN_R4_PAIRING */
+
 };
 
 struct NAN_DE_EVENT {
 	uint8_t ucEventType;
-	uint8_t addr[MAC_ADDR_LEN];
+	uint8_t ucClusterId[MAC_ADDR_LEN];
+	uint8_t aucAnchorMasterRank[ANCHOR_MASTER_RANK_NUM];
+	uint8_t ucOwnNmi[MAC_ADDR_LEN];
+	uint8_t ucMasterNmi[MAC_ADDR_LEN];
 };
 
 struct NAN_DISABLE_EVENT {
@@ -84,10 +111,21 @@ struct NAN_SUBSCRIBE_TERMINATE_EVENT {
 	uint8_t ucReasonCode;
 };
 
+struct NAN_MATCH_EXPIRE_EVENT {
+	/* Publish or Subscribe Id of an earlier Publish/Subscribe */
+	uint16_t u2PublishSubscribeID;
+	/*
+	 * A 32 bit value sent by the DE in a previous
+	 * MatchInd/FollowupInd to the application.
+	 */
+	uint32_t u4RequestorInstanceID;
+};
+
 /* Publish Msg Structure
  * Message is used to request the DE to publish the Service Name
  * using the parameters passed into the Discovery Window
  */
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct NanFWPublishRequest {
 	/* id  0 means new publish, any other id is existing publish */
 	uint16_t publish_id;
@@ -101,9 +139,6 @@ struct NanFWPublishRequest {
 	 * value 0 will	   default to 1.
 	 */
 	uint16_t period;
-	uint16_t service_name_len; /* length of service name */
-	/* UTF-8 encoded string identifying the service */
-	uint8_t service_name[NAN_FW_MAX_SERVICE_NAME_LEN];
 
 	/* number of OTA Publish, 0 means forever until canceled */
 	uint8_t publish_count;
@@ -210,7 +245,7 @@ struct NanFWPublishRequest {
 
 	/* Sequence of values indicating the service specific info in SDEA */
 	uint16_t sdea_service_specific_info_len;
-	uint8_t sdea_service_specific_info[NAN_FW_SDEA_SPECIFIC_INFO_LEN];
+	uint8_t sdea_service_specific_info[NAN_MAX_SDEA_LEN];
 
 	/* Nan Security Key Info is optional in Discovery phase.
 	 * PMK or passphrase info can be passed during
@@ -219,12 +254,27 @@ struct NanFWPublishRequest {
 	struct NanSecurityKeyInfo key_info;
 
 	uint8_t service_name_hash[NAN_SERVICE_HASH_LENGTH];
-} __KAL_ATTRIB_PACKED__;
+#if (defined(CFG_SUPPORT_NAN_R4_PAIRING) && CFG_SUPPORT_NAN_R4_PAIRING == 1)
+	/* NAN Pairing enable and NPK/NIK caching enable */
+	uint8_t pairing_enable;
+	uint8_t key_caching_enable;
+
+	/* NAN Pairing Bootstrapping info */
+	uint8_t bootstrap_type;
+	uint16_t bootstrap_method;
+
+	/* NAN Identiry Resolution Attr (NIRA) */
+	uint8_t nira_enable;
+	uint64_t tag;
+	uint64_t nonce;
+#endif /* CFG_SUPPORT_NAN_R4_PAIRING */
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
 /* NAN Subscribe Structure
  * The SubscribeServiceReq message is sent to the Discovery Engine
  * whenever the Upper layers would like to listen for a Service Name
  */
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct NanFWSubscribeRequest {
 	/* id 0 means new subscribe, non zero is existing subscribe */
 	uint16_t subscribe_id;
@@ -283,10 +333,6 @@ struct NanFWSubscribeRequest {
 
 	/* If this value is 0 this field is not used by the DE.*/
 	uint8_t subscribe_count;
-
-	/* UTF-8 encoded string identifying the service */
-	uint8_t service_name[NAN_FW_MAX_SERVICE_NAME_LEN];
-	uint16_t service_name_len; /* length of service name */
 
 	/* Sequence of values which further specify the published
 	 * service beyond the service name
@@ -383,11 +429,21 @@ struct NanFWSubscribeRequest {
 
 	/* Sequence of values indicating the service specific info in SDEA */
 	uint16_t sdea_service_specific_info_len;
-	uint8_t sdea_service_specific_info[NAN_FW_SDEA_SPECIFIC_INFO_LEN];
+	uint8_t sdea_service_specific_info[NAN_MAX_SDEA_LEN];
 
 	uint8_t service_name_hash[NAN_SERVICE_HASH_LENGTH];
-} __KAL_ATTRIB_PACKED__;
+#if (defined(CFG_SUPPORT_NAN_R4_PAIRING) && CFG_SUPPORT_NAN_R4_PAIRING == 1)
+	/* NAN Pairing enable and NPK/NIK caching enable */
+	uint8_t pairing_enable;
+	uint8_t key_caching_enable;
 
+	/* NAN Pairing Bootstrapping info */
+	uint8_t bootstrap_type;
+	uint16_t bootstrap_method;
+#endif /* CFG_SUPPORT_NAN_R4_PAIRING */
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct NanFWTransmitFollowupRequest {
 	/* Publish or Subscribe Id of an earlier Publish/Subscribe */
 	uint16_t publish_subscribe_id;
@@ -396,6 +452,7 @@ struct NanFWTransmitFollowupRequest {
 	 * part of earlier MatchInd/FollowupInd message.
 	 */
 	uint32_t requestor_instance_id;
+	uint16_t transaction_id;
 	uint8_t addr[NAN_MAC_ADDR_LEN]; /* Unicast address */
 	/* NanTxPriority priority; */    /* priority of the request 2=high */
 	enum NanTransmitWindowType
@@ -414,8 +471,20 @@ struct NanFWTransmitFollowupRequest {
 
 	/* Sequence of values indicating the service specific info in SDEA */
 	uint16_t sdea_service_specific_info_len;
-	uint8_t sdea_service_specific_info[NAN_FW_SDEA_SPECIFIC_INFO_LEN];
-} __KAL_ATTRIB_PACKED__;
+	uint8_t sdea_service_specific_info[NAN_FW_MAX_FOLLOW_UP_SDEA_LEN];
+#if (defined(CFG_SUPPORT_NAN_R4_PAIRING) && CFG_SUPPORT_NAN_R4_PAIRING == 1)
+	/* NAN Pairing enable and NPK/NIK caching enable */
+	uint8_t pairing_enable;
+	uint8_t key_cache_enable;
+
+	/* NAN Pairing Bootstrapping info */
+	uint8_t bootstrap_enable;
+	uint8_t bootstrap_type;
+	uint16_t bootstrap_method;
+	uint8_t bootstrap_status;
+	uint16_t comeback_after;
+#endif /* CFG_SUPPORT_NAN_R4_PAIRING */
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
 struct service_specificy_info {
 	uint8_t aucOUI[3];
@@ -428,6 +497,13 @@ struct service_specificy_info {
 #define NAN_INVALID_CIPHER_SUITE_ID 0
 
 #define NAN_NUM_SERVICE_SESSION 30
+
+struct NanVendorPayload {
+	uint32_t flags; /* nan_mgmt_frame_type */
+	uint16_t body_len;
+	uint8_t aucReserved[2];
+	uint8_t body[NAN_MAX_VENDOR_PAYLOAD_SIZE];
+};
 
 struct _NAN_SERVICE_SESSION_T {
 	struct LINK_ENTRY rLinkEntry;
@@ -452,23 +528,60 @@ struct _NAN_DISC_ENGINE_T {
 		arServiceSessionList[NAN_NUM_SERVICE_SESSION];
 };
 
+struct _NAN_PUBLISH_SPECIFIC_INFO_T {
+	uint8_t ucUsed;
+	uint8_t ucPublishId;
+	uint8_t ucReportTerminate;
+};
+
+struct _NAN_PUBLISH_INFO_T {
+	uint8_t ucNanPubNum;
+	struct _NAN_PUBLISH_SPECIFIC_INFO_T
+		rPubSpecificInfo[NAN_MAX_PUBLISH_NUM];
+};
+
+struct _NAN_SUBSCRIBE_SPECIFIC_INFO_T {
+	uint8_t ucUsed;
+	uint8_t ucSubscribeId;
+	uint8_t ucReportTerminate;
+	uint8_t ucRangingEnabled;
+	struct NanRangeRequest rRangeReq;
+	struct NAN_DISCOVERY_EVENT rRangingDiscEvt;
+};
+
+struct _NAN_SUBSCRIBE_INFO_T {
+	uint8_t ucNanSubNum;
+	struct _NAN_SUBSCRIBE_SPECIFIC_INFO_T
+		rSubSpecificInfo[NAN_MAX_SUBSCRIBE_NUM];
+};
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_DISC_CMD_ADD_CSID_T {
 	uint8_t ucPubID;
 	uint8_t ucNum;
 	uint8_t aucSupportedCSID[NAN_MAX_CIPHER_SUITE_NUM];
-} __KAL_ATTRIB_PACKED__;
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_DISC_CMD_MANAGE_SCID_T {
 	unsigned char fgAddDelete;
 	uint8_t ucPubID;
 	uint8_t aucSCID[NAN_SCID_DEFAULT_LEN];
-} __KAL_ATTRIB_PACKED__;
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
 uint32_t nanCancelPublishRequest(struct ADAPTER *prAdapter,
 				 struct NanPublishCancelRequest *msg);
 
 uint32_t nanUpdatePublishRequest(struct ADAPTER *prAdapter,
 				 struct NanPublishRequest *msg);
+
+uint32_t nanAddVendorPayload(struct ADAPTER *prAdapter,
+			struct NanVendorPayload *payload);
+
+enum NanStatusType
+nanDiscSetCustomAttribute(
+	struct ADAPTER *prAdapter,
+	struct NanCustomAttribute *prNanCustomAttr);
 
 uint32_t nanPublishRequest(struct ADAPTER *prAdapter,
 			  struct NanPublishRequest *msg);
@@ -482,9 +595,9 @@ uint32_t nanSubscribeRequest(struct ADAPTER *prAdapter,
 uint32_t nanTransmitRequest(struct ADAPTER *prAdapter,
 			   struct NanTransmitFollowupRequest *msg);
 
-void nanCmdManageScid(IN struct ADAPTER *prAdapter, unsigned char fgAddDelete,
+void nanCmdManageScid(struct ADAPTER *prAdapter, unsigned char fgAddDelete,
 		      uint8_t ucPubID, uint8_t *pucScid);
-void nanCmdAddCsid(IN struct ADAPTER *prAdapter, uint8_t ucPubID,
+void nanCmdAddCsid(struct ADAPTER *prAdapter, uint8_t ucPubID,
 		   uint8_t ucNumCsid, uint8_t *pucCsidList);
 
 uint32_t nanDiscUpdateCipherSuiteInfoAttr(struct ADAPTER *prAdapter,
@@ -500,5 +613,9 @@ nanDiscSearchServiceSession(struct ADAPTER *prAdapter,
 struct _NAN_SERVICE_SESSION_T *
 nanDiscAcquireServiceSession(struct ADAPTER *prAdapter,
 			     uint8_t *pucPublishNmiAddr, uint8_t ucPubID);
+
+uint32_t nanIsSubEnableRanging(struct ADAPTER *prAdapter, uint8_t ucSubID);
+void nanSubStoreDiscEvtForRanging(struct ADAPTER *prAdapter,
+				struct NAN_DISCOVERY_EVENT *prDiscEvt);
 #endif
 #endif

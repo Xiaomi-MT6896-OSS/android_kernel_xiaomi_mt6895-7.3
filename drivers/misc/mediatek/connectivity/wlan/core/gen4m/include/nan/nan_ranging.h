@@ -1,7 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef _NAN_RANGING_H_
@@ -125,7 +124,13 @@ struct _NAN_RANGING_CTRL_T {
 
 	/* Ranging Setup attribute */
 	uint8_t dialog_token;
-	uint8_t TypeStatus;
+	union {
+		uint8_t TypeStatus;
+		struct {
+			uint8_t b4Type :4,
+				b4Status :4;
+		};
+	};
 	uint8_t ReasonCode;
 	uint8_t RangingControl;
 
@@ -142,6 +147,10 @@ struct _NAN_RANGING_CTRL_T {
 	/* for FTM session */
 	struct _NAN_FTM_PARAM_T rNanFtmParam;
 	struct _NAN_FTM_REPORT_T rNanFtmReport;
+
+#if CFG_SUPPORT_RTT
+	struct RTT_RESULT rRangingRttResult;
+#endif /* CFG_SUPPORT_RTT */
 };
 
 struct _NAN_RANGING_INSTANCE_T {
@@ -159,29 +168,39 @@ struct _NAN_RANGING_INFO_T {
 	struct NanRangeResponseCtl response_ctl_def;
 };
 
+struct _NAN_RANGING_CTRL_EVENT {
+	uint8_t ucIsEnabled;
+	uint8_t aucNanAddress[MAC_ADDR_LEN];
+	union _NAN_BAND_CHNL_CTRL arChnlInfo;
+};
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_FTM_PARAM_CMD {
 	uint8_t ucRole;
 	uint8_t ucInvoker;
 	uint8_t aucPeerAddr[MAC_ADDR_LEN];
 	struct _NAN_FTM_PARAM_T rNanFtmParam;
-} __KAL_ATTRIB_PACKED__;
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_FTM_DONE_EVENT {
 	uint8_t aucPeerAddr[MAC_ADDR_LEN];
 	struct _NAN_FTM_REPORT_T rNanFtmReport;
-} __KAL_ATTRIB_PACKED__;
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct _NAN_RANGING_BY_DISC_EVENT {
 	struct NanRangeRequest rReq;
 } __KAL_ATTRIB_PACKED__;
 
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_RANGING_REPORT_CMD {
 	uint32_t ucStatus;
 	uint16_t ranging_id;
 	uint8_t range_req_intf_addr[MAC_ADDR_LEN];
 	uint32_t range_measurement_cm;
 	uint32_t ranging_event_type;
-} __KAL_ATTRIB_PACKED__;
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
 /*******************************************************************************
  *                            P U B L I C   D A T A
@@ -273,9 +292,9 @@ void nanRangingFrameCompose(struct ADAPTER *prAdapter,
 			    struct _NAN_RANGING_INSTANCE_T *prRanging,
 			    uint8_t ucNafSubType);
 
-uint32_t nanParseRangingFrame(IN struct ADAPTER *prAdapter,
-			      IN struct SW_RFB *prSwRfb,
-			      IN struct _NAN_RANGING_INSTANCE_T *prRanging);
+uint32_t nanParseRangingFrame(struct ADAPTER *prAdapter,
+			      struct SW_RFB *prSwRfb,
+			      struct _NAN_RANGING_INSTANCE_T *prRanging);
 
 uint32_t nanRangingFrameSend(struct ADAPTER *prAdapter, uint8_t *PeerAddr,
 			     uint8_t ucNafSubType);
@@ -284,45 +303,45 @@ int32_t
 nanRangingRequestTx(struct ADAPTER *prAdapter,
 		    struct _NAN_RANGING_INSTANCE_T *prRanging);
 
-uint32_t nanRangingRequestTxDone(IN struct ADAPTER *prAdapter,
-				 IN struct MSDU_INFO *prMsduInfo,
-				 IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+uint32_t nanRangingRequestTxDone(struct ADAPTER *prAdapter,
+				 struct MSDU_INFO *prMsduInfo,
+				 enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-uint32_t nanRangingRequestRx(IN struct ADAPTER *prAdapter,
-			     IN struct SW_RFB *prSwRfb);
+uint32_t nanRangingRequestRx(struct ADAPTER *prAdapter,
+			     struct SW_RFB *prSwRfb);
 
 int32_t
 nanRangingResponseTx(struct ADAPTER *prAdapter,
 		     struct _NAN_RANGING_INSTANCE_T *prRanging);
 
-uint32_t nanRangingResponseTxDone(IN struct ADAPTER *prAdapter,
-				  IN struct MSDU_INFO *prMsduInfo,
-				  IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+uint32_t nanRangingResponseTxDone(struct ADAPTER *prAdapter,
+				  struct MSDU_INFO *prMsduInfo,
+				  enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-uint32_t nanRangingResponseRx(IN struct ADAPTER *prAdapter,
-			      IN struct SW_RFB *prSwRfb);
+uint32_t nanRangingResponseRx(struct ADAPTER *prAdapter,
+			      struct SW_RFB *prSwRfb);
 
 int32_t
 nanRangingTerminationTx(struct ADAPTER *prAdapter,
 			struct _NAN_RANGING_INSTANCE_T *prRanging);
 
-uint32_t nanRangingTerminationTxDone(IN struct ADAPTER *prAdapter,
-				     IN struct MSDU_INFO *prMsduInfo,
-				     IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+uint32_t nanRangingTerminationTxDone(struct ADAPTER *prAdapter,
+				     struct MSDU_INFO *prMsduInfo,
+				     enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-uint32_t nanRangingTerminationRx(IN struct ADAPTER *prAdapter,
-				 IN struct SW_RFB *prSwRfb);
+uint32_t nanRangingTerminationRx(struct ADAPTER *prAdapter,
+				 struct SW_RFB *prSwRfb);
 
 int32_t
-nanRangingReportTx(IN struct ADAPTER *prAdapter,
+nanRangingReportTx(struct ADAPTER *prAdapter,
 		   struct _NAN_RANGING_INSTANCE_T *prRanging);
 
-uint32_t nanRangingReportTxDone(IN struct ADAPTER *prAdapter,
-				IN struct MSDU_INFO *prMsduInfo,
-				IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+uint32_t nanRangingReportTxDone(struct ADAPTER *prAdapter,
+				struct MSDU_INFO *prMsduInfo,
+				enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-uint32_t nanRangingReportRx(IN struct ADAPTER *prAdapter,
-			    IN struct SW_RFB *prSwRfb);
+uint32_t nanRangingReportRx(struct ADAPTER *prAdapter,
+			    struct SW_RFB *prSwRfb);
 
 /************************************************
  *   NAN Ranging State Machine
@@ -332,13 +351,13 @@ void nanRangingFsmStep(struct ADAPTER *prAdapter,
 		       struct _NAN_RANGING_INSTANCE_T *prRanging,
 		       enum _ENUM_RANGING_STATE_T eNextState);
 
-void nanRangingSessionTimeout(struct ADAPTER *prAdapter, unsigned long ulParam);
+void nanRangingSessionTimeout(struct ADAPTER *prAdapter, uintptr_t ulParam);
 
 /************************************************
  *   Interface for FTM
  ************************************************
  */
-void nanRangingFtmParamCmd(IN struct ADAPTER *prAdapter,
+void nanRangingFtmParamCmd(struct ADAPTER *prAdapter,
 			   struct _NAN_RANGING_INSTANCE_T *prRanging);
 
 unsigned char
@@ -349,20 +368,22 @@ uint32_t
 nanRangingGeofencingCheck(struct ADAPTER *prAdapter,
 			  struct _NAN_RANGING_INSTANCE_T *prRanging);
 
-void nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf);
+void nanRangingFtmDoneEvt(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf);
+
+void nanRangingCtrlEvt(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf);
 
 /************************************************
  *   Interface for NAN Discovery Engine
  ************************************************
  */
-void nanRangingReportDiscCmd(IN struct ADAPTER *prAdapter,
+void nanRangingReportDiscCmd(struct ADAPTER *prAdapter,
 			     struct _NAN_RANGING_REPORT_CMD *msg);
 
 uint32_t nanRangingInvokedByDisc(struct ADAPTER *prAdapter, uint16_t *pu2Id,
 				 struct NanRangeRequest *msg);
 
-void nanRangingInvokedByDiscEvt(IN struct ADAPTER *prAdapter,
-				IN uint8_t *pcuEvtBuf);
+void nanRangingInvokedByDiscEvt(struct ADAPTER *prAdapter,
+				uint8_t *pcuEvtBuf);
 
 /************************************************
  *   Interface for Application
@@ -399,6 +420,11 @@ uint32_t nanRangingScheduleViolation(struct ADAPTER *prAdapter,
 
 void nanRangingListPrint(struct ADAPTER *prAdapter);
 
+void
+nanRangingReportDiscResult(struct ADAPTER *prAdapter, uint8_t *pucPeerAddr);
+
+struct NanRangeRequest *
+nanGetRangingReq(struct ADAPTER *prAdapter, uint8_t ucSubID);
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************

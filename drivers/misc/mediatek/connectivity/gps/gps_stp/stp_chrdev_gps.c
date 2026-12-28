@@ -18,6 +18,7 @@
 #include <linux/time.h>
 #include <linux/sched.h>
 #include <asm/div64.h>
+#include <asm/arch_timer.h>
 #include "osal_typedef.h"
 #include "stp_exp.h"
 #include "wmt_exp.h"
@@ -77,9 +78,12 @@ MODULE_LICENSE("GPL");
 #define COMBO_IOC_GPS_HW_RESUME      19
 #define COMBO_IOC_GPS_LISTEN_RST_EVT 20
 #define COMBO_IOC_GPS_GET_MD_STATUS  21
-#define COMBO_IOC_GPS_CTRL_L5_LNA    22
+#define COMBO_IOC_GPS_CTRL_L5_LNA    27
+#define COMBO_IOC_GPS_GET_BOOT_TIME  28
+#define COMBO_IOC_GPS_GET_PMIC       29
 
 static UINT32 md_status_addr;
+static UINT32 gnss_pmic;
 
 static UINT32 gDbgLevel = GPS_LOG_DBG;
 
@@ -744,6 +748,8 @@ static int GPS_listen_wmt_rst(void)
 long GPS_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	int retval = 0;
+	struct boot_time_info gps_boot_time;
+	unsigned long flags;
 	#if 0
 	ENUM_WMTHWVER_TYPE_T hw_ver_sym = WMTHWVER_INVALID;
 	#endif
@@ -914,12 +920,16 @@ long GPS_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			do {
 				char *addr = ioremap((phys_addr_t)md_status_addr, 0x4);
 
-				md2gps_status = *(unsigned int *)addr;
-				GPS_INFO_FUNC("MD2GPS_REG (0x%x), md2gps_status=0x%x\n",
-					md_status_addr, md2gps_status);
-				if (copy_to_user((int __user *)arg, &md2gps_status, sizeof(md2gps_status)))
-					retval = -EFAULT;
-				iounmap(addr);
+				if (addr != NULL) {
+					md2gps_status = *(unsigned int *)addr;
+					GPS_INFO_FUNC("MD2GPS_REG (0x%x), md2gps_status=0x%x\n",
+						md_status_addr, md2gps_status);
+					if (copy_to_user((int __user *)arg, &md2gps_status, sizeof(md2gps_status)))
+						retval = -EFAULT;
+					iounmap(addr);
+				} else {
+					GPS_ERR_FUNC("ioremao failed\n");
+				}
 			} while (0);
 		} else {
 			retval = -EFAULT;
@@ -942,6 +952,39 @@ long GPS_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		GPS_DBG_FUNC("LD1.0 project dont support\n");
 		retval = -EFAULT;
 #endif
+		break;
+	case COMBO_IOC_GPS_GET_BOOT_TIME:
+		if (arg == 0)
+			retval = -EINVAL;
+		else
+			retval = 0;
+		local_irq_save(flags);
+		#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+		gps_boot_time.now_time = ktime_get_boottime_ns();
+		gps_boot_time.arch_counter = __arch_counter_get_cntvct();
+		#else
+		gps_boot_time.now_time = ktime_get_boot_ns();
+		gps_boot_time.arch_counter = arch_counter_get_cntvct();
+		#endif
+		local_irq_restore(flags);
+		if (copy_to_user((char __user *)arg, &gps_boot_time, sizeof(struct boot_time_info))) {
+			GPS_ERR_FUNC("COMBO_IOC_GPS_GET_BOOT_TIME: copy_to_user error");
+			retval = -EFAULT;
+		}
+		GPS_ERR_FUNC("COMBO_IOC_GPS_GET_BOOT_TIME now_time = %lld,arch_counter = %lld",
+			gps_boot_time.now_time, gps_boot_time.arch_counter);
+		break;
+	case COMBO_IOC_GPS_GET_PMIC:
+		if (gnss_pmic != 0) {
+			do {
+				GPS_INFO_FUNC("gnss_pmic update (%d)\n", gnss_pmic);
+				if (copy_to_user((int __user *)arg, &gnss_pmic, sizeof(gnss_pmic)))
+					retval = -EFAULT;
+			} while (0);
+		} else {
+			retval = -EFAULT;
+			GPS_ERR_FUNC("Can't get gnss_pmic in this platform\n");
+		}
 		break;
 	default:
 		retval = -EFAULT;
@@ -1210,6 +1253,27 @@ int gps_stp_get_md_status(struct device *dev)
 
 }
 
+int gps_stp_get_pmic_status(struct device *dev)
+{
+	struct device_node *node;
+
+	node = dev->of_node;
+	if (!node) {
+		pr_info("gps_stp_get_pmic_status: unable to get gps node\n");
+		return -1;
+	}
+
+	if (of_property_read_u32(node, "gnss-pmic", &gnss_pmic)) {
+		pr_info("gps_stp_get_pmic_status: unable to get gnss-pmic\n");
+		return -1;
+	}
+
+	pr_info("gps_stp_get_pmic_status gnss_pmic 0x%x\n", gnss_pmic);
+
+	return 0;
+
+}
+
 const struct file_operations GPS_fops = {
 	.open = GPS_open,
 	.release = GPS_close,
@@ -1262,6 +1326,9 @@ static int GPS_init(void)
 #endif
 #endif
 	int alloc_ret = 0;
+	md_status_addr = 0;
+
+	gnss_pmic = 0;
 #ifdef MTK_GENERIC_HAL
 	gps_lna_linux_plat_drv_register();
 #else
@@ -1284,7 +1351,11 @@ static int GPS_init(void)
 		goto error;
 #if WMT_CREATE_NODE_DYNAMIC || REMOVE_MK_NODE
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	stpgps_class = class_create("stpgps");
+#else
+	stpgps_class = class_create(THIS_MODULE, "stpgps");
+#endif
 	if (IS_ERR(stpgps_class))
 		goto error;
 	stpgps_dev = device_create(stpgps_class, NULL, dev, NULL, "stpgps");
@@ -1307,7 +1378,11 @@ static int GPS_init(void)
 		goto error;
 #if WMT_CREATE_NODE_DYNAMIC || REMOVE_MK_NODE
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	stpgps2_class = class_create("stpgps2");
+#else
+	stpgps2_class = class_create(THIS_MODULE, "stpgps2");
+#endif
 	if (IS_ERR(stpgps2_class))
 		goto error;
 	stpgps2_dev = device_create(stpgps2_class, NULL, dev2, NULL, "stpgps2");
@@ -1331,7 +1406,11 @@ static int GPS_init(void)
 		goto error;
 #if WMT_CREATE_NODE_DYNAMIC || REMOVE_MK_NODE
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	stpgps2_class = class_create("stpgps2");
+#else
+	stpgps2_class = class_create(THIS_MODULE, "stpgps2");
+#endif
 	if (IS_ERR(stpgps2_class))
 		goto error;
 	stpgps2_dev = device_create(stpgps2_class, NULL, dev2, NULL, "stpgps2");
@@ -1351,8 +1430,6 @@ static int GPS_init(void)
 		pr_info("%s %d: init gps wakeup source fail!", __func__, __LINE__);
 		goto error;
 	}
-
-	md_status_addr = 0;
 
 	sema_init(&status_mtx, 1);
 	sema_init(&fwctl_mtx, 1);

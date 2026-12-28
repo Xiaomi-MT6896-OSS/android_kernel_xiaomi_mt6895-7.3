@@ -1,0 +1,6 @@
+# In-tree entry point for xaga MT6895 (CONNAC2X_SOC7_0)
+KO_CODE_PATH := $(if $(filter /%,$(src)),,$(srctree)/)$(src)
+
+ifeq ($(CONFIG_MTK_COMBO_CHIP_CONSYS_6895),y)
+include $(KO_CODE_PATH)/Kbuild.6895
+endif

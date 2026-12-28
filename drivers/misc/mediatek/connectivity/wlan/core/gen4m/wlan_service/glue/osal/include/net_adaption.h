@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #ifndef __NET_ADAPTION_H__
 #define __NET_ADAPTION_H__
 
@@ -18,13 +19,15 @@
 /* Service DBDC configuration */
 #define TEST_DBDC_BAND0		0
 #define TEST_DBDC_BAND1		1
+#define TEST_DBDC_BAND2		2	/* CFG_SUPPORT_CONNAC3X */
+#define TEST_DBDC_BAND3		3
 
 /* #ifdef DBDC_MODE  */
 #if 1
 #define SET_TEST_DBDC(_test_winfo, _boolean)	\
 	(_test_winfo->dbdc_mode = _boolean)
 #define IS_TEST_DBDC(_test_winfo)	_test_winfo->dbdc_mode
-#define TEST_DBDC_BAND_NUM		2
+#define TEST_DBDC_BAND_NUM		4	/* CFG_SUPPORT_CONNAC3X */
 #else
 #define IS_TEST_DBDC(_test_winfo)	FALSE
 #define TEST_DBDC_BAND_NUM		1
@@ -114,6 +117,8 @@
 #define TEST_RXV_SIZE	9
 #define TEST_ANT_NUM	4
 #define TEST_USER_NUM	16
+#define TEST_PHY_SHIFT	0
+#define TEST_ADIE_SHIFT	8
 
 /* MAC address length */
 #define SERV_MAC_ADDR_LEN	6
@@ -149,6 +154,10 @@
 #else
 #define MAX_MULTI_TX_STA 2
 #endif
+#define NET_UNI_TM_MAX_BAND_NUM 4
+#define NET_UNI_TM_MAX_ANT_NUM 8
+#define NET_UNI_TM_MAX_USER_NUM 16
+
 
 /*****************************************************************************
  *	Enum value definition
@@ -209,8 +218,10 @@ enum {
 /* Test DBDC band mode for QA */
 enum test_band_mode {
 	TEST_BAND_MODE_UNUSE = 0,
-	TEST_BAND_MODE_SINGLE,
-	TEST_BAND_MODE_DUAL
+	TEST_BAND_MODE_SINGLE = 0x01,
+	TEST_BAND_MODE_DUAL = 0x02,
+	TEST_BAND_MODE_SINGLE_BAND0 = 0x01000001,	/* BIT[31:24]: 0x01*/
+	TEST_BAND_MODE_SINGLE_BAND1 = 0x02000001,	/* BIT[31:24]: 0x02*/
 };
 
 /* Test DBDC band type for QA */
@@ -279,6 +290,12 @@ enum test_bw_type {
 	TEST_BW_5,
 	TEST_BW_160C,
 	TEST_BW_160NC,
+	TEST_BW_0_5,
+	TEST_BW_1,
+	TEST_BW_6,
+	TEST_BW_7,
+	TEST_BW_8,
+	TEST_BW_320,
 	TEST_BW_NUM
 };
 
@@ -310,6 +327,12 @@ enum test_phy_mode_type {
 	TEST_MODE_HE_TB,
 	TEST_MODE_HE_MU,
 	TEST_MODE_VHT_MIMO,
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	TEST_MODE_EHT_MU_DL_SU,
+	TEST_MODE_EHT_MU_UL_SU,
+	TEST_MODE_EHT_MU_DL_OFDMA = 15,
+	TEST_MODE_EHT_TB_UL_OFDMA,
+#endif
 	TEST_MODE_NUM
 };
 
@@ -345,6 +368,15 @@ enum {
 	TEST_RX_STAT_USER,
 	TEST_RX_STAT_COMM,
 	TEST_RX_STAT_NUM
+};
+
+/* Tool RX INFO Tag */
+/* Band Tag (1<<12)|n */
+/* Path Tag (1<<13)|n */
+/* User Tag (1<<14)|n */
+/* Comm Tag (1<<15)|n */
+enum {
+	TEST_RX_STAT_TAG_NUM
 };
 
 /*****************************************************************************
@@ -534,6 +566,13 @@ struct test_backup_params {
 	u_int16 bcn_prd;
 };
 
+struct get_temp_adc {
+	u_int8 u1ThermalCategory;
+	u_int8 u1Reserved[3];
+	u_int32 temp;
+	u_int32 adc;
+};
+
 /* Test tx counters */
 struct test_tx_statistic {
 	u_int32 tx_cnt;
@@ -557,6 +596,12 @@ struct test_rx_stat_band_info {
 	u_int32 phy_rx_tag_err_ofdm;
 	u_int32 phy_rx_mdrdy_cnt_cck;
 	u_int32 phy_rx_mdrdy_cnt_ofdm;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	u_int32 aci_hit_low;
+	u_int32 aci_hit_high;
+	u_int32 phy_rx_pd_alr; /* band info v2*/
+	u_int32 mac_rx_u2m_mpdu_cnt; /* band info v2*/
+#endif
 };
 
 /* Test rx stat path info */
@@ -567,6 +612,10 @@ struct test_rx_stat_path_info {
 	u_int32 fagc_wb_rssi;
 	u_int32 inst_ib_rssi;
 	u_int32 inst_wb_rssi;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	u_int32 adc_rssi;
+	u_int32 cca_idle_pwr;
+#endif
 };
 
 /* Test rx stat user info */
@@ -579,12 +628,17 @@ struct test_rx_stat_user_info {
 /* Test rx stat comm info */
 struct test_rx_stat_comm_info {
 	u_int32 rx_fifo_full;
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
 	u_int32 aci_hit_low;
 	u_int32 aci_hit_high;
+#endif
 	u_int32 mu_pkt_count;
 	u_int32 sig_mcs;
 	u_int32 sinr;
 	u_int32 driver_rx_count;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	u_int32 ne_var_db;
+#endif
 };
 
 /* Test rx stat */
@@ -670,6 +724,109 @@ struct GNU_PACKED test_rx_stat_leg {
 	u_int32 fcs_error_cnt[TEST_USER_NUM];
 };
 
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+
+struct GNU_PACKED hqa_rx_band_info
+{
+	/* mac part */
+	u_int32 u4MacRxFcsErrCnt;
+	u_int32 u4MacRxLenMisMatch;
+	u_int32 u4MacRxFcsOkCnt;
+	u_int32 u4Reserved1[2];
+	u_int32 u4MacRxMdrdyCnt;
+
+	/* phy part */
+	u_int32 u4PhyRxFcsErrCntCck;
+	u_int32 u4PhyRxFcsErrCntOfdm;
+	u_int32 u4PhyRxPdCck;
+	u_int32 u4PhyRxPdOfdm;
+	u_int32 u4PhyRxSigErrCck;
+	u_int32 u4PhyRxSfdErrCck;
+	u_int32 u4PhyRxSigErrOfdm;
+	u_int32 u4PhyRxTagErrOfdm;
+	u_int32 u4PhyRxMdrdyCntCck;
+	u_int32 u4PhyRxMdrdyCntOfdm;
+};
+
+struct GNU_PACKED hqa_rx_user_info
+{
+	u_int32 u4FreqOffsetFromRx;
+	u_int32 u4Snr;
+	u_int32 u4FcsErrorCnt;
+};
+
+struct GNU_PACKED hqa_rx_comm_info
+{
+	u_int32 u4MacRxFifoFull;
+	u_int32 u4Reserved1[2];
+
+	u_int32 u4AciHitLow;
+	u_int32 u4AciHitHigh;
+};
+
+struct GNU_PACKED hqa_rx_rxv_info
+{
+	u_int32 u4Rcpi;
+	u_int32 u4Rssi;
+	u_int32 u4Snr;
+	u_int32 u4AdcRssi;
+};
+
+struct GNU_PACKED hqa_rx_rssi_info
+{
+	u_int32 u4RssiIb;
+	u_int32 u4RssiWb;
+	u_int32 u4CcaIdlePwr;
+	u_int32 u4Reserved1;
+};
+
+struct GNU_PACKED hqa_rx_band_info_ext1
+{
+	/* mac part */
+	u_int32 u4RxU2MMpduCnt;
+
+	/* phy part */
+	u_int32 u4PhyRxPdAlr;
+	u_int32 u4Reserved[3];
+};
+
+struct GNU_PACKED hqa_rx_comm_info_ext1
+{
+	u_int32 u4DrvRxCnt;
+	u_int32 u4Sinr;
+	u_int32 u4MuRxCnt;
+	/* mac part */
+	u_int32 u4Reserved0[4];
+
+	/* phy part */
+	u_int32 u4EhtSigMcs;
+	u_int32 u4Reserved1[3];
+};
+
+struct GNU_PACKED hqa_rx_user_info_ext1
+{
+	u_int32 u4NeVarDbAllUser;
+	u_int32 u4Reserved1[3];
+};
+
+struct GNU_PACKED hqa_m_rx_stat {
+	struct hqa_rx_band_info rInfoBand[NET_UNI_TM_MAX_BAND_NUM];
+	struct hqa_rx_band_info_ext1 rInfoBandExt1[NET_UNI_TM_MAX_BAND_NUM];
+	struct hqa_rx_comm_info rInfoComm[NET_UNI_TM_MAX_BAND_NUM];
+	struct hqa_rx_comm_info_ext1 rInfoCommExt1[NET_UNI_TM_MAX_BAND_NUM];
+
+	/* rxv part */
+	struct hqa_rx_rxv_info rInfoRXV[NET_UNI_TM_MAX_ANT_NUM];
+
+	/* RSSI */
+	struct hqa_rx_rssi_info rInfoFagc[NET_UNI_TM_MAX_ANT_NUM];
+	struct hqa_rx_rssi_info rInfoInst[NET_UNI_TM_MAX_ANT_NUM];
+
+	/* User */
+	struct hqa_rx_user_info rInfoUser[NET_UNI_TM_MAX_USER_NUM];
+	struct hqa_rx_user_info_ext1 rInfoUserExt1[NET_UNI_TM_MAX_USER_NUM];
+};
+#else
 /* For mobile temp use */
 struct GNU_PACKED hqa_m_rx_stat {
 	u_int32 mac_rx_fcs_err_cnt;
@@ -756,26 +913,40 @@ struct GNU_PACKED hqa_m_rx_stat {
 	u_int32 per1;
 };
 
+#endif
+
 struct GNU_PACKED hqa_comm_rx_stat {
 	union {
 		struct hqa_m_rx_stat r_test_m_hqa_rx_stat;
 	} u;
 };
 
-/* Test capability */
-/* VER 0x0001: Init version */
-/* VER 0x0002: Add hw_tx support, channel_band_dbdc */
+/*****************************************************************************
+ * Test capability
+ * VER 0x0001: Init version
+ * VER 0x0002: Add hw_tx support, channel_band_dbdc
+ * VER 0x0003: CFG_SUPPORT_CONNAC3X: Add little core support,
+ *             channel_band_dbdc_ext
+ * VER 0x0004: Add DBDC/MIMO switch support or not
+ * VER 0x0005: Add eMLSR, PHY num, Adie num
+ * VER 0x0006: Add WiFi path by band, bandwidth by band, MRL+/ALR,
+ *             Bandwidth duplicated debug
+ *****************************************************************************/
 
-#define GET_CAPABILITY_VER		0x0002
+#define GET_CAPABILITY_VER	0x0008
 #define GET_CAPABILITY_TAG_NUM	2
 
 /* phy capability */
-#define GET_CAPABILITY_TAG_PHY			1
-#define GET_CAPABILITY_TAG_PHY_LEN		16
+#define GET_CAPABILITY_TAG_PHY	1
+#define GET_CAPABILITY_TAG_PHY_LEN	16
 
 /* phy capability ext */
-#define GET_CAPABILITY_TAG_PHY_EXT		2
+#define GET_CAPABILITY_TAG_PHY_EXT	2
 #define GET_CAPABILITY_TAG_PHY_EXT_LEN	16
+
+/* phy capability rx info */
+#define GET_CAPABILITY_TAG_RX_INFO	3
+#define GET_CAPABILITY_TAG_RX_INFO_LEN	64
 
 struct test_capability_ph_cap {
 	/* header */
@@ -788,7 +959,7 @@ struct test_capability_ph_cap {
 	u_int32 protocol;
 
 	/* 1:1x1, 2:2x2, ... */
-	u_int32 ant_num;
+	u_int32 max_ant_num;
 
 	/* BIT0: DBDC support */
 	u_int32 dbdc;
@@ -801,13 +972,40 @@ struct test_capability_ph_cap {
 
 	/* BIT0: BW20, BIT1: BW40, BIT2: BW80 */
 	/* BIT3: BW160C, BIT4: BW80+80(BW160NC) */
-	u_int32 bandwidth;
+	/* BIT5: BW320 */
+	u_int32 max_bandwidth;
 
-	/* BIT0: Band0 2.4G, BIT1: Band1 5G, BIT2: Band0 6G */
+	/* BIT0: Band0 2.4G, BIT1: Band0 5G, BIT2: Band0 6G */
 	/* BIT16: Band1 2.4G, BIT17: Band1 5G, BIT18: Band1 6G */
 	u_int32 channel_band_dbdc;
 
-	u_int32 reserved[9];
+	/* BIT0: Band2 2.4G, BIT1: Band2 5G, BIT2: Band2 6G */
+	/* BIT16: Band3 2.4G, BIT17: Band3 5G, BIT18: Band3 6G */
+	u_int32 channel_band_dbdc_ext;	/* CFG_SUPPORT_CONNAC3X */
+
+	/* BIT[7:0]: PHY index (bitwise) */
+	/* BIT[15:8]: Adie index (bitwise) */
+	u_int32 phy_adie_index; /* phy_adie_index CFG_SUPPORT_CONNAC3X */
+
+	/* BIT[7:0]: Band0 TX path num */
+	/* BIT[15:8]: Band0 RX path num */
+	/* BIT[23:16]: Band1 TX path num */
+	/* BIT[31:24]: Band1 RX path num */
+	u_int32 band_0_1_wf_path_num;
+
+	/* BIT[7:0]: Band2 TX path num */
+	/* BIT[15:8]: Band2 RX path num */
+	/* BIT[23:16]: Band3 TX path num */
+	/* BIT[31:24]: Band3 RX path num */
+	u_int32 band_2_3_wf_path_num;
+
+	/* BIT[7:0]: Band0 system bandwidth */
+	/* BIT[15:8]: Band1 system bandwidth */
+	/* BIT[23:16]: Band2 system bandwidth */
+	/* BIT[31:24]: Band3 system bandwidth */
+	u_int32 band_bandwidth;
+
+	u_int32 reserved[4];
 };
 
 struct test_capability_ext_cap {
@@ -819,8 +1017,27 @@ struct test_capability_ext_cap {
 
 	/* BIT0: AntSwap */
 	/* BIT1: HW TX support */
+	/* BIT2: Little core support */
+	/* BIT3: XTAL trim support */
+	/* BIT4: DBDC/MIMO switch support */
+	/* BIT5: eMLSR support */
+	/* BIT6: MLR+, ALR support */
+	/* BIT7: Bandwidth duplicated debug support */
+	/* BIT8: dRU support */
+
 	u_int32 feature1;
 	u_int32 reserved[15];
+};
+
+struct test_capability_rx_info_cap {
+	/* header */
+	u_int32 tag;		/* GET_CAPABILITY_TAG_RX_INFO */
+	u_int32 tag_len;	/* GET_CAPABILITY_TAG_RX_INFO_LEN */
+
+	/* content: GET_CAPABILITY_TAG_RX_INFO_LEN */
+
+	/* reserved 64 */
+	u_int32 rx_info[64];
 };
 
 struct test_capability {
@@ -828,6 +1045,7 @@ struct test_capability {
 	u_int32 tag_num;
 	struct test_capability_ph_cap ph_cap;
 	struct test_capability_ext_cap ext_cap;
+	struct test_capability_rx_info_cap rx_info_cap;
 };
 
 /* Test mps for service */
@@ -894,6 +1112,7 @@ struct test_txpwr_param {
 	u_int32 channel;
 	u_int32 band_idx;
 	u_int32 ch_band;
+	u_int32 powertype;
 };
 
 /* Test off channel scan parameters */
@@ -945,6 +1164,12 @@ struct test_ru_info {
 	u_int8 pe_disamb;
 	s_int16 punc;
 	u_int32 l_len;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	u_int8 ps160;
+	u_int8 isEHT;
+	boolean dRU_valid;
+	boolean dRU_en;
+#endif
 };
 
 struct test_tx_info {
@@ -1070,6 +1295,9 @@ struct test_configuration {
 	u_int64 hetb_rx_csd;
 	u_int8 user_idx;
 
+    /* 11be */
+	u_int16 puncture;
+
 	/* Tx power */
 	struct test_txpwr_param pwr_param;
 	s_int8 tx_pwr[TEST_ANT_NUM];
@@ -1093,9 +1321,8 @@ struct test_configuration {
 	u_int32 rate;
 	u_int32 tx_fd_mode;
 
-	/* Set Cfg on off */
+	/* Set log type */
 	u_char log_type;
-	u_char log_enable;
 
 	/* MPS related */
 	struct test_mps_cb mps_cb;
@@ -1106,6 +1333,8 @@ struct test_configuration {
 
 	/* off ch scan */
 	struct test_off_ch_param off_ch_param;
+
+	u_int32 seg_sta_cnt[4];
 };
 
 /* Test wlan information for service */
@@ -1174,9 +1403,12 @@ struct test_eeprom {
 	/* For read/write bulk cr usage */
 	u_int16 length;
 	/* Determine size by length */
-	u_int16 *value;
+	u_int8 value[16];  /* stored 2 bytes swap done content */
 	/* For get efuse block count only */
 	u_int32 efuse_free_block;
+	u_int32 efuse_total_block;
+	/* For efuse die idx */
+	u_int16 efuse_die_idx;
 };
 
 struct list_mode_tx_seg_header {
@@ -1216,8 +1448,20 @@ struct list_mode_rx_status {
 	u_int32	u4RSSI1;
 };
 
+struct list_mode_gen_seg {
+	u_int32	u4ExtId;
+	u_int32	u4SegNumStart;
+	u_int32	u4TestType;
+};
+
+struct list_mode_seg_cfg {
+	u_int32	u4OfsTime;
+	u_int32	u4MeasTime;
+	u_int32	u4PrepareTime;
+};
+
 #define	LIST_SEG_MAX 100
-#define LIST_MODE_FW_SEG_NUM_MAX	8
+#define LIST_MODE_FW_SEG_NUM_MAX	6
 #define LIST_MODE_FW_SEG_PARA_NUM_MAX 30
 
 struct list_mode_event {
@@ -1228,7 +1472,18 @@ struct list_mode_event {
 	union {
 		u_int32 u4TxStatus[LIST_SEG_MAX];
 		struct list_mode_rx_status tRxStatus[LIST_SEG_MAX];
+		struct list_mode_seg_cfg tSegCfg[LIST_SEG_MAX];
 	};
+};
+
+/* Test tmr for service */
+struct test_tmr_info {
+	u_int32 setting;
+	u_int32 version;
+	u_int32 through_hold;
+	u_int32 iter;
+	u_int32 toae_cal;
+	u_int32 band_idx;
 };
 
 /* Test operation hook handlers for service */
@@ -1274,7 +1529,8 @@ struct test_operation {
 	s_int32 (*op_get_tx_info)(
 		struct test_wlan_info *winfos,
 		struct test_configuration *test_configs_band0,
-		struct test_configuration *test_configs_band1);
+		struct test_configuration *test_configs_band1,
+		struct test_configuration *test_configs_band2);
 	s_int32 (*op_set_antenna_port)(
 		struct test_wlan_info *winfos,
 		u_int8 rf_mode_mask, u_int8 rf_port_mask,
@@ -1292,6 +1548,9 @@ struct test_operation {
 		u_int8 enable, u_char band_idx, u_int32 rx_pkt_len);
 	s_int32 (*op_get_antswap_capability)(
 			struct test_wlan_info *winfos,
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+			u_char band_idx,
+#endif /* (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1) */
 			u_int32 *antswap_support);
 	s_int32 (*op_set_antswap)(
 			struct test_wlan_info *winfos,
@@ -1299,6 +1558,11 @@ struct test_operation {
 	s_int32 (*op_set_freq_offset)(
 		struct test_wlan_info *winfos,
 		u_int32 freq_offset, u_char band_idx);
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	s_int32 (*op_set_freq_offset_C2)(
+		struct test_wlan_info *winfos,
+		u_int32 freq_offset, u_char band_idx);
+#endif
 	s_int32 (*op_set_phy_counter)(
 		struct test_wlan_info *winfos,
 		s_int32 control, u_char band_idx);
@@ -1340,6 +1604,9 @@ struct test_operation {
 		struct test_wlan_info *winfos,
 		u_char band_idx,
 		struct test_configuration *configs);
+	s_int32 (*op_set_tmr)(
+		struct test_wlan_info *winfos,
+		struct test_tmr_info *test_tmr);
 	s_int32 (*op_set_preamble)(
 		struct test_wlan_info *winfos,
 		u_char mode);
@@ -1440,6 +1707,16 @@ struct test_operation {
 		u_char channel,
 		u_char ant_idx,
 		u_int32 *power);
+	s_int32 (*op_get_tx_default_pwr)(
+		struct test_wlan_info *winfos,
+		struct test_configuration *configs,
+		u_char band_idx,
+		u_char channel,
+		u_char ant_idx,
+		u_int32 *power);
+	s_int32 (*op_set_get_pwr_type)(
+		struct test_wlan_info *winfos,
+		u_int32_t powertype);
 	s_int32 (*op_set_tx_pwr)(
 		struct test_wlan_info *winfos,
 		struct test_configuration *configs,
@@ -1460,14 +1737,27 @@ struct test_operation {
 	s_int32 (*op_read_bulk_eeprom)(
 		struct test_wlan_info *winfos,
 		struct test_eeprom *eprms);
+	s_int32 (*op_write_bulk_eeprom)(
+		struct test_wlan_info *winfos,
+		struct test_eeprom *eprms);
+	s_int32 (*op_get_free_efuse_block)(
+		struct test_wlan_info *winfos,
+		struct test_eeprom *eprms);
 	s_int32 (*op_get_freq_offset)(
 		struct test_wlan_info *winfos,
 		u_char band_idx,
 		u_int32 *freq_offset);
-	s_int32 (*op_get_cfg_on_off)(
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	s_int32 (*op_get_freq_offset_C2)(
 		struct test_wlan_info *winfos,
 		u_char band_idx,
+		u_int32 *freq_offset);
+#endif
+	s_int32 (*op_get_cfg_on_off)(
+		struct test_wlan_info *winfos,
 		u_int32 type,
+		u_int32 band_idx,
+		u_int32 ch_band,
 		u_int32 *result);
 	s_int32 (*op_get_tx_tone_pwr)(
 		struct test_wlan_info *winfos,
@@ -1508,11 +1798,19 @@ struct test_operation {
 		u_int32 cal_item);
 	s_int32 (*op_set_cfg_on_off)(
 		struct test_wlan_info *winfos,
-		u_int8 type, u_int8 enable, u_char band_idx);
+		u_int32 type,
+		u_int32 enable,
+		u_int32 band_idx,
+		u_int32 ch_band);
 	s_int32 (*op_set_dpd)(
 		struct test_wlan_info *winfos,
 		u_int32 on_off,
 		u_int32 wf_sel);
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	s_int32 (*op_set_max_pac_ext)(
+		struct test_wlan_info *winfos,
+		u_int32 mac_pac_ext);
+#endif
 	s_int32 (*op_set_tssi)(
 		struct test_wlan_info *winfos,
 		u_int32 on_off,
@@ -1560,7 +1858,8 @@ struct test_operation {
 		struct test_wlan_info *winfos,
 		u_int8 band_idx,
 		u_int8 blk_idx,
-		struct test_rx_stat_band_info *rx_st_band);
+		struct test_rx_stat_band_info *rx_st_band,
+		u_int32 precise_rssi);
 	s_int32 (*op_get_rx_stat_path)(
 		struct test_wlan_info *winfos,
 		u_int8 band_idx,
@@ -1601,15 +1900,38 @@ struct test_operation {
 		u_int16 para_len,
 		u_int32 *rsp_len,
 		void *rsp_data);
-};
-
-
-/* Test tmr for service */
-struct test_tmr_info {
-	u_int32 setting;
-	u_int32 version;
-	u_int32 through_hold;
-	u_int32 iter;
+	s_int32 (*op_set_efem_mode)(
+		struct test_wlan_info *winfos,
+		u_int32 band_idx,
+		u_int32 ch_band,
+		u_int32 wf_path,
+		u_int32 enable,
+		u_int32 mode,
+		u_int32 level);
+	s_int32 (*op_set_tx_gain)(
+		struct test_wlan_info *winfos,
+		u_int32 band_idx,
+		u_int32 ch_band,
+		u_int32 wf_path,
+		u_int32 enable,
+		u_int32 gain_type,
+		u_int32 value);
+	s_int32 (*op_set_etssi_gain)(
+		struct test_wlan_info *winfos,
+		u_int32 band_idx,
+		u_int32 ch_band,
+		u_int32 wf_path,
+		u_int32 enable,
+		u_int32 gain_value);
+	s_int32 (*op_get_tssi_meas_dbv)(
+		struct test_wlan_info *winfos,
+		u_int32 band_idx,
+		u_int32 wf_path,
+		u_int32 *dbv_value);
+	s_int32 (*op_get_sleep_check)(
+		struct test_wlan_info *winfos,
+		u_int32 action,
+		u_int32 *sleep_result);
 };
 
 /*****************************************************************************

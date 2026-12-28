@@ -1,15 +1,9 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file   wsys_cmd_handler.h
-*/
-
-/*****************************************************************************
-* Copyright (c) 2017 MediaTek Inc.
-*
-* All rights reserved. Copying, compilation, modification, distribution
-* or any other use whatsoever of this material is strictly prohibited
-* except in accordance with a Software License Agreement with
-* MediaTek Inc.
-******************************************************************************
 */
 
 /*****************************************************************************
@@ -68,13 +62,6 @@
 
 
 #define BKSCAN_CHANNEL_NUM_MAX                  64
-
-#define DISCONNECT_REASON_CODE_RESERVED         0
-#define DISCONNECT_REASON_CODE_RADIO_LOST       1
-#define DISCONNECT_REASON_CODE_DEAUTHENTICATED  2
-#define DISCONNECT_REASON_CODE_DISASSOCIATED    3
-#define DISCONNECT_REASON_CODE_NEW_CONNECTION   4
-
 
 /* Define bandwidth, band, channel and SCO configurations from host command,
  * whose CMD ID is 0x13.
@@ -163,14 +150,39 @@
 #define HE_OP_BYTE_NUM                          3
 #define HE_MAC_CAP_BYTE_NUM                     6
 #define HE_PHY_CAP_BYTE_NUM                     11
-#define EHT_OP_BYTE_NUM                          (1)
 #define EHT_MAC_CAP_BYTE_NUM                    (2)
-#define EHT_PHY_CAP_BYTE_NUM                    (8)
+#define EHT_PHY_CAP_BYTE_NUM                    (9)
 
+#if (CFG_HW_DETECT_REPORT == 1)
+/* UNI_EVENT_HW_DETECT_REPORT usage */
+#define HW_DETECT_REPORT_STR_MAX_LEN          64
+#define HW_DETECT_REPORT_STR_TO_NODE_MAX_LEN  (HW_DETECT_REPORT_STR_MAX_LEN + 7)
+#endif
 /*****************************************************************************
 *                             D A T A   T Y P E S
 ******************************************************************************
 */
+
+enum ENUM_WIFI_MODE {
+	WMODE_INVALID = 0,
+	WMODE_A = 1 << 0,
+	WMODE_B = 1 << 1,
+	WMODE_G = 1 << 2,
+	WMODE_GN = 1 << 3,
+	WMODE_AN = 1 << 4,
+	WMODE_AC = 1 << 5,
+	WMODE_AX_24G = 1 << 6,
+	WMODE_AX_5G = 1 << 7,
+	WMODE_AX_6G = 1 << 8,
+	WMODE_BE_24G = 1 << 9,
+	WMODE_BE_5G = 1 << 10,
+	WMODE_BE_6G = 1 << 11,
+	/*
+	 * total types of supported wireless mode,
+	 * add this value once yow add new type
+	 */
+	WMODE_COMP = 12,
+};
 
 /* Define CMD ID from Host to firmware (v0.07) */
 enum ENUM_CMD_ID {
@@ -218,6 +230,7 @@ enum ENUM_CMD_ID {
 	CMD_ID_SET_FILTER_COEFFICIENT,      /* 0x29 (Set) */
 
 	CMD_ID_SET_ACL_POLICY       = 0x2A, /* 0x2A (Set) */
+
 	/* SLT commands */
 	CMD_ID_RANDOM_RX_RESET_EN   = 0x2C, /* 0x2C (Set ) */
 	CMD_ID_RANDOM_RX_RESET_DE   = 0x2D, /* 0x2D (Set ) */
@@ -244,14 +257,18 @@ enum ENUM_CMD_ID {
 	CMD_ID_SET_CHANNEL_PWR_OFFSET,          /* 0x41 (Set) */
 	CMD_ID_SET_80211AC_TX_PWR,          /* 0x42 (Set) */
 	CMD_ID_SET_PATH_COMPASATION,        /* 0x43 (Set) */
-	CMD_ID_SET_RTT_REQ = 0x44,          /* 0x44 (Set) */
-	CMD_ID_SET_RTT_CALIBR,              /* 0x45 (Set) */
-	CMD_ID_GET_RTT_RANGE_UPDATE,        /* 0x46 (Set) */
+	CMD_ID_RTT_GET_CAPABILITIES = 0x44, /* 0x44 (Query) */
+	CMD_ID_RTT_RANGE_REQUEST,           /* 0x45 (Set) */
+	CMD_ID_RTT_INSTALL_LTF_KEYSEED,     /* 0x46 (Set) */
 	CMD_ID_SET_BATCH_REQ,               /* 0x47 (Set), NO USE */
 	CMD_ID_SET_NVRAM_SETTINGS,          /* 0x48 (Set) */
 	CMD_ID_SET_COUNTRY_POWER_LIMIT,     /* 0x49 (Set) */
 	CMD_ID_SET_WOWLAN = 0x4A,           /* 0x4A (Set) */
 	CMD_ID_SET_IPV6_ADDRESS,            /* 0x4B (Set) */
+#if CFG_SUPPORT_CSI
+	CMD_ID_CSI_CONTROL = 0x4C,	    /* 0x4C (Set /Query) */
+#endif
+	CMD_ID_SET_MDNS_RECORD = 0x4e,      /* 0X4E(set) */
 
 	CMD_ID_SET_SLTINFO = 0x50,          /* 0x50 (Set) */
 	CMD_ID_UART_ACK,                    /* 0x51 (Set) */
@@ -282,10 +299,16 @@ enum ENUM_CMD_ID {
 	CMD_ID_FAST_SCAN_DUMMY3,            /* 0x69 (Get), NO USE */
 
 	CMD_ID_UPDATE_AC_PARMS = 0x6A,     /* 0x6A (Set) */
+#if CFG_SUPPORT_WIFI_ICCM
+	CMD_ID_SET_ICCM = 0x6B,				/* 0x6B (Set) */
+#endif
 	CMD_ID_SET_ROAMING_SKIP = 0x6D,
 	/* 0x6D (Set) used to setting roaming skip*/
 	CMD_ID_SET_DROP_PACKET_CFG = 0x6E,
 	/* 0x6E (Set/Query) used to setting drop packet */
+#if CFG_SUPPORT_WIFI_POWER_METRICS
+	CMD_ID_POWER_METRICS	= 0x6F, /* 0x6F (Set) */
+#endif
 
 	/*CFG_SUPPORT_EASY_DEBUG*/
 	CMD_ID_GET_SET_CUSTOMER_CFG = 0x70, /* 0x70 (Set/Query) */
@@ -293,12 +316,11 @@ enum ENUM_CMD_ID {
 	CMD_ID_TDLS_PS = 0x75,              /* 0x75 (Set) */
 
 	CMD_ID_GET_CNM = 0x79,
+	CMD_ID_COEX_CTRL = 0x7C, /* 0x7C (Set/Query) */
 
 	CMD_ID_FRM_IND_FROM_HOST = 0x7D,    /* 0x7D (Set) */
 	CMD_ID_PERF_IND = 0x7E,     /* 0x7E(Set) */
-#if CFG_SUPPORT_SMART_GEAR
 	CMD_ID_SG_PARAM = 0x7F, /* 0x7F(Set) */
-#endif
 	CMD_ID_GET_NIC_CAPABILITY   = 0x80, /* 0x80 (Query) */
 	CMD_ID_GET_LINK_QUALITY,            /* 0x81 (Query) */
 	CMD_ID_GET_STATISTICS,              /* 0x82 (Query) */
@@ -316,13 +338,24 @@ enum ENUM_CMD_ID {
 	CMD_ID_SET_OSHARE_MODE = 0x8E,
 	CMD_ID_RDD_ON_OFF_CTRL = 0x8F,      /* 0x8F(Set) */
 	CMD_ID_SET_FORCE_RTS = 0x90,
-#if (CFG_SUPPORT_ICS == 1)
+	CMD_ID_SET_REPORT_BEACON = 0x91,    /* 0x91 (Set) */
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
 	CMD_ID_SET_ICS_SNIFFER = 0x93,
 #endif /* CFG_SUPPORT_ICS */
+#if (CFG_SUPPORT_TSF_SYNC == 1)
+	CMD_ID_BEACON_TSF_SYNC = 0x94,		/* 0x94 (Set / Query) */
+#endif
+#if (CFG_SUPPORT_PHY_ICS == 1)
+	CMD_ID_SET_PHY_ICS_EVENT = 0x96,		/* 0x96 (Set) */
+	CMD_ID_SET_PHY_ICS_START = 0x97,		/* 0x97 (Set) */
+#endif
+	CMD_ID_SET_SAP_SUS     = 0x9E,      /* 0x9E (Set) */
+	CMD_ID_SET_SAP_RPS     = 0x9F,      /* 0x9F (Set) */
 	CMD_ID_WFC_KEEP_ALIVE = 0xA0,       /* 0xA0 (Set) */
 	CMD_ID_RSSI_MONITOR = 0xA1,         /* 0xA1 (Set) */
 #if (CFG_SUPPORT_PKT_OFLD == 1)
 	CMD_ID_PKT_OFLD = 0xA2,	            /* 0xA2 (Set) */
+	CMD_ID_APF_CAPABILITY = 0xA4,       /* 0xA4 (Set) */
 #endif /* CFG_SUPPORT_PKT_OFLD */
 
 
@@ -330,6 +363,16 @@ enum ENUM_CMD_ID {
 
 	CMD_ID_MQM_UPDATE_MU_EDCA_PARMS = 0xB0,   /* 0xB0 (Set) */
 	CMD_ID_RLM_UPDATE_SR_PARAMS = 0xB1,       /* 0xB1 (Set) */
+#if (CFG_COALESCING_INTERRUPT == 1)
+	CMD_ID_PF_CF_COALESCING_INT = 0xB2,    /* 0xB2 (Set) */
+#endif
+	CMD_ID_LP_DBG_CTRL = 0xB3,             /* 0xB3 (Set / Query) */
+	CMD_ID_SET_PWR_LIMIT_EMI_INFO = 0xB4,   /* 0xB4 (Set)*/
+#if CFG_SUPPORT_FIPS
+	CMD_ID_FIPS_TC = 0xB5,			/* 0xB5 (Set) */
+	CMD_ID_FIPS_GET_STATUS = 0xB6,		/* 0xB6 (Set) */
+	CMD_ID_FIPS_GET_RESULT = 0xB7,		/* 0xB7 (Set) */
+#endif
 
 	CMD_ID_ACCESS_REG           = 0xc0, /* 0xc0 (Set / Query) */
 	CMD_ID_MAC_MCAST_ADDR,              /* 0xc1 (Set / Query) */
@@ -347,14 +390,34 @@ enum ENUM_CMD_ID {
 	CMD_ID_WTBL_INFO        = 0xCD, /* 0xcd (Query) */
 	CMD_ID_MIB_INFO     = 0xCE, /* 0xce (Query) */
 
+#if CFG_WIFI_TXPWR_TBL_DUMP
+	CMD_ID_GET_TXPWR_TBL = 0xD0, /* 0xd0 (Query) */
+#endif
+	CMD_ID_TX_MCS_INFO	= 0xCF,			/* 0xCF (Query) */
 	CMD_ID_SET_TXBF_BACKOFF = 0xD1,
+#if (CFG_WIFI_GET_DPD_CACHE == 1)
+	CMD_ID_GET_DPD_CACHE = 0xD2,	/* 0xd2 (Query) */
+#endif
 	CMD_ID_FAST_PATH = 0xD5,
-
+#if (CFG_VOLT_INFO == 1)
+	CMD_ID_SEND_VOLT_INFO = 0xD7,
+#endif
+#if (CFG_EAP_PCIE_GEN_SWITCH == 1)
+	CMD_ID_UPDATE_PCIE = 0xD8,
+#endif
 	CMD_ID_SET_RDD_CH           = 0xE1,
 
-#if CFG_SUPPORT_NAN
-	CMD_ID_NAN_EXT_CMD = 0XEB,
+	CMD_ID_SET_P2P_LO_START    = 0xE2, /* 0xE2 (Set) */
+	CMD_ID_SET_P2P_LO_STOP     = 0xE3, /* 0xE3 (Set) */
+
+#if CFG_SUPPORT_IDC_RIL_BRIDGE
+	CMD_ID_SET_IDC_RIL         = 0xE4, /* 0xE4 (Set) */
 #endif
+#if CFG_SUPPORT_UWB_COEX
+	CMD_ID_SET_UWB_COEX_ENABLE   = 0xE5, /* 0xE5 (Set) */
+	CMD_ID_SET_UWB_COEX_PREPARE  = 0xE6, /* 0xE6 (Set) */
+#endif
+	CMD_ID_NAN_EXT_CMD = 0XEB,
 
 	CMD_ID_LAYER_0_EXT_MAGIC_NUM    = 0xED,
 	/* magic number for Extending MT6630 original CMD header  */
@@ -367,6 +430,9 @@ enum ENUM_CMD_ID {
 	CMD_ID_SET_OSC              = 0xF2,
 	CMD_ID_HIF_CTRL             = 0xF6,
 	/* 0xF6 (Set) USB suspend/resume */
+#if (CFG_PCIE_GEN_SWITCH == 1)
+	CMD_ID_UPDATE_LP             = 0xF7,
+#endif
 	CMD_ID_GET_BUILD_DATE_CODE = 0xF8,   /* 0xf8 (Query) */
 	CMD_ID_GET_BSS_INFO = 0xF9,          /* 0xF9 (Query) */
 	CMD_ID_SET_HOTSPOT_OPTIMIZATION = 0xFA,    /* 0xFA (Set) */
@@ -375,6 +441,9 @@ enum ENUM_CMD_ID {
 
 	CMD_ID_SET_MONITOR = 0xFC,          /* 0xfc (Set) */
 	CMD_ID_SET_CCK_1M_PWR = 0xFD,	/* 0xFC (Set) */
+
+	/* For trigger MDVT */
+	CMD_ID_SET_MDVT = 0xFE,
 	CMD_ID_END
 };
 
@@ -426,12 +495,12 @@ enum ENUM_EVENT_ID {
 	EVENT_ID_RESOURCE_CONFIG = 0x26,
 	/* 0x26 (Query - CMD_ID_RESOURCE_CONFIG) */
 	EVENT_ID_DEBUG_MSG = 0x27,          /* 0x27 (Unsoiicited) */
-	EVENT_ID_RTT_DISCOVER_PEER = 0x28,    /* 0x28 (Unsoiicited) */
-	EVENT_ID_RTT_UPDATE_RANGE = 0x29,          /* 0x29 (Unsoiicited) */
-	EVENT_ID_CHECK_REORDER_BUBBLE = 0x2a,      /* 0x2a (Unsoiicited) */
-	EVENT_ID_BATCH_RESULT = 0x2b,              /* 0x2b (Query) */
+	EVENT_ID_RTT_RESULT = 0x28,         /* 0x28 (Unsolicited) */
+	EVENT_ID_RTT_DONE = 0x29,           /* 0x29 (Unsolicited) */
+	EVENT_ID_CHECK_REORDER_BUBBLE = 0x2a, /* 0x2a (Unsoiicited) */
+	EVENT_ID_BATCH_RESULT = 0x2b,       /* 0x2b (Query) */
 	EVENT_ID_STA_ABSENCE_TX = 0x2c,     /* 0x2c (Unsoiicited) */
-	EVENT_ID_RTT_UPDATE_LOCATION = 0x2d,       /* 0x2c (Unsoiicited) */
+	EVENT_ID_RTT_CAPABILITIES = 0x2d,   /* 0x2d (Query) */
 	EVENT_ID_TX_ADDBA = 0x2e,
 	EVENT_ID_LTE_SAFE_CHN = 0x2f,       /* 0x2f (Query ) */
 
@@ -450,6 +519,9 @@ enum ENUM_EVENT_ID {
 	EVENT_ID_FAST_SCAN_DUMMY1 = 0x39,
 	EVENT_ID_FAST_SCAN_DUMMY2 = 0x3a,
 	EVENT_ID_FAST_SCAN_DUMMY3 = 0x3b,
+#if CFG_SUPPORT_CSI
+	EVENT_ID_CSI_DATA = 0x3C,	    /* 0x3C (Query) */
+#endif
 
 	EVENT_ID_UART_ACK = 0x40,           /* 0x40 (Unsolicited) */
 	EVENT_ID_UART_NAK,                  /* 0x41 (Unsolicited) */
@@ -462,6 +534,8 @@ enum ENUM_EVENT_ID {
 	EVENT_ID_ACCESS_RX_STAT = 0x45,
 	/* 0x45 (Query - CMD_ID_ACCESS_RX_STAT) */
 	EVENT_ID_LIST_MODE = 0x48,
+	EVENT_ID_MDNS_RECORD = 0x4e,
+	/* 0x4E (Query CMD_ID_SET_MDNS_RECORD ) */
 
 	EVENT_ID_RDD_SEND_PULSE = 0x50,
 	EVENT_ID_PFMU_TAG_READ = 0x51,
@@ -482,6 +556,9 @@ enum ENUM_EVENT_ID {
 	EVENT_ID_RDD_REPORT = 0x60,
 	EVENT_ID_CSA_DONE = 0x61,
 
+#if (CFG_WOW_SUPPORT == 1)
+	EVENT_ID_WOW_WAKEUP_REASON = 0x62,
+#endif
 	EVENT_ID_OPMODE_CHANGE = 0x63,
 #if CFG_SUPPORT_IDC_CH_SWITCH
 	EVENT_ID_LTE_IDC_REPORT = 0x64,
@@ -497,12 +574,19 @@ enum ENUM_EVENT_ID {
 
 	EVENT_ID_REPORT_U_EVENT = 0x68,
 	EVENT_ID_STATS_LLS      = 0x69,
+#if CFG_SUPPORT_WIFI_POWER_METRICS
+	EVENT_ID_POWER_METRICS	= 0x6F,
+#endif
 
 	EVENT_ID_GET_CMD_INFO = 0x70,
 	/* 0x70 (Query - EVENT_ID_GET_CMD_INFO) */
+#if CFG_SUPPORT_MLR
+	EVENT_ID_MLR_FSM_UPDATE = 0x76,
+#endif
 	/*query info from cmd.*/
 	EVENT_ID_DBDC_SWITCH_DONE = 0x78,
 	EVENT_ID_GET_CNM = 0x79,
+	EVENT_ID_COEX_CTRL = 0x7C,
 
 	EVENT_ID_FRM_IND_FROM_HOST = 0x7D,
 
@@ -511,26 +595,47 @@ enum ENUM_EVENT_ID {
 	EVENT_ID_LOG_UI_INFO  = 0x8D,           /* 0x8D (Set / Query) */
 	EVENT_ID_UPDATE_COEX_PHYRATE = 0x90,    /* 0x90 (Unsolicited) */
 	EVENT_ID_UPDATE_COEX_STATUS = 0x91,
-
+#if (CFG_SUPPORT_TSF_SYNC == 1)
+	EVENT_ID_BEACON_TSF_SYNC = 0x94,		/* 0x94 (Set / Query) */
+#endif
+#if CFG_SUPPORT_802_PP_DSCB
+	EVENT_ID_STATIC_PP_DSCB = 0x95,
+#endif
 	EVENT_ID_RSSI_MONITOR = 0xA1,       /* Event ID for Rssi monitoring */
 #if (CFG_SUPPORT_PKT_OFLD == 1)
 	EVENT_ID_PKT_OFLD = 0xA2,
 #endif /* CFG_SUPPORT_PKT_OFLD */
+	EVENT_ID_FW_DROP_SSN = 0xA3,
+#if (CFG_SUPPORT_PKT_OFLD == 1)
+	EVENT_ID_APF_CAPABILITY = 0xA4,
+#endif /* CFG_SUPPORT_PKT_OFLD */
 	EVENT_ID_CAL_BACKUP_IN_HOST_V2 = 0xAE,
 	/* 0xAE (Query - CMD_ID_CAL_BACKUP) */
 	EVENT_ID_CAL_ALL_DONE = 0xAF,   /* 0xAF (FW Cal All Done Event) */
-
+#if (CFG_COALESCING_INTERRUPT == 1)
+	EVENT_ID_PF_CF_COALESCING_INT_DONE = 0xB2,    /* 0xB2 (Query) */
+#endif
+	EVENT_ID_LP_DBG_CTRL = 0xB3,            /* 0xB3 (Set / Query) */
 #if CFG_SUPPORT_BAR_DELAY_INDICATION
-	EVENT_ID_RXM_DELAY_BAR = 0xB5,
+	EVENT_ID_DELAY_BAR = 0xB5,
 #endif /* CFG_SUPPORT_BAR_DELAY_INDICATION */
 
 	EVENT_ID_TPUT_INFO = 0xCB,
 	EVENT_ID_WTBL_INFO = 0xCD,              /* 0xCD (Query) */
 	EVENT_ID_MIB_INFO = 0xCE,               /* 0xCE (Query) */
 
+#if (CFG_WIFI_GET_DPD_CACHE == 1)
+	EVENT_ID_GET_DPD_CACHE = 0xD2,	/* 0xd2 (Query) */
+#endif
+	EVENT_ID_TX_MCS_INFO = 0xCF,			/* 0xCF (Query) */
 #if CFG_SUPPORT_NAN
 	EVENT_ID_NAN_EXT_EVENT = 0xEB,
 #endif
+
+#if CFG_WIFI_TXPWR_TBL_DUMP
+	EVENT_ID_GET_TXPWR_TBL = 0xD0,
+#endif
+	EVENT_ID_P2P_LO_STOP = 0xE3,        /* 0xE3 (Unsolicited) */
 
 	EVENT_ID_FAST_PATH = 0xD5,
 
@@ -538,7 +643,16 @@ enum ENUM_EVENT_ID {
 	/* 0xEC (Query - CMD_ID_GET_NIC_CAPABILITY_V2) */
 	EVENT_ID_LAYER_0_EXT_MAGIC_NUM  = 0xED,
 	/* magic number for Extending MT6630 original EVENT header  */
+#if (CFG_HW_DETECT_REPORT == 1)
+	EVENT_ID_HW_DETECT_REPROT = 0xEF,
+#endif
 	EVENT_ID_ASSERT_DUMP = 0xF0,
+#if (CFG_VOLT_INFO == 1)
+	EVEN_ID_GET_VOLT_INFO = 0xF3,
+#endif
+#if (CFG_SURVEY_DUMP_FULL_CHANNEL == 1)
+	EVENT_ID_CHANNEL_TIME = 0xF5,
+#endif
 	EVENT_ID_HIF_CTRL = 0xF6,
 	EVENT_ID_BUILD_DATE_CODE = 0xF8,
 	EVENT_ID_GET_AIS_BSS_INFO = 0xF9,
@@ -547,6 +661,7 @@ enum ENUM_EVENT_ID {
 
 	EVENT_ID_INIT_EVENT_CMD_RESULT = 0xFD,
 	/* 0xFD (Generic event for cmd not found, added by CONNAC) */
+	EVENT_ID_RDD_OPMODE_CHANGE = 0xFE,
 
 	EVENT_ID_END
 };
@@ -606,6 +721,15 @@ struct INIT_EVENT_CMD_RESULT {
 	uint8_t      aucReserved[2];
 };
 
+#if CFG_SUPPORT_WIFI_DL_BT_PATCH || CFG_SUPPORT_WIFI_DL_ZB_PATCH
+struct INIT_EVENT_BT_PATCH_SEMA_CTRL {
+	uint8_t      ucStatus;
+	uint8_t      aucReserved[3];
+	uint32_t     u4RemapAddr;
+	uint8_t      aucReserved1[4];
+};
+#endif /* CFG_SUPPORT_WIFI_DL_BT_PATCH */
+
 /*---------------------------------------------------------------------------*/
 /* Parameters of User Configuration which match to NDIS5.1                */
 /*---------------------------------------------------------------------------*/
@@ -640,6 +764,7 @@ enum ENUM_PARAM_AUTH_MODE {
 	AUTH_MODE_WPA_OSEN,
 	AUTH_MODE_WPA3_SAE,
 	AUTH_MODE_WPA3_OWE,
+	AUTH_MODE_FILS,
 	AUTH_MODE_NUM                       /*!< Upper bound, not real case */
 };
 
@@ -660,6 +785,13 @@ enum ENUM_WEP_STATUS {
 	ENUM_ENCRYPTION4_ENABLED, /* GCMP256/GCMP128(WPA2/WPA3) */
 	ENUM_ENCRYPTION4_KEY_ABSENT,
 	ENUM_ENCRYPTION_NUM
+};
+
+enum ENUM_RSN_OVERRIDE {
+	RSN_OVERRIDE_NOT_USED,
+	RSN_OVERRIDE_RSNE,
+	RSN_OVERRIDE_RSNE_OVERRIDE,
+	RSN_OVERRIDE_RSNE_OVERRIDE_2,
 };
 
 /*---------------------------------------------------------------------------*/
@@ -733,6 +865,7 @@ struct CMD_SET_BSS_RLM_PARAM {
 	uint8_t      ucUseShortPreamble;
 	uint8_t      ucUseShortSlotTime;
 	uint8_t      ucVhtChannelWidth;
+	/* Means CCFS0 for spec, means center freq for FW */
 	uint8_t      ucVhtChannelFrequencyS1;
 	uint8_t      ucVhtChannelFrequencyS2;
 	uint16_t     u2VhtBasicMcsSet;
@@ -839,7 +972,8 @@ struct CMD_SET_BSS_INFO {
 	uint8_t  ucHiddenSsidMode;
 	uint8_t  ucDisconnectDetectThreshold;
 	uint8_t  ucIotApAct;
-	uint8_t  aucPadding1[2];
+	uint8_t  uc6GPwrRegBitMap;
+	uint8_t  aucPadding1[1];
 	uint32_t u4PrivateData;
 	struct CMD_SET_BSS_RLM_PARAM rBssRlmParam; /*68*/
 	uint8_t  ucDBDCBand;  /*90, ENUM_CMD_REQ_DBDC_BAND_T*/
@@ -852,7 +986,12 @@ struct CMD_SET_BSS_INFO {
 	uint16_t u2HeBasicMcsSet;
 	uint8_t  ucMaxBSSIDIndicator;
 	uint8_t  ucMBSSIDIndex;
+#if (CFG_SUPPORT_IOT_AP_BLOCKLIST == 1)
+	uint64_t u8IotApAct;
+	uint8_t  aucPadding[4];
+#else
 	uint8_t  aucPadding[12];
+#endif
 };
 
 struct CMD_HTVHT_BA_SIZE {
@@ -982,11 +1121,18 @@ struct CMD_UPDATE_STA_RECORD {
 	uint8_t    uciBfDBW;
 	uint8_t    uciBfNcol;
 	uint8_t    uciBfNrow;
-	uint8_t    aucPadding1[3];
+	uint8_t    aucPadding1[1];
+	uint8_t    ucMlrMode;
+	uint8_t    ucMlrState;
 
 	uint8_t ucTxAmsduInAmpdu;
 	uint8_t ucRxAmsduInAmpdu;
+#if CFG_SUPPORT_NAN
+	uint8_t ucOtherWlanIndex;	/* WLAN table other index */
+	uint8_t aucPadding2[1];
+#else
 	uint8_t aucPadding2[2];
+#endif
 	uint32_t u4TxMaxAmsduInAmpduLen;
 
 #if CFG_SUPPORT_802_11AX
@@ -1006,9 +1152,18 @@ struct CMD_UPDATE_STA_RECORD {
 #if (CFG_SUPPORT_802_11BE == 1)
 	uint8_t ucEhtMacCapInfo[EHT_MAC_CAP_BYTE_NUM];
 	uint8_t ucEhtPhyCapInfo[EHT_PHY_CAP_BYTE_NUM];
+	uint8_t ucEhtPhyCapInfoExt[EHT_PHY_CAP_BYTE_NUM];
+	uint8_t aucMcsMap20MHzSta[4];
+	uint8_t aucMcsMap80MHz[3];
+	uint8_t aucMcsMap160MHz[3];
+	uint8_t aucMcsMap320MHz[3];
+	uint8_t aucPaddings[3];
 #endif
 #else
 	uint8_t  aucPadding4[32];
+#endif
+#if CFG_SUPPORT_RXSMM_ALLOWLIST
+	uint8_t  u1RxsmmEnable;
 #endif
 };
 
@@ -1054,6 +1209,11 @@ struct CMD_SET_WMM_PS_TEST_STRUCT {
 	/* not to trigger UC on beacon TIM is matched (under U-APSD) */
 };
 
+struct CMD_SET_REPORT_BEACON_STRUCT {
+	uint8_t ucReportBcnEn;
+	uint8_t aucReserved[3];
+};
+
 struct CMD_CUSTOM_NOA_PARAM_STRUCT {
 	uint32_t  u4NoaDurationMs;   /* unit: msec*/
 	uint32_t  u4NoaIntervalMs;   /* unit: msec*/
@@ -1068,6 +1228,47 @@ struct CMD_CUSTOM_OPPPS_PARAM_STRUCT {
 	uint8_t   ucBssIdx;
 	uint8_t   aucReserved[3];
 };
+
+struct CMD_SET_P2P_LO_START_STRUCT {
+	uint8_t ucBssIndex;
+	uint8_t aucReserved1[3];
+	uint16_t u2ListenPrimaryCh;
+	uint16_t u2Period;
+	uint16_t u2Interval;
+	uint16_t u2Count;
+	uint32_t u4IELen;
+	uint8_t aucReserved2[8];
+	uint8_t aucIE[];
+};
+
+struct CMD_SET_P2P_LO_STOP_STRUCT {
+	uint8_t ucBssIndex;
+	uint8_t aucReserved[3];
+};
+
+#if CFG_SUPPORT_IDC_RIL_BRIDGE
+#define IDC_RIL_CHANNEL_INFO (0x01)
+#define IDC_RIL_BRIDGE_LTE (3)
+#define IDC_RIL_BRIDGE_NR (7)
+
+struct CMD_SET_IDC_RIL_BRIDGE {
+	uint8_t ucRat; /* LTE or NR */
+	uint32_t u4Band;
+	uint32_t u4Channel;
+};
+#endif
+
+#if CFG_SUPPORT_UWB_COEX
+struct CMD_SET_UWB_COEX_ENABLE {
+	uint32_t u4Enable;
+	uint32_t u4StartCh;
+	uint32_t u4EndCh;
+};
+
+struct CMD_SET_UWB_COEX_PREPARE {
+	uint32_t u4Time;
+};
+#endif
 
 struct CMD_CUSTOM_UAPSD_PARAM_STRUCT {
 	uint8_t  fgEnAPSD;
@@ -1106,7 +1307,7 @@ struct CMD_SCAN_REQ {
 	uint8_t          aucReserved[2];
 	struct CHANNEL_INFO  arChannelList[32];
 	uint16_t         u2IELen;
-	uint8_t          aucIE[0];  /*depends on u2IELen*/
+	uint8_t          aucIE[];  /*depends on u2IELen*/
 };
 
 struct PARAM_SSID {
@@ -1155,8 +1356,27 @@ struct CMD_SCAN_REQ_V2 {
 	uint8_t          ucShortSSIDNum;
 	uint8_t		 ucBssidMatchCh[CFG_SCAN_OOB_MAX_NUM];
 	uint8_t		 ucBssidMatchSsidInd[CFG_SCAN_OOB_MAX_NUM];
-	uint8_t          aucPadding_3[31];
-
+	uint8_t		 aucPadding_1[3];
+	uint32_t	 u4ScnFuncMaskExtend;
+	uint8_t          ucScnSourceMask;
+	uint16_t	 u2OpChStayTimeMs;
+	uint8_t		 ucDfsChDwellTimeMs;
+	uint8_t		 ucPerScanChannelCnt;
+	uint8_t		 aucPadding_3[19];
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+	uint8_t		 aucShortSSID[CFG_SCAN_OOB_MAX_NUM][MAX_SHORT_SSID_LEN];
+	uint8_t		 ucBssidMatchShortSsidInd[CFG_SCAN_OOB_MAX_NUM];
+	uint16_t	 u2IELenMl;
+	uint8_t		 aucIEMl[100];  /*depends on u2IELen24G*/
+	uint16_t	 u2IELen2G4;
+	uint8_t		 aucIE2G4[100];  /*depends on u2IELen24G*/
+	uint16_t	 u2IELen5G;
+	uint8_t		 aucIE5G[100];  /*depends on u2IELen5G*/
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t	 u2IELen6G;
+	uint8_t		aucIE6G[100];  /*depends on u2IELen6G*/
+#endif
+#endif
 };
 
 /* TLV for CMD_ID_SCAN_REQ_V2*/
@@ -1205,7 +1425,6 @@ struct CMD_SET_NETWORK_ADDRESS_LIST {
 	uint8_t      ucAddressCount;
 	uint8_t      ucVersion;
 	uint8_t      ucReserved[1];
-	/* trailing array: length from ucAddressCount, buffer sized by the caller */
 	struct CMD_IPV4_NETWORK_ADDRESS arNetAddress[];
 };
 
@@ -1217,7 +1436,6 @@ struct CMD_IPV6_NETWORK_ADDRESS_LIST {
 	uint8_t  ucBssIndex;
 	uint8_t  ucAddressCount;
 	uint8_t  ucReserved[2];
-	/* trailing array: length from ucAddressCount, buffer sized by the caller */
 	struct CMD_IPV6_NETWORK_ADDRESS arNetAddress[];
 };
 
@@ -1313,11 +1531,15 @@ enum WIFI_SCAN_EVENT {
 };
 
 struct CMD_HIF_CTRL {
-	uint8_t          ucHifType;
-	uint8_t          ucHifDirection;
-	uint8_t          ucHifStop;
-	uint8_t          ucHifSuspend;
-	uint8_t          aucReserved2[32];
+	uint8_t ucHifType;
+	uint8_t ucHifDirection;
+	uint8_t ucHifStop;
+	uint8_t ucHifSuspend;
+	uint32_t u4WakeupHifType;  /* refer to ENUM_CMD_HIF_WAKEUP_TYPE_T */
+	uint32_t u4Gpio;
+	uint32_t u4GpioTimer;
+	uint32_t u4Parameter;
+	uint8_t aucReserved2[16];
 };
 
 struct CMD_MU_EDCA_PARAMS {
@@ -1379,18 +1601,19 @@ struct CMD_MDDP_FILTER_RULE {
 	uint8_t  aucWhPfClsFilterMddp[];
 };
 
-struct CMD_MONITOR_SET_INFO {
-	uint8_t  ucEnable;
-	uint8_t  ucBand;
-	uint8_t  ucPriChannel;
-	uint8_t  ucSco;
-	uint8_t  ucChannelWidth;
-	uint8_t  ucChannelS1;
-	uint8_t  ucChannelS2;
-	uint8_t  ucBandIdx;
-	uint16_t u2Aid;
-	uint8_t  fgDropFcsErrorFrame;
-	uint8_t  aucResv[5];
+struct CMD_MONITOR_SET_INFO
+{
+    uint8_t  ucEnable;
+    uint8_t  ucBand;
+    uint8_t  ucPriChannel;
+    uint8_t  ucSco;
+    uint8_t  ucChannelWidth;
+    uint8_t  ucChannelS1;
+    uint8_t  ucChannelS2;
+    uint8_t  ucBandIdx;
+    uint16_t u2Aid;
+    uint8_t  fgDropFcsErrorFrame;
+    uint8_t  aucResv[5];
 };
 
 /*---------------------------------------------------------------------------*/
@@ -1417,7 +1640,7 @@ struct EVENT_ADD_KEY_DONE_INFO {
  * because we must ensure event structure no change
  */
 #define BAR_DELAY_INDICATION_BA_MAX 80
-struct EVENT_STORED_BA_REQUEST {
+struct EVENT_STORED_BAR_INFO {
 	uint16_t u2SSN;
 	uint8_t ucTid;
 	uint8_t ucStaRecIdx;
@@ -1429,10 +1652,28 @@ struct EVENT_BAR_DELAY {
 	uint8_t ucEvtVer;
 	uint8_t ucBaNum;
 	uint8_t aucPadding[2];
-	struct EVENT_STORED_BA_REQUEST
-		rBAR[BAR_DELAY_INDICATION_BA_MAX];
+	struct EVENT_STORED_BAR_INFO
+		arBAR[BAR_DELAY_INDICATION_BA_MAX];
 };
 #endif /* CFG_SUPPORT_BAR_DELAY_INDICATION */
+
+#if CFG_SUPPORT_FW_DROP_SSN
+struct EVENT_STORED_FW_DROP_SSN_INFO {
+	uint16_t u2SSN;
+	uint8_t ucTid;
+	uint8_t ucWlanIdx;
+	uint8_t ucAmsduFormat;
+	uint8_t aucPadding[3];
+};
+
+struct EVENT_FW_DROP_SSN_INFO {
+	/* event body */
+	uint8_t ucDrpPktNum;
+	uint8_t aucPadding[3];
+	struct EVENT_STORED_FW_DROP_SSN_INFO
+		arSSN[FW_DROP_SSN_MAX];
+};
+#endif /* CFG_SUPPORT_FW_DROP_SSN */
 
 struct LINK_QUALITY {
 	int8_t       cRssi; /* AIS Network. */
@@ -1710,6 +1951,8 @@ struct EVENT_SCAN_DONE {
 	uint8_t          aucChannelBAndPCnt[SCAN_DONE_EVENT_MAX_CHANNEL_NUM];
 	/* Mdrdy Count in each Channel  */
 	uint8_t          aucChannelMDRDYCnt[SCAN_DONE_EVENT_MAX_CHANNEL_NUM];
+	/* CU value in each Channel	*/
+	uint8_t          aucChannelUtilVal[SCAN_DONE_EVENT_MAX_CHANNEL_NUM];
 	uint32_t         u4ScanDurBcnCnt2G4;
 	uint32_t         u4ScanDurBcnCnt5G;
 	uint16_t         au2ChannelScanTime[SCAN_DONE_EVENT_MAX_CHANNEL_NUM];
@@ -1750,14 +1993,14 @@ enum ENUM_BEACON_TIMEOUT_REASON {
 	BEACON_TIMEOUT_REASON_KEEP_SCAN_AP_MISS_CHECK_FAIL,
 	BEACON_TIMEOUT_REASON_KEEP_UNCHANGED_LOW_RSSI_CHECK_FAIL,
 	BEACON_TIMEOUT_REASON_NULL_FRAME_LIFE_TIMEOUT,
-	BEACON_TIMEOUT_REASON_HIGH_PER,
 	BEACON_TIMEOUT_REASON_NUM
 };
 
 struct EVENT_BSS_BEACON_TIMEOUT {
 	uint8_t      ucBssIndex;
 	uint8_t      ucReasonCode;
-	uint8_t      aucReserved[2];
+	uint8_t      ucLinkDtThreshold;
+	uint8_t      aucReserved;
 };
 
 struct EVENT_STA_AGING_TIMEOUT {
@@ -1785,6 +2028,13 @@ struct EVENT_UPDATE_NOA_PARAMS {
 	uint8_t              ucNoAIndex;
 	uint8_t              ucNoATimingCount; /* Number of NoA Timing */
 	struct EVENT_NOA_TIMING  arEventNoaTiming[8/*P2P_MAXIMUM_NOA_COUNT*/];
+};
+
+struct EVENT_UPDATE_PP_DSCB {
+	uint8_t      ucBssIndex;
+	uint8_t      fgIsDscbEnable;
+	uint16_t     u2DscbBitmap;
+	uint8_t      aucReserved[4];
 };
 
 struct EVENT_AP_OBSS_STATUS {
@@ -1945,7 +2195,8 @@ struct CMD_WOWLAN_PARAM {
 	uint8_t  aucReserved1[2];
 	struct CMD_WAKE_HIF   astWakeHif[2];
 	struct WOW_PORT   stWowPort;
-	uint8_t  aucReserved2[32];
+	uint16_t u2DetectTypeExt;
+	uint8_t  aucReserved2[30];
 };
 
 /*Oshare mode*/
@@ -2000,7 +2251,15 @@ struct CMD_SET_DOMAIN_INFO_V2 {
 	struct CMD_DOMAIN_ACTIVE_CHANNEL_LIST arActiveChannels;
 };
 
+#if (CFG_SUPPORT_CONNAC3X == 1)
+#define SINGLE_SKU_LEGACY_OFDM_NUM 32
+#define SINGLE_SKU_PARAM_NUM (417+SINGLE_SKU_LEGACY_OFDM_NUM)
+#elif (CFG_SUPPORT_CONNAC2X == 1)
+#define SINGLE_SKU_PARAM_NUM 161
+#else
 #define SINGLE_SKU_PARAM_NUM 69
+#endif
+
 struct CMD_SKU_TABLE_TYPE {
 	int8_t i1PwrLimit[SINGLE_SKU_PARAM_NUM];
 };
@@ -2009,6 +2268,80 @@ struct CMD_TXPOWER_CHANNEL_POWER_LIMIT_PER_RATE {
 	uint8_t u1CentralCh;
 	struct CMD_SKU_TABLE_TYPE aucTxPwrLimit;
 };
+
+enum ENUM_TX_POWER_LIMIT_PER_RATE_CMD_FORMAT_T {
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_CH_SKU = 0,
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_ANT_SAR = 1,
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_CH_SKU_1SS_1T = 2,
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_CH_SKU_LEGACY = 3,
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_CH_SKU_VLP = 4,
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_TPE = 5,
+#endif  /*CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1*/
+	TXPWR_LIMIT_PER_RATE_CMD_FORMAT_END
+};
+
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+#define SINGLE_SKU_SECTION_NUM 35
+struct CMD_TXPOWER_CHANNEL_POWER_LIMIT_VLP {
+	uint8_t u1CentralCh;
+	int8_t i1PwrLimit[SINGLE_SKU_SECTION_NUM];
+};
+
+struct CMD_SET_TXPOWER_COUNTRY_TX_POWER_LIMIT_VLP {
+	/* DWORD_0 - Common info*/
+	uint8_t ucCmdVer;
+	uint8_t aucPadding0[1];
+	uint16_t u2CmdLen;
+
+	/* DWORD_1 - CMD hint*/
+	uint8_t ucNum; /* channel #*/
+	uint8_t eBand; /* 2.4g or 5g*/
+	uint8_t bCmdFinished;
+	/* hint for whether 2.4g/5g tx power limit value all be sent*/
+	uint8_t eLimitType; /* aucPadding1[1]; */
+
+	/* DWORD_2 - Country code*/
+	uint32_t u4CountryCode;
+
+	/* WORD_3 ~ 10 - Padding*/
+	uint8_t aucPadding2[32];
+
+	/* DWORD_11 ~ - Tx power limit values*/
+	struct CMD_TXPOWER_CHANNEL_POWER_LIMIT_VLP rChannelPowerLimit[];
+};
+
+struct CMD_TXPOWER_CHANNEL_POWER_LIMIT_ENV {
+	uint8_t fgPwrLmtEnable;
+	uint8_t ucBand;
+	uint8_t ucPriCh;
+	uint8_t ucPwrLmtNum;
+	int8_t acMaxTxPwrLmt[MAX_ANTENNA_NUM][TX_PWR_ENV_MAX_TXPWR_BW_NUM];
+};
+
+struct CMD_SET_TXPOWER_COUNTRY_TX_POWER_LIMIT_ENV {
+	/* DWORD_0 - Common info*/
+	uint8_t ucCmdVer;
+	uint8_t aucPadding0[1];
+	uint16_t u2CmdLen;
+
+	/* DWORD_1 - CMD hint*/
+	uint8_t ucNum; /* channel #*/
+	uint8_t eBand; /* 2.4g or 5g*/
+	uint8_t bCmdFinished;
+	/* hint for whether 2.4g/5g tx power limit value all be sent*/
+	uint8_t eLimitType; /* aucPadding1[1]; */
+
+	/* DWORD_2 - Country code*/
+	uint32_t u4CountryCode;
+
+	/* WORD_3 ~ 10 - Padding*/
+	uint8_t aucPadding2[32];
+
+	/* DWORD_11 ~ - Tx power limit values*/
+	struct CMD_TXPOWER_CHANNEL_POWER_LIMIT_ENV rTxPowerEnvLimit;
+};
+#endif  /*CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1*/
 
 struct CMD_SET_TXPOWER_COUNTRY_TX_POWER_LIMIT_PER_RATE {
 	/* DWORD_0 - Common info*/
@@ -2021,7 +2354,7 @@ struct CMD_SET_TXPOWER_COUNTRY_TX_POWER_LIMIT_PER_RATE {
 	uint8_t eBand; /* 2.4g or 5g*/
 	uint8_t bCmdFinished;
 	/* hint for whether 2.4g/5g tx power limit value all be sent*/
-	uint8_t aucPadding1[1];
+	uint8_t eLimitType; /* aucPadding1[1]; */
 
 	/* DWORD_2 - Country code*/
 	uint32_t u4CountryCode;
@@ -2074,6 +2407,13 @@ enum ENUM_EVENT_OPMODE_CHANGE_REASON {
 	EVENT_OPMODE_CHANGE_REASON_SMARTGEAR_1T2R    = 5,
 	EVENT_OPMODE_CHANGE_REASON_ANT_CTRL    = 6,
 	EVENT_OPMODE_CHANGE_REASON_ANT_CTRL_1T2R    = 7,
+	EVENT_OPMODE_CHANGE_REASON_AOL              = 8,
+	EVENT_OPMODE_CHANGE_REASON_USER_CONFIG = 9,
+	EVENT_OPMODE_CHANGE_REASON_RDD    = 10,
+	EVENT_OPMODE_CHANGE_REASON_TX_ANT_CTRL = 11,
+	EVENT_OPMODE_CHANGE_REASON_START_BW_UPDATE    = 19,
+	EVENT_OPMODE_CHANGE_REASON_HW_CONSTRIAN_CAP   = 20,
+	EVENT_OPMODE_CHANGE_REASON_USER_CHANGE_BW   = 21,
 };
 
 struct EVENT_OPMODE_CHANGE {
@@ -2088,7 +2428,39 @@ struct EVENT_OPMODE_CHANGE {
 	uint8_t  ucOpRxNss;      /*0: don't care*/
 
 	uint8_t  ucReason;       /* ENUM_EVENT_OPMODE_CHANGE_REASON_T*/
-	uint8_t  aucPadding1[63];
+	uint8_t  ucBandWidth;    /* ENUM_MAX_BANDWIDTH_SETTING */
+	uint8_t  aucPadding1[62];
+};
+
+struct EVENT_RDD_OPMODE_CHANGE {
+	/* DWORD_0 - Common Part*/
+	uint16_t u2Tag;
+	uint16_t u2EvtLen;
+
+	uint16_t  ucBssBitmap;    /*Bit[3:0]*/
+	uint8_t  ucEnable;       /*Enable OpTxRx limitation/change*/
+	uint8_t  ucOpTxNss;      /*0: don't care*/
+	uint8_t  ucOpRxNss;      /*0: don't care*/
+
+	uint8_t  ucReason;       /* ENUM_EVENT_OPMODE_CHANGE_REASON_T*/
+	uint8_t  ucPriChannel;
+	uint8_t  ucChBw;
+	uint8_t  ucAction;
+	uint8_t  aucPadding1[60];
+};
+
+#define P2P_LO_STOPPED_REASON_COMPLETE 0
+#define P2P_LO_STOPPED_REASON_RECV_STOP_CMD 1
+#define P2P_LO_STOPPED_REASON_INVALID_PARAM 2
+#define P2P_LO_STOPPED_REASON_NOT_SUPPORTED 255
+
+struct EVENT_P2P_LO_STOP_T {
+	uint8_t ucBssIndex;
+	uint8_t aucReserved1[3];
+	uint16_t u2ListenCount;
+	uint8_t aucReserved2[2];
+	uint32_t u4Reason;
+	uint8_t aucReserved3[8];
 };
 
 #define EVENT_GET_CNM_BAND_NUM          2  /* ENUM_BAND_NUM*/
@@ -2132,6 +2504,47 @@ struct CMD_SET_FORCE_RTS {
 	uint8_t aucReserved[2];
 };
 
+struct CMD_SET_FW_SAP_RPS {
+	uint8_t ucForceSapRpsEn;
+	uint8_t ucSapRpsPhase;
+	uint8_t ucBssIdx;
+	uint8_t aucReserved;
+};
+
+struct CMD_SET_FW_SAP_SUS {
+	uint8_t ucForceSapSusEn;
+	uint8_t ucBssIdx;
+	uint8_t aucReserved;
+};
+
+#if (CFG_WOW_SUPPORT == 1)
+/* event of wake up reason */
+struct EVENT_WOW_WAKEUP_REASON_INFO {
+	uint8_t reason;
+	/*
+	 * 0:  MAGIC PACKET
+	 * 3:  GTK_REKEY
+	 * 8:  DISCONNECT
+	 * 9:  IPV4_UDP PACKET
+	 * 10: IPV4_TCP PACKET
+	 * 11: IPV6_UDP PACKET
+	 * 12: IPV6_TCP PACKET
+	 * 13: BEACON LOST
+	 * 14: IPV6_ICMP PACKET
+	 */
+	uint16_t u2WowWakePort;
+	uint8_t aucReserved[1];
+};
+#endif
+
+struct UNI_CMD_RESET_TX_SCRAMBLE_PARAM {
+	uint16_t u2Tag;
+	uint16_t u2Length;
+
+	uint8_t  ucDbdcIdx; /* band idnex to reset */
+	uint8_t  aucReserved[3];
+};
+
 struct CMD_FAST_PATH {
 	/* DWORD_0 - Common Part */
 	uint8_t  ucCmdVer;
@@ -2155,6 +2568,5 @@ struct EVENT_FAST_PATH {
 	uint8_t  ucKeynum; /* To tell AP side about STA use which key */
 	uint8_t  ucKeyBitmapMatchStatus; /* Tell if Keybitmap match */
 };
+
 #endif /* _WSYS_CMD_HANDLER_FW_H */
-
-

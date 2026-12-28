@@ -88,11 +88,14 @@ do { \
 	} \
 } while (0)
 
-#define MAX_THREAD_NAME_LEN 128
-#define OSAL_OP_DATA_SIZE   32
-#define OSAL_OP_BUF_SIZE    16
+#define GPS_MAX_THREAD_NAME_LEN 128
+#define GPS_OSAL_OP_BUF_SIZE    64 /* Should be 2^N */
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
+typedef void(*P_TIMEOUT_HANDLER) (struct timer_list *t);
+#else
 typedef void(*P_TIMEOUT_HANDLER) (unsigned long);
+#endif
 typedef int(*P_COND) (void *);
 
 struct gps_dl_osal_timer {
@@ -125,7 +128,7 @@ struct gps_dl_osal_event {
 struct gps_dl_osal_op_dat {
 	unsigned int opId;	/* Event ID */
 	unsigned int u4InfoBit;	/* Reserved */
-	unsigned long au4OpData[OSAL_OP_DATA_SIZE];	/* OP Data */
+	unsigned long au4OpData[GPS_OSAL_OP_BUF_SIZE];	/* OP Data */
 	unsigned long op_enq;
 };
 
@@ -137,18 +140,21 @@ struct gps_dl_osal_lxop {
 };
 
 struct gps_dl_osal_lxop_q {
-	struct gps_dl_osal_sleepable_lock sLock;
+	struct gps_dl_osal_unsleepable_lock spin_lock;
 	unsigned int write;
 	unsigned int read;
 	unsigned int size;
-	struct gps_dl_osal_lxop *queue[OSAL_OP_BUF_SIZE];
+	atomic_t total_count;
+	atomic_t exec_start_count;
+	atomic_t exec_end_count;
+	struct gps_dl_osal_lxop *queue[GPS_OSAL_OP_BUF_SIZE];
 };
 
 struct gps_dl_osal_thread {
 	struct task_struct *pThread;
 	void *pThreadFunc;
 	void *pThreadData;
-	char threadName[MAX_THREAD_NAME_LEN];
+	char threadName[GPS_MAX_THREAD_NAME_LEN];
 };
 
 typedef unsigned int(*OSAL_EVENT_CHECKER) (struct gps_dl_osal_thread *pThread);
@@ -185,6 +191,12 @@ int gps_dl_osal_sleepable_lock_deinit(struct gps_dl_osal_sleepable_lock *pSL);
 int gps_dl_osal_unsleepable_lock_init(struct gps_dl_osal_unsleepable_lock *pUSL);
 int gps_dl_osal_lock_unsleepable_lock(struct gps_dl_osal_unsleepable_lock *pUSL);
 int gps_dl_osal_unlock_unsleepable_lock(struct gps_dl_osal_unsleepable_lock *pUSL);
+
+int gps_dl_osal_timer_create(struct gps_dl_osal_timer *pTimer);
+int gps_dl_osal_timer_start(struct gps_dl_osal_timer *pTimer, unsigned int ms);
+int gps_dl_osal_timer_stop(struct gps_dl_osal_timer *pTimer);
+int gps_dl_osal_timer_stop_sync(struct gps_dl_osal_timer *pTimer);
+int gps_dl_osal_timer_modify(struct gps_dl_osal_timer *pTimer, unsigned int ms);
 
 #define gps_dl_osal_assert(condition) \
 do { \

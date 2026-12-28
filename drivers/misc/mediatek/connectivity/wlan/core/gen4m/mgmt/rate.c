@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/mgmt/rate.c#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "rate.c"
@@ -179,17 +129,18 @@ const u_int8_t afgIsOFDMRate[RATE_NUM_SW] = {
 /*----------------------------------------------------------------------------*/
 void
 rateGetRateSetFromIEs(
-		      IN struct IE_SUPPORTED_RATE_IOT *prIeSupportedRate,
-		      IN struct IE_EXT_SUPPORTED_RATE *prIeExtSupportedRate,
-		      OUT uint16_t *pu2OperationalRateSet,
-		      OUT uint16_t *pu2BSSBasicRateSet,
-		      OUT u_int8_t *pfgIsUnknownBSSBasicRate)
+		      struct IE_SUPPORTED_RATE_IOT *prIeSupportedRate,
+		      struct IE_EXT_SUPPORTED_RATE *prIeExtSupportedRate,
+		      uint16_t *pu2OperationalRateSet,
+		      uint16_t *pu2BSSBasicRateSet,
+		      u_int8_t *pfgIsUnknownBSSBasicRate)
 {
 	uint16_t u2OperationalRateSet = 0;
 	uint16_t u2BSSBasicRateSet = 0;
 	u_int8_t fgIsUnknownBSSBasicRate = FALSE;
 	uint8_t ucRate;
-	uint32_t i, j;
+	uint8_t i;
+	uint32_t j;
 
 	if (prIeSupportedRate) {
 		/* NOTE(Kevin): Buffalo WHR-G54S's supported rate set
@@ -202,19 +153,17 @@ rateGetRateSetFromIEs(
 		 */
 		ASSERT(prIeSupportedRate->ucLength <= RATE_NUM_SW);
 
-		if (aucDebugModule[DBG_P2P_IDX] & DBG_CLASS_TRACE) {
-			DBGLOG(RLM, TRACE, "Dump supported rate\n");
-			dumpMemory8((uint8_t *) prIeSupportedRate,
-				(uint32_t) prIeSupportedRate->ucLength);
-		}
+		DBGLOG(RLM, LOUD, "Dump supported rate\n");
+		DBGLOG_MEM8(RLM, LOUD, (uint8_t *) prIeSupportedRate,
+			(uint32_t) prIeSupportedRate->ucLength);
 
-		for (i = 0; i < prIeSupportedRate->ucLength; i++) {
+		for (i = 0; i < prIeSupportedRate->ucLength &&
+			    i < ELEM_MAX_LEN_SUP_RATES_IOT; i++) {
 			ucRate =
 			    prIeSupportedRate->aucSupportedRates[i] & RATE_MASK;
 
 			/* Search all valid data rates */
-			for (j = 0; j < sizeof(aucDataRate) / sizeof(uint8_t);
-			     j++) {
+			for (j = 0; j < ARRAY_SIZE(aucDataRate); j++) {
 				if (ucRate == aucDataRate[j]) {
 					u2OperationalRateSet |= BIT(j);
 
@@ -226,9 +175,9 @@ rateGetRateSetFromIEs(
 				}
 			}
 
-			if ((j == sizeof(aucDataRate) / sizeof(uint8_t)) &&
-			    (prIeSupportedRate->aucSupportedRates[i] &
-			     RATE_BASIC_BIT)) {
+			if (j == ARRAY_SIZE(aucDataRate) &&
+			    prIeSupportedRate->aucSupportedRates[i] &
+			     RATE_BASIC_BIT) {
 				fgIsUnknownBSSBasicRate = TRUE;
 				/* A data rate not list in the aucDataRate[] */
 			}
@@ -239,15 +188,17 @@ rateGetRateSetFromIEs(
 		/* ASSERT(prIeExtSupportedRate->ucLength
 		 *  <= ELEM_MAX_LEN_EXTENDED_SUP_RATES);
 		 */
-
-		for (i = 0; i < prIeExtSupportedRate->ucLength; i++) {
+		if (prIeExtSupportedRate->ucLength >
+			ELEM_MAX_LEN_EXTENDED_SUP_RATES - 1)
+			return;
+		for (i = 0; i < prIeExtSupportedRate->ucLength &&
+			    i < ELEM_MAX_LEN_EXTENDED_SUP_RATES; i++) {
 			ucRate =
 			    prIeExtSupportedRate->aucExtSupportedRates[i] &
 			    RATE_MASK;
 
 			/* Search all valid data rates */
-			for (j = 0; j < sizeof(aucDataRate) / sizeof(uint8_t);
-			     j++) {
+			for (j = 0; j < ARRAY_SIZE(aucDataRate); j++) {
 				if (ucRate == aucDataRate[j]) {
 					u2OperationalRateSet |= BIT(j);
 
@@ -260,9 +211,9 @@ rateGetRateSetFromIEs(
 				}
 			}
 
-			if ((j == sizeof(aucDataRate) / sizeof(uint8_t)) &&
-			    (prIeExtSupportedRate->aucExtSupportedRates[i] &
-			     RATE_BASIC_BIT)) {
+			if (j == ARRAY_SIZE(aucDataRate) &&
+			    prIeExtSupportedRate->aucExtSupportedRates[i] &
+			     RATE_BASIC_BIT) {
 				fgIsUnknownBSSBasicRate = TRUE;
 				/* A data rate not list in the aucDataRate[] */
 			}
@@ -296,10 +247,10 @@ rateGetRateSetFromIEs(
  */
 /*----------------------------------------------------------------------------*/
 void
-rateGetDataRatesFromRateSet(IN uint16_t u2OperationalRateSet,
-			    IN uint16_t u2BSSBasicRateSet,
-			    OUT uint8_t *pucDataRates,
-			    OUT uint8_t *pucDataRatesLen)
+rateGetDataRatesFromRateSet(uint16_t u2OperationalRateSet,
+			    uint16_t u2BSSBasicRateSet,
+			    uint8_t *pucDataRates,
+			    uint8_t *pucDataRatesLen)
 {
 	uint32_t i, j;
 
@@ -332,8 +283,8 @@ rateGetDataRatesFromRateSet(IN uint16_t u2OperationalRateSet,
  * \retval FALSE Highest Rate Index was not found
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t rateGetHighestRateIndexFromRateSet(IN uint16_t u2RateSet,
-					    OUT uint8_t *pucHighestRateIndex)
+u_int8_t rateGetHighestRateIndexFromRateSet(uint16_t u2RateSet,
+					    uint8_t *pucHighestRateIndex)
 {
 	int32_t i;
 
@@ -359,8 +310,8 @@ u_int8_t rateGetHighestRateIndexFromRateSet(IN uint16_t u2RateSet,
  * \retval FALSE Lowest Rate Index was not found
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t rateGetLowestRateIndexFromRateSet(IN uint16_t u2RateSet,
-					   OUT uint8_t *pucLowestRateIndex)
+u_int8_t rateGetLowestRateIndexFromRateSet(uint16_t u2RateSet,
+					   uint8_t *pucLowestRateIndex)
 {
 	uint32_t i;
 

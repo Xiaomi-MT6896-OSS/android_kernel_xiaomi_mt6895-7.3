@@ -340,9 +340,9 @@ static void btmtk_main_info_initialize(void)
 	main_info.woble_ws = wakeup_source_register(NULL, "btmtk_woble_wakelock");
 	main_info.eint_ws = wakeup_source_register(NULL, "btevent_eint");
 #else
-	main_info.fwdump_ws = wakeup_source_register(NULL, "btmtk_fwdump_wakelock");
-	main_info.woble_ws = wakeup_source_register(NULL, "btmtk_woble_wakelock");
-	main_info.eint_ws = wakeup_source_register(NULL, "btevent_eint");
+	main_info.fwdump_ws = wakeup_source_register("btmtk_fwdump_wakelock");
+	main_info.woble_ws = wakeup_source_register("btmtk_woble_wakelock");
+	main_info.eint_ws = wakeup_source_register("btevent_eint");
 #endif
 
 	main_info.wmt_over_hci_header[0] = HCI_COMMAND_PKT;
@@ -1093,7 +1093,7 @@ int btmtk_recv_iso(struct hci_dev *hdev, struct sk_buff *skb)
 }
 
 int btmtk_main_send_cmd(struct btmtk_dev *bdev, const uint8_t *cmd,
-		const int cmd_len, const uint8_t *event, const int event_len, int delay,
+		const uint32_t cmd_len, const uint8_t *event, const int event_len, int delay,
 		int retry, int pkt_type)
 {
 	struct sk_buff *skb = NULL;
@@ -1200,7 +1200,6 @@ int btmtk_load_code_from_bin(u8 **image, char *bin_name, struct device *dev,
 			*image = NULL;
 			BTMTK_INFO("%s: request_firmware %d times fail, maybe file not exist, err = %d",
 				__func__, 10, err);
-			release_firmware(fw_entry);
 			return -1;
 		}
 		BTMTK_INFO("%s: request_firmware fail, maybe file not exist, err = %d, retry = %d",
@@ -1713,6 +1712,10 @@ int btmtk_load_rom_patch_766x(struct btmtk_dev *bdev)
 
 	btmtk_load_code_from_bin(&rom_patch, bdev->rom_patch_bin_file_name, NULL,
 							&rom_patch_len, 10);
+	if (rom_patch_len <= PATCH_INFO_SIZE) {
+		BTMTK_ERR("%s, rom_patch_len is %d!", __func__, rom_patch_len);
+		return -EINVAL;
+	}
 
 	do {
 		patch_status = btmtk_check_need_load_rom_patch(bdev);
@@ -2169,6 +2172,8 @@ int btmtk_picus_disable(struct btmtk_dev *bdev)
 int btmtk_load_fw_cfg_setting(char *block_name, struct fw_cfg_struct *save_content,
 		int counter, u8 *searchcontent, enum fw_cfg_index_len index_length)
 {
+	return 0;
+#if 0
 	int ret = 0, i = 0;
 	u16 temp_len = 0;
 	u8 temp[TEMP_LEN]; /* save for total hex number */
@@ -2277,6 +2282,7 @@ int btmtk_load_fw_cfg_setting(char *block_name, struct fw_cfg_struct *save_conte
 	}
 
 	return ret;
+#endif
 }
 
 int btmtk_load_code_from_setting_files(char *setting_file_name,
@@ -3286,6 +3292,7 @@ static int bt_close(struct hci_dev *hdev)
 	int state = BTMTK_STATE_INIT;
 	unsigned char fstate = BTMTK_FOPS_STATE_INIT;
 	struct btmtk_dev *bdev = NULL;
+	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 
 	if (!hdev) {
 		BTMTK_ERR("%s: invalid parameters!", __func__);
@@ -3298,11 +3305,16 @@ static int bt_close(struct hci_dev *hdev)
 		return ret;
 	}
 
-	fstate = btmtk_fops_get_state(bdev);
-	if (fstate != BTMTK_FOPS_STATE_OPENED) {
-		BTMTK_WARN("%s: fops is not allow close(%d)", __func__, fstate);
-		goto err;
+	if (main_info.hif_hook.cif_mutex_lock) {
+		main_info.hif_hook.cif_mutex_lock(bdev);
 	}
+
+	fstate = btmtk_fops_get_state(bdev);
+	if (fstate != BTMTK_FOPS_STATE_OPENED && cif_dev->bt_state != RESET_START) {
+		BTMTK_WARN("%s: fops is not allow close(%d)", __func__, fstate);
+		goto unlock;
+	}
+
 	btmtk_fops_set_state(bdev, BTMTK_FOPS_STATE_CLOSING);
 
 	state = btmtk_get_chip_state(bdev);
@@ -3314,13 +3326,10 @@ static int bt_close(struct hci_dev *hdev)
 		 * otherwise the below cif_mutex_lock will cause deadlock
 		 */
 		BTMTK_WARN("%s: not in working state and standby state(%d).", __func__, state);
-		goto exit;
+		goto unlock;
 	}
 
 	BTMTK_INFO("%s, enter", __func__);
-
-	if (main_info.hif_hook.cif_mutex_lock)
-		main_info.hif_hook.cif_mutex_lock(bdev);
 
 	if (!is_mt66xx(bdev->chip_id)) {
 		state = btmtk_get_chip_state(bdev);
@@ -3351,19 +3360,21 @@ static int bt_close(struct hci_dev *hdev)
 	/* Flush RX works */
 	flush_work(&bdev->rx_work);
 
-	/* Drop queues */
-	skb_queue_purge(&bdev->rx_q);
-
 	main_info.hif_hook.close(hdev);
 
 unlock:
-	if (main_info.hif_hook.cif_mutex_unlock)
-		main_info.hif_hook.cif_mutex_unlock(bdev);
-exit:
 	btmtk_fops_set_state(bdev, BTMTK_FOPS_STATE_CLOSED);
 
-err:
+	if (main_info.hif_hook.cif_mutex_unlock)
+		main_info.hif_hook.cif_mutex_unlock(bdev);
+
 	main_info.reset_stack_flag = HW_ERR_NONE;
+
+	/* Drop queues */
+	skb_queue_purge(&bdev->rx_q);
+	if (!IS_ERR_OR_NULL(bdev->rx_skb))
+		kfree_skb(bdev->rx_skb);
+	bdev->rx_skb = NULL;
 
 	BTMTK_INFO("%s: end, reset_stack_flag = %d", __func__, main_info.reset_stack_flag);
 	return 0;
@@ -3396,6 +3407,10 @@ static int bt_open(struct hci_dev *hdev)
 		return -EFAULT;
 	}
 
+	if (main_info.hif_hook.cif_mutex_lock) {
+		main_info.hif_hook.cif_mutex_lock(bdev);
+	}
+
 	state = btmtk_get_chip_state(bdev);
 	if (state == BTMTK_STATE_INIT || state == BTMTK_STATE_DISCONNECT) {
 		ret = -EAGAIN;
@@ -3412,17 +3427,18 @@ static int bt_open(struct hci_dev *hdev)
 	if (fstate == BTMTK_FOPS_STATE_OPENED) {
 		BTMTK_WARN("%s: fops opened!", __func__);
 		ret = -EIO;
-		goto failed;
+		goto exit;
 	}
 
 	if ((fstate == BTMTK_FOPS_STATE_CLOSING) ||
 		(fstate == BTMTK_FOPS_STATE_OPENING)) {
 		BTMTK_WARN("%s: fops open/close is on-going !", __func__);
 		ret = -EAGAIN;
-		goto failed;
+		goto exit;
 	}
 
 	BTMTK_INFO("%s", __func__);
+
 	btmtk_fops_set_state(bdev, BTMTK_FOPS_STATE_OPENING);
 	ret = main_info.hif_hook.open(hdev);
 	if (ret < 0) {
@@ -3473,10 +3489,18 @@ static int bt_open(struct hci_dev *hdev)
 			btmtk_load_country_table(bdev);
 	}
 
+	if (main_info.hif_hook.cif_mutex_unlock) {
+		main_info.hif_hook.cif_mutex_unlock(bdev);
+	}
+
 	return 0;
 
 failed:
 	btmtk_fops_set_state(bdev, BTMTK_FOPS_STATE_CLOSED);
+exit:
+	if (main_info.hif_hook.cif_mutex_unlock) {
+		main_info.hif_hook.cif_mutex_unlock(bdev);
+	}
 
 	return ret;
 }
@@ -3605,6 +3629,11 @@ static void btmtk_rx_work(struct work_struct *work)
 
 	BTMTK_DBG("%s enter", __func__);
 
+	if (!skb_queue_len(&bdev->rx_q)) {
+		BTMTK_ERR("%s skb_queue_len is zero", __func__);
+		return;
+	}
+
 	while ((skb = skb_dequeue(&bdev->rx_q))) {
 		if (!is_mt66xx(bdev->chip_id)) {
 			/* BTMTK_DBG_RAW(skb->data, skb->len, "%s, recv evt", __func__); */
@@ -3716,6 +3745,10 @@ int btmtk_allocate_hci_device(struct btmtk_dev *bdev, int hci_bus_type)
 	hdev->bus = hci_bus_type;
 	hci_set_drvdata(hdev, bdev);
 
+#if (KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE)
+	/* HCI_PRIMARY = 0x00 */
+	hdev->dev_type = 0x00;
+#endif
 
 	bdev->hdev = hdev;
 

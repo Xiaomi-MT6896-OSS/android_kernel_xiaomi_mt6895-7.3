@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux/include
- *     /gl_rst.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_rst.h
@@ -73,48 +22,62 @@
  */
 #include "gl_typedef.h"
 
-#if CFG_MTK_ANDROID_WMT && (CFG_SUPPORT_CONNINFRA == 0)
+#if CFG_MTK_ANDROID_WMT && CFG_SUPPORT_CONNAC1X
 #include "wmt_exp.h"
 #endif
 
-#if 0
-#include "mtk_porting.h"
+#if (CFG_SUPPORT_CONNINFRA == 1)
+#include "conninfra.h"
 #endif
+
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+#include "connv3.h"
+#include "conninfra.h"
+#endif
+
 /*******************************************************************************
  *                              C O N S T A N T S
  *******************************************************************************
  */
-#if (MTK_WCN_HIF_SDIO == 1) || (MTK_WCN_HIF_AXI == 1)
-#define CFG_WMT_RESET_API_SUPPORT   1
-#else
-#define CFG_WMT_RESET_API_SUPPORT   0
-#endif
-
 #define RST_FLAG_CHIP_RESET        0
-#define RST_FLAG_DO_CORE_DUMP      BIT(0)
-#define RST_FLAG_PREVENT_POWER_OFF BIT(1)
-#define RST_FLAG_DO_WHOLE_RESET    BIT(2)
+#define RST_FLAG_DO_CORE_DUMP              BIT(0)
+#define RST_FLAG_PREVENT_POWER_OFF         BIT(1)
+#define RST_FLAG_DO_WHOLE_RESET            BIT(2)
+#define RST_FLAG_DO_L0P5_RESET             BIT(3)
+#define RST_FLAG_DO_L1_RESET               BIT(4)
 
-#if CFG_CHIP_RESET_HANG
-#define SER_L0_HANG_RST_NONE		0
-#define SER_L0_HANG_RST_TRGING		1
-#define SER_L0_HANG_RST_HAND_DISABLE	2
-#define SER_L0_HANG_RST_HANG		3
-#define SER_L0_HANG_RST_CMD_TRG		9
-
-#define SER_L0_HANG_LOG_TIME_INTERVAL	3000
+#ifndef CFG_SUPPORT_SER_DEBUGFS
+#define CFG_SUPPORT_SER_DEBUGFS		0
 #endif
-#if (CFG_SUPPORT_CONNINFRA == 1)
-#include "conninfra.h"
+
 #define WIFI_TRIGGER_ASSERT_TIMEOUT 2000
-#define GLUE_FLAG_RST_PROCESS (GLUE_FLAG_HALT |\
-				GLUE_FLAG_RST_START |\
-				GLUE_FLAG_RST_END)
+
+#define RESET_FLAG_HALT_BIT			(0)
+#define RESET_FLAG_HALT				BIT(0)
+#define RESET_FLAG_START_BIT			(1)
+#define RESET_FLAG_START			BIT(1)
+#define RESET_FLAG_FW_NOTIFY_L05_BIT		(2)
+#define RESET_FLAG_FW_NOTIFY_L05		BIT(2)
+#define RESET_FLAG_FW_NOTIFY_L0_BIT		(3)
+#define RESET_FLAG_FW_NOTIFY_L0			BIT(3)
+#define RESET_FLAG_END_BIT			(4)
+#define RESET_FLAG_END				BIT(4)
+
+#define GLUE_FLAG_RST_PROCESS (RESET_FLAG_HALT | \
+			       RESET_FLAG_START | \
+			       RESET_FLAG_END | \
+			       RESET_FLAG_FW_NOTIFY_L0 | \
+			       RESET_FLAG_FW_NOTIFY_L05)
 #define RST_FLAG_WHOLE_RESET  (RST_FLAG_DO_CORE_DUMP | \
 			       RST_FLAG_PREVENT_POWER_OFF |\
 			       RST_FLAG_DO_WHOLE_RESET)
 #define RST_FLAG_WF_RESET  (RST_FLAG_DO_CORE_DUMP | RST_FLAG_PREVENT_POWER_OFF)
+
+#if (CFG_WIFI_AUTO_RECOVER == 1)
+#define RST_REASON_FW BIT(RST_FW_ASSERT |\
+	RST_BT_TRIGGER | RST_MDDP_MD_TRIGGER_EXCEPTION)
 #endif
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
@@ -128,6 +91,7 @@ enum _ENUM_CHIP_RESET_REASON_TYPE_T {
 	RST_PROCESS_ABNORMAL_INT = 1,
 	RST_DRV_OWN_FAIL,
 	RST_FW_ASSERT,
+	RST_FW_ASSERT_TIMEOUT,
 	RST_BT_TRIGGER,
 	RST_OID_TIMEOUT,
 	RST_CMD_TRIGGER,
@@ -145,83 +109,95 @@ enum _ENUM_CHIP_RESET_REASON_TYPE_T {
 	RST_ALLOC_CMD_FAIL,
 	RST_SDIO_RX_ERROR,
 	RST_WHOLE_CHIP_TRIGGER,
+	RST_MDDP_EXCEPTION,
 	RST_MDDP_MD_TRIGGER_EXCEPTION,
 	RST_FWK_TRIGGER,
+	RST_SER_L1_FAIL,
+	RST_SER_L0P5_FAIL,
+	RST_CMD_EVT_FAIL,
+	RST_WDT,
+	RST_SUBSYS_BUS_TIMEOUT,
+	RST_SMC_CMD_FAIL,
+	RST_DEVAPC,
+	RST_PCIE_NOT_READY,
+	RST_AER,
+	RST_AER_MALFTLP,
+	RST_AER_RXERR,
+	RST_AER_SDES,
+	RST_MMIO_READ,
+	RST_WFDMA_RX_TIMEOUT,
+	RST_MAWD_WAKEUP_FAIL,
+	RST_RFB_FAIL,
+	RST_WFDMA_MAP_FAIL,
+#if CFG_WIFI_AUTO_RECOVER
+	RST_USER_CMD_TRIGGER,
+#endif
 	RST_REASON_MAX
 };
+
+/* L0.5 reset state */
+enum ENUM_WFSYS_RESET_STATE_TYPE_T {
+	WFSYS_RESET_STATE_IDLE = 0,
+	WFSYS_RESET_STATE_DETECT,
+	WFSYS_RESET_STATE_RESET,
+	WFSYS_RESET_STATE_REINIT,
+	WFSYS_RESET_STATE_POSTPONE,
+	WFSYS_RESET_STATE_MAX
+};
+
+#if CFG_WMT_RESET_API_SUPPORT
+struct reset_pending_req {
+	uint32_t flag;
+	uint8_t file[256];
+	uint32_t line;
+	u_int8_t fw_acked;
+};
+#endif
 
 struct RESET_STRUCT {
 	struct GLUE_INFO *prGlueInfo;
 	struct work_struct rst_work;
 #if CFG_WMT_RESET_API_SUPPORT
+	unsigned long ulFlag;
+	u_int8_t force_dump;
 	enum ENUM_RESET_STATUS rst_data;
 	struct work_struct rst_trigger_work;
 	uint32_t rst_trigger_flag;
+	struct completion halt_comp;
+	struct notifier_block pm_nb;
+	u_int8_t is_suspend;
+	struct reset_pending_req *pending_req;
 #endif
+	u_int8_t fgIsInitialized;
 };
 
-#if CFG_WMT_RESET_API_SUPPORT
-#if (CFG_SUPPORT_CONNINFRA == 1)
-/* duplicated from wmt_exp.h for better driver isolation */
-enum ENUM_WMTDRV_TYPE {
-	WMTDRV_TYPE_BT = 0,
-	WMTDRV_TYPE_FM = 1,
-	WMTDRV_TYPE_GPS = 2,
-	WMTDRV_TYPE_WIFI = 3,
-	WMTDRV_TYPE_WMT = 4,
-	WMTDRV_TYPE_STP = 5,
-	WMTDRV_TYPE_SDIO1 = 6,
-	WMTDRV_TYPE_SDIO2 = 7,
-	WMTDRV_TYPE_LPBK = 8,
-	WMTDRV_TYPE_MAX
+enum ENUM_RST_MSG {
+	ENUM_RST_MSG_L0_START = 0x0,
+	ENUM_RST_MSG_L0_END,
+	ENUM_RST_MSG_L04_START,
+	ENUM_RST_MSG_L04_END,
+	ENUM_RST_MSG_L05_START,
+	ENUM_RST_MSG_L05_END,
+	ENUM_RST_MSG_NUM
 };
-
-enum ENUM_WMTMSG_TYPE {
-	WMTMSG_TYPE_POWER_ON = 0,
-	WMTMSG_TYPE_POWER_OFF = 1,
-	WMTMSG_TYPE_RESET = 2,
-	WMTMSG_TYPE_STP_RDY = 3,
-	WMTMSG_TYPE_HW_FUNC_ON = 4,
-	WMTMSG_TYPE_MAX
-};
-
-enum ENUM_WMTRSTMSG_TYPE {
-	WMTRSTMSG_RESET_START = 0x0,  /*whole chip reset (include other radio)*/
-	WMTRSTMSG_RESET_END = 0x1,
-	WMTRSTMSG_RESET_END_FAIL = 0x2,
-	WMTRSTMSG_0P5RESET_START = 0x3, /*wfsys reset ( wifi only )*/
-	WMTRSTMSG_RESET_MAX,
-	WMTRSTMSG_RESET_INVALID = 0xff
-};
-
-enum ENUM_WF_RST_SOURCE {
-	WF_RST_SOURCE_NONE = 0x0,
-	WF_RST_SOURCE_DRIVER = 0x1,
-	WF_RST_SOURCE_FW = 0x2,
-	WF_RST_SOURCE_MAX
-};
-#endif
-#endif
 
 /*******************************************************************************
  *                    E X T E R N A L   F U N C T I O N S
  *******************************************************************************
  */
 #if CFG_CHIP_RESET_SUPPORT
-
-#if CFG_WMT_RESET_API_SUPPORT
-extern int wifi_reset_start(void);
-extern int wifi_reset_end(enum ENUM_RESET_STATUS);
-
-#if (CFG_SUPPORT_CONNINFRA == 1)
-extern int hifAxiRemove(void);
-extern void kalSetRstEvent(void);
+#if CFG_MTK_ANDROID_WMT
 extern void update_driver_reset_status(uint8_t fgIsResetting);
 extern int32_t get_wifi_process_status(void);
 extern int32_t get_wifi_powered_status(void);
-#endif /* CFG_SUPPORT_CONNINFRA */
-
-#endif /* CFG_WMT_RESET_API_SUPPORT */
+extern int wifi_reset_start(void);
+extern int wifi_reset_end(enum ENUM_RESET_STATUS);
+#if !CFG_SUPPORT_CONNAC1X
+#if KERNEL_VERSION(6, 6, 0) < LINUX_VERSION_CODE
+extern void update_whole_chip_rst_status(uint8_t fgIsWholeChipRst);
+#endif
+#endif
+#endif
 #endif /* CFG_CHIP_RESET_SUPPORT */
 
 /*******************************************************************************
@@ -230,13 +206,8 @@ extern int32_t get_wifi_powered_status(void);
  */
 #if CFG_CHIP_RESET_SUPPORT
 extern u_int8_t fgIsResetting;
-#if (CFG_SUPPORT_CONNINFRA == 1)
-extern enum ENUM_WF_RST_SOURCE g_eWfRstSource;
-#endif
-
-#if CFG_CHIP_RESET_HANG
-extern u_int8_t fgIsResetHangState;
-#endif
+extern u_int8_t fgIsRstPreventFwOwn;
+extern enum COREDUMP_SOURCE_TYPE g_Coredump_source;
 
 #endif
 /*******************************************************************************
@@ -247,36 +218,36 @@ extern u_int8_t fgIsResetHangState;
  *                                 M A C R O S
  *******************************************************************************
  */
-#define GL_COREDUMP_TRIGGER(_prAdapter)	\
-{ \
-	wlanoidSerExtCmd(_prAdapter, SER_ACTION_RECOVER, \
-					SER_SET_L0_RECOVER, 0); \
-}
-
 #if CFG_CHIP_RESET_SUPPORT
-#if CFG_WMT_RESET_API_SUPPORT
-#define GL_RESET_TRIGGER(_prAdapter, _u4Flags) \
-	glResetTrigger(_prAdapter, (_u4Flags), \
-	(const uint8_t *)__FILE__, __LINE__)
+/* Each reset trigger reason has corresponding default reset action, which is
+ * defined in glResetSelectAction(). You can use this macro to trigger default
+ * action.
+ */
+#define GL_DEFAULT_RESET_TRIGGER(_prAdapter, _eReason)		\
+({ \
+	uint32_t ret; \
+	glSetRstReason(_eReason);    \
+	ret = glResetTrigger(_prAdapter,    \
+		       glResetSelectAction(_prAdapter),    \
+		       (const uint8_t *)__FILE__, __LINE__);    \
+	ret; \
+})
+
+/* You can use this macro to trigger user defined reset actions instead of the
+ * default ones.
+ */
+#define GL_USER_DEFINE_RESET_TRIGGER(_prAdapter, _eReason, _u4Flags)    \
+do { \
+	glSetRstReason(_eReason);    \
+	glResetTrigger(_prAdapter, _u4Flags,	\
+		       (const uint8_t *)__FILE__, __LINE__);    \
+} while (FALSE)
 #else
-#define GL_RESET_TRIGGER(_prAdapter, _u4Flags) \
-{ \
-	if (glGetRstReason() == RST_OID_TIMEOUT || \
-		glGetRstReason() == RST_FW_ASSERT || \
-		glGetRstReason() == RST_CMD_TRIGGER || \
-		glGetRstReason() == RST_BT_TRIGGER) { \
-		glResetTrigger(_prAdapter, (_u4Flags), \
-			(const uint8_t *)__FILE__, __LINE__); \
-	} else { \
-		GL_COREDUMP_TRIGGER(_prAdapter);	\
-		DBGLOG(INIT, ERROR, "Trigger coredump in %s line %u!\n",  \
-							__FILE__, __LINE__); \
-	} \
-}
-#endif
-#else
-#define GL_RESET_TRIGGER(_prAdapter, _u4Flags) \
-	DBGLOG(INIT, INFO, "DO NOT support chip reset\n")
+#define GL_DEFAULT_RESET_TRIGGER(_prAdapter, _eReason) \
+	DBGLOG(INIT, DEBUG, "DO NOT support chip reset\n")
+
+#define GL_USER_DEFINE_RESET_TRIGGER(_prAdapter, _eReason, _u4Flags) \
+	DBGLOG(INIT, DEBUG, "DO NOT support chip reset\n")
 #endif
 
 /*******************************************************************************
@@ -287,8 +258,6 @@ extern u_int8_t fgIsResetHangState;
 extern uint64_t u8ResetTime;
 extern u_int8_t fgSimplifyResetFlow;
 extern char *g_reason;
-#else
-
 #endif
 /*******************************************************************************
  *                              F U N C T I O N S
@@ -298,34 +267,74 @@ void glSetRstReason(enum _ENUM_CHIP_RESET_REASON_TYPE_T eReason);
 int glGetRstReason(void);
 
 u_int8_t kalIsResetting(void);
+u_int8_t kalIsResetOnEnd(void);
+u_int8_t kalIsRstPreventFwOwn(void);
+
+void glResetUpdateFlag(u_int8_t fgIsResetting);
+u_int8_t glIsFwAsserted(void);
+void glResetUpdateFwAsserted(u_int8_t isFwAsserted);
 
 #if CFG_CHIP_RESET_SUPPORT
 void glResetInit(struct GLUE_INFO *prGlueInfo);
 
 void glResetUninit(void);
 
+void glReseProbeRemoveDone(struct GLUE_INFO *prGlueInfo, int32_t i4Status,
+			   u_int8_t fgIsProbe);
+
 void glSendResetRequest(void);
 
 void glResetWholeChipResetTrigger(char *pcReason);
 
-u_int8_t glResetTrigger(struct ADAPTER *prAdapter,
-			uint32_t u4RstFlag, const uint8_t *pucFile,
-			uint32_t u4Line);
+uint32_t glResetSelectAction(struct ADAPTER *prAdapter);
+
+uint32_t glResetTrigger(struct ADAPTER *prAdapter,
+		    uint32_t u4RstFlag, const uint8_t *pucFile,
+		    uint32_t u4Line);
+
+#if CFG_CHIP_RESET_KO_SUPPORT
+void resetkoNotifyFunc(unsigned int event, void *data);
+void resetkoReset(void);
+#endif
 
 #if CFG_WMT_RESET_API_SUPPORT
 int32_t glIsWmtCodeDump(void);
-#endif
-#if (CFG_SUPPORT_CONNINFRA == 1)
-
 int wlan_reset_thread_main(void *data);
+#if (CFG_SUPPORT_CONNINFRA == 1)
 int glRstwlanPreWholeChipReset(enum consys_drv_type type, char *reason);
 int glRstwlanPostWholeChipReset(void);
+#endif /* CFG_SUPPORT_CONNINFRA */
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+#if (CFG_WIFI_DX3_TC10SP == 0)
+int wlan_pre_whole_chip_rst_v3(enum connv3_drv_type drv,
+	char *reason, unsigned int reset_type);
+#else
+int wlan_pre_whole_chip_rst_v3(enum connv3_drv_type drv,
+	char *reason);
+#endif
+int wlan_post_whole_chip_rst_v3(void);
+int wlan_pre_whole_chip_rst_v2(enum consys_drv_type drv,
+	char *reason);
+int wlan_post_whole_chip_rst_v2(void);
+#if CFG_MTK_WIFI_DFD_DUMP_SUPPORT
+int wlan_post_reset_on_v3(unsigned int type);
+#endif
+#endif
 u_int8_t kalIsWholeChipResetting(void);
 void glSetRstReasonString(char *reason);
-
-#endif /*end of CFG_SUPPORT_CONNINFRA == 0*/
-
+void kalSetRstEvent(u_int8_t force_dump);
+void kalSetRstFwNotifyL05Event(u_int8_t force_dump);
+void kalSetRstFwNotifyTriggerL0Event(u_int8_t force_dump);
+void glRstSetRstEndEvent(void);
+int reset_wait_for_trigger_completion(void);
+void reset_done_trigger_completion(void);
+void glSetIsNeedWaitCoredumpFlag(uint8_t status);
 #else
+void glSetWfsysResetState(struct ADAPTER *prAdapter,
+			  enum ENUM_WFSYS_RESET_STATE_TYPE_T state);
+u_int8_t glReSchWfsysReset(struct ADAPTER *prAdapter);
 
-#endif
+void WfsysResetHdlr(struct work_struct *work);
+#endif /* CFG_WMT_RESET_API_SUPPORT */
+#endif /* CFG_CHIP_RESET_SUPPORT */
 #endif /* _GL_RST_H */

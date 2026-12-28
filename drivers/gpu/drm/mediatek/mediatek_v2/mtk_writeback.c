@@ -5,11 +5,10 @@
 
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_crtc_helper.h>
+#include <drm/drm_edid.h>
+#include <drm/drm_framebuffer.h>
 #include <drm/drm_writeback.h>
 #include <drm/drm_probe_helper.h>
-#include <drm/drm_edid.h>
-#include <drm/drm_fourcc.h>
-#include <drm/drm_framebuffer.h>
 
 #include "mtk_drm_ddp.h"
 #include "mtk_drm_ddp_comp.h"
@@ -133,7 +132,7 @@ int mtk_wb_set_possible_crtcs(struct drm_device *drm_dev,
 	*possible_crtcs = possible_crtc;
 
 	if (*possible_crtcs == 0) {
-		pr_info("Failed to set wb possible_crtcs\n");
+		DRM_INFO("Failed to set wb possible_crtcs\n");
 		return -1;
 	}
 
@@ -149,7 +148,7 @@ int mtk_wb_connector_init(struct drm_device *drm_dev,
 	ret = drm_writeback_connector_init(
 		drm_dev, wb_connector, &mtk_wb_connector_funcs,
 		&mtk_wb_encoder_helper_funcs, wb_output_formats,
-		(int)ARRAY_SIZE(wb_output_formats), drm_crtc_mask(&mtk_crtc->base));
+		(int)ARRAY_SIZE(wb_output_formats), 0);
 	if (ret != 0)
 		return ret;
 

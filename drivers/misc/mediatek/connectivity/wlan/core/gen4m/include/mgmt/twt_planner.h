@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2017 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2017 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 #ifndef _TWT_PLANNER_H
 #define _TWT_PLANNER_H
 
@@ -66,16 +20,37 @@
 *                              C O N S T A N T S
 ********************************************************************************
 */
-
+#if (CFG_SUPPORT_TWT_STA_CNM == 1)
+#define TWT_CNM_GRANT_DEFAULT_INTERVAL_MS 256
+#endif
 /*******************************************************************************
 *                             D A T A   T Y P E S
 ********************************************************************************
 */
+#if (CFG_SUPPORT_BTWT == 1)
+enum _ENUM_BTWT_FLOW_STATE_T {
+	ENUM_BTWT_FLOW_STATE_DEFAULT = 0,
+	ENUM_BTWT_FLOW_STATE_REQUESTING,
+	ENUM_BTWT_FLOW_STATE_ACTIVATED,
+};
+#endif
 
 struct _TWT_FLOW_T {
 	struct _TWT_PARAMS_T rTWTParams;
 	struct _TWT_PARAMS_T rTWTPeerParams;
 	u_int64_t u8NextTWT;
+#if (CFG_SUPPORT_BTWT == 1)
+	enum _ENUM_BTWT_FLOW_STATE_T eBtwtState;
+#endif
+#if (CFG_SUPPORT_802_11BE_ML_TWT == 1)
+	uint8_t fgIsMLTWT;
+#endif
+	enum _ENUM_TWT_TYPE_T eTwtType;
+#if (CFG_SUPPORT_TWT_STA_CNM == 1)
+	enum _ENUM_TWT_CNM_STATE_T eTwtCnmState;
+	struct STA_RECORD *prOwnStaRec;
+	u_int8_t ucTWTFlowId;
+#endif
 };
 
 struct _TWT_AGRT_T {
@@ -84,6 +59,7 @@ struct _TWT_AGRT_T {
 	u_int8_t ucBssIdx;
 	u_int8_t ucFlowId;
 	struct _TWT_PARAMS_T rTWTAgrt;
+	enum _ENUM_TWT_TYPE_T eTwtType;
 };
 
 struct _TWT_PLANNER_T {
@@ -119,6 +95,16 @@ enum {
 	TWT_PARAM_ACTION_DEL = 5,
 	TWT_PARAM_ACTION_SUSPEND = 6,
 	TWT_PARAM_ACTION_RESUME = 7,
+	TWT_PARAM_ACTION_TESTBED_CONFIG = 8,
+	TWT_PARAM_ACTION_ADD_BTWT = 9,
+	TWT_PARAM_ACTION_ENABLE_ITWT = 10,
+	TWT_PARAM_ACTION_ENABLE_BTWT = 11,
+	TWT_PARAM_ACTION_ENABLE_INF_FRAME = 12,
+	TWT_PARAM_ACTION_ADD_ML_TWT_ALL_LINKS = 13,
+	TWT_PARAM_ACTION_ADD_ML_TWT_ONE_BY_ONE = 14,
+	TWT_PARAM_ACTION_ADD_RTWT = 15,
+	TWT_PARAM_ACTION_JOIN_RTWT = 16,
+	TWT_PARAM_ACTION_ENABLE_RTWT = 17,
 	TWT_PARAM_ACTION_MAX
 };
 
@@ -136,6 +122,26 @@ enum {
 	((ucCtrlAction) == TWT_PARAM_ACTION_SUSPEND)
 #define IS_TWT_PARAM_ACTION_RESUME(ucCtrlAction) \
 	((ucCtrlAction) == TWT_PARAM_ACTION_RESUME)
+#define IS_TWT_PARAM_ACTION_TESTBED_CONFIG(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_TESTBED_CONFIG)
+#define IS_TWT_PARAM_ACTION_ADD_BTWT(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ADD_BTWT)
+#define IS_TWT_PARAM_ACTION_ENABLE_ITWT(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ENABLE_ITWT)
+#define IS_TWT_PARAM_ACTION_ENABLE_BTWT(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ENABLE_BTWT)
+#define IS_TWT_PARAM_ACTION_ENABLE_INF_FRAME(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ENABLE_INF_FRAME)
+#define IS_TWT_PARAM_ACTION_ADD_ML_TWT_ALL_LINKS(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ADD_ML_TWT_ALL_LINKS)
+#define IS_TWT_PARAM_ACTION_ADD_ML_TWT_ONE_BY_ONE(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ADD_ML_TWT_ONE_BY_ONE)
+#define IS_TWT_PARAM_ACTION_ADD_RTWT(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ADD_RTWT)
+#define IS_TWT_PARAM_ACTION_JOIN_RTWT(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_JOIN_RTWT)
+#define IS_TWT_PARAM_ACTION_ENABLE_RTWT(ucCtrlAction) \
+	((ucCtrlAction) == TWT_PARAM_ACTION_ENABLE_RTWT)
 
 /*******************************************************************************
 *                  F U N C T I O N   D E C L A R A T I O N S
@@ -145,6 +151,11 @@ void twtPlannerSetParams(
 	struct ADAPTER *prAdapter,
 	struct MSG_HDR *prMsgHdr);
 
+uint32_t twtPlannerSendReqTeardown(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
 uint32_t twtPlannerReset(
 	struct ADAPTER *prAdapter,
 	struct BSS_INFO *prBssInfo);
@@ -153,7 +164,8 @@ uint32_t twtPlannerReset(
 void twtPlannerTearingdown(
 	struct ADAPTER *prAdapter,
 	struct STA_RECORD *prStaRec,
-	uint8_t ucFlowId);
+	uint8_t ucFlowId,
+	uint8_t *p_fgByPassNego);
 #endif
 
 void twtPlannerRxNegoResult(
@@ -172,9 +184,233 @@ void twtPlannerResumeDone(
 	struct ADAPTER *prAdapter,
 	struct MSG_HDR *prMsgHdr);
 
+void twtPlannerFillResumeData(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId,
+	uint64_t u8NextTWT);
+
+uint32_t
+twtPlannerResumeAgrtTbl(struct ADAPTER *prAdapter,
+			struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+			uint8_t ucFlowId, uint8_t fgIsOid,
+			PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+			PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler);
+
 void twtPlannerRxInfoFrm(
 	struct ADAPTER *prAdapter,
 	struct MSG_HDR *prMsgHdr);
+
+void twtPlannerGetTsfDone(
+	struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo,
+	uint8_t *pucEventBuf);
+
+struct _TWT_FLOW_T *twtPlannerFlowFindById(
+	struct STA_RECORD *prStaRec, uint8_t ucFlowId,
+	enum _ENUM_TWT_TYPE_T eTwtType);
+
+enum _ENUM_TWT_TYPE_T
+twtPlannerDrvAgrtGetTwtTypeByIndex(
+	struct ADAPTER *prAdapter, uint8_t ucAgrtIdx);
+
+#if (CFG_SUPPORT_TWT_STA_CNM == 1)
+void twtPlannerGetCnmGrantedDone(
+	struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo,
+	uint8_t *pucEventBuf);
+
+uint32_t twtPlannerAbortCnmGranted(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId, uint8_t fgIsOid,
+	PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+	PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler);
+
+void twtGetCurrentTsfTimeoutInit(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	enum _TWT_GET_TSF_REASON ucReason);
+
+void twtGetCurrentTsfTimeoutDeInit(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	enum _TWT_GET_TSF_REASON ucReason);
+
+void twtGetCurrentTsfTimeout(
+	struct ADAPTER *prAdapter,
+	uintptr_t ulParamPtr);
+#endif
+
+#if (CFG_SUPPORT_TWT_HOTSPOT == 1)
+void twtHotspotPlannerSetParams(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr);
+
+void twtHotspotPlannerSetupAgrtToFW(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr);
+
+void twtHotspotPlannerTeardownToFW(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr);
+
+uint32_t twtHotspotPlannerGetCurrentTSF(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen);
+
+void twtHotspotPlannerGetTsfDone(
+	struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo,
+	uint8_t *pucEventBuf);
+
+uint32_t
+twtHotspotPlannerAddAgrtTbl(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId,
+	uint8_t fgIsOid,
+	PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+	PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler);
+
+uint32_t
+twtHotspotPlannerTeardownSta(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId,
+	uint8_t fgIsOid,
+	PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+	PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler);
+#endif
+
+#if (CFG_SUPPORT_BTWT == 1)
+uint32_t btwtPlannerSendReqStart(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
+uint32_t btwtPlannerSendReqTeardown(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
+void btwtPlannerTeardownDone(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr);
+
+uint32_t btwtPlannerAddAgrtTbl(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	struct STA_RECORD *prStaRec,
+	struct _TWT_PARAMS_T *prTWTParams,
+	uint8_t ucFlowId,
+	uint8_t fgIsOid,
+	PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+	PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler);
+
+void btwtPlannerDelAgrtTbl(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId);
+#endif
+
+#if (CFG_SUPPORT_RTWT == 1)
+uint32_t rtwtPlannerSendReqStart(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	enum ENUM_MSG_ID eMsgId,
+	uint8_t ucTWTFlowId);
+
+uint32_t rtwtPlannerSendReqTeardown(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId,
+	u_int8_t fgTeardownAll);
+
+void rtwtPlannerTearingdown(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId);
+
+void rtwtPlannerTeardownDone(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr);
+
+uint32_t rtwtPlannerAddAgrtTbl(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	struct STA_RECORD *prStaRec,
+	struct _TWT_PARAMS_T *prTWTParams,
+	uint8_t ucFlowId,
+	uint8_t fgIsOid,
+	PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+	PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler);
+
+void rtwtPlannerDelAgrtTbl(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucFlowId);
+#endif
+
+#if (CFG_SUPPORT_802_11BE_ML_TWT == 1)
+uint32_t mltwtPlannerSendReqStartAllLinks(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
+uint32_t mltwtPlannerSendReqStart(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
+void mltwtPlannerRxNegoResult(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
+void mltwtPlannerDelAgrtTbl(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+#endif
+
+uint32_t
+twtPlannerSendReqSuspend(
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucTWTFlowId);
+
+uint8_t
+twtPlannerDrvAgrtFind(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIdx,
+	uint8_t ucFlowId,
+	uint8_t *pucFlowId);
+
+uint32_t
+twtPlannerGetCurrentTSF(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen);
+
+uint8_t twtPlannerDrvAgrtFindWithTwtType(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIdx,
+	uint8_t ucFlowId,
+	uint8_t fgByPassNego,
+	enum _ENUM_TWT_TYPE_T eTwtType);
+
+uint8_t twtPlannerDrvAgrtGetFlowID(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIdx,
+	uint8_t fgByPassNego,
+	enum _ENUM_TWT_TYPE_T eTwtType);
 
 /*******************************************************************************
 *                              F U N C T I O N S

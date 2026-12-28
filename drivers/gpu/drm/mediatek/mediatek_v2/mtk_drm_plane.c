@@ -5,14 +5,11 @@
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_blend.h>
+#include <drm/drm_framebuffer.h>
+#include <drm/drm_plane.h>
 #include <drm/drm_plane_helper.h>
 #include <drm/drm_fourcc.h>
-#include <drm/drm_framebuffer.h>
-#include <drm/drm_gem_atomic_helper.h>
-#include <drm/drm_gem_framebuffer_helper.h>
-#include <drm/drm_panic.h>
-#include <linux/iosys-map.h>
-#include <asm/cacheflush.h>
 #include <linux/mailbox_controller.h>
 
 #include "mtk_drm_crtc.h"
@@ -21,6 +18,7 @@
 #include "mtk_drm_fb.h"
 #include "mtk_drm_gem.h"
 #include "mtk_drm_plane.h"
+#include "mtk_dump.h"
 
 #include "slbc_ops.h"
 #include "../mml/mtk-mml.h"
@@ -37,32 +35,34 @@ static const u32 formats[] = {
 	DRM_FORMAT_UYVY,     DRM_FORMAT_VYUY,     DRM_FORMAT_ABGR2101010,
 	DRM_FORMAT_ABGR16161616F,
 	DRM_FORMAT_RGB332, // for skip_update
+	DRM_FORMAT_P010,
+	DRM_FORMAT_NV12,
+	DRM_FORMAT_NV21,
+	DRM_FORMAT_Y410,
 };
 
-/*
- * The vendor stack does not describe memory layouts with DRM modifiers: HWC
- * puts a private flag word into drm_mode_fb_cmd2.modifier and the plane update
- * path consumes the low bits as MTK_FMT_* flags.  Accept any modifier, exactly
- * like the 5.10 kernel did (it had no format_mod_supported() at all, so the
- * core never validated modifiers).
- */
-static bool mtk_plane_format_mod_supported(struct drm_plane *plane,
-					   uint32_t format, uint64_t modifier)
-{
-	return true;
-}
-
+#if !IS_ENABLED(CONFIG_DRM_MEDIATEK_AUTO_YCT)
 unsigned int to_crtc_plane_index(unsigned int plane_index)
 {
-	if ((plane_index >= 0) && (plane_index < OVL_LAYER_NR))
+	if (plane_index < OVL_LAYER_NR)
 		return plane_index;
 	else if (plane_index < (OVL_LAYER_NR + EXTERNAL_INPUT_LAYER_NR))
 		return plane_index - OVL_LAYER_NR;
-	else if (plane_index < MAX_PLANE_NR)
+	else if (plane_index < (OVL_LAYER_NR + EXTERNAL_INPUT_LAYER_NR + MEMORY_INPUT_LAYER_NR))
 		return plane_index - OVL_LAYER_NR - EXTERNAL_INPUT_LAYER_NR;
+	else if (plane_index < MAX_PLANE_NR)
+		return plane_index - OVL_LAYER_NR - EXTERNAL_INPUT_LAYER_NR - MEMORY_INPUT_LAYER_NR;
 	else
 		return 0;
 }
+#else
+unsigned int to_crtc_plane_index(unsigned int plane_index)
+{
+	DDPINFO("%s plane index %d local_index 0\n", __func__, plane_index);
+
+	return 0;
+}
+#endif
 
 int mtk_get_format_bpp(uint32_t format)
 {
@@ -96,6 +96,7 @@ int mtk_get_format_bpp(uint32_t format)
 	case DRM_FORMAT_ABGR2101010:
 	case DRM_FORMAT_RGBA1010102:
 	case DRM_FORMAT_BGRA1010102:
+	case DRM_FORMAT_Y410:
 		return 4;
 	case DRM_FORMAT_YUV422:
 	case DRM_FORMAT_YVU422:
@@ -151,21 +152,31 @@ char *mtk_get_format_name(uint32_t format)
 		return "ABGR2101010";
 	case DRM_FORMAT_ABGR16161616F:
 		return "ABGRFP16";
+	case DRM_FORMAT_Y410:
+		return "Y410";
 	}
 	return "fmt_unknown";
 }
 
 static struct mtk_drm_property mtk_plane_property[PLANE_PROP_MAX] = {
-	{DRM_MODE_PROP_ATOMIC, "NEXT_BUFF_IDX", 0, UINT_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "NEXT_BUFF_IDX", 0, UINT_MAX, 0},	/* 0 */
 	{DRM_MODE_PROP_ATOMIC, "LYE_BLOB_IDX", 0, UINT_MAX, 0},
-	{DRM_MODE_PROP_ATOMIC, "PLANE_PROP_ALPHA_CON", 0, 0x1, 0x1},
-	{DRM_MODE_PROP_ATOMIC, "PLANE_PROP_PLANE_ALPHA", 0, 0xFF, 0xFF},
 	{DRM_MODE_PROP_ATOMIC, "DATASPACE", 0, INT_MAX, 0},
-	{DRM_MODE_PROP_ATOMIC, "VPITCH", 0, UINT_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "VPITCH", 0, UINT_MAX, 0},	/* 5 */
 	{DRM_MODE_PROP_ATOMIC, "COMPRESS", 0, UINT_MAX, 0},
 	{DRM_MODE_PROP_ATOMIC, "DIM_COLOR", 0, UINT_MAX, 0},
 	{DRM_MODE_PROP_ATOMIC, "IS_MML", 0, UINT_MAX, 0},
 	{DRM_MODE_PROP_ATOMIC, "MML_SUBMIT", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "BUFFER_ALLOC_ID", 0, ULONG_MAX, 0},	/* 10 */
+	{DRM_MODE_PROP_ATOMIC, "OVL_CSC_SET_BRIGHTNESS", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "OVL_CSC_SET_COLORTRANSFORM", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "OVL_Y2R_MATRIX_IDX", 0, UINT_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "DIRTY_ROI_NUM", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "DIRTY_ROI_X", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "DIRTY_ROI_Y", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "DIRTY_ROI_W", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "DIRTY_ROI_H", 0, ULONG_MAX, 0},
+	{DRM_MODE_PROP_ATOMIC, "MODE", 0, UINT_MAX, 0},
 };
 
 static void mtk_plane_reset(struct drm_plane *plane)
@@ -183,8 +194,11 @@ static void mtk_plane_reset(struct drm_plane *plane)
 			return;
 		plane->state = &state->base;
 	}
-	state->prop_val[PLANE_PROP_ALPHA_CON] = 0x1;
-	state->prop_val[PLANE_PROP_PLANE_ALPHA] = 0xFF;
+
+	/* Linux alpha property use 16 bit to convey alpha value, so set default to 0xFFFF */
+	plane->state->alpha = DRM_BLEND_ALPHA_OPAQUE;
+	plane->state->pixel_blend_mode = DRM_MODE_BLEND_PIXEL_NONE;
+
 	state->base.plane = plane;
 	state->pending.format = DRM_FORMAT_RGB565;
 }
@@ -193,7 +207,8 @@ static struct drm_plane_state *
 mtk_plane_duplicate_state(struct drm_plane *plane)
 {
 	struct mtk_plane_state *old_state = to_mtk_plane_state(plane->state);
-	struct mtk_plane_state *state;
+	struct mtk_plane_state *state = NULL;
+	struct mtk_drm_private *priv = plane->dev->dev_private;
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
 	if (!state)
@@ -201,18 +216,79 @@ mtk_plane_duplicate_state(struct drm_plane *plane)
 
 	__drm_atomic_helper_plane_duplicate_state(plane, &state->base);
 
-	if (state->base.plane != plane)
-		DDPAEE("%s:%d, invalid plane:(%p,%p)\n",
-			__func__, __LINE__,
-			state->base.plane, plane);
+	if (state->base.plane != plane) {
+		struct mtk_drm_plane *mtk_plane = to_mtk_plane(plane);
+		int i;
 
-	state->prop_val[PLANE_PROP_ALPHA_CON] =
-		old_state->prop_val[PLANE_PROP_ALPHA_CON];
-	state->prop_val[PLANE_PROP_PLANE_ALPHA] =
-		old_state->prop_val[PLANE_PROP_PLANE_ALPHA];
+		DDPAEE("%s:%d, invalid plane:(%p,%p), plane->base.id %d, plane->name %s\n",
+			__func__, __LINE__,
+			state->base.plane, plane, plane->base.id, plane->name);
+		for (i = 0; i < PLANE_PROP_MAX; i++) {
+			DDPMSG("%s:%d,%d,name[%s],property->base.id %d",
+				__func__, __LINE__, i,
+				mtk_plane->plane_property[i]->name,
+				mtk_plane->plane_property[i]->base.id);
+		}
+
+		if (!state->base.plane) {
+			kfree(state);
+			return NULL;
+		}
+	}
+
+	state->base.alpha = old_state->base.alpha;
+
+	if (mtk_drm_helper_get_opt(priv->helper_opt, MTK_DRM_OPT_PROP_INHERITANCE) &&
+		!debug_drm_prop_force_reset) {
+		memcpy(&state->prop_val[0], &old_state->prop_val[0],
+			sizeof(state->prop_val));
+		/* Whatever DRM prop inheritance or basic flow,
+		 * HWC need force reset and DRV force initial for property with address type
+		 * to avoid DRV use invalid address at anytime.
+		 */
+		state->prop_val[PLANE_PROP_MML_SUBMIT] = 0;
+	} else {
+		state->prop_val[PLANE_PROP_OVL_CSC_SET_BRIGHTNESS] =
+			old_state->prop_val[PLANE_PROP_OVL_CSC_SET_BRIGHTNESS];
+		state->prop_val[PLANE_PROP_OVL_CSC_SET_COLORTRANSFORM] =
+			old_state->prop_val[PLANE_PROP_OVL_CSC_SET_COLORTRANSFORM];
+	}
+
 	state->pending = old_state->pending;
 	state->comp_state = old_state->comp_state;
 	state->crtc = old_state->crtc;
+
+	if (mtk_disp_get_dump_prop_enable()) {
+		int i = 0;
+		int written = 0;
+		char *dbg_msg = NULL;
+		unsigned int plane_idx = drm_plane_index(plane);
+
+		dbg_msg = kzalloc(1024, GFP_KERNEL);
+		if (dbg_msg) {
+			written = scnprintf(dbg_msg, 1024,
+				"[DUMP_PROP]prev_plane%d_mtk_prop_val: ", plane_idx);
+			for (i = 0; i < PLANE_PROP_MAX; i++) {
+				written += scnprintf(dbg_msg + written, 1024 - written,
+					"[%d]%llu ", i, state->prop_val[i]);
+			}
+			DDP_DUMP_PROP("%s\n", dbg_msg);
+			kfree(dbg_msg);
+		} else {
+			DDPPR_ERR("%s: Failed to allocate prop dbg msg\n",__func__);
+		}
+
+#define _DUMP_PREV_PROP \
+	"[DUMP_PROP]prev_plane%d_drm_prop_val: src(x%u y%u w%u h%u) " \
+	"crtc(x%d y%d w%u h%u) fb_id%d crtc_id%d\n"
+		DDP_DUMP_PROP(_DUMP_PREV_PROP,
+			plane_idx, state->base.src_x >> 16, state->base.src_y >> 16,
+			state->base.src_w >> 16, state->base.src_h >> 16,
+			state->base.crtc_x, state->base.crtc_y,
+			state->base.crtc_w, state->base.crtc_h,
+			!state->base.fb ? -1 : state->base.fb->base.id,
+			!state->base.crtc ? -1 : state->base.crtc->base.id);
+	}
 
 	return &state->base;
 }
@@ -244,6 +320,8 @@ static int mtk_plane_atomic_set_property(struct drm_plane *plane,
 
 	for (i = 0; i < PLANE_PROP_MAX; i++) {
 		if (mtk_plane->plane_property[i] == property) {
+			if (!plane_state->mtk_prop_change && val != plane_state->prop_val[i])
+				plane_state->mtk_prop_change = true;
 			plane_state->prop_val[i] = val;
 			DDPDBG("set property:%s %llu\n", property->name, val);
 			return ret;
@@ -285,7 +363,6 @@ static int mtk_plane_atomic_get_property(struct drm_plane *plane,
 }
 
 static const struct drm_plane_funcs mtk_plane_funcs = {
-	.format_mod_supported = mtk_plane_format_mod_supported,
 	.update_plane = drm_atomic_helper_update_plane,
 	.disable_plane = drm_atomic_helper_disable_plane,
 	.destroy = drm_plane_cleanup,
@@ -297,10 +374,11 @@ static const struct drm_plane_funcs mtk_plane_funcs = {
 };
 
 static int mtk_plane_atomic_check(struct drm_plane *plane,
-				  struct drm_atomic_commit *atomic_state)
+				  struct drm_atomic_commit *state)
 {
-	struct drm_plane_state *state = drm_atomic_get_new_plane_state(atomic_state, plane);
-	struct drm_framebuffer *fb = state->fb;
+	struct drm_plane_state *new_plane_state = drm_atomic_get_new_plane_state(state,
+										 plane);
+	struct drm_framebuffer *fb = new_plane_state->fb;
 	struct drm_crtc_state *crtc_state;
 	struct mtk_drm_private *private = plane->dev->dev_private;
 	struct mtk_drm_crtc *mtk_crtc;
@@ -309,39 +387,42 @@ static int mtk_plane_atomic_check(struct drm_plane *plane,
 		return 0;
 
 	if (!mtk_fb_get_gem_obj(fb) && fb->format->format != DRM_FORMAT_C8) {
-		pr_debug("buffer is null\n");
+		DRM_DEBUG_KMS("buffer is null\n");
 		return -EFAULT;
 	}
 
-	if (!state->crtc)
+	if (!new_plane_state->crtc)
 		return 0;
 
-	crtc_state = drm_atomic_get_crtc_state(atomic_state, state->crtc);
+	crtc_state = drm_atomic_get_crtc_state(new_plane_state->state, new_plane_state->crtc);
 	if (IS_ERR(crtc_state))
 		return PTR_ERR(crtc_state);
 
-	mtk_crtc = to_mtk_crtc(state->crtc);
-	if (mtk_crtc->res_switch && (drm_crtc_index(state->crtc) == 0)) {
+	mtk_crtc = to_mtk_crtc(new_plane_state->crtc);
+	if ((mtk_crtc->res_switch != RES_SWITCH_NO_USE)
+		&& (drm_crtc_index(new_plane_state->crtc) == 0)) {
 		struct mtk_crtc_state *mtk_state = to_mtk_crtc_state(crtc_state);
-		struct mtk_crtc_state *old_mtk_state = to_mtk_crtc_state(
-			drm_atomic_get_old_crtc_state(atomic_state, state->crtc));
+		struct mtk_crtc_state *old_mtk_state =
+			to_mtk_crtc_state(new_plane_state->crtc->state);
 
 		if (mtk_state->prop_val[CRTC_PROP_DISP_MODE_IDX]
 			!= old_mtk_state->prop_val[CRTC_PROP_DISP_MODE_IDX]) {
-			struct drm_display_mode *mode = mtk_drm_crtc_avail_disp_mode(state->crtc,
-				mtk_state->prop_val[CRTC_PROP_DISP_MODE_IDX]);
+			struct drm_display_mode *mode =
+				mtk_drm_crtc_avail_disp_mode(new_plane_state->crtc,
+					mtk_state->prop_val[CRTC_PROP_DISP_MODE_IDX]);
 
-			DDPDBG("%s++ from %u to %u\n", __func__,
+			DDPDBG("%s++ from %llu to %llu\n", __func__,
 					old_mtk_state->prop_val[CRTC_PROP_DISP_MODE_IDX],
 					mtk_state->prop_val[CRTC_PROP_DISP_MODE_IDX]);
 
-			if (crtc_state->mode.hdisplay < mode->hdisplay
-				|| crtc_state->mode.vdisplay < mode->vdisplay) {
+			if (mode && (crtc_state->mode.hdisplay < mode->hdisplay
+				|| crtc_state->mode.vdisplay < mode->vdisplay)) {
 				crtc_state->mode.hdisplay = mode->hdisplay;
 				crtc_state->mode.vdisplay = mode->vdisplay;
 
-				DDPDBG("%s: state dst:%dx%d, src:%dx%d; crtc:%dx%d\n", __func__,
-					state->crtc_w, state->crtc_h, state->src_w, state->src_h,
+				DDPDBG("%s: new_plane_state dst:%dx%d, src:%dx%d; crtc:%dx%d\n",
+					__func__, new_plane_state->crtc_w, new_plane_state->crtc_h,
+					new_plane_state->src_w, new_plane_state->src_h,
 					crtc_state->mode.hdisplay, crtc_state->mode.vdisplay);
 			}
 		}
@@ -349,11 +430,11 @@ static int mtk_plane_atomic_check(struct drm_plane *plane,
 
 	if (mtk_drm_helper_get_opt(private->helper_opt, MTK_DRM_OPT_RPO))
 		return drm_atomic_helper_check_plane_state(
-			state, crtc_state, MTK_DRM_PLANE_SCALING_MIN,
+			new_plane_state, crtc_state, MTK_DRM_PLANE_SCALING_MIN,
 			MTK_DRM_PLANE_SCALING_MAX, true, true);
 	else
 		return drm_atomic_helper_check_plane_state(
-			state, crtc_state, DRM_PLANE_NO_SCALING,
+			new_plane_state, crtc_state, DRM_PLANE_NO_SCALING,
 			DRM_PLANE_NO_SCALING, true, true);
 }
 
@@ -386,15 +467,19 @@ void mtk_plane_get_comp_state(struct drm_plane *plane,
 	struct mtk_drm_lyeblob_ids *lyeblob_ids, *next;
 	struct mtk_drm_private *mtk_drm = crtc->dev->dev_private;
 	struct mtk_crtc_state *crtc_state = to_mtk_crtc_state(crtc->state);
+	struct mtk_drm_crtc *mtk_crtc = to_mtk_crtc(crtc);
+	struct list_head *lyeblob_head;
 	unsigned int crtc_lye_idx = crtc_state->prop_val[CRTC_PROP_LYE_IDX];
 	unsigned int plane_index = to_crtc_plane_index(plane->index);
+	int sphrt_enable;
 
 	memset(comp_state, 0x0, sizeof(struct mtk_plane_comp_state));
 
 	if (lock)
 		mutex_lock(&mtk_drm->lyeblob_list_mutex);
-	list_for_each_entry_safe(lyeblob_ids, next, &mtk_drm->lyeblob_head,
-				 list) {
+	sphrt_enable = mtk_drm_helper_get_opt(mtk_drm->helper_opt, MTK_DRM_OPT_SPHRT);
+	lyeblob_head = (sphrt_enable == 0) ? (&mtk_drm->lyeblob_head) : (&mtk_crtc->lyeblob_head);
+	list_for_each_entry_safe(lyeblob_ids, next, lyeblob_head, list) {
 		if (lyeblob_ids->lye_idx == crtc_lye_idx) {
 			_mtk_plane_get_comp_state(lyeblob_ids, comp_state, crtc,
 						  plane_index);
@@ -408,18 +493,26 @@ void mtk_plane_get_comp_state(struct drm_plane *plane,
 #endif
 
 static void mtk_plane_atomic_update(struct drm_plane *plane,
-				    struct drm_atomic_commit *atomic_state)
+				    struct drm_atomic_commit *state)
 {
-	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(atomic_state, plane);
-	struct mtk_plane_state *state = to_mtk_plane_state(new_state);
-	struct drm_crtc *crtc = new_state->crtc;
+	struct mtk_plane_state *mtk_plane_state = to_mtk_plane_state(plane->state);
+	struct mtk_plane_state *old_mtk_plane_state =
+		to_mtk_plane_state(drm_atomic_get_old_plane_state(state, plane));
+	struct drm_crtc *crtc = plane->state->crtc;
+	struct mtk_drm_private *priv;
 	struct mtk_crtc_state *crtc_state;
-	struct drm_framebuffer *fb = new_state->fb;
-	int src_w, src_h, dst_x, dst_y, dst_w, dst_h, i;
+	struct drm_framebuffer *fb = plane->state->fb;
+	int src_x, src_y, src_w, src_h, dst_x, dst_y, dst_w, dst_h, i;
 	struct mtk_drm_crtc *mtk_crtc;
 	unsigned int plane_index = to_crtc_plane_index(plane->index);
 	bool skip_update = 0;
-	int crtc_index = 0;
+	unsigned int crtc_index = 0;
+	char *dbg_msg = NULL;
+	int written = 0;
+	bool plane_visible = plane->state->visible;
+	struct total_tile_overhead_v to_v_info;
+	bool use_frame_submit;
+	dma_addr_t use_lk_addr = 0;
 
 	if (!crtc)
 		return;
@@ -427,16 +520,70 @@ static void mtk_plane_atomic_update(struct drm_plane *plane,
 	crtc_state = to_mtk_crtc_state(crtc->state);
 	mtk_crtc = to_mtk_crtc(crtc);
 	crtc_index = drm_crtc_index(crtc);
+	priv = crtc->dev->dev_private;
+	to_v_info = mtk_crtc_get_total_overhead_v(mtk_crtc);
+	use_frame_submit = mtk_drm_helper_get_opt(priv->helper_opt,
+			MTK_DRM_OPT_FRAME_SUBMIT) && crtc_index == 0;
 
 	if ((!fb) || (mtk_crtc->ddp_mode == DDP_NO_USE))
 		return;
 
-	src_w = drm_rect_width(&new_state->src) >> 16;
-	src_h = drm_rect_height(&new_state->src) >> 16;
-	dst_x = new_state->dst.x1;
-	dst_y = new_state->dst.y1;
-	dst_w = drm_rect_width(&new_state->dst);
-	dst_h = drm_rect_height(&new_state->dst);
+	if (priv && crtc_index < MAX_CRTC && priv->usage[crtc_index] == DISP_OPENING) {
+		DDPINFO("%s: skip in opening\n", __func__);
+		return;
+	}
+
+	if ((mtk_plane_state->base.src_x >> 16) != (old_mtk_plane_state->base.src_x >> 16) ||
+		(mtk_plane_state->base.src_y >> 16) != (old_mtk_plane_state->base.src_y >> 16) ||
+		(mtk_plane_state->base.src_w >> 16) != (old_mtk_plane_state->base.src_w >> 16) ||
+		(mtk_plane_state->base.src_h >> 16) != (old_mtk_plane_state->base.src_h >> 16) ||
+		mtk_plane_state->base.crtc_x != old_mtk_plane_state->base.crtc_x ||
+		mtk_plane_state->base.crtc_y != old_mtk_plane_state->base.crtc_y ||
+		mtk_plane_state->base.crtc_w != old_mtk_plane_state->base.crtc_w ||
+		mtk_plane_state->base.crtc_h != old_mtk_plane_state->base.crtc_h ||
+		(mtk_plane_state->base.fb ? mtk_plane_state->base.fb->base.id : -1) !=
+		(old_mtk_plane_state->base.fb ? old_mtk_plane_state->base.fb->base.id : -1)  ||
+		(mtk_plane_state->base.crtc ? mtk_plane_state->base.crtc->base.id : -1) !=
+		(old_mtk_plane_state->base.crtc ? old_mtk_plane_state->base.crtc->base.id : -1))
+		mtk_plane_state->drm_prop_change = true;
+
+	if (mtk_disp_get_dump_prop_enable()) {
+		written = 0;
+		dbg_msg = kzalloc(1024, GFP_KERNEL);
+		if (dbg_msg) {
+			written = scnprintf(dbg_msg, 1024,
+				"[DUMP_PROP]curr_plane%d_mtk_prop_val: ", plane_index);
+			for (i = 0; i < PLANE_PROP_MAX; i++) {
+				written += scnprintf(dbg_msg + written, 1024 - written,
+					"[%d]%llu ", i, mtk_plane_state->prop_val[i]);
+			}
+			DDP_DUMP_PROP("%s\n", dbg_msg);
+			kfree(dbg_msg);
+		} else {
+			DDPPR_ERR("%s: Failed to allocate prop dbg msg\n",__func__);
+		}
+
+#define _DUMP_CUR_PROP \
+	"[DUMP_PROP]curr_plane%d_drm_prop_val: src(x%u y%u w%u h%u) " \
+	"crtc(x%d y%d w%u h%u) fb_id%d crtc_id%d\n"
+		DDP_DUMP_PROP(_DUMP_CUR_PROP,
+			plane_index, mtk_plane_state->base.src_x >> 16,
+			mtk_plane_state->base.src_y >> 16, mtk_plane_state->base.src_w >> 16,
+			mtk_plane_state->base.src_h >> 16, mtk_plane_state->base.crtc_x,
+			mtk_plane_state->base.crtc_y, mtk_plane_state->base.crtc_w,
+			mtk_plane_state->base.crtc_h,
+			!mtk_plane_state->base.fb ? -1 : mtk_plane_state->base.fb->base.id,
+			!mtk_plane_state->base.crtc ? -1 : mtk_plane_state->base.crtc->base.id);
+	}
+
+	src_x = (plane->state->src.x1 >> 16);
+	src_y = (plane->state->src.y1 >> 16);
+	src_w = drm_rect_width(&plane->state->src) >> 16;
+	src_h = drm_rect_height(&plane->state->src) >> 16;
+	dst_x = plane->state->dst.x1;
+	dst_y = plane->state->dst.y1;
+	dst_w = drm_rect_width(&plane->state->dst);
+	dst_h = drm_rect_height(&plane->state->dst);
 
 	if (src_w < dst_w || src_h < dst_h) {
 		dst_x = ((dst_x * src_w * 10) / dst_w + 5) / 10
@@ -447,187 +594,308 @@ static void mtk_plane_atomic_update(struct drm_plane *plane,
 		dst_h = src_h;
 	}
 
-	state->pending.mml_mode = state->mml_mode;
-	state->pending.mml_cfg = state->mml_cfg;
+	mtk_plane_state->pending.mml_mode = mtk_plane_state->mml_mode;
+	if (mtk_plane_state->mml_mode > MML_MODE_UNKNOWN)
+		mtk_plane_state->pending.mml_cfg = mtk_plane_state->mml_cfg;
+	else {
+		if (mtk_plane_state->prop_val[PLANE_PROP_IS_MML])
+			plane_visible = 0;
+	}
 
-	if (state->pending.mml_mode == MML_MODE_RACING && mtk_crtc->is_mml) {
-		struct mml_submit *cfg = state->pending.mml_cfg;
+	if (unlikely(mtk_crtc->lk_dma_addr)) {
+		if (mtk_plane_state->prop_val[PLANE_PROP_MODE] == MTK_PLANE_REPLACE_LAYER)
+			use_lk_addr = mtk_crtc->lk_dma_addr;
+		else if (mtk_plane_state->prop_val[PLANE_PROP_MODE] == MTK_PLANE_REPLACE_LAYER_2)
+			use_lk_addr = mtk_crtc->lk_dma_addr + 0x100000;
+	}
+
+	// MML setting display single pipe in here, we set dual pipe
+	// in mtk_drm_layer_dispatch_to_dual_pipe()
+	if (mtk_plane_state->pending.mml_mode == MML_MODE_RACING) {
+		struct mml_submit *cfg = mtk_plane_state->pending.mml_cfg;
 		uint32_t width, height, pitch;
 
-		width = cfg->info.src.width;
-		height = cfg->info.src.height;
+		width = crtc_state->mml_src_roi[0].width;
+		height = crtc_state->mml_src_roi[0].height;
 		pitch = cfg->info.src.y_stride;
 
-		state->pending.enable = new_state->visible;
-		state->pending.pitch = pitch;
-		state->pending.format = fb->format->format;
-		state->pending.addr = (mtk_crtc->mml_ir_sram) ?
-			(dma_addr_t)(mtk_crtc->mml_ir_sram->paddr) : (dma_addr_t)(0);
-		state->pending.modifier = MTK_FMT_NONE;
-		state->pending.size = pitch  * height;
-		state->pending.src_x = 0;
-		state->pending.src_y = 0;
-		state->pending.dst_x = (mtk_crtc->is_force_mml_scen) ?
-			0 : dst_x;
-		state->pending.dst_y = (mtk_crtc->is_force_mml_scen) ?
-			0 : dst_y;
-		state->pending.width = width;
-		state->pending.height = height;
+		mtk_plane_state->pending.enable = plane_visible;
+		mtk_plane_state->pending.pitch = pitch;
+		mtk_plane_state->pending.format = fb->format->format;
+		mtk_plane_state->pending.addr = (dma_addr_t)(mtk_crtc->mml_ir_sram.data.paddr);
+		mtk_plane_state->pending.modifier = fb->modifier;
+		mtk_plane_state->pending.size = pitch  * height;
+		mtk_plane_state->pending.src_x = crtc_state->mml_src_roi[0].x;
+		mtk_plane_state->pending.src_y = crtc_state->mml_src_roi[0].y;
+		mtk_plane_state->pending.dst_x =
+			(mtk_crtc->is_force_mml_scen) ? 0 : dst_x;
+		mtk_plane_state->pending.dst_y =
+			(mtk_crtc->is_force_mml_scen) ? 0 : dst_y;
+		mtk_plane_state->pending.width = width;
+		mtk_plane_state->pending.height = height;
+		mtk_plane_state->pending.dst_roi = crtc_state->mml_dst_roi.height << 16 |
+						   crtc_state->mml_dst_roi.width;
+		mtk_plane_state->pending.offset = crtc_state->mml_dst_roi.y << 16 |
+						  crtc_state->mml_dst_roi.x;
+	} else if (mtk_plane_state->pending.mml_mode == MML_MODE_DIRECT_LINK) {
+		struct mml_submit *cfg = mtk_plane_state->pending.mml_cfg;
+		uint32_t width, height, pitch;
+
+		width = cfg->info.dest[0].crop.r.width;
+		height = cfg->info.dest[0].crop.r.height;
+		pitch = cfg->info.src.y_stride;
+
+		mtk_plane_state->pending.enable = plane_visible;
+		mtk_plane_state->pending.pitch = pitch;
+		mtk_plane_state->pending.format = fb->format->format;
+		mtk_plane_state->pending.addr = 0;
+		mtk_plane_state->pending.modifier = fb->modifier;
+		mtk_plane_state->pending.size = pitch  * height;
+		mtk_plane_state->pending.src_x = 0;
+		mtk_plane_state->pending.src_y = 0;
+		mtk_plane_state->pending.dst_x = 0;
+		mtk_plane_state->pending.dst_y = 0;
+		mtk_plane_state->pending.width = 0;	/* for PQ_OUT_SIZE */
+		mtk_plane_state->pending.height = 0;	/* for PQ_OUT_SIZE */
+		mtk_plane_state->pending.dst_roi = crtc_state->mml_dst_roi.height << 16 |
+						   crtc_state->mml_dst_roi.width;
+		mtk_plane_state->pending.offset = crtc_state->mml_dst_roi.y << 16 |
+						  crtc_state->mml_dst_roi.x;
 	} else {
-		state->pending.enable = new_state->visible;
-		state->pending.pitch = fb->pitches[0];
-		state->pending.format = fb->format->format;
-		state->pending.modifier = fb->modifier;
-		state->pending.addr = mtk_fb_get_dma(fb);
-		state->pending.size = mtk_fb_get_size(fb);
-		state->pending.src_x = (new_state->src.x1 >> 16);
-		state->pending.src_y = (new_state->src.y1 >> 16);
-		state->pending.dst_x = dst_x;
-		state->pending.dst_y = dst_y;
-		state->pending.width = dst_w;
-		state->pending.height = dst_h;
+		mtk_plane_state->pending.enable = plane_visible;
+		mtk_plane_state->pending.pitch = fb->pitches[0];
+		mtk_plane_state->pending.format = fb->format->format;
+		mtk_plane_state->pending.modifier = fb->modifier;
+
+		if (unlikely(use_lk_addr))
+			mtk_plane_state->pending.addr = use_lk_addr;
+		else
+			mtk_plane_state->pending.addr = mtk_fb_get_dma(fb);
+		mtk_plane_state->pending.size = mtk_fb_get_size(fb);
+		mtk_plane_state->pending.src_x = (plane->state->src.x1 >> 16);
+		mtk_plane_state->pending.src_y = (plane->state->src.y1 >> 16);
+		mtk_plane_state->pending.dst_x = dst_x;
+		mtk_plane_state->pending.dst_y = dst_y;
+		mtk_plane_state->pending.width = dst_w;
+		mtk_plane_state->pending.height = dst_h;
+
+		if (priv && (priv->data->mmsys_id != MMSYS_MT6789 &&
+			priv->data->mmsys_id != MMSYS_MT6895) &&
+			mtk_plane_state->comp_state.layer_caps & MTK_DISP_RSZ_LAYER) {
+			mtk_plane_state->pending.dst_roi = crtc_state->rsz_dst_roi.width |
+							   crtc_state->rsz_dst_roi.height << 16;
+			mtk_plane_state->pending.offset = crtc_state->rsz_dst_roi.x |
+							  crtc_state->rsz_dst_roi.y << 16;
+		} else
+			mtk_plane_state->pending.offset = dst_x | dst_y << 16;
+	}
+
+
+	if (crtc_state->ovl_partial_dirty) {
+		struct mtk_rect layer_roi = {0, 0, 0, 0};
+		struct mtk_rect ovl_partial_roi = {0, 0, 0, 0};
+		struct mtk_rect layer_partial_roi = {0, 0, 0, 0};
+		unsigned int top_overhead_v, bot_overhead_v;
+
+		ovl_partial_roi = crtc_state->ovl_partial_roi;
+
+		top_overhead_v = to_v_info.top_overhead_v;
+		bot_overhead_v = to_v_info.bot_overhead_v;
+
+		if (mtk_crtc->scaling_ctx.scaling_en) {
+			ovl_partial_roi.width = crtc->state->adjusted_mode.hdisplay;
+			ovl_partial_roi.y = to_v_info.src_y;
+			ovl_partial_roi.height = to_v_info.in_height;
+			DDPDBG("%s roi_width:%d, roi_y:%d, roi_height:%d\n", __func__,
+				ovl_partial_roi.width, ovl_partial_roi.y, ovl_partial_roi.height);
+		} else {
+			ovl_partial_roi.y -= top_overhead_v;
+			ovl_partial_roi.height += (top_overhead_v + bot_overhead_v);
+		}
+
+		if (mtk_plane_state->pending.mml_mode == MML_MODE_DIRECT_LINK)
+			layer_roi = crtc_state->mml_dst_roi;
+		else if (mtk_plane_state->comp_state.layer_caps & MTK_DISP_RSZ_LAYER)
+			layer_roi = crtc_state->rsz_dst_roi;
+		else {
+			layer_roi.x = dst_x;
+			layer_roi.y = dst_y;
+			layer_roi.width = dst_w;
+			layer_roi.height = dst_h;
+		}
+
+		if (mtk_rect_intersect(&layer_roi, &ovl_partial_roi,
+			&layer_partial_roi)) {
+			mtk_plane_state->pending.dst_x =
+					layer_partial_roi.x - ovl_partial_roi.x;
+			mtk_plane_state->pending.dst_y =
+					layer_partial_roi.y - ovl_partial_roi.y;
+			if (!(mtk_plane_state->comp_state.layer_caps & MTK_DISP_RSZ_LAYER)) {
+				mtk_plane_state->pending.width =
+						layer_partial_roi.width;
+				mtk_plane_state->pending.height =
+						layer_partial_roi.height;
+				mtk_plane_state->pending.src_x =
+						src_x + layer_partial_roi.x - dst_x;
+				mtk_plane_state->pending.src_y =
+						src_y + layer_partial_roi.y - dst_y;
+			}
+
+			mtk_plane_state->pending.offset =
+					mtk_plane_state->pending.dst_y << 16 |
+					mtk_plane_state->pending.dst_x;
+
+			DDPINFO("%s partial (%d,%d)(%d,%d,%dx%d) to (%d,%d)(%d,%d,%dx%d)\n",
+					__func__, src_x, src_y, dst_x, dst_y, dst_w, dst_h,
+					mtk_plane_state->pending.src_x,
+					mtk_plane_state->pending.src_y,
+					mtk_plane_state->pending.dst_x,
+					mtk_plane_state->pending.dst_y,
+					mtk_plane_state->pending.width,
+					mtk_plane_state->pending.height);
+
+			if (mtk_plane_state->pending.mml_mode == MML_MODE_DIRECT_LINK) {
+				mtk_plane_state->pending.dst_roi =
+						mtk_plane_state->pending.height << 16 |
+						mtk_plane_state->pending.width;
+				mtk_plane_state->pending.src_x = 0;
+				mtk_plane_state->pending.src_y = 0;
+				mtk_plane_state->pending.dst_x = 0;
+				mtk_plane_state->pending.dst_y = 0;
+				mtk_plane_state->pending.width = 0; /* for PQ_OUT_SIZE */
+				mtk_plane_state->pending.height = 0;	/* for PQ_OUT_SIZE */
+			}
+
+		} else
+			/* this layer will not be displayed */
+			mtk_plane_state->pending.enable = 0;
 	}
 
 	if (mtk_drm_fb_is_secure(fb))
-		state->pending.is_sec = true;
+		mtk_plane_state->pending.is_sec = true;
 	else
-		state->pending.is_sec = false;
+		mtk_plane_state->pending.is_sec = false;
 	for (i = 0; i < PLANE_PROP_MAX; i++)
-		state->pending.prop_val[i] = state->prop_val[i];
+		mtk_plane_state->pending.prop_val[i] = mtk_plane_state->prop_val[i];
 
 	wmb(); /* Make sure the above parameters are set before update */
-	state->pending.dirty = true;
+	mtk_plane_state->pending.dirty = true;
 
-	DDPINFO("%s:%d en%d,pitch%d,fmt:%p4cc\n",
-		__func__, __LINE__, (unsigned int)state->pending.enable,
-		state->pending.pitch, &state->pending.format);
-	DDPINFO("addr:0x%llx,x%d,y%d,width%d,height%d\n",
-		state->pending.addr, state->pending.dst_x,
-		state->pending.dst_y, state->pending.width,
-		state->pending.height);
+	DDPINFO("%s en%d pitch%d fmt:%p4cc addr:0x%llx x%d y%d w%d h%d mml:%d\n", __func__,
+		(unsigned int)mtk_plane_state->pending.enable, mtk_plane_state->pending.pitch,
+		&mtk_plane_state->pending.format, mtk_plane_state->pending.addr,
+		mtk_plane_state->pending.dst_x, mtk_plane_state->pending.dst_y,
+		mtk_plane_state->pending.width,	mtk_plane_state->pending.height,
+		mtk_plane_state->pending.mml_mode);
 
-	for (i = 0; i < PLANE_PROP_MAX; i++) {
-		DDPINFO("prop_val[%d]:%d ", i,
-			(unsigned int)state->pending.prop_val[i]);
+	if (mtk_disp_get_logger_enable()){
+		written = 0;
+		dbg_msg = kzalloc(512, GFP_KERNEL);
+		if (dbg_msg) {
+			written = scnprintf(dbg_msg, 512, "prop_val:");
+			for (i = 0; i < PLANE_PROP_MAX; i++) {
+				written += scnprintf(dbg_msg + written, 512 - written, "[%d]%d ",
+							i, (unsigned int)mtk_plane_state->pending.prop_val[i]);
+			}
+			DDPINFO("%s\n", dbg_msg);
+			kfree(dbg_msg);
+		} else {
+			DDPPR_ERR("%s: Failed to allocate prop dbg msg\n",__func__);
+		}
 	}
-	DDPINFO("\n");
 
-	DDPFENCE("S+/%sL%d/e%d/id%d/mva0x%08llx/size0x%08lx/S%d\n",
-		mtk_crtc_index_spy(crtc_index),
-		plane_index,
-		state->pending.enable,
-		(unsigned int)state->pending.prop_val[PLANE_PROP_NEXT_BUFF_IDX],
-		state->pending.addr,
-		state->pending.size,
-		state->pending.is_sec);
+	if (use_frame_submit) {
+		DDPFENCE("S+/%sL%d/e%d/id%d/mva0x%08llx/size0x%08lx/S%d\n",
+			mtk_crtc_index_spy(crtc_index),
+			plane_index,
+			mtk_plane_state->pending.enable,
+			(unsigned int)crtc_state->prop_val[CRTC_PROP_PRES_FENCE_IDX],
+			mtk_plane_state->pending.addr,
+			mtk_plane_state->pending.size,
+			mtk_plane_state->pending.is_sec);
+	} else {
+		DDPFENCE("S+/%sL%d/e%d/id%d/mva0x%08llx/size0x%08lx/S%d\n",
+			mtk_crtc_index_spy(crtc_index),
+			plane_index,
+			mtk_plane_state->pending.enable,
+			(unsigned int)mtk_plane_state->pending.prop_val[PLANE_PROP_NEXT_BUFF_IDX],
+			mtk_plane_state->pending.addr,
+			mtk_plane_state->pending.size,
+			mtk_plane_state->pending.is_sec);
+	}
 
-	if (!mtk_crtc->sec_on && state->pending.is_sec) {
+	if (!mtk_crtc->sec_on && mtk_plane_state->pending.is_sec) {
 		DDPMSG("receive sec buffer in non-sec mode\n");
 		return;
 	}
 
-	if (state->pending.enable)
+	if (mtk_plane_state->pending.enable)
 		atomic_set(&mtk_crtc->already_config, 1);
 
-	if (state->pending.format == DRM_FORMAT_RGB332)
+	if (mtk_plane_state->pending.format == DRM_FORMAT_RGB332) {
 		skip_update = 1;
+		/* workaround for skip plane update and trigger hwc set crtc in discrete*/
+		if (mtk_crtc->path_data->is_discrete_path) {
+			mtk_crtc->skip_frame = true;
+			DDPMSG("skip setcrtc trigger\n");
+		}
+	}
 	/* workaround for skip plane update when hwc set crtc */
 	if (skip_update == 0)
-		mtk_drm_crtc_plane_update(crtc, plane, state);
-
+		mtk_drm_crtc_plane_update(crtc, plane, mtk_plane_state);
 }
 
-static void mtk_plane_atomic_disable(struct drm_plane *plane,
-				     struct drm_atomic_commit *atomic_state)
-{
-	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(atomic_state, plane);
-	struct drm_plane_state *old_state = drm_atomic_get_old_plane_state(atomic_state, plane);
-	struct mtk_plane_state *state = to_mtk_plane_state(new_state);
 
-	state->pending.enable = false;
+static void mtk_plane_atomic_disable(struct drm_plane *plane,
+					struct drm_atomic_commit *state)
+{
+	struct mtk_plane_state *mtk_plane_state = to_mtk_plane_state(plane->state);
+	struct drm_plane_state *old_state = drm_atomic_get_old_plane_state(state,
+									   plane);
+	struct mtk_drm_private *priv = plane->dev->dev_private;
+	struct drm_crtc *crtc = (old_state && old_state->crtc) ?
+		old_state->crtc : NULL;
+	unsigned int crtc_index;
+
+	mtk_plane_state->pending.enable = false;
 	wmb(); /* Make sure the above parameter is set before update */
-	state->pending.dirty = true;
+	mtk_plane_state->pending.dirty = true;
 
 #ifdef MTK_DRM_ADVANCE
-	if (!state->crtc) {
-		DDPINFO("%s, empty crtc state\n", __func__);
+	if (crtc) {
+		crtc_index = drm_crtc_index(crtc);
+
+		if (priv && crtc_index < MAX_CRTC && priv->usage[crtc_index] == DISP_OPENING) {
+			DDPINFO("%s: skip in opening\n", __func__);
+			return;
+		}
+	}
+	if (!mtk_plane_state->crtc) {
+		DDPPR_ERR("%s, empty crtc state\n", __func__);
 		if (old_state && old_state->crtc)
-			mtk_drm_crtc_plane_disable(old_state->crtc, plane, state);
+			mtk_drm_crtc_plane_disable(old_state->crtc, plane, mtk_plane_state);
 	} else
-		mtk_drm_crtc_plane_disable(state->crtc, plane, state);
+		mtk_drm_crtc_plane_disable(mtk_plane_state->crtc, plane, mtk_plane_state);
 #endif
 }
 
-/* DRM panic: hand the currently scanned-out framebuffer to drm_panic so the
- * panic message (kmsg/QR) can be drawn on the panel. plane->state->fb is
- * pinned for the fb's lifetime, so it is safe under the drm_panic lock. */
-static int mtk_plane_get_scanout_buffer(struct drm_plane *plane,
-					struct drm_scanout_buffer *sb)
+static int dummy_helper_prepare_fb(struct drm_plane *plane,
+				      struct drm_plane_state *new_state)
 {
-	struct drm_plane_state *state = plane->state;
-	struct mtk_drm_gem_obj *gem;
-
-	if (!state || !state->fb || !state->fb->obj[0])
-		return -ENODEV;
-	if (state->fb->format->num_planes != 1)
-		return -ENODEV;
-	if (state->fb->obj[0]->import_attach)
-		return -ENODEV;	/* imported dma-buf: no kernel VA */
-	gem = to_mtk_gem_obj(state->fb->obj[0]);
-	if (!gem->kvaddr)
-		return -ENODEV;
-
-	sb->format = state->fb->format;
-	sb->width = state->fb->width;
-	sb->height = state->fb->height;
-	sb->pitch[0] = state->fb->pitches[0];
-	iosys_map_set_vaddr(&sb->map[0], gem->kvaddr);
 	return 0;
 }
 
-/* The display engine reads DRAM directly: push the panic pixels out of the CPU
- * cache or the panel keeps showing the old frame. */
-static void mtk_plane_panic_flush(struct drm_plane *plane)
+static void dummy_plane_helper_cleanup_fb(struct drm_plane *plane,
+				       struct drm_plane_state *old_state)
 {
-	struct drm_plane_state *state = plane->state;
-	struct mtk_drm_gem_obj *gem;
-
-	if (!state || !state->fb || !state->fb->obj[0])
-		return;
-	gem = to_mtk_gem_obj(state->fb->obj[0]);
-	if (!gem->kvaddr)
-		return;
-	dcache_clean_poc((unsigned long)gem->kvaddr,
-			 (unsigned long)gem->kvaddr + gem->size);
-}
-
-/*
- * MTK's HWC allocates a C8 framebuffer without a GEM object for its
- * dim/skip-update layer, so the generic 7.3 default prepare_fb -
- * drm_gem_plane_helper_prepare_fb() - warns on the missing object and makes
- * every atomic commit that includes the dim layer fail with -EINVAL.
- * There is nothing to synchronize for such a plane; the real buffers still go
- * through the generic implicit/explicit fence chaining.
- */
-static int mtk_plane_prepare_fb(struct drm_plane *plane,
-				struct drm_plane_state *state)
-{
-	if (!state->fb)
-		return 0;
-
-	if (!mtk_fb_get_gem_obj(state->fb))
-		return 0;
-
-	return drm_gem_plane_helper_prepare_fb(plane, state);
 }
 
 static const struct drm_plane_helper_funcs mtk_plane_helper_funcs = {
-	.prepare_fb = mtk_plane_prepare_fb,
+	.prepare_fb = dummy_helper_prepare_fb,
+	.cleanup_fb = dummy_plane_helper_cleanup_fb,
 	.atomic_check = mtk_plane_atomic_check,
 	.atomic_update = mtk_plane_atomic_update,
 	.atomic_disable = mtk_plane_atomic_disable,
-	.get_scanout_buffer = mtk_plane_get_scanout_buffer,
-	.panic_flush = mtk_plane_panic_flush,
 };
 
 static void mtk_plane_attach_property(struct mtk_drm_plane *plane)
@@ -679,12 +947,29 @@ int mtk_plane_init(struct drm_device *dev, struct mtk_drm_plane *plane,
 				       ARRAY_SIZE(formats), NULL,
 				       type, NULL);
 	if (err) {
-		pr_err("%s:%d failed to initialize plane\n", __func__,
+		DRM_ERROR("%s:%d failed to initialize plane\n", __func__,
 			  __LINE__);
 		return err;
 	}
 
 	drm_plane_helper_add(&plane->base, &mtk_plane_helper_funcs);
+
+	err = drm_plane_create_alpha_property(&plane->base);
+	if (err) {
+		DRM_ERROR("%s:%d Create alpha property failed\n", __func__,
+				__LINE__);
+		return err;
+	}
+
+	err = drm_plane_create_blend_mode_property(&plane->base,
+				BIT(DRM_MODE_BLEND_PIXEL_NONE) |
+				BIT(DRM_MODE_BLEND_PREMULTI) |
+				BIT(DRM_MODE_BLEND_COVERAGE));
+	if (err) {
+		DRM_ERROR("%s:%d, Create blend property failed!\n",
+			__func__, __LINE__);
+		return err;
+	}
 
 	mtk_plane_attach_property(plane);
 

@@ -9,6 +9,8 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
+#include "hf_sensor_type.h"
+
 enum {
 	HF_MANAGER_SENSOR_DISABLE,
 	HF_MANAGER_SENSOR_ENABLE,
@@ -20,9 +22,6 @@ enum {
 	HF_MANAGER_SENSOR_MAX_ACTION,
 };
 
-/* action enum (DATA_ACTION..MAX_ACTION) lives in hf_sensor_type.h */
-
-/* struct sensor_info lives in hf_sensor_type.h. */
 
 struct hf_manager_batch {
 	int64_t delay;
@@ -31,7 +30,8 @@ struct hf_manager_batch {
 
 struct hf_manager_cmd {
 	uint8_t sensor_type;
-	uint8_t action;
+	uint8_t action : 4;
+	uint8_t down_sample : 1;
 	uint8_t length;
 	uint8_t padding[1];
 	int8_t data[48] __aligned(4);
@@ -45,9 +45,10 @@ struct hf_manager_event {
 	uint8_t padding[1];
 	union {
 		int32_t word[16];
-		int8_t byte[];
+		int8_t byte[64];
 	};
 } __packed __aligned(4);
+
 
 struct custom_cmd {
 	uint8_t command;
@@ -57,26 +58,56 @@ struct custom_cmd {
 	union {
 		int32_t data[15];
 		int32_t word[15];
-		int8_t byte[];
+		int8_t byte[60];
 	};
 } __packed __aligned(4);
 
-struct ioctl_packet {
+struct common_packet {
 	uint8_t sensor_type;
 	uint8_t padding[3];
-	union {
-		bool status;
-		int8_t byte[64];
-	};
+	bool status;
 } __packed __aligned(4);
 
-#define HF_MANAGER_REQUEST_REGISTER_STATUS  _IOWR('a', 1, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_BIAS_DATA        _IOW('a', 2, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_CALI_DATA        _IOW('a', 3, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_TEMP_DATA        _IOW('a', 4, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_TEST_DATA        _IOW('a', 5, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_SENSOR_INFO      _IOWR('a', 6, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_CUST_DATA        _IOWR('a', 7, struct ioctl_packet)
-#define HF_MANAGER_REQUEST_READY_STATUS     _IOWR('a', 8, struct ioctl_packet)
+struct info_packet {
+	uint8_t sensor_type;
+	uint8_t padding[3];
+	struct sensor_info info;
+} __packed __aligned(4);
+
+struct cust_packet {
+	uint8_t sensor_type;
+	uint8_t padding[3];
+	struct custom_cmd cust_cmd;
+} __packed __aligned(4);
+
+struct debug_packet {
+	uint8_t sensor_type;
+	uint8_t padding[3];
+	void *tx_buf;
+	uint32_t tx_len;
+	void *rx_buf;
+	uint32_t rx_len;
+} __packed __aligned(4);
+
+struct inout_packet {
+	uint8_t sensor_type;
+	uint8_t command;
+	uint8_t padding[2];
+	void *tx_buf;
+	uint32_t tx_len;
+	void *rx_buf;
+	uint32_t rx_len;
+} __packed __aligned(4);
+
+#define HF_MANAGER_REQUEST_REGISTER_STATUS  _IOWR('a', 1, struct common_packet)
+#define HF_MANAGER_REQUEST_BIAS_DATA        _IOW('a', 2, struct common_packet)
+#define HF_MANAGER_REQUEST_CALI_DATA        _IOW('a', 3, struct common_packet)
+#define HF_MANAGER_REQUEST_TEMP_DATA        _IOW('a', 4, struct common_packet)
+#define HF_MANAGER_REQUEST_TEST_DATA        _IOW('a', 5, struct common_packet)
+#define HF_MANAGER_REQUEST_SENSOR_INFO      _IOWR('a', 6, struct info_packet)
+#define HF_MANAGER_REQUEST_CUST_CMD         _IOWR('a', 7, struct cust_packet)
+#define HF_MANAGER_REQUEST_READY_STATUS     _IOWR('a', 8, struct common_packet)
+#define HF_MANAGER_REQUEST_DEBUG_INFO       _IOWR('a', 9, struct debug_packet)
+#define HF_MANAGER_REQUEST_CUST_DATA        _IOWR('a', 10, struct inout_packet)
 
 #endif

@@ -4,7 +4,8 @@
  * Copyright (C) 2020 XiaoMi, Inc.
  */
 
-#define pr_fmt(fmt)	"mi-disp-procfs:[%s:%d] " fmt, __func__, __LINE__
+//#define pr_fmt(fmt)	"mi-disp-procfs:[%s:%d] " fmt, __func__, __LINE__
+#define pr_fmt(fmt) "[mi-disp-procfs]" fmt
 #include <linux/slab.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
@@ -16,6 +17,7 @@
 #include "mi_disp_feature.h"
 #include "mi_dsi_panel.h"
 #include "mi_dsi_display.h"
+#include "mtk_dsi.h"
 
 #define DSI_RW_PRIM_PROC_NAME "dsi_rw_prim"
 #define DSI_RW_SEC_PROC_NAME  "dsi_rw_sec"
@@ -182,3 +184,5 @@ int mi_disp_procfs_deinit(void *d_display, int disp_id)
 
 	return ret;
 }
+
+

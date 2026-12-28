@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux/include
- *     /gl_rst.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_rst.h
@@ -80,15 +29,14 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
-#if (MTK_WCN_HIF_SDIO == 1) || (MTK_WCN_HIF_AXI == 1)
-#define CFG_WMT_RESET_API_SUPPORT   1
-#else
-#define CFG_WMT_RESET_API_SUPPORT   0
-#endif
-
 #define RST_FLAG_CHIP_RESET        0
-#define RST_FLAG_DO_CORE_DUMP      BIT(0)
-#define RST_FLAG_PREVENT_POWER_OFF BIT(1)
+
+#define RST_FLAG_DO_CORE_DUMP              BIT(0)
+#define RST_FLAG_PREVENT_POWER_OFF         BIT(1)
+#define RST_FLAG_DO_WHOLE_RESET            BIT(2)
+#define RST_FLAG_DO_L0P5_RESET             BIT(3)
+#define RST_FLAG_DO_L1_RESET               BIT(4)
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
@@ -139,6 +87,7 @@ enum _ENUM_CHIP_RESET_REASON_TYPE_T {
 	RST_PROCESS_ABNORMAL_INT = 1,
 	RST_DRV_OWN_FAIL,
 	RST_FW_ASSERT,
+	RST_FW_ASSERT_TIMEOUT,
 	RST_BT_TRIGGER,
 	RST_OID_TIMEOUT,
 	RST_CMD_TRIGGER,
@@ -156,7 +105,17 @@ enum _ENUM_CHIP_RESET_REASON_TYPE_T {
 	RST_ALLOC_CMD_FAIL,
 	RST_SDIO_RX_ERROR,
 	RST_WHOLE_CHIP_TRIGGER,
+	RST_SER_L0P5_FAIL,
+	RST_WDT,
 	RST_REASON_MAX
+};
+
+enum ENUM_WFSYS_RESET_STATE_TYPE_T {
+	WFSYS_RESET_STATE_IDLE = 0,
+	WFSYS_RESET_STATE_RESET,
+	WFSYS_RESET_STATE_REINIT,
+	WFSYS_RESET_STATE_POSTPONE,
+	WFSYS_RESET_STATE_MAX
 };
 
 /*******************************************************************************
@@ -184,12 +143,32 @@ extern int wifi_reset_end(enum ENUM_RESET_STATUS);
  *******************************************************************************
  */
 #if CFG_CHIP_RESET_SUPPORT
-#define GL_RESET_TRIGGER(_prAdapter, _u4Flags) \
-	glResetTrigger(_prAdapter, (_u4Flags), \
-	(const uint8_t *)__FILE__, __LINE__)
+/* Each reset trigger reason has corresponding default reset action, which is
+ * defined in glResetSelectAction(). You can use this macro to trigger default
+ * action.
+ */
+#define GL_DEFAULT_RESET_TRIGGER(_prAdapter, _eReason)		\
+do { \
+	glSetRstReason(_eReason);    \
+	glResetTrigger(_prAdapter, glResetSelectAction(_prAdapter),	\
+		       (const uint8_t *)__FILE__, __LINE__);    \
+} while (FALSE)
+
+/* You can use this macro to trigger user defined reset actions instead of the
+ * default ones.
+ */
+#define GL_USER_DEFINE_RESET_TRIGGER(_prAdapter, _eReason, _u4Flags)    \
+do { \
+	glSetRstReason(_eReason);    \
+	glResetTrigger(_prAdapter, _u4Flags,	\
+		       (const uint8_t *)__FILE__, __LINE__);    \
+} while (FALSE)
 #else
-#define GL_RESET_TRIGGER(_prAdapter, _u4Flags) \
-	DBGLOG(INIT, INFO, "DO NOT support chip reset\n")
+#define GL_DEFAULT_RESET_TRIGGER(_prAdapter, _eReason) \
+	DBGLOG(INIT, DEBUG, "DO NOT support chip reset\n")
+
+#define GL_USER_DEFINE_RESET_TRIGGER(_prAdapter, _eReason, _u4Flags)    \
+	DBGLOG(INIT, DEBUG, "DO NOT support chip reset\n")
 #endif
 
 extern uint64_t u8ResetTime;
@@ -211,22 +190,45 @@ void glSendResetRequest(void);
 int32_t glIsWmtCodeDump(void);
 
 #ifdef CFG_REMIND_IMPLEMENT
+
 #define glSetRstReason(_eReason) \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 
 #define glGetRstReason() \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 
+#define glResetSelectAction(_prAdapter) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+
 #define glResetTrigger(prAdapter, u4RstFlag, pucFile, u4Line) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+
+#define glSetWfsysResetState(_prAdapter, _state) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+
+#define glReSchWfsysReset(_prAdapter) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+
+#define WfsysResetHdlr(_work) \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 #else
 void glSetRstReason(enum _ENUM_CHIP_RESET_REASON_TYPE_T
 		    eReason);
 
 int glSetRstReason(void);
-u_int8_t glResetTrigger(struct ADAPTER *prAdapter,
-			uint32_t u4RstFlag, const uint8_t *pucFile,
-			uint32_t u4Line);
+
+uint32_t glResetSelectAction(struct ADAPTER *prAdapter);
+
+void glResetTrigger(struct ADAPTER *prAdapter,
+		    uint32_t u4RstFlag, const uint8_t *pucFile,
+		    uint32_t u4Line);
+
+void glSetWfsysResetState(struct ADAPTER *prAdapter,
+			  enum ENUM_WFSYS_RESET_STATE_TYPE_T state);
+
+u_int8_t glReSchWfsysReset(struct ADAPTER *prAdapter);
+
+void WfsysResetHdlr(struct work_struct *work);
 #endif
 
 #endif /* _GL_RST_H */

@@ -1,6 +1,6 @@
-/*  SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef _RRM_H
@@ -37,16 +37,17 @@
 #define RM_BCN_REQ_PASSIVE_MODE                     0
 #define RM_BCN_REQ_ACTIVE_MODE                      1
 #define RM_BCN_REQ_TABLE_MODE                       2
+#define RM_BCN_REQ_MODE_MAX                         3
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
 
-enum BCN_RM_STATE {
+enum RM_STATE {
 	RM_NO_REQUEST,
 	RM_ON_GOING,
-	RM_WAITING, /*waiting normal scan done */
+	RM_WAITING, /* waiting for rrm scan */
 };
 
 enum RM_REQ_PRIORITY {
@@ -55,17 +56,9 @@ enum RM_REQ_PRIORITY {
 	RM_PRI_UNICAST
 };
 
-struct NORMAL_SCAN_PARAMS {
-	struct PARAM_SCAN_REQUEST_ADV rScanRequest;
-	uint8_t aucScanIEBuf[MAX_IE_LENGTH];
-	u_int8_t fgExist;
-};
-
 /* Beacon RM related parameters */
 struct BCN_RM_PARAMS {
-	enum BCN_RM_STATE eState;
-	struct NORMAL_SCAN_PARAMS rNormalScan;
-
+	enum RM_STATE eState;
 	uint8_t token;
 	uint8_t lastIndication;
 	u8 ssid[ELEM_MAX_LEN_SSID];
@@ -73,8 +66,25 @@ struct BCN_RM_PARAMS {
 	enum BEACON_REPORT_DETAIL reportDetail;
 	uint8_t *reportIeIds;
 	uint8_t reportIeIdsLen;
-	uint8_t *apChannels;
+	uint8_t *reportExtIeIds;
+	uint8_t reportExtIeIdsLen;
+	uint8_t apChannels[256];
 	uint8_t apChannelsLen;
+};
+
+/* Channel Load RM related parameters */
+struct CHNL_LOAD_RM_PARAMS {
+	enum RM_STATE eState;
+	uint8_t token;
+	uint8_t reportingCondition;
+	uint8_t chnlLoadRefValue;
+	uint16_t minDwellTime;
+};
+
+struct STA_STATS_RM_PARAMS {
+	enum RM_STATE eState;
+	uint8_t token;
+	uint32_t u4OriStatsData[13];
 };
 
 struct RM_BEACON_REPORT_PARAMS {
@@ -105,13 +115,16 @@ struct RADIO_MEASUREMENT_REQ_PARAMS {
 	uint8_t *pucReqIeBuf;
 	enum RM_REQ_PRIORITY ePriority;
 	u_int8_t fgRmIsOngoing;
-	u_int8_t fgInitialLoop;
 	OS_SYSTIME rScanStartTime;
 
 	struct BCN_RM_PARAMS rBcnRmParam;
+	struct CHNL_LOAD_RM_PARAMS rChnlLoadRmParam;
+	struct STA_STATS_RM_PARAMS rStaStatsRmParam;
 };
 
 struct RADIO_MEASUREMENT_REPORT_PARAMS {
+	/* bssidx to response */
+	uint8_t ucRspBssIndex;
 	/* the total length of Measurement Report elements */
 	uint16_t u2ReportFrameLen;
 	uint8_t *pucReportFrameBuff;
@@ -150,8 +163,8 @@ void rrmTxNeighborReportRequest(struct ADAPTER *prAdapter,
 				struct STA_RECORD *prStaRec,
 				struct SUB_ELEMENT_LIST *prSubIEs);
 
-void rrmGenerateRRMEnabledCapIE(IN struct ADAPTER *prAdapter,
-				IN struct MSDU_INFO *prMsduInfo);
+void rrmGenerateRRMEnabledCapIE(struct ADAPTER *prAdapter,
+				struct MSDU_INFO *prMsduInfo);
 
 void rrmProcessRadioMeasurementRequest(struct ADAPTER *prAdapter,
 				       struct SW_RFB *prSwRfb);
@@ -168,7 +181,11 @@ void rrmStartNextMeasurement(struct ADAPTER *prAdapter, u_int8_t fgNewStarted,
 u_int8_t rrmFillScanMsg(struct ADAPTER *prAdapter,
 			struct MSG_SCN_SCAN_REQ_V2 *prMsg);
 
-void rrmDoBeaconMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam);
+void rrmDoBeaconMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam);
+
+void rrmDoChnlLoadMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam);
+
+void rrmDoStaStatsMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam);
 
 void rrmTxNeighborReportRequest(struct ADAPTER *prAdapter,
 				struct STA_RECORD *prStaRec,
@@ -194,8 +211,13 @@ void rrmUpdateBssTimeTsf(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc);
 uint8_t rrmCheckIs6GOpClass(uint8_t ucOpClass);
 #endif
 
-void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
-	IN struct BSS_DESC *prBssDesc, IN uint8_t ucBssIndex);
+void rrmCollectBeaconReport(struct ADAPTER *prAdapter,
+	struct BSS_DESC *prBssDesc, uint8_t ucBssIndex);
+
+void rrmCollectChannelLoadReport(struct ADAPTER *prAdapter,
+	uint8_t ucChnlUtil, uint8_t ucBssIndex);
+
+void rrmCollectStaStatsReport(struct ADAPTER *prAdapter, uintptr_t ulParam);
 
 /*******************************************************************************
  *                              F U N C T I O N S

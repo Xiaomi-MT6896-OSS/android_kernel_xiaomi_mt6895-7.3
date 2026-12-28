@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/nic/nic.c#4
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   nic.c
@@ -75,6 +25,10 @@
 
 #if (CFG_TWT_SMART_STA == 1)
 #include "twt.h"
+#endif
+
+#if CFG_SUPPORT_NAN
+#include "nan_dev.h"
 #endif
 
 /*******************************************************************************
@@ -113,7 +67,7 @@ const uint8_t aucPhyCfg2PhyTypeSet[PHY_CONFIG_NUM] = {
  */
 
 static struct INT_EVENT_MAP arIntEventMapTable[] = {
-	{WHISR_ABNORMAL_INT, INT_EVENT_ABNORMAL},
+	{WHISR_ABNORMAL_INT | WHISR_WDT_INT, INT_EVENT_ABNORMAL},
 	{WHISR_D2H_SW_INT, INT_EVENT_SW_INT},
 	{WHISR_TX_DONE_INT, INT_EVENT_TX},
 	{(WHISR_RX0_DONE_INT | WHISR_RX1_DONE_INT), INT_EVENT_RX}
@@ -124,21 +78,15 @@ static const uint8_t ucIntEventMapSize = (sizeof(
 
 static IST_EVENT_FUNCTION apfnEventFuncTable[] = {
 	nicProcessAbnormalInterrupt,	/*!< INT_EVENT_ABNORMAL */
-	nicProcessSoftwareInterrupt,	/*!< INT_EVENT_SW_INT   */
+	nicProcessSoftwareInterruptEx,	/*!< INT_EVENT_SW_INT   */
 	nicProcessTxInterrupt,	/*!< INT_EVENT_TX       */
 	nicProcessRxInterrupt,	/*!< INT_EVENT_RX       */
 };
 
-struct ECO_INFO g_eco_info = {0xFF};
 /*******************************************************************************
  *                           P R I V A T E   D A T A
  *******************************************************************************
  */
-#if defined(_HIF_USB)
-struct TIMER rSerSyncTimer = {
-	.rLinkEntry = {0}
-};
-#endif
 
 /*******************************************************************************
  *                                 M A C R O S
@@ -149,14 +97,14 @@ struct TIMER rSerSyncTimer = {
  */
 #define LOCAL_NIC_ALLOCATE_MEMORY(pucMem, u4Size, eMemType, pucComment) \
 { \
-	pucMem = (uint8_t *)kalMemAlloc(u4Size, eMemType); \
-	if (pucMem == (uint8_t *)NULL) { \
+	pucMem = kalMemAlloc(u4Size, eMemType); \
+	if (pucMem == NULL) { \
 		DBGLOG(INIT, ERROR, \
 			"Could not allocate %u bytes for %s.\n", \
 			u4Size, (char *) pucComment); \
 		break; \
 	} \
-	ASSERT(((unsigned long)pucMem % 4) == 0); \
+	ASSERT(((uintptr_t)pucMem % 4) == 0); \
 	DBGLOG(INIT, TRACE, "Alloc %u bytes, addr = 0x%p for %s.\n", \
 		u4Size, (void *) pucMem, (char *) pucComment); \
 }
@@ -184,14 +132,12 @@ struct TIMER rSerSyncTimer = {
  * @retval WLAN_STATUS_RESOURCES - Memory is not enough.
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicAllocateAdapterMemory(IN struct ADAPTER
+uint32_t nicAllocateAdapterMemory(struct ADAPTER
 				  *prAdapter)
 {
 	uint32_t status = WLAN_STATUS_RESOURCES;
 	struct RX_CTRL *prRxCtrl;
 	struct TX_CTRL *prTxCtrl;
-
-	DEBUGFUNC("nicAllocateAdapterMemory");
 
 	ASSERT(prAdapter);
 	prRxCtrl = &prAdapter->rRxCtrl;
@@ -204,18 +150,20 @@ uint32_t nicAllocateAdapterMemory(IN struct ADAPTER
 		prAdapter->u4MemAllocDynamicCount = 0;
 #endif
 		prAdapter->pucMgtBufCached = (uint8_t *) NULL;
-		prRxCtrl->pucRxCached = (uint8_t *) NULL;
+		prRxCtrl->prRxCached = NULL;
 
 		/* 4 <1> Memory for Management Memory Pool and CMD_INFO_T */
 		/* Allocate memory for the struct CMD_INFO
 		 * and its MGMT memory pool.
 		 */
 		prAdapter->u4MgtBufCachedSize = MGT_BUFFER_SIZE;
-
+#ifdef CFG_PREALLOC_MEMORY
+		prAdapter->pucMgtBufCached = preallocGetMem(MEM_ID_NIC_ADAPTER);
+#else
 		LOCAL_NIC_ALLOCATE_MEMORY(prAdapter->pucMgtBufCached,
 			prAdapter->u4MgtBufCachedSize, PHY_MEM_TYPE,
 			"COMMON MGMT MEMORY POOL");
-
+#endif
 		/* 4 <2> Memory for RX Descriptor */
 		/* Initialize the number of rx buffers
 		 * we will have in our queue.
@@ -224,11 +172,8 @@ uint32_t nicAllocateAdapterMemory(IN struct ADAPTER
 		 * and using this variable directly.
 		 */
 		/* Allocate memory for the SW receive structures. */
-		prRxCtrl->u4RxCachedSize = CFG_RX_MAX_PKT_NUM * ALIGN_4(
-						   sizeof(struct SW_RFB));
-
-		LOCAL_NIC_ALLOCATE_MEMORY(prRxCtrl->pucRxCached,
-			prRxCtrl->u4RxCachedSize,
+		LOCAL_NIC_ALLOCATE_MEMORY(prRxCtrl->prRxCached,
+			sizeof(struct SW_RFB[CFG_RX_MAX_PKT_NUM]),
 			VIR_MEM_TYPE, "struct SW_RFB");
 
 		/* 4 <3> Memory for TX DEscriptor */
@@ -246,9 +191,13 @@ uint32_t nicAllocateAdapterMemory(IN struct ADAPTER
 			halGetValidCoalescingBufSize(prAdapter);
 
 		/* Allocate memory for the common coalescing buffer. */
+#ifdef CFG_PREALLOC_MEMORY
+		prAdapter->pucCoalescingBufCached =
+			preallocGetMem(MEM_ID_IO_BUFFER);
+#else
 		prAdapter->pucCoalescingBufCached = kalAllocateIOBuffer(
 				prAdapter->u4CoalescingBufCachedSize);
-
+#endif
 		if (prAdapter->pucCoalescingBufCached == NULL) {
 			DBGLOG(INIT, ERROR,
 			       "Could not allocate %u bytes for coalescing buffer.\n",
@@ -274,6 +223,94 @@ uint32_t nicAllocateAdapterMemory(IN struct ADAPTER
 
 }				/* end of nicAllocateAdapterMemory() */
 
+static void checkLeakMemory(struct ADAPTER *prAdapter)
+{
+#if CFG_DBG_MGT_BUF
+	u_int8_t fgUnfreedMem = FALSE;
+	struct BUF_INFO *prBufInfo;
+	uint32_t u4LeakCount;
+	uint32_t u4MsgLeakCount;
+	uint32_t u4MgtLeakCount;
+	struct MEM_TRACK *prMemTrack;
+	uint32_t i;
+	struct MEM_TRACK **pLeak;
+
+	/* Dynamic allocated memory from OS */
+	u4LeakCount = prAdapter->u4MemAllocDynamicCount -
+		      prAdapter->u4MemFreeDynamicCount;
+	fgUnfreedMem |= !!u4LeakCount;
+
+	/* MSG buffer */
+	prBufInfo = &prAdapter->rMsgBufInfo;
+	u4MsgLeakCount = prBufInfo->u4AllocCount -
+			 (prBufInfo->u4FreeCount +
+			  prBufInfo->u4AllocNullCount);
+	fgUnfreedMem |= !!u4MsgLeakCount;
+
+	/* MGT buffer */
+	prBufInfo = &prAdapter->rMgtBufInfo;
+	u4MgtLeakCount = prBufInfo->u4AllocCount -
+				 (prBufInfo->u4FreeCount +
+				  prBufInfo->u4AllocNullCount);
+	fgUnfreedMem |= !!u4MgtLeakCount;
+
+	/* Check if all allocated memories are free */
+	if (fgUnfreedMem) {
+		DBGLOG(MEM, ERROR,
+		       "Unequal memory alloc/free count! leak=%u(%u-%u) msg=%u mgt=%u, NoAck=%u\n",
+		       u4LeakCount,
+		       prAdapter->u4MemAllocDynamicCount,
+		       prAdapter->u4MemFreeDynamicCount,
+		       u4MsgLeakCount, u4MgtLeakCount,
+		       wlanIsChipNoAck(prAdapter));
+
+		qmDumpQueueStatus(prAdapter, NULL, 0);
+		cnmDumpMemoryStatus(prAdapter, NULL, 0);
+	}
+
+	if (wlanIsChipNoAck(prAdapter))
+		return;	/* Skip this ASSERT if chip is no ACK */
+
+	if (!u4LeakCount)
+		return;
+
+	pLeak = kalMemAlloc(sizeof(struct MEM_TRACK *) *
+			    u4LeakCount,
+			    VIR_MEM_TYPE);
+
+	i = 0;
+	DBGLOG(MEM, ERROR, "----- Memory Leak -----\n");
+	LINK_FOR_EACH_ENTRY(prMemTrack,
+			    &prAdapter->rMemTrackLink,
+			    rLinkEntry,
+			    struct MEM_TRACK) {
+		DBGLOG(MEM, ERROR,
+		       "file:line %s, cmd id: %u, where: %u\n",
+		       prMemTrack->pucFileAndLine,
+		       prMemTrack->ucCmdId,
+		       prMemTrack->ucWhere);
+		pLeak[i++] = prMemTrack;
+	}
+	KAL_WARN_ON(prAdapter->u4MemFreeDynamicCount !=
+		    prAdapter->u4MemAllocDynamicCount);
+
+	for (i = 0; i < u4LeakCount; i++)
+		cnmMemFree(prAdapter, pLeak[i]->aucData);
+
+	kalMemFree(pLeak, VIR_MEM_TYPE,
+		   sizeof(struct MEM_TRACK *) * u4LeakCount);
+
+	DBGLOG(MEM, WARN,
+	       "%u leak entries flushed, alloc=%u, free=%u\n",
+	       u4LeakCount,
+	       prAdapter->u4MemAllocDynamicCount,
+	       prAdapter->u4MemFreeDynamicCount);
+
+	ASSERT(prAdapter->u4MemFreeDynamicCount ==
+	       prAdapter->u4MemAllocDynamicCount);
+#endif
+}
+
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This routine is responsible for releasing the allocated memory by
@@ -284,13 +321,17 @@ uint32_t nicAllocateAdapterMemory(IN struct ADAPTER
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicReleaseAdapterMemory(IN struct ADAPTER *prAdapter)
+void nicReleaseAdapterMemory(struct ADAPTER *prAdapter)
 {
 	struct TX_CTRL *prTxCtrl;
 	struct RX_CTRL *prRxCtrl;
 	uint32_t u4Idx;
 
-	ASSERT(prAdapter);
+	if (!prAdapter) {
+		DBGLOG(MEM, ERROR, "NULL prAdapter");
+		return;
+	}
+
 	prTxCtrl = &prAdapter->rTxCtrl;
 	prRxCtrl = &prAdapter->rRxCtrl;
 
@@ -299,105 +340,54 @@ void nicReleaseAdapterMemory(IN struct ADAPTER *prAdapter)
 
 	/* 4 <4> Memory for Common Coalescing Buffer */
 	if (prAdapter->pucCoalescingBufCached) {
-		kalReleaseIOBuffer((void *)
-				   prAdapter->pucCoalescingBufCached,
+#ifndef CFG_PREALLOC_MEMORY
+		kalReleaseIOBuffer(prAdapter->pucCoalescingBufCached,
 				   prAdapter->u4CoalescingBufCachedSize);
-		prAdapter->pucCoalescingBufCached = (uint8_t *) NULL;
+#endif
+		prAdapter->pucCoalescingBufCached = NULL;
 	}
 
 	/* 4 <3> Memory for TX Descriptor */
 	if (prTxCtrl->pucTxCached) {
-		kalMemFree((void *) prTxCtrl->pucTxCached, VIR_MEM_TYPE,
+		kalMemFree(prTxCtrl->pucTxCached, VIR_MEM_TYPE,
 			   prTxCtrl->u4TxCachedSize);
-		prTxCtrl->pucTxCached = (uint8_t *) NULL;
+		prTxCtrl->pucTxCached = NULL;
 	}
 	/* 4 <2> Memory for RX Descriptor */
-	if (prRxCtrl->pucRxCached) {
-		kalMemFree((void *) prRxCtrl->pucRxCached, VIR_MEM_TYPE,
-			   prRxCtrl->u4RxCachedSize);
-		prRxCtrl->pucRxCached = (uint8_t *) NULL;
+	if (prRxCtrl->prRxCached) {
+		kalMemFree(prRxCtrl->prRxCached, VIR_MEM_TYPE,
+			   sizeof(struct SW_RFB[CFG_RX_MAX_PKT_NUM]));
+		prRxCtrl->prRxCached = NULL;
 	}
 	/* 4 <1> Memory for Management Memory Pool */
 	if (prAdapter->pucMgtBufCached) {
-		kalMemFree((void *) prAdapter->pucMgtBufCached,
-			   PHY_MEM_TYPE, prAdapter->u4MgtBufCachedSize);
-		prAdapter->pucMgtBufCached = (uint8_t *) NULL;
+#ifndef CFG_PREALLOC_MEMORY
+		kalMemFree(prAdapter->pucMgtBufCached, PHY_MEM_TYPE,
+			   prAdapter->u4MgtBufCachedSize);
+#endif
+		prAdapter->pucMgtBufCached = NULL;
 	}
 
 	/* Memory for TX Desc Template */
 	for (u4Idx = 0; u4Idx < CFG_STA_REC_NUM; u4Idx++)
-		nicTxFreeDescTemplate(prAdapter,
-				      &prAdapter->arStaRec[u4Idx]);
+		nicTxFreeDescTemplate(prAdapter, &prAdapter->arStaRec[u4Idx]);
 
 #if CFG_SUPPORT_LLS
-	/* LLS firmware EMI "WIFI-LLS" */
-	if (prAdapter->pucLinkStatsSrcBufferAddr)
-		iounmap(prAdapter->pucLinkStatsSrcBufferAddr);
-	prAdapter->pucLinkStatsSrcBufferAddr = NULL;
+	prAdapter->pucLinkStatsSrcBufAddr = NULL;
+	prAdapter->pu4TxTimePerLevels = NULL;
 #endif
+	checkLeakMemory(prAdapter);
+}
 
-#if CFG_DBG_MGT_BUF
-	do {
-		u_int8_t fgUnfreedMem = FALSE;
-		struct BUF_INFO *prBufInfo;
-
-		/* Dynamic allocated memory from OS */
-		if (prAdapter->u4MemFreeDynamicCount !=
-		    prAdapter->u4MemAllocDynamicCount)
-			fgUnfreedMem = TRUE;
-
-		/* MSG buffer */
-		prBufInfo = &prAdapter->rMsgBufInfo;
-		if (prBufInfo->u4AllocCount != (prBufInfo->u4FreeCount +
-						prBufInfo->u4AllocNullCount))
-			fgUnfreedMem = TRUE;
-
-		/* MGT buffer */
-		prBufInfo = &prAdapter->rMgtBufInfo;
-		if (prBufInfo->u4AllocCount != (prBufInfo->u4FreeCount +
-						prBufInfo->u4AllocNullCount))
-			fgUnfreedMem = TRUE;
-
-		/* Check if all allocated memories are free */
-		if (fgUnfreedMem) {
-			DBGLOG(MEM, ERROR,
-				"Unequal memory alloc/free count!\n");
-
-			qmDumpQueueStatus(prAdapter, NULL, 0);
-			cnmDumpMemoryStatus(prAdapter, NULL, 0);
-		}
-
-		if (!wlanIsChipNoAck(prAdapter)) {
-			/* Skip this ASSERT if chip is no ACK */
-			if (prAdapter->u4MemFreeDynamicCount !=
-					prAdapter->u4MemAllocDynamicCount) {
-				struct MEM_TRACK *prMemTrack = NULL;
-
-				DBGLOG(MEM, INFO,
-					"u4MemFreeDynamicCount %d u4MemAllocDynamicCount %d\n",
-					prAdapter->u4MemFreeDynamicCount,
-					prAdapter->u4MemAllocDynamicCount);
-
-				DBGLOG(MEM, ERROR, "----- Memory Leak -----\n");
-				LINK_FOR_EACH_ENTRY(prMemTrack,
-						&prAdapter->rMemTrackLink,
-						rLinkEntry,
-						struct MEM_TRACK) {
-					DBGLOG(MEM, ERROR,
-						"file:line %s, cmd id: %u, where: %u\n",
-						prMemTrack->pucFileAndLine,
-						prMemTrack->u2CmdIdAndWhere &
-							0x00FF,
-						(prMemTrack->u2CmdIdAndWhere &
-							0xFF00) >> 8);
-				}
-			}
-			ASSERT(prAdapter->u4MemFreeDynamicCount ==
-			       prAdapter->u4MemAllocDynamicCount);
-		}
-	} while (FALSE);
-#endif
-
+void nicTriggerAHDBG(struct ADAPTER *prAdapter,
+	uint32_t u4mod, uint32_t u4reason,
+	uint32_t u4BssIdx, uint32_t u4wlanIdx)
+{
+	prAdapter->u4HifChkFlag |= HIF_TRIGGER_FW_DUMP;
+	prAdapter->u4HifDbgMod = u4mod;
+	prAdapter->u4HifDbgBss = u4BssIdx;
+	prAdapter->u4HifDbgReason = u4wlanIdx;
+	kalSetHifDbgEvent(prAdapter->prGlueInfo);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -409,7 +399,7 @@ void nicReleaseAdapterMemory(IN struct ADAPTER *prAdapter)
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicDisableInterrupt(IN struct ADAPTER *prAdapter)
+void nicDisableInterrupt(struct ADAPTER *prAdapter)
 {
 	halDisableInterrupt(prAdapter);
 }
@@ -423,10 +413,9 @@ void nicDisableInterrupt(IN struct ADAPTER *prAdapter)
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicEnableInterrupt(IN struct ADAPTER *prAdapter)
+void nicEnableInterrupt(struct ADAPTER *prAdapter)
 {
 	halEnableInterrupt(prAdapter);
-
 }				/* end of nicEnableInterrupt() */
 
 #if 0				/* CFG_SDIO_INTR_ENHANCE */
@@ -441,12 +430,10 @@ void nicEnableInterrupt(IN struct ADAPTER *prAdapter)
  *
  */
 /*----------------------------------------------------------------------------*/
-void nicSDIOReadIntStatus(IN struct ADAPTER *prAdapter,
-			  OUT uint32_t *pu4IntStatus)
+void nicSDIOReadIntStatus(struct ADAPTER *prAdapter,
+			  uint32_t *pu4IntStatus)
 {
 	struct ENHANCE_MODE_DATA_STRUCT *prSDIOCtrl;
-
-	DEBUGFUNC("nicSDIOReadIntStatus");
 
 	ASSERT(prAdapter);
 	ASSERT(pu4IntStatus);
@@ -492,8 +479,8 @@ void nicSDIOReadIntStatus(IN struct ADAPTER *prAdapter,
 #endif
 
 #if 0				/*defined(_HIF_PCIE) */
-void nicPCIEReadIntStatus(IN struct ADAPTER *prAdapter,
-			  OUT uint32_t *pu4IntStatus)
+void nicPCIEReadIntStatus(struct ADAPTER *prAdapter,
+			  uint32_t *pu4IntStatus)
 {
 	uint32_t u4RegValue;
 
@@ -525,7 +512,7 @@ void nicPCIEReadIntStatus(IN struct ADAPTER *prAdapter,
  * @retval WLAN_STATUS_ADAPTER_NOT_READY
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicProcessIST(IN struct ADAPTER *prAdapter)
+uint32_t nicProcessIST(struct ADAPTER *prAdapter)
 {
 	if (prAdapter == NULL) {
 		DBGLOG(REQ, ERROR, "prAdapter is NULL!!");
@@ -535,8 +522,8 @@ uint32_t nicProcessIST(IN struct ADAPTER *prAdapter)
 		prAdapter->rWifiVar.u4HifIstLoopCount);
 }
 
-uint32_t nicProcessISTWithSpecifiedCount(IN struct ADAPTER *prAdapter,
-	IN uint32_t u4HifIstLoopCount)
+uint32_t nicProcessISTWithSpecifiedCount(struct ADAPTER *prAdapter,
+	uint32_t u4HifIstLoopCount)
 {
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 	uint32_t u4IntStatus = 0;
@@ -563,6 +550,9 @@ uint32_t nicProcessISTWithSpecifiedCount(IN struct ADAPTER *prAdapter,
 		}
 
 		nicProcessIST_impl(prAdapter, u4IntStatus);
+
+		if (prAdapter->ulNoMoreRfb)
+			break;
 	}
 
 	return u4Status;
@@ -580,8 +570,8 @@ uint32_t nicProcessISTWithSpecifiedCount(IN struct ADAPTER *prAdapter,
  * @retval WLAN_STATUS_ADAPTER_NOT_READY
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicProcessIST_impl(IN struct ADAPTER *prAdapter,
-			    IN uint32_t u4IntStatus)
+uint32_t nicProcessIST_impl(struct ADAPTER *prAdapter,
+			    uint32_t u4IntStatus)
 {
 	uint32_t u4IntCount = 0;
 	struct INT_EVENT_MAP *prIntEventMap = NULL;
@@ -629,7 +619,7 @@ uint32_t nicProcessIST_impl(IN struct ADAPTER *prAdapter,
  * @retval FALSE         CHIP ID is different from the setting compiled
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t nicVerifyChipID(IN struct ADAPTER *prAdapter)
+u_int8_t nicVerifyChipID(struct ADAPTER *prAdapter)
 {
 	return halVerifyChipID(prAdapter);
 }
@@ -644,7 +634,7 @@ u_int8_t nicVerifyChipID(IN struct ADAPTER *prAdapter)
  * @return -
  */
 /*----------------------------------------------------------------------------*/
-void nicMCRInit(IN struct ADAPTER *prAdapter)
+void nicMCRInit(struct ADAPTER *prAdapter)
 {
 
 	ASSERT(prAdapter);
@@ -652,7 +642,7 @@ void nicMCRInit(IN struct ADAPTER *prAdapter)
 	/* 4 <0> Initial value */
 }
 
-void nicHifInit(IN struct ADAPTER *prAdapter)
+void nicHifInit(struct ADAPTER *prAdapter)
 {
 
 	ASSERT(prAdapter);
@@ -674,7 +664,7 @@ void nicHifInit(IN struct ADAPTER *prAdapter)
  *
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicInitializeAdapter(IN struct ADAPTER *prAdapter)
+uint32_t nicInitializeAdapter(struct ADAPTER *prAdapter)
 {
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 
@@ -713,7 +703,7 @@ uint32_t nicInitializeAdapter(IN struct ADAPTER *prAdapter)
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicRestoreSpiDefMode(IN struct ADAPTER *prAdapter)
+void nicRestoreSpiDefMode(struct ADAPTER *prAdapter)
 {
 	ASSERT(prAdapter);
 
@@ -731,7 +721,7 @@ void nicRestoreSpiDefMode(IN struct ADAPTER *prAdapter)
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-static void nicProcessDefaultAbnormalInterrupt(IN struct ADAPTER *prAdapter)
+static void nicProcessDefaultAbnormalInterrupt(struct ADAPTER *prAdapter)
 {
 	if (halIsHifStateSuspend(prAdapter))
 		DBGLOG(RX, WARN, "suspend Abnormal\n");
@@ -745,8 +735,6 @@ static void nicProcessDefaultAbnormalInterrupt(IN struct ADAPTER *prAdapter)
 #endif /* fos_change end */
 
 	halProcessAbnormalInterrupt(prAdapter);
-	glSetRstReason(RST_PROCESS_ABNORMAL_INT);
-	GL_RESET_TRIGGER(prAdapter, RST_FLAG_DO_CORE_DUMP);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -759,7 +747,7 @@ static void nicProcessDefaultAbnormalInterrupt(IN struct ADAPTER *prAdapter)
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicProcessAbnormalInterrupt(IN struct ADAPTER *prAdapter)
+void nicProcessAbnormalInterrupt(struct ADAPTER *prAdapter)
 {
 	struct BUS_INFO *prBusInfo;
 
@@ -780,11 +768,21 @@ void nicProcessAbnormalInterrupt(IN struct ADAPTER *prAdapter)
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicProcessFwOwnBackInterrupt(IN struct ADAPTER
+void nicProcessFwOwnBackInterrupt(struct ADAPTER
 				  *prAdapter)
 {
 
 }				/* end of nicProcessFwOwnBackInterrupt() */
+
+void nicProcessSoftwareInterruptEx(struct ADAPTER
+				 *prAdapter)
+{
+	/* Only hif_thread and power off can process sw int */
+	if (HAL_IS_RX_DIRECT(prAdapter) && !prAdapter->fgIsPwrOffProcIST)
+		kalSetSerIntEvent(prAdapter->prGlueInfo);
+	else
+		nicProcessSoftwareInterrupt(prAdapter);
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -795,7 +793,7 @@ void nicProcessFwOwnBackInterrupt(IN struct ADAPTER
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicProcessSoftwareInterrupt(IN struct ADAPTER
+void nicProcessSoftwareInterrupt(struct ADAPTER
 				 *prAdapter)
 {
 	prAdapter->prGlueInfo->IsrSoftWareCnt++;
@@ -811,8 +809,8 @@ void nicProcessSoftwareInterrupt(IN struct ADAPTER
 	halProcessSoftwareInterrupt(prAdapter);
 }				/* end of nicProcessSoftwareInterrupt() */
 
-void nicSetSwIntr(IN struct ADAPTER *prAdapter,
-		  IN uint32_t u4SwIntrBitmap)
+void nicSetSwIntr(struct ADAPTER *prAdapter,
+		  uint32_t u4SwIntrBitmap)
 {
 	/* NOTE:
 	 *  SW interrupt in HW bit 16 is mapping to SW bit 0
@@ -825,40 +823,35 @@ void nicSetSwIntr(IN struct ADAPTER *prAdapter,
 	HAL_MCR_WR(prAdapter, MCR_WSICR, u4SwIntrBitmap);
 }
 
-/*----------------------------------------------------------------------------*/
-/*!
- * @brief This procedure is used to dequeue from prAdapter->rPendingCmdQueue
- *        with specified sequential number
+/**
+ * __nicGetPendingCmdInfo() - a non-thread-safe function to dequeue a command
+ * from prAdapter->rPendingCmdQueue with given sequence number.
  *
- * @param    prAdapter   Pointer of ADAPTER_T
+ * This function is used internally to avoid deadlock; in most cases, callers
+ * shall call nicGetPendingCmdInfo, the thread-safe version.
+ *
+ * @param    prAdapter   Pointer to struct ADAPTER
  *           ucSeqNum    Sequential Number
  *
- * @retval - P_CMD_INFO_T
+ * @retval - Pointer to struct CMD_INFO with matched sequence number, or NULL.
+ *
+ * NOTE  This function is declared as static to avoid unintended misuse.
  */
-/*----------------------------------------------------------------------------*/
-struct CMD_INFO *nicGetPendingCmdInfo(IN struct ADAPTER
-				      *prAdapter, IN uint8_t ucSeqNum)
+static struct CMD_INFO *__nicGetPendingCmdInfo(struct ADAPTER *prAdapter,
+					uint8_t ucSeqNum)
 {
 	struct QUE *prCmdQue;
 	struct QUE rTempCmdQue;
 	struct QUE *prTempCmdQue = &rTempCmdQue;
-	struct QUE_ENTRY *prQueueEntry = (struct QUE_ENTRY *) NULL;
-	struct CMD_INFO *prCmdInfo = (struct CMD_INFO *) NULL;
-#if CFG_DBG_MGT_BUF
-	struct MEM_TRACK *prMemTrack = NULL;
-#endif
-
-	KAL_SPIN_LOCK_DECLARATION();
+	struct QUE_ENTRY *prQueueEntry = NULL;
+	struct CMD_INFO *prCmdInfo = NULL;
 
 	ASSERT(prAdapter);
-
-	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING);
 
 	prCmdQue = &prAdapter->rPendingCmdQueue;
 	QUEUE_MOVE_ALL(prTempCmdQue, prCmdQue);
 
-	QUEUE_REMOVE_HEAD(prTempCmdQue, prQueueEntry,
-			  struct QUE_ENTRY *);
+	QUEUE_REMOVE_HEAD(prTempCmdQue, prQueueEntry, struct QUE_ENTRY *);
 	while (prQueueEntry) {
 		prCmdInfo = (struct CMD_INFO *) prQueueEntry;
 
@@ -874,55 +867,193 @@ struct CMD_INFO *nicGetPendingCmdInfo(IN struct ADAPTER
 	}
 	QUEUE_CONCATENATE_QUEUES(prCmdQue, prTempCmdQue);
 
+	return prCmdInfo;
+}
+
+/**
+ * nicGetPendingCmdInfo() - a thread-safe version of nicGetPendingCmdInfo
+ * used to dequeue from prAdapter->rPendingCmdQueue with given sequence number
+ *
+ * @param    prAdapter   Pointer to struct ADAPTER
+ *           ucSeqNum    Sequential Number
+ *
+ * @retval - Pointer to struct CMD_INFO with matched sequence number, or NULL.
+ */
+struct CMD_INFO *nicGetPendingCmdInfo(struct ADAPTER *prAdapter,
+					uint8_t ucSeqNum)
+{
+	struct CMD_INFO *prCmdInfo = NULL;
+#if CFG_DBG_MGT_BUF
+	struct MEM_TRACK *prMemTrack = NULL;
+#endif
+
+	KAL_SPIN_LOCK_DECLARATION();
+
+	if (!prAdapter)
+		return NULL;
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING);
+
+	prCmdInfo = __nicGetPendingCmdInfo(prAdapter, ucSeqNum);
+
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING);
 
 	if (prCmdInfo) {
-		DBGLOG(TX, INFO, "Get command: %p, %ps, cmd=0x%02X, seq=%u",
+		if (wlanIfCmdDbgEn(prAdapter)) {
+			DBGLOG(TX, DEBUG,
+				"Get command: %p, %ps, cmd=0x%02X, seq=%u\n",
 				prCmdInfo, prCmdInfo->pfCmdDoneHandler,
 				prCmdInfo->ucCID, prCmdInfo->ucCmdSeqNum);
-
+		} else {
+			DBGLOG(TX, TRACE,
+				"Get command: %p, %ps, cmd=0x%02X, seq=%u\n",
+				prCmdInfo, prCmdInfo->pfCmdDoneHandler,
+				prCmdInfo->ucCID, prCmdInfo->ucCmdSeqNum);
+		}
 #if CFG_DBG_MGT_BUF
 		if (prCmdInfo->pucInfoBuffer &&
-				!IS_FROM_BUF(prAdapter,
-					prCmdInfo->pucInfoBuffer))
-			prMemTrack =
-				(struct MEM_TRACK *)
-					((uint8_t *)prCmdInfo->pucInfoBuffer -
-						sizeof(struct MEM_TRACK));
-
-		if (prMemTrack) {
-			prMemTrack->u2CmdIdAndWhere &= 0x00FF;
-			/* 0x60 means the CmdId is in PendingCmdQuene
-			 *  and already report to module
-			 */
-			prMemTrack->u2CmdIdAndWhere |= 0x6000;
+		    !IS_FROM_BUF(prAdapter, prCmdInfo->pucInfoBuffer)) {
+			prMemTrack = CONTAINER_OF(
+					(uint8_t (*)[])prCmdInfo->pucInfoBuffer,
+					struct MEM_TRACK, aucData);
 		}
+
+		/* 0x60 means the CmdId is in PendingCmdQuene and already
+		 * report to module
+		 */
+		if (prMemTrack)
+			prMemTrack->ucWhere = 0x60;
 #endif
 	}
+
 	return prCmdInfo;
 }
+
+/**
+ * removeDuplicatePendingCmd() - Remove pending command with duplicate sequence
+ */
+void removeDuplicatePendingCmd(struct ADAPTER *prAdapter,
+				struct CMD_INFO *prCmdInfo)
+{
+	struct CMD_INFO *prPendingDupCmdInfo;
+
+#if CFG_TX_CMD_SMART_SEQUENCE
+	KAL_SPIN_LOCK_DECLARATION();
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING);
+#endif /* CFG_TX_CMD_SMART_SEQUENCE */
+
+	prPendingDupCmdInfo = __nicGetPendingCmdInfo(prAdapter,
+				prCmdInfo->ucCmdSeqNum);
+
+#if CFG_TX_CMD_SMART_SEQUENCE
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING);
+#endif /* CFG_TX_CMD_SMART_SEQUENCE */
+
+	if (prPendingDupCmdInfo) {
+		DBGLOG(TX, ERROR,
+			"Remove command: %p, %ps, cmd=0x%02X, seq=%u",
+			prPendingDupCmdInfo,
+			prPendingDupCmdInfo->pfCmdDoneHandler,
+			prPendingDupCmdInfo->ucCID,
+			prPendingDupCmdInfo->ucCmdSeqNum);
+
+		cmdBufFreeCmdInfo(prAdapter, prPendingDupCmdInfo);
+	}
+}
+
+static u_int8_t isPendingTxsData(uint8_t ucPID, struct MSDU_INFO *prMsduInfo)
+{
+	u_int8_t result;
+
+#if CFG_SUPPORT_SEPARATE_TXS_PID_POOL
+	if (!IS_TXS_DATA_PID(ucPID))
+		result = FALSE;
+	else
+		result = TRUE;
+#else
+		result = FALSE;
+#endif
+
+	result = result && IS_TXS_STATELESS_DATA_TYPE(prMsduInfo->ucPktType);
+
+	return result;
+}
+
+#if CFG_FLUSH_TX_PENDING_PKT
+void nicFreePendingTxMsduSendMsg(struct ADAPTER *prAdapter,
+	uint8_t ucIndex, enum ENUM_REMOVE_BY_MSDU_TPYE ucFreeType)
+{
+	struct MSG_FLUSH_TX_PENDING_Q *prFlushTxMsg;
+
+	prFlushTxMsg = (struct MSG_FLUSH_TX_PENDING_Q *)cnmMemAlloc(prAdapter,
+		RAM_TYPE_MSG, sizeof(struct MSG_FLUSH_TX_PENDING_Q));
+	if (!prFlushTxMsg) {
+		DBGLOG(TX, WARN, "cnmMemAlloc Fail\n");
+		return;
+	}
+
+	prFlushTxMsg->rMsgHdr.eMsgId = MID_FLUSH_TX_PENDING_Q;
+	prFlushTxMsg->ucIndex = ucIndex;
+	prFlushTxMsg->ucFreeType = ucFreeType;
+
+	DBGLOG(TX, LOUD,
+		"Handle Msg eMsgId:%u ucIndex:%u ucFreeType:%u\n",
+		prFlushTxMsg->rMsgHdr.eMsgId,
+		prFlushTxMsg->ucIndex,
+		prFlushTxMsg->ucFreeType);
+
+	mboxSendMsg(prAdapter, MBOX_ID_0,
+		(struct MSG_HDR *) prFlushTxMsg, MSG_SEND_METHOD_BUF);
+}
+
+void nicFreePendingTxMsduHandleMsg(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
+{
+	struct MSG_FLUSH_TX_PENDING_Q *prFlushTxMsg;
+
+	prFlushTxMsg = (struct MSG_FLUSH_TX_PENDING_Q *)prMsgHdr;
+	if (!prFlushTxMsg)
+		return;
+
+	DBGLOG(TX, LOUD,
+		"Handle Msg eMsgId:%u ucIndex:%u ucFreeType:%u\n",
+		prFlushTxMsg->rMsgHdr.eMsgId,
+		prFlushTxMsg->ucIndex,
+		prFlushTxMsg->ucFreeType);
+
+	nicFreePendingTxMsduInfo(prAdapter, prFlushTxMsg->ucIndex,
+				prFlushTxMsg->ucFreeType);
+
+	cnmMemFree(prAdapter, prMsgHdr);
+}
+#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This procedure is used to dequeue from
  *        prAdapter->rTxCtrl.rTxMgmtTxingQueue
- *        with specified sequential number
+ *        by matching (wlanIndex, pid) or
+ *        (wlanIndex, tid) for DATA if CFG_SUPPORT_SEPARATE_TXS_PID_POOL == 1
+ *        if pending for long time (2000ms).
  *
  * @param    prAdapter   Pointer of ADAPTER_T
- *           ucSeqNum    Sequential Number
+ *           ucWlanInde  Wlan index
+ *           ucPID       Packet id
+ *           ucTID       Traffic id
  *
- * @retval - P_MSDU_INFO_T
+ * @retval Pinter to MSDU_INFO
  */
 /*----------------------------------------------------------------------------*/
-struct MSDU_INFO *nicGetPendingTxMsduInfo(
-	IN struct ADAPTER *prAdapter, IN uint8_t ucWlanIndex,
-	IN uint8_t ucPID)
+struct MSDU_INFO *nicGetPendingTxMsduInfo(struct ADAPTER *prAdapter,
+		uint8_t ucWlanIndex, uint8_t ucPID, uint8_t ucTID)
 {
 	struct QUE *prTxingQue;
 	struct QUE rTempQue;
 	struct QUE *prTempQue = &rTempQue;
-	struct QUE_ENTRY *prQueueEntry = (struct QUE_ENTRY *) NULL;
-	struct MSDU_INFO *prMsduInfo = (struct MSDU_INFO *) NULL;
+	struct QUE_ENTRY *prQueueEntry = NULL;
+	struct MSDU_INFO *prMsduInfo = NULL;
+	OS_SYSTIME now = kalGetTimeTick();
 
 	KAL_SPIN_LOCK_DECLARATION();
 
@@ -933,21 +1064,58 @@ struct MSDU_INFO *nicGetPendingTxMsduInfo(
 	prTxingQue = &(prAdapter->rTxCtrl.rTxMgmtTxingQueue);
 	QUEUE_MOVE_ALL(prTempQue, prTxingQue);
 
-	QUEUE_REMOVE_HEAD(prTempQue, prQueueEntry,
-			  struct QUE_ENTRY *);
+	QUEUE_REMOVE_HEAD(prTempQue, prQueueEntry, struct QUE_ENTRY *);
 	while (prQueueEntry) {
 		prMsduInfo = (struct MSDU_INFO *) prQueueEntry;
 
-		if ((prMsduInfo->ucPID == ucPID)
-		    && (prMsduInfo->ucWlanIndex == ucWlanIndex))
-			break;
+		DBGLOG(TX, TEMP,
+			"Looking for w/p/t=%u/%u/%u; MSDU info: w/w'/p/t/up/tp=%u/%u/%u/%u/%u/%u\n",
+			ucWlanIndex, ucPID, ucTID,
+			prMsduInfo->ucWlanIndex,
+			prMsduInfo->ucTxdWlanIdx,
+			prMsduInfo->ucPID,
+			prMsduInfo->ucTC,
+			prMsduInfo->ucUserPriority,
+			prMsduInfo->ucPktType);
+
+		if (isPendingTxsData(ucPID, prMsduInfo)) {
+			/**
+			 * Find by a perfect match (widx, tid, pid).
+			 * or long-lived (widx, tid) matching.
+			 */
+			if (prMsduInfo->ucTxdWlanIdx == ucWlanIndex &&
+			    prMsduInfo->ucUserPriority == ucTID) {
+#if CFG_ENABLE_PKT_LIFETIME_PROFILE
+				struct PKT_PROFILE *prPktProfile;
+				OS_SYSTIME diff;
+				OS_SYSTIME expired_sec =
+					prAdapter->u4LongestPending + 2;
+
+				prPktProfile = &prMsduInfo->rPktProfile;
+				diff = now - prPktProfile->rHifTxDoneTimestamp;
+				if (prPktProfile->rHifTxDoneTimestamp &&
+				    diff > expired_sec * 1000)
+					break;
+#endif
+				if (prMsduInfo->ucPID == ucPID)
+					break;
+
+				DBGLOG_LIMITED(TX, WARN,
+				       "Skipped Msdu WIDX:PID:TID[%u:%u:%u] len=%u\n",
+				       ucWlanIndex, prMsduInfo->ucPID, ucTID,
+				       QUEUE_LENGTH(prTempQue));
+			}
+		} else {
+			if (prMsduInfo->ucTxdWlanIdx == ucWlanIndex &&
+			    prMsduInfo->ucPID == ucPID)
+				break;
+		}
 
 		QUEUE_INSERT_TAIL(prTxingQue, prQueueEntry);
 
 		prMsduInfo = NULL;
 
-		QUEUE_REMOVE_HEAD(prTempQue, prQueueEntry,
-				  struct QUE_ENTRY *);
+		QUEUE_REMOVE_HEAD(prTempQue, prQueueEntry, struct QUE_ENTRY *);
 	}
 	QUEUE_CONCATENATE_QUEUES(prTxingQue, prTempQue);
 
@@ -955,20 +1123,21 @@ struct MSDU_INFO *nicGetPendingTxMsduInfo(
 
 	if (prMsduInfo) {
 		DBGLOG(TX, TRACE,
-		       "Get Msdu WIDX:PID[%u:%u] SEQ[%u] from Pending Q\n",
-		       prMsduInfo->ucWlanIndex, prMsduInfo->ucPID,
-		       prMsduInfo->ucTxSeqNum);
+		       "Get Msdu TXDWIDX:PID:TID[%u:%u(%u):%u] SEQ[%u] from Pending Q(len=%u)\n",
+		       prMsduInfo->ucTxdWlanIdx, prMsduInfo->ucPID, ucPID,
+		       prMsduInfo->ucUserPriority, prMsduInfo->ucTxSeqNum,
+		       QUEUE_LENGTH(prTxingQue));
 	} else {
 		DBGLOG(TX, WARN,
-		       "Cannot get Target Msdu WIDX:PID[%u:%u] from Pending Q\n",
-		       ucWlanIndex, ucPID);
+		       "Cannot get Target Msdu WIDX:PID:TID[%u:%u:%u] from Pending Q(len=%u)\n",
+		       ucWlanIndex, ucPID, ucTID, QUEUE_LENGTH(prTxingQue));
 	}
 
 	return prMsduInfo;
 }
 
-void nicFreePendingTxMsduInfo(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucIndex, IN enum ENUM_REMOVE_BY_MSDU_TPYE ucFreeType)
+void nicFreePendingTxMsduInfo(struct ADAPTER *prAdapter,
+	uint8_t ucIndex, enum ENUM_REMOVE_BY_MSDU_TPYE ucFreeType)
 {
 	struct QUE *prTxingQue;
 	struct QUE rTempQue;
@@ -1014,23 +1183,47 @@ void nicFreePendingTxMsduInfo(IN struct ADAPTER *prAdapter,
 		case MSDU_REMOVE_BY_ALL:
 			ucRemoveByIndex = 0xFF;
 			break;
+#if CFG_FLUSH_TX_PENDING_PKT
+		case MSDU_REMOVE_BY_ALL_DATA:
+			if (prMsduInfo->ucPacketType == TX_PACKET_TYPE_DATA &&
+			    prMsduInfo->u4EnqPendingQTime &&
+			    TIME_AFTER(kalGetTimeTick(),
+				prMsduInfo->u4EnqPendingQTime
+					+ NIC_TX_DATA_PENDING_VALID_TIME))
+				ucRemoveByIndex = 0xFE;
+			break;
+#endif
 		default:
 			break;
 		}
 
 		if (ucRemoveByIndex == ucIndex) {
-			DBGLOG(TX, TRACE,
-			       "%s: Get Msdu WIDX:PID[%u:%u] SEQ[%u] from Pending Q\n",
-			       __func__, prMsduInfo->ucWlanIndex,
-			       prMsduInfo->ucPID,
-			       prMsduInfo->ucTxSeqNum);
+#if CFG_FLUSH_TX_PENDING_PKT
+			/* MSDU_REMOVE_BY_ALL_DATA tigger by stopping Tx,
+			 * it need to print all packet log that avoid to miss
+			 * tx done log information.
+			 */
+			if (ucFreeType == MSDU_REMOVE_BY_ALL_DATA)
+				DBGLOG(TX, INFO,
+					"Get Data packet missed TX done WIDX:PID[%u:%u] SEQ[%u] from Pending Q\n",
+					__func__, prMsduInfo->ucWlanIndex,
+					prMsduInfo->ucPID,
+					prMsduInfo->ucTxSeqNum);
+
+			else
+#endif
+				DBGLOG(TX, TRACE,
+					"%s: Get Msdu WIDX:PID[%u:%u] SEQ[%u] from Pending Q\n",
+					__func__, prMsduInfo->ucWlanIndex,
+					prMsduInfo->ucPID,
+					prMsduInfo->ucTxSeqNum);
 
 			if (prMsduInfoListHead == NULL) {
 				prMsduInfoListHead =
 					prMsduInfoListTail = prMsduInfo;
 			} else {
-				QM_TX_SET_NEXT_MSDU_INFO(
-					prMsduInfoListTail, prMsduInfo);
+				QUEUE_ENTRY_SET_NEXT(prMsduInfoListTail,
+						prMsduInfo);
 				prMsduInfoListTail = prMsduInfo;
 			}
 		} else {
@@ -1062,7 +1255,7 @@ void nicFreePendingTxMsduInfo(IN struct ADAPTER *prAdapter,
  * @retval - UINT_8
  */
 /*----------------------------------------------------------------------------*/
-uint8_t nicIncreaseCmdSeqNum(IN struct ADAPTER *prAdapter)
+uint8_t nicIncreaseCmdSeqNum(struct ADAPTER *prAdapter)
 {
 	uint8_t ucRetval;
 
@@ -1073,6 +1266,9 @@ uint8_t nicIncreaseCmdSeqNum(IN struct ADAPTER *prAdapter)
 	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_SEQ_NUM);
 
 	prAdapter->ucCmdSeqNum++;
+	/* use 0 as reserved cmd. seq. for skip event seq. check */
+	if (prAdapter->ucCmdSeqNum == 0)
+		prAdapter->ucCmdSeqNum = 1;
 	ucRetval = prAdapter->ucCmdSeqNum;
 
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_SEQ_NUM);
@@ -1089,7 +1285,7 @@ uint8_t nicIncreaseCmdSeqNum(IN struct ADAPTER *prAdapter)
  * @retval - UINT_8
  */
 /*----------------------------------------------------------------------------*/
-uint8_t nicIncreaseTxSeqNum(IN struct ADAPTER *prAdapter)
+uint8_t nicIncreaseTxSeqNum(struct ADAPTER *prAdapter)
 {
 	uint8_t ucRetval;
 
@@ -1119,19 +1315,33 @@ uint8_t nicIncreaseTxSeqNum(IN struct ADAPTER *prAdapter)
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nicMediaStateChange(IN struct ADAPTER *prAdapter,
-		    IN uint8_t ucBssIndex,
-		    IN struct EVENT_CONNECTION_STATUS *prConnectionStatus)
+nicMediaStateChange(struct ADAPTER *prAdapter,
+		    uint8_t ucBssIndex,
+		    struct EVENT_CONNECTION_STATUS *prConnectionStatus)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct AIS_FSM_INFO *prAisFsmInfo;
 	struct BSS_INFO *prAisBssInfo;
+	struct BSS_INFO *prBssInfo;
+	struct WLAN_INFO *prWlanInfo;
 
 	ASSERT(prAdapter);
 	prGlueInfo = prAdapter->prGlueInfo;
 
-	switch (GET_BSS_INFO_BY_INDEX(prAdapter,
-				      ucBssIndex)->eNetworkType) {
+	if (ucBssIndex >= MAX_BSSID_NUM) {
+		DBGLOG(NIC, ERROR, "ucBssIndex out of range!\n");
+		return WLAN_STATUS_FAILURE;
+	}
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(NIC, ERROR, "prBssInfo is null\n");
+		return WLAN_STATUS_FAILURE;
+	}
+
+	prWlanInfo = &prAdapter->rWlanInfo;
+
+	switch (prBssInfo->eNetworkType) {
 	case NETWORK_TYPE_AIS:
 		prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
 		prAisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
@@ -1146,8 +1356,7 @@ nicMediaStateChange(IN struct ADAPTER *prAdapter,
 					WLAN_STATUS_MEDIA_DISCONNECT, NULL,
 					0, ucBssIndex);
 
-				prAdapter->rWlanInfo.u4SysTime =
-					kalGetTimeTick();
+				prWlanInfo->u4SysTime = kalGetTimeTick();
 			}
 
 			/* reset buffered link quality information */
@@ -1161,9 +1370,7 @@ nicMediaStateChange(IN struct ADAPTER *prAdapter,
 				aisGetCurrBssId(prAdapter, ucBssIndex);
 			uint8_t ucAuthorized = FALSE;
 
-			if (prAisBssInfo->ucReasonOfDisconnect ==
-			    DISCONNECT_REASON_CODE_ROAMING &&
-			    EQUAL_SSID(prCurrBssid->rSsid.aucSsid,
+			if (EQUAL_SSID(prCurrBssid->rSsid.aucSsid,
 			    prCurrBssid->rSsid.u4SsidLen,
 			    prConnectionStatus->aucSsid,
 			    prConnectionStatus->ucSsidLen) &&
@@ -1174,15 +1381,13 @@ nicMediaStateChange(IN struct ADAPTER *prAdapter,
 				prBssDesc = scanSearchBssDescByBssidAndSsid(
 					prAdapter, prCurrBssid->arMacAddress,
 					TRUE, &prCurrBssid->rSsid);
-					if (prBssDesc &&
-						prBssDesc->fgIsConnected) {
-						ucAuthorized = TRUE;
-						DBGLOG(TX, INFO,
-							"pre-authorized\n");
+				if (prBssDesc && prBssDesc->fgIsConnected) {
+					DBGLOG(TX, DEBUG, "pre-authorized\n");
+					ucAuthorized = TRUE;
 				}
 			}
 
-			prAdapter->rWlanInfo.u4SysTime = kalGetTimeTick();
+			prWlanInfo->u4SysTime = kalGetTimeTick();
 
 			/* sanity check */
 			if (unlikely(prConnectionStatus->ucSsidLen >
@@ -1213,7 +1418,7 @@ nicMediaStateChange(IN struct ADAPTER *prAdapter,
 			prCurrBssid->
 				rConfiguration.u4DSConfig =
 				prConnectionStatus->u4FreqInKHz;
-			prAdapter->rWlanInfo.ucNetworkType[ucBssIndex] =
+			prWlanInfo->ucNetworkType[ucBssIndex] =
 				prConnectionStatus->ucNetworkType;
 			prCurrBssid->eOpMode
 				= (enum ENUM_PARAM_OP_MODE)
@@ -1238,11 +1443,6 @@ nicMediaStateChange(IN struct ADAPTER *prAdapter,
 		}
 		break;
 
-#if CFG_ENABLE_BT_OVER_WIFI
-	case NETWORK_TYPE_BOW:
-		break;
-#endif
-
 #if CFG_ENABLE_WIFI_DIRECT
 	case NETWORK_TYPE_P2P:
 		break;
@@ -1263,13 +1463,18 @@ nicMediaStateChange(IN struct ADAPTER *prAdapter,
  * @retval
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicMediaJoinFailure(IN struct ADAPTER *prAdapter,
-			     IN uint8_t ucBssIndex, IN uint32_t rStatus)
+uint32_t nicMediaJoinFailure(struct ADAPTER *prAdapter,
+			     uint8_t ucBssIndex, uint32_t rStatus)
 {
 	struct GLUE_INFO *prGlueInfo;
 
 	ASSERT(prAdapter);
 	prGlueInfo = prAdapter->prGlueInfo;
+
+	if (!IS_BSS_INDEX_VALID(ucBssIndex)) {
+		DBGLOG(NIC, ERROR, "ucBssIndex out of range!\n");
+		return WLAN_STATUS_FAILURE;
+	}
 
 	switch (GET_BSS_INFO_BY_INDEX(prAdapter,
 				      ucBssIndex)->eNetworkType) {
@@ -1279,7 +1484,6 @@ uint32_t nicMediaJoinFailure(IN struct ADAPTER *prAdapter,
 
 		break;
 
-	case NETWORK_TYPE_BOW:
 	case NETWORK_TYPE_P2P:
 	default:
 		break;
@@ -1304,9 +1508,12 @@ uint32_t nicChannelNum2Freq(uint32_t u4ChannelNum, enum ENUM_BAND eBand)
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
 	if (eBand == BAND_6G) {
-		if (u4ChannelNum >= 1 && u4ChannelNum <= 233)
-			u4ChannelInMHz = 5950 + u4ChannelNum * 5;
-		else
+		if (u4ChannelNum >= 1 && u4ChannelNum <= 233) {
+			if (u4ChannelNum == 2)
+				u4ChannelInMHz = 5935;
+			else
+				u4ChannelInMHz = 5950 + u4ChannelNum * 5;
+		} else
 			u4ChannelInMHz = 0;
 	} else
 #endif
@@ -1496,12 +1703,16 @@ uint32_t nicFreq2ChannelNum(uint32_t u4FreqInKHz)
 		return 169;
 	case 5865000:
 		return 173;
+	case 5885000:
+		return 177;
 	default:
 #if (CFG_SUPPORT_WIFI_6G == 1)
 		if (u4FreqInKHz % 5000 == 0) {
 			u4FreqInMHz = u4FreqInKHz / 1000;
 			if ((u4FreqInMHz > 5950) && (u4FreqInMHz <= 7115))
 				return ((u4FreqInMHz - 5950) / 5);
+			else if (u4FreqInMHz == 5935)
+				return 2;
 		}
 #endif
 		DBGLOG(BSS, INFO, "Return Invalid Channelnum = 0.\n");
@@ -1509,163 +1720,533 @@ uint32_t nicFreq2ChannelNum(uint32_t u4FreqInKHz)
 	}
 }
 
-uint32_t nicGetS1Freq(IN enum ENUM_BAND eBand,
-	IN uint8_t ucPrimaryChannel,
-	IN uint8_t ucBandwidth)
+uint8_t nicChannelInfo2OpClass(struct RF_CHANNEL_INFO *prChannelInfo)
+{
+	uint8_t ucVhtOpClass;
+	uint32_t u4Freq = nicGetCenterChFreq(prChannelInfo->eBand,
+		prChannelInfo->ucChannelNum, prChannelInfo->eSco,
+		prChannelInfo->ucChnlBw);
+
+	if (u4Freq >= 2412 && u4Freq <= 2472) {
+		/* 2.407 GHz, channels 1..13 */
+		if (prChannelInfo->ucChnlBw == MAX_BW_40MHZ) {
+			if (u4Freq > prChannelInfo->u2PriChnlFreq)
+				return 83; /* HT40+ */
+			else
+				return 84; /* HT40- */
+		} else
+			return 81;
+	}
+
+	if (u4Freq == 2484)
+		return 82; /* channel 14 */
+
+	switch (prChannelInfo->ucChnlBw) {
+	case MAX_BW_80MHZ:
+		ucVhtOpClass = 128;
+		break;
+	case MAX_BW_160MHZ:
+		ucVhtOpClass = 129;
+		break;
+	case MAX_BW_80_80_MHZ:
+		ucVhtOpClass = 130;
+		break;
+	default:
+		ucVhtOpClass = 0;
+		break;
+	}
+
+	/* 5 GHz, channels 36..48 */
+	if (u4Freq >= 5180 && u4Freq <= 5240) {
+		if (ucVhtOpClass)
+			return ucVhtOpClass;
+		else if (prChannelInfo->ucChnlBw == MAX_BW_40MHZ) {
+			if (u4Freq > prChannelInfo->u2PriChnlFreq)
+				return 116;
+			else
+				return 117;
+		} else
+			return 115;
+	}
+
+	/* 5 GHz, channels 52..64 */
+	if (u4Freq >= 5260 && u4Freq <= 5320) {
+		if (ucVhtOpClass)
+			return ucVhtOpClass;
+		else if (prChannelInfo->ucChnlBw == MAX_BW_40MHZ) {
+			if (u4Freq > prChannelInfo->u2PriChnlFreq)
+				return 119;
+			else
+				return 120;
+		} else
+			return 118;
+	}
+
+	/* 5 GHz, channels 100..144 */
+	if (u4Freq >= 5500 && u4Freq <= 5720) {
+		if (ucVhtOpClass)
+			return ucVhtOpClass;
+		else if (prChannelInfo->ucChnlBw == MAX_BW_40MHZ) {
+			if (u4Freq > prChannelInfo->u2PriChnlFreq)
+				return 122;
+			else
+				return 123;
+		} else
+			return 121;
+	}
+
+	/* 5 GHz, channels 149..169 */
+	if (u4Freq >= 5745 && u4Freq <= 5845) {
+		if (ucVhtOpClass)
+			return ucVhtOpClass;
+		else if (prChannelInfo->ucChnlBw == MAX_BW_40MHZ) {
+			if (u4Freq > prChannelInfo->u2PriChnlFreq)
+				return 126;
+			else
+				return 127;
+		} else if (u4Freq <= 5805)
+			return 124;
+		else
+			return 125;
+	}
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	/* 6 GHz, channels 1..233 */
+	if (u4Freq > 5950 && u4Freq <= 7115) {
+		switch (prChannelInfo->ucChnlBw) {
+		case MAX_BW_80MHZ:
+			return 133;
+		case MAX_BW_160MHZ:
+			return 134;
+		case MAX_BW_80_80_MHZ:
+			return 135;
+		case MAX_BW_320_1MHZ:
+		case MAX_BW_320_2MHZ:
+			return 137;
+		default:
+			if (prChannelInfo->ucChnlBw == MAX_BW_40MHZ)
+				return 132;
+			else
+				return 131;
+		}
+	}
+
+	if (u4Freq == 5935)
+		return 136;
+#endif
+
+	DBGLOG(NIC, ERROR,
+		"Get op class failed, band=%d channel=%d bw=%d freq=%d s1=%d s2=%d center=%u\n",
+		prChannelInfo->eBand,
+		prChannelInfo->ucChannelNum,
+		prChannelInfo->ucChnlBw,
+		prChannelInfo->u2PriChnlFreq,
+		prChannelInfo->u4CenterFreq1,
+		prChannelInfo->u4CenterFreq2,
+		u4Freq);
+
+	return 0;
+}
+
+enum ENUM_CHNL_EXT nicGetSco(struct ADAPTER *prAdapter,
+		enum ENUM_BAND eBand, uint8_t ucPrimaryCh)
+{
+	enum ENUM_CHNL_EXT eSCO = CHNL_EXT_SCN;
+	uint8_t ucSecondChannel;
+
+	if (eBand == BAND_2G4) {
+		if (ucPrimaryCh != 14)
+			eSCO = (ucPrimaryCh > 7) ? CHNL_EXT_SCB : CHNL_EXT_SCA;
+	} else {
+		if (regd_is_single_sku_en(prAdapter)) {
+			if (rlmDomainIsLegalChannel(prAdapter,
+					eBand,
+					ucPrimaryCh))
+				eSCO = rlmSelectSecondaryChannelType(prAdapter,
+						eBand,
+						ucPrimaryCh);
+		} else {
+			struct DOMAIN_INFO_ENTRY *prDomainInfo =
+					rlmDomainGetDomainInfo(prAdapter);
+			struct DOMAIN_SUBBAND_INFO *prSubband;
+			uint8_t i, j;
+
+			for (i = 0; i < MAX_SUBBAND_NUM; i++) {
+				prSubband = &prDomainInfo->rSubBand[i];
+				if (prSubband->ucBand != eBand)
+					continue;
+				for (j = 0; j < prSubband->ucNumChannels; j++) {
+					if ((prSubband->ucFirstChannelNum +
+						j * prSubband->ucChannelSpan) ==
+						ucPrimaryCh) {
+						eSCO = (j & 1) ?
+							CHNL_EXT_SCB :
+							CHNL_EXT_SCA;
+						break;
+					}
+				}
+
+				if (j < prSubband->ucNumChannels)
+					break;	/* Found */
+			}
+		}
+	}
+	/* Check if it is boundary channel
+	 * and 40MHz BW is permitted
+	*/
+	if (eSCO != CHNL_EXT_SCN) {
+		ucSecondChannel = (eSCO == CHNL_EXT_SCA)
+			? (ucPrimaryCh + CHNL_SPAN_20)
+			: (ucPrimaryCh - CHNL_SPAN_20);
+
+		if (!rlmDomainIsLegalChannel(prAdapter,
+			eBand,
+			ucSecondChannel))
+			eSCO = CHNL_EXT_SCN;
+	}
+	return eSCO;
+}
+
+uint8_t nicGetSecCh(struct ADAPTER *prAdapter,
+		enum ENUM_BAND eBand,
+		enum ENUM_CHNL_EXT eSCO,
+		uint8_t ucPrimaryCh)
+{
+	uint8_t ucSecondCh;
+
+	if (eSCO == CHNL_EXT_SCN)
+		return 0;
+
+	if (eSCO == CHNL_EXT_SCA)
+		ucSecondCh = ucPrimaryCh + CHNL_SPAN_20;
+	else
+		ucSecondCh = ucPrimaryCh - CHNL_SPAN_20;
+
+	if (!rlmDomainIsLegalChannel(prAdapter, eBand, ucSecondCh))
+		ucSecondCh = 0;
+
+	return ucSecondCh;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Check if all channels covered by bandwidth are supported in country.
+ */
+/*----------------------------------------------------------------------------*/
+u_int8_t nicIsChBwValid(struct ADAPTER *prAdapter, enum ENUM_BAND eBand,
+			uint8_t ucCh, enum ENUM_CHNL_EXT eSco, uint8_t bw)
+{
+	uint8_t ucChNum;
+	enum ENUM_CHNL_SPAN eSpan;
+	uint8_t ucHeadCh, ucCenterCh, i;
+
+	if (bw >= MAX_BW_UNKNOWN || bw == MAX_BW_80_80_MHZ) {
+		DBGLOG(NIC, ERROR, "invalid Bw\n");
+		return FALSE;
+	}
+
+	if (eBand == BAND_2G4)
+		eSpan = CHNL_SPAN_5;
+	else
+		eSpan = CHNL_SPAN_20;
+
+	ucCenterCh = nicGetCenterCh(eBand, ucCh, eSco, bw);
+
+	if (ucCenterCh == 0)
+		return FALSE;
+
+	if (bw == MAX_BW_20MHZ)
+		ucChNum = 1;
+	else if (bw <= MAX_BW_160MHZ)
+		ucChNum = 1 << bw;
+	else /* MAX_BW_320_1MHZ || MAX_BW_320_2MHZ */
+		ucChNum = 1 << 4;
+
+	if (bw == MAX_BW_20MHZ)
+		ucHeadCh = ucCh;
+	else
+		ucHeadCh = ucCenterCh - 2 - (ucChNum / 2 - 1) * eSpan;
+
+	for (i = 0; i < ucChNum; ++i)
+		if (!rlmDomainIsLegalChannel(prAdapter, eBand,
+					     ucHeadCh + i * eSpan))
+			return FALSE;
+
+	return TRUE;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Revise bandwidth by maximum bandwidth that the primary channel
+ *        can support.
+ */
+/*----------------------------------------------------------------------------*/
+void nicReviseBwByCh(struct ADAPTER *prAdapter, enum ENUM_BAND eBand,
+		     uint8_t ucCh, enum ENUM_CHNL_EXT eSco, uint8_t *bw)
+{
+	if (*bw >= MAX_BW_UNKNOWN) {
+		DBGLOG(NIC, ERROR, "unknown bandwidth\n");
+		return;
+	}
+
+	/* end of recursive */
+	if (*bw == MAX_BW_20MHZ)
+		goto valid;
+
+	if (!nicIsChBwValid(prAdapter, eBand, ucCh, eSco, *bw)) {
+		/* half BW ; for 320, try 320-2 then 320-1 */
+		if (*bw <= MAX_BW_160MHZ)
+			*bw = *bw - 1;
+		else if (*bw == MAX_BW_320_2MHZ)
+			*bw = MAX_BW_320_1MHZ;
+		else if (*bw == MAX_BW_320_1MHZ)
+			*bw = MAX_BW_160MHZ;
+		else if (*bw == MAX_BW_80_80_MHZ)
+			*bw = MAX_BW_80MHZ;
+		else {
+			DBGLOG(NIC, ERROR, "invalid bw\n");
+			return;
+		}
+
+		nicReviseBwByCh(prAdapter, eBand, ucCh, eSco, bw);
+		return;
+	}
+
+valid:
+	DBGLOG(NIC, TRACE, "final band:%u, ch:%u, sco:%u, bw:%s",
+	       eBand, ucCh, eSco, apucOpBw[*bw]);
+}
+
+uint32_t nicGetS1Freq(enum ENUM_BAND eBand, uint8_t ucPrimaryChannel,
+		      uint8_t ucSco, uint8_t ucBandwidth)
+{
+	uint8_t ucS1Channel;
+
+	ucS1Channel = nicGetS1(eBand, ucPrimaryChannel, ucSco, ucBandwidth);
+
+	return nicChannelNum2Freq(ucS1Channel, eBand) / 1000;
+}
+
+uint32_t nicGetS2Freq(enum ENUM_BAND eBand, uint8_t ucPrimaryChannel,
+		      uint8_t ucBandwidth)
+{
+	uint8_t ucCh;
+
+	ucCh = nicGetS2(eBand, ucPrimaryChannel, ucBandwidth);
+
+	return nicChannelNum2Freq(ucCh, eBand) / 1000;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Get CCFS1.
+ *        CCFS1 field indicates the channel center frequency index(CCFI) for
+ *        a 160, 320 MHz BSS.
+ *        For 20, 40, 80 MHz, this sub-field is set to 0.
+ *        For 160 MHz, indicates the CCFI of the 160 MHz channel on which the
+ *        BSS operates.
+ *        For 80+80 MHz, indicates the CCFI of the secondary 80 MHz.
+ *        For 320 MHz, indicates the CCFI of the 320 MHz channel on which the
+ *        BSS operates.
+ */
+/*----------------------------------------------------------------------------*/
+uint8_t nicGetS2(enum ENUM_BAND eBand, uint8_t ucPriCh, uint8_t ucBw)
+{
+	u_int8_t fgIsPriChAtRight;
+	uint8_t ucS1;
+
+	/* Caller should do nicReviseBwByCh or nicIsChBwValid first
+	 * to get valid ch/bw.
+	 */
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (eBand == BAND_6G && ucPriCh == 2 && ucBw >= MAX_BW_40MHZ)
+		goto fail;
+#endif
+
+	switch (ucBw) {
+	case MAX_BW_20MHZ:
+	case MAX_BW_40MHZ:
+	case MAX_BW_80MHZ:
+		return 0;
+	case MAX_BW_80_80_MHZ:
+		if (eBand == BAND_5G)
+			fgIsPriChAtRight = ((ucPriCh - 36) / 16) % 2;
+#if (CFG_SUPPORT_WIFI_6G == 1)
+		else if (eBand == BAND_6G)
+			fgIsPriChAtRight = ((ucPriCh - 1) / 16) % 2;
+#endif
+		else /* 2G */
+			goto fail;
+
+		/* sco no matter */
+		ucS1 = nicGetS1(eBand, ucPriCh, CHNL_EXT_RES, ucBw);
+		if (ucS1) {
+			if (fgIsPriChAtRight)
+				return ucS1 - 16;
+			else
+				return ucS1 + 16;
+		}
+		break;
+	case MAX_BW_160MHZ:
+		if (eBand == BAND_5G && ucPriCh >= 36 && ucPriCh <= 128)
+			return 50 + 32 * ((ucPriCh - 36) / 32);
+#if (CFG_SUPPORT_UNII4 == 1)
+		else if (eBand == BAND_5G && ucPriCh >= 149 && ucPriCh <= 177)
+			return 163;
+#endif
+#if (CFG_SUPPORT_WIFI_6G == 1)
+		else if (eBand == BAND_6G && ucPriCh >= 1 && ucPriCh <= 221)
+			return 15 + 32 * ((ucPriCh - 1) / 32);
+#endif
+		break;
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	case MAX_BW_320_1MHZ:
+		if (eBand == BAND_6G && ucPriCh >= 1 && ucPriCh <= 189)
+			return 31 + 64 * ((ucPriCh - 1) / 64);
+		break;
+	case MAX_BW_320_2MHZ:
+		if (eBand == BAND_6G && ucPriCh >= 33 && ucPriCh <= 221)
+			return 63 + 64 * ((ucPriCh - 33) / 64);
+		break;
+#endif
+	default:
+		break;
+	}
+
+fail:
+	DBGLOG(NIC, WARN, "get S2 fail, band=%u, ch=%u, bw=%s\n",
+	       eBand, ucPriCh, apucOpBw[ucBw]);
+	return 0;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Get CCFS0 in spec, instead of center freq in old usage.
+ *        CCFS0 field indicates the channel center frequency index(CCFI) for
+ *        a 20, 40, 80 MHz BSS.
+ *        For 20, 40, 80 MHz, indicates the CCFI for the channel on which the
+ *        BSS operates.
+ *        For 160, 80+80 MHz, indicates the CCFI of the primary 80 MHz channel.
+ *        For 320 MHz, indicates the CCFI of the primary 160 MHz channel.
+ */
+/*----------------------------------------------------------------------------*/
+uint8_t nicGetS1(enum ENUM_BAND eBand, uint8_t ucPriCh,
+		 uint8_t ucSco, uint8_t ucBw)
+{
+	/* Caller should do nicReviseBwByCh or nicIsChBwValid first
+	 * to get valid ch/bw.
+	 */
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (eBand == BAND_6G && ucPriCh == 2 && ucBw >= MAX_BW_40MHZ)
+		goto fail;
+#endif
+
+	switch (ucBw) {
+	case MAX_BW_20MHZ:
+		return ucPriCh;
+	case MAX_BW_40MHZ:
+		if (eBand == BAND_2G4) {
+			if (ucSco == CHNL_EXT_SCN || ucSco == CHNL_EXT_RES)
+				goto fail;
+
+			if (ucSco == CHNL_EXT_SCA &&
+			    ucPriCh >= 1 && ucPriCh <= 9)
+				return ucPriCh + 2;
+			else if (ucSco == CHNL_EXT_SCB &&
+				 ucPriCh >= 5 && ucPriCh <= 13)
+				return ucPriCh - 2;
+		} else if (eBand == BAND_5G) {
+			if (ucPriCh >= 36 && ucPriCh <= 144)
+				return 38 + 8 * ((ucPriCh - 36) / 8);
+#if (CFG_SUPPORT_UNII4 == 0)
+			else if (ucPriCh >= 149 && ucPriCh <= 161)
+#else
+			else if (ucPriCh >= 149 && ucPriCh <= 177)
+#endif
+				return 151 + 8 * ((ucPriCh - 149) / 8);
+#if (CFG_SUPPORT_WIFI_6G == 1)
+		} else if (eBand == BAND_6G && ucPriCh >= 1 && ucPriCh <= 229) {
+			return 3 + 8 * ((ucPriCh - 1) / 8);
+#endif
+		}
+		break;
+	case MAX_BW_80MHZ:
+	case MAX_BW_80_80_MHZ:
+	case MAX_BW_160MHZ:
+		if (eBand == BAND_5G) {
+			if (ucPriCh >= 36 && ucPriCh <= 144)
+				return 42 + 16 * ((ucPriCh - 36) / 16);
+			else if (ucPriCh >= 149 && ucPriCh <= 161)
+				return 155;
+#if (CFG_SUPPORT_UNII4 == 1)
+			else if (ucPriCh >= 165 && ucPriCh <= 177)
+				return 171;
+#endif
+#if (CFG_SUPPORT_WIFI_6G == 1)
+		} else if (eBand == BAND_6G && ucPriCh >= 1 && ucPriCh <= 221) {
+			return 7 + 16 * ((ucPriCh - 1) / 16);
+#endif
+		}
+		break;
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	case MAX_BW_320_1MHZ:
+		if (eBand == BAND_6G && ucPriCh >= 1 && ucPriCh <= 189)
+			return 15 + 32 * ((ucPriCh - 1) / 32);
+		break;
+	case MAX_BW_320_2MHZ:
+		if (eBand == BAND_6G && ucPriCh >= 33 && ucPriCh <= 221)
+			return 47 + 32 * ((ucPriCh - 33) / 32);
+		break;
+#endif
+	default:
+		break;
+	}
+
+fail:
+	DBGLOG(NIC, WARN, "get S1 fail, band=%u, ch=%u, sco=%u, bw=%s\n",
+	       eBand, ucPriCh, ucSco, apucOpBw[ucBw]);
+	return 0;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Get center channel instead of CCFS0 in spec.
+ *        Scenarios used:
+ *        1. Command to FW (FW only use center freq)
+ *        2. Kernel center_freq1 / center_freq2.
+ */
+/*----------------------------------------------------------------------------*/
+uint8_t nicGetCenterCh(enum ENUM_BAND eBand, uint8_t ucPriCh, uint8_t ucSco,
+		       uint8_t ucBw)
+{
+	if (ucBw >= MAX_BW_UNKNOWN || ucBw == MAX_BW_80_80_MHZ) {
+		DBGLOG(NIC, WARN, "invalid bw %u\n", ucBw);
+		return 0;
+	}
+
+	if (ucBw <= MAX_BW_80MHZ)
+		return nicGetS1(eBand, ucPriCh, ucSco, ucBw);
+	else
+		return nicGetS2(eBand, ucPriCh, ucBw);
+}
+
+uint32_t nicGetCenterChFreq(enum ENUM_BAND eBand, uint8_t ucPriCh,
+			    uint8_t ucSco, uint8_t ucBw)
 {
 	uint8_t ucS1;
 
-	ucS1 = nicGetS1(eBand, ucPrimaryChannel, ucBandwidth);
+	ucS1 = nicGetCenterCh(eBand, ucPriCh, ucSco, ucBw);
 
 	return nicChannelNum2Freq(ucS1, eBand) / 1000;
 }
 
-uint8_t nicGetS2(IN enum ENUM_BAND eBand,
-		IN uint8_t ucPrimaryChannel,
-		IN uint8_t ucBandwidth,
-		IN uint8_t ucS1)
-{
-#if (CFG_SUPPORT_WIFI_6G == 1)
-	if (eBand == BAND_6G)
-		return nicGetHe6gS2(ucPrimaryChannel, ucBandwidth, ucS1);
-#endif
-	return 0;
-}
-
-#if (CFG_SUPPORT_WIFI_6G == 1)
-uint8_t nicGetHe6gS2(IN uint8_t ucPrimaryChannel,
-		IN uint8_t ucBandwidth,
-		IN uint8_t ucS1)
-{
-	if (ucBandwidth == CW_160MHZ) {
-		if (ucPrimaryChannel > ucS1)
-			return ucS1 + 8;
-		else if (ucPrimaryChannel < ucS1)
-			return ucS1 - 8;
-	}
-
-	return 0;
-}
-#endif
-
-uint8_t nicGetS1(IN enum ENUM_BAND eBand,
-	IN uint8_t ucPrimaryChannel,
-	IN uint8_t ucBandwidth)
-{
-#if (CFG_SUPPORT_WIFI_6G == 1)
-	if (eBand == BAND_6G)
-		return nicGetHe6gS1(ucPrimaryChannel, ucBandwidth);
-#endif
-	return nicGetVhtS1(ucPrimaryChannel, ucBandwidth);
-}
-
-uint8_t nicGetVhtS1(uint8_t ucPrimaryChannel,
-		    uint8_t ucBandwidth)
-{
-	/* find S1 (central channel 42, 58, 106, 122, and 155) */
-
-	if ((ucBandwidth == VHT_OP_CHANNEL_WIDTH_80)
-	    || (ucBandwidth == VHT_OP_CHANNEL_WIDTH_80P80)) {
-
-		if (ucPrimaryChannel >= 36 && ucPrimaryChannel <= 48)
-			return 42;
-		else if (ucPrimaryChannel >= 52 && ucPrimaryChannel <= 64)
-			return 58;
-		else if (ucPrimaryChannel >= 100 && ucPrimaryChannel <= 112)
-			return 106;
-		else if (ucPrimaryChannel >= 116 && ucPrimaryChannel <= 128)
-			return 122;
-		else if (ucPrimaryChannel >= 132 && ucPrimaryChannel <= 144)
-			return 138;
-		else if (ucPrimaryChannel >= 149 && ucPrimaryChannel <= 161)
-			return 155;
-
-	} else if (ucBandwidth == VHT_OP_CHANNEL_WIDTH_160) {
-
-		if (ucPrimaryChannel >= 36 && ucPrimaryChannel <= 64)
-			return 50;
-		else if (ucPrimaryChannel >= 100 && ucPrimaryChannel <= 128)
-			return 114;
-
-	} else {
-
-		return 0;
-	}
-
-	return 0;
-
-}
-
-#if (CFG_SUPPORT_WIFI_6G == 1)
-uint8_t nicGetHe6gS1(uint8_t ucPrimaryChannel,
-		    uint8_t ucBandwidth)
-{
-	if ((ucBandwidth == CW_80MHZ)
-	    || (ucBandwidth == CW_80P80MHZ)) {
-
-		if (ucPrimaryChannel >= 1 && ucPrimaryChannel <= 13)
-			return 7;
-		else if (ucPrimaryChannel >= 17 && ucPrimaryChannel <= 29)
-			return 23;
-		else if (ucPrimaryChannel >= 33 && ucPrimaryChannel <= 45)
-			return 39;
-		else if (ucPrimaryChannel >= 49 && ucPrimaryChannel <= 61)
-			return 55;
-		else if (ucPrimaryChannel >= 65 && ucPrimaryChannel <= 77)
-			return 71;
-		else if (ucPrimaryChannel >= 81 && ucPrimaryChannel <= 93)
-			return 87;
-		else if (ucPrimaryChannel >= 97 && ucPrimaryChannel <= 109)
-			return 103;
-		else if (ucPrimaryChannel >= 113 && ucPrimaryChannel <= 125)
-			return 119;
-		else if (ucPrimaryChannel >= 129 && ucPrimaryChannel <= 141)
-			return 135;
-		else if (ucPrimaryChannel >= 145 && ucPrimaryChannel <= 157)
-			return 151;
-		else if (ucPrimaryChannel >= 161 && ucPrimaryChannel <= 173)
-			return 167;
-		else if (ucPrimaryChannel >= 177 && ucPrimaryChannel <= 189)
-			return 183;
-		else if (ucPrimaryChannel >= 193 && ucPrimaryChannel <= 205)
-			return 199;
-		else if (ucPrimaryChannel >= 209 && ucPrimaryChannel <= 221)
-			return 215;
-		else if (ucPrimaryChannel >= 225 && ucPrimaryChannel <= 237)
-			return 231;
-		else if (ucPrimaryChannel >= 241 && ucPrimaryChannel <= 253)
-			return 249;
-	} else if (ucBandwidth == CW_160MHZ) {
-
-		if (ucPrimaryChannel >= 1 && ucPrimaryChannel <= 29)
-			return 15;
-		else if (ucPrimaryChannel >= 33 && ucPrimaryChannel <= 61)
-			return 47;
-		else if (ucPrimaryChannel >= 65 && ucPrimaryChannel <= 93)
-			return 79;
-		else if (ucPrimaryChannel >= 97 && ucPrimaryChannel <= 125)
-			return 111;
-		else if (ucPrimaryChannel >= 129 && ucPrimaryChannel <= 157)
-			return 143;
-		else if (ucPrimaryChannel >= 161 && ucPrimaryChannel <= 189)
-			return 175;
-		else if (ucPrimaryChannel >= 193 && ucPrimaryChannel <= 221)
-			return 207;
-	} else {
-
-		return 0;
-	}
-	return 0;
-}
-#endif
-
 /* firmware command wrapper */
 /* NETWORK (WIFISYS) */
 
-uint32_t nicActivateNetwork(IN struct ADAPTER *prAdapter,
-			    IN uint8_t ucBssIndex)
+uint32_t nicActivateNetwork(struct ADAPTER *prAdapter,
+			    uint8_t ucNetworkIndex)
 {
-	return nicActivateNetworkEx(prAdapter, ucBssIndex, TRUE);
+	return nicActivateNetworkEx(prAdapter, ucNetworkIndex, TRUE);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1679,18 +2260,39 @@ uint32_t nicActivateNetwork(IN struct ADAPTER *prAdapter,
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicActivateNetworkEx(IN struct ADAPTER *prAdapter,
-			    IN uint8_t ucBssIndex,
-			    IN uint8_t fgReset40mBw)
+uint32_t nicActivateNetworkEx(struct ADAPTER *prAdapter,
+			    uint8_t ucNetworkIndex,
+			    uint8_t fgReset40mBw)
 {
 	struct CMD_BSS_ACTIVATE_CTRL rCmdActivateCtrl;
 	struct BSS_INFO *prBssInfo;
+	uint8_t ucBssIndex = NETWORK_BSS_ID(ucNetworkIndex);
+	uint8_t ucLinkIndex = NETWORK_LINK_ID(ucNetworkIndex);
+
 	/*	const UINT_8 aucZeroMacAddr[] = NULL_MAC_ADDR; */
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(NIC, DEBUG, "prBssInfo is NULL\n");
+		return WLAN_STATUS_FAILURE;
+	}
+
+	prBssInfo->u4PresentTime = 0;
+	prBssInfo->tmLastPresent = 0;
+	prBssInfo->tmLastAbsent = 0;
+	prBssInfo->fgFirstArp = TRUE;
+
+	SET_NET_ACTIVE(prAdapter, ucBssIndex);
+
+#if CFG_SAP_RPS_SUPPORT
+	if (prAdapter->rWifiVar.fgSapRpsEnable == 1)
+		p2pFuncRpsAisCheck(prAdapter,
+			prBssInfo,
+			TRUE);
+#endif
 
 	if (fgReset40mBw) {
 		prBssInfo->fg40mBwAllowed = FALSE;
@@ -1706,29 +2308,22 @@ uint32_t nicActivateNetworkEx(IN struct ADAPTER *prAdapter,
 	COPY_MAC_ADDR(rCmdActivateCtrl.aucBssMacAddr,
 		      prBssInfo->aucOwnMacAddr);
 
-	prBssInfo->ucBMCWlanIndex =
-		secPrivacySeekForBcEntry(prAdapter, prBssInfo->ucBssIndex,
-					 prBssInfo->aucOwnMacAddr,
-					 STA_REC_INDEX_NOT_FOUND,
-					 CIPHER_SUITE_NONE, 0xFF);
+	secPostUpdateAddr(prAdapter, prBssInfo);
+
 #if CFG_SUPPORT_LIMITED_PKT_PID
 	nicTxInitPktPID(prAdapter, prBssInfo->ucBMCWlanIndex);
 #endif /* CFG_SUPPORT_LIMITED_PKT_PID */
 	rCmdActivateCtrl.ucBMCWlanIndex = prBssInfo->ucBMCWlanIndex;
+	rCmdActivateCtrl.ucMldLinkIdx = ucLinkIndex;
 
-	kalMemZero(&rCmdActivateCtrl.ucReserved,
-		   sizeof(rCmdActivateCtrl.ucReserved));
-
-#if 1
 	DBGLOG(RSN, INFO,
-	       "[BSS index]=%d OwnMac%d=" MACSTR " BSSID=" MACSTR
+	       "[BSS index]=%d Link=%d OwnMac%d=" MACSTR " BSSID=" MACSTR
 	       " BMCIndex = %d NetType=%d\n",
-	       ucBssIndex,
+	       ucBssIndex, ucLinkIndex,
 	       prBssInfo->ucOwnMacIndex,
 	       MAC2STR(prBssInfo->aucOwnMacAddr),
 	       MAC2STR(prBssInfo->aucBSSID),
 	       prBssInfo->ucBMCWlanIndex, prBssInfo->eNetworkType);
-#endif
 
 	return wlanSendSetQueryCmd(prAdapter,
 				   CMD_ID_BSS_ACTIVATE_CTRL,
@@ -1740,10 +2335,10 @@ uint32_t nicActivateNetworkEx(IN struct ADAPTER *prAdapter,
 				   (uint8_t *)&rCmdActivateCtrl, NULL, 0);
 }
 
-uint32_t nicDeactivateNetwork(IN struct ADAPTER *prAdapter,
-				IN uint8_t ucBssIndex)
+uint32_t nicDeactivateNetwork(struct ADAPTER *prAdapter,
+				uint8_t ucNetworkIndex)
 {
-	return nicDeactivateNetworkEx(prAdapter, ucBssIndex, TRUE);
+	return nicDeactivateNetworkEx(prAdapter, ucNetworkIndex, TRUE);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1757,28 +2352,44 @@ uint32_t nicDeactivateNetwork(IN struct ADAPTER *prAdapter,
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicDeactivateNetworkEx(IN struct ADAPTER *prAdapter,
-				IN uint8_t ucBssIndex,
-				IN uint8_t fgClearStaRec)
+uint32_t nicDeactivateNetworkEx(struct ADAPTER *prAdapter,
+				uint8_t ucNetworkIndex,
+				uint8_t fgClearStaRec)
 {
 	uint32_t u4Status;
 	struct CMD_BSS_ACTIVATE_CTRL rCmdActivateCtrl;
 	struct BSS_INFO *prBssInfo;
+	uint8_t ucBssIndex = NETWORK_BSS_ID(ucNetworkIndex);
+	uint8_t ucLinkIndex = NETWORK_LINK_ID(ucNetworkIndex);
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(RSN, ERROR, "prBssInfo is null\n");
+		return WLAN_STATUS_FAILURE;
+	}
+
+#if CFG_SAP_RPS_SUPPORT
+	if (prAdapter->rWifiVar.fgSapRpsEnable == 1)
+		p2pFuncRpsAisCheck(prAdapter,
+			prBssInfo,
+			FALSE);
+#endif
 
 	/* FW only supports BMCWlan index 0 ~ 31.
 	 * it always checks BMCWlan index validity and triggers
 	 * assertion if BMCWlan index is invalid.
 	 */
-	if (prBssInfo->ucBMCWlanIndex == WTBL_RESERVED_ENTRY) {
+	if (prBssInfo->ucBMCWlanIndex == WTBL_RESERVED_ENTRY ||
+	    !IS_NET_ACTIVE(prAdapter, ucBssIndex)) {
 		DBGLOG(RSN, WARN,
 		       "Network may be deactivated already, ignore\n");
 		return WLAN_STATUS_NOT_ACCEPTED;
 	}
+
+	UNSET_NET_ACTIVE(prAdapter, ucBssIndex);
 
 	kalMemZero(&rCmdActivateCtrl,
 		   sizeof(struct CMD_BSS_ACTIVATE_CTRL));
@@ -1791,11 +2402,12 @@ uint32_t nicDeactivateNetworkEx(IN struct ADAPTER *prAdapter,
 		prBssInfo->ucOwnMacIndex;
 	rCmdActivateCtrl.ucBMCWlanIndex =
 		prBssInfo->ucBMCWlanIndex;
+	rCmdActivateCtrl.ucMldLinkIdx = ucLinkIndex;
 
 	DBGLOG(RSN, INFO,
-	       "[BSS index]=%d OwnMac=" MACSTR " BSSID=" MACSTR
+	       "[BSS index]=%d Link=%d OwnMac=" MACSTR " BSSID=" MACSTR
 	       " BMCIndex = %d NetType=%d\n",
-	       ucBssIndex,
+	       ucBssIndex, ucLinkIndex,
 	       MAC2STR(prBssInfo->aucOwnMacAddr),
 	       MAC2STR(prBssInfo->aucBSSID),
 	       prBssInfo->ucBMCWlanIndex, prBssInfo->eNetworkType);
@@ -1810,8 +2422,14 @@ uint32_t nicDeactivateNetworkEx(IN struct ADAPTER *prAdapter,
 				       sizeof(struct CMD_BSS_ACTIVATE_CTRL),
 				       (uint8_t *)&rCmdActivateCtrl, NULL, 0);
 
+	prBssInfo->ucGrantBW = MAX_BW_UNKNOWN;
+	prBssInfo->fgFirstArp = FALSE;
+
 	if (fgClearStaRec) {
-		secRemoveBssBcEntry(prAdapter, prBssInfo, FALSE);
+		prBssInfo->ucGrantTxNss = 0;
+		prBssInfo->ucGrantRxNss = 0;
+		prBssInfo->eHwBandIdx = ENUM_BAND_AUTO;
+		prBssInfo->eBackupHwBandIdx = ENUM_BAND_AUTO;
 
 		/* free all correlated station records */
 		cnmStaFreeAllStaByNetwork(prAdapter, ucBssIndex,
@@ -1821,22 +2439,226 @@ uint32_t nicDeactivateNetworkEx(IN struct ADAPTER *prAdapter,
 		else
 			qmFreeAllByBssIdx(prAdapter, ucBssIndex);
 
+#if (CFG_NOT_CLR_FREE_MSDU_IN_DEACTIVE_NETWORK == 0)
 		nicFreePendingTxMsduInfo(prAdapter, ucBssIndex,
 			MSDU_REMOVE_BY_BSS_INDEX);
-		kalClearSecurityFramesByBssIdx(prAdapter->prGlueInfo,
-			ucBssIndex);
+#endif
 
 		cnmFreeWmmIndex(prAdapter, prBssInfo);
 	}
 	return u4Status;
 }
 
+void nicUpdateNetifTxThByBssId(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, uint32_t u4StopTh, uint32_t u4StartTh)
+{
+	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
+
+	prGlueInfo->u4TxStopTh[ucBssIndex] = u4StopTh;
+	prGlueInfo->u4TxStartTh[ucBssIndex] = u4StartTh;
+}
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+void nicMldUpdateNetifTxTh(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo)
+{
+	struct MLD_BSS_INFO *prMldBssInfo = NULL;
+	struct LINK *prBssList = NULL;
+	struct BSS_INFO *prCurrBssInfo;
+	uint32_t u4TxStopTh = 0, u4TxStartTh = 0;
+	uint8_t ucBitmap11B = 0;
+	uint8_t i;
+
+	prMldBssInfo = mldBssGetByBss(prAdapter, prBssInfo);
+	if (!prMldBssInfo) {
+		DBGLOG(NIC, WARN, "prMldBssInfo is NULL\n");
+		return;
+	}
+
+	if (prMldBssInfo->ucBssBitmap == 0) {
+		/* should not be empty, just for sanity */
+		DBGLOG(NIC, WARN, "ucBssBitmap is 0\n");
+		return;
+	}
+
+	prBssList = &prMldBssInfo->rBssList;
+	/* for MLO, we should use the largest netif threshold */
+	LINK_FOR_EACH_ENTRY(prCurrBssInfo, prBssList, rLinkEntryMld,
+			struct BSS_INFO) {
+		if (!prCurrBssInfo)
+			break;
+
+		if (prCurrBssInfo->u4TxStopTh > u4TxStopTh)
+			u4TxStopTh = prCurrBssInfo->u4TxStopTh;
+
+		if (prCurrBssInfo->u4TxStartTh > u4TxStartTh)
+			u4TxStartTh = prCurrBssInfo->u4TxStartTh;
+
+		if (prCurrBssInfo->fgIs11B)
+			ucBitmap11B |= BIT(prCurrBssInfo->ucBssIndex);
+	}
+
+	if (u4TxStartTh > u4TxStopTh) {
+		DBGLOG(NIC, WARN,
+			"Invalid threshold[%u:%u] for MLD[%u]\n",
+			u4TxStartTh, u4TxStopTh,
+			prMldBssInfo->ucGroupMldId);
+		u4TxStartTh = u4TxStopTh / 2;
+	}
+
+	for (i = 0; i < MAX_BSSID_NUM; i++) {
+		if ((prMldBssInfo->ucBssBitmap & BIT(i)) == 0)
+			continue;
+
+		nicUpdateNetifTxThByBssId(prAdapter, i,
+			u4TxStopTh, u4TxStartTh);
+	}
+
+	/*
+	 * turn on HIF adjust control only when all BSS in the same MLD is
+	 * under 11B
+	 */
+	if (prMldBssInfo->ucBssBitmap == ucBitmap11B)
+		prAdapter->ucAdjustCtrlBitmap |= ucBitmap11B;
+	else {
+		prAdapter->ucAdjustCtrlBitmap &=
+			~(prMldBssInfo->ucBssBitmap);
+	}
+}
+#else /* CFG_SUPPORT_802_11BE_MLO == 1 */
+void nicUpdateNetifTxTh(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo)
+{
+	nicUpdateNetifTxThByBssId(prAdapter, prBssInfo->ucBssIndex,
+			prBssInfo->u4TxStopTh,
+			prBssInfo->u4TxStartTh);
+
+	if (prBssInfo->fgIs11B) {
+		prAdapter->ucAdjustCtrlBitmap |=
+			BIT(prBssInfo->ucBssIndex);
+	} else {
+		prAdapter->ucAdjustCtrlBitmap &=
+			~BIT(prBssInfo->ucBssIndex);
+	}
+}
+#endif /* CFG_SUPPORT_802_11BE_MLO == 1 */
+
+void nicSetDefaultNetifTxTh(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo)
+{
+	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
+#if CFG_ADJUST_NETIF_TH_BY_BAND
+	enum ENUM_BAND eBand;
+	uint32_t u4TxStopTh, u4TxStartTh;
+	uint8_t ucBw;
+
+	eBand = prBssInfo->eBand;
+	if (eBand >= BAND_NUM) {
+		DBGLOG(NIC, ERROR, "Invalid eBand:%u\n");
+		return;
+	}
+
+	if (prBssInfo->eConnectionState != MEDIA_STATE_CONNECTED)
+		return;
+
+	u4TxStopTh = prWifiVar->au4NetifStopTh[eBand];
+	u4TxStartTh = prWifiVar->au4NetifStartTh[eBand];
+
+	/* Get DUT BW capability */
+	ucBw = cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex);
+	if (prBssInfo->eBand == BAND_2G4 && ucBw > MAX_BW_20MHZ) {
+		/* double it for 2.4G BW40 */
+		u4TxStopTh <<= 1;
+		u4TxStartTh <<= 1;
+	}
+
+	if (u4TxStartTh > u4TxStopTh) {
+		DBGLOG(NIC, ERROR,
+			"Invalid TxTh[%u:%u] for eBand:%u BssIndex:%u\n",
+			u4TxStartTh, u4TxStopTh, eBand, prBssInfo->ucBssIndex);
+		return;
+	}
+
+	prBssInfo->u4TxStopTh = u4TxStopTh;
+	prBssInfo->u4TxStartTh = u4TxStartTh;
+#else /* CFG_ADJUST_NETIF_TH_BY_BAND */
+	prBssInfo->u4TxStopTh = prWifiVar->u4NetifStopTh;
+	prBssInfo->u4TxStartTh = prWifiVar->u4NetifStartTh;
+#endif /* CFG_ADJUST_NETIF_TH_BY_BAND */
+}
+
+void nicAdjustNetifTxTh(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo)
+{
+	if (prBssInfo->eConnectionState == MEDIA_STATE_CONNECTED
+		&& NIC_IS_BSS_BELOW_11AC(prBssInfo)) {
+		if (NIC_IS_BSS_11B(prBssInfo))
+			prBssInfo->fgIs11B = TRUE;
+		else
+			prBssInfo->fgIs11B = FALSE;
+
+		prBssInfo->u4TxStopTh = NIC_BSS_LOW_RATE_TOKEN_CNT;
+		prBssInfo->u4TxStartTh = prBssInfo->u4TxStopTh / 2;
+	}
+#ifdef CFG_SFD_DYNAMIC_ADJUST_NETIF_TH
+	else if (prBssInfo->eConnectionState == MEDIA_STATE_CONNECTED
+		&& NIC_IS_BSS_11AC(prBssInfo)) {
+		prBssInfo->u4TxStopTh = NIC_BSS_LOW_RATE_TOKEN_CNT;
+		prBssInfo->u4TxStartTh = prBssInfo->u4TxStopTh / 2;
+		prBssInfo->fgIs11B = FALSE;
+	}
+#endif
+	else {
+		nicSetDefaultNetifTxTh(prAdapter, prBssInfo);
+		prBssInfo->fgIs11B = FALSE;
+	}
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	nicMldUpdateNetifTxTh(prAdapter, prBssInfo);
+#else
+	nicUpdateNetifTxTh(prAdapter, prBssInfo);
+#endif /* CFG_SUPPORT_802_11BE_MLO == 1 */
+}
+
 /* BSS-INFO */
-uint32_t nicUpdateBss(IN struct ADAPTER *prAdapter,
-			IN uint8_t ucBssIndex)
+uint32_t nicUpdateBss(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 {
 	return nicUpdateBssEx(prAdapter, ucBssIndex, TRUE);
 }
+
+void nicUpdateQos(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec)
+{
+	if (IS_FEATURE_DISABLED(prAdapter->rWifiVar.ucQoS))
+		return;
+
+	if (prStaRec->fgIsWmmSupported)
+		nicQmUpdateWmmParms(prAdapter, prStaRec->ucBssIndex);
+
+#if (CFG_SUPPORT_802_11AX == 1)
+	if (fgEfuseCtrlAxOn == 1) {
+		if (prStaRec->fgIsMuEdcaSupported ||
+		    prAdapter->fgMuEdcaOverride) {
+			nicQmUpdateMUEdcaParams(prAdapter,
+						prStaRec->ucBssIndex);
+		}
+	}
+#endif
+}
+
+#if CFG_SUPPORT_802_PP_DSCB
+uint32_t nicUpdateDscb(struct ADAPTER *prAdapter,
+			struct BSS_INFO *prBssInfo,
+			uint8_t	 u1PreDscbPresent,
+			uint16_t u2PreDscBitmap)
+{
+	if ((u1PreDscbPresent != prBssInfo->fgIsEhtDscbPresent)
+			|| (u2PreDscBitmap != prBssInfo->u2EhtDisSubChanBitmap))
+		return nicUpdateBss(prAdapter, prBssInfo->ucBssIndex);
+	else
+		return WLAN_STATUS_SUCCESS;
+}
+#endif
+
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This utility function is used to sync bss info with firmware
@@ -1848,39 +2670,27 @@ uint32_t nicUpdateBss(IN struct ADAPTER *prAdapter,
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
-			IN uint8_t ucBssIndex,
-			IN uint8_t fgClearStaRec)
+uint32_t nicUpdateBssEx(struct ADAPTER *prAdapter,
+			uint8_t ucBssIndex,
+			uint8_t fgClearStaRec)
 {
-	uint32_t u4Status = WLAN_STATUS_NOT_ACCEPTED;
+	uint32_t u4Status;
 	struct BSS_INFO *prBssInfo;
 	struct CMD_SET_BSS_INFO rCmdSetBssInfo;
-	struct WIFI_VAR *prWifiVar;
+
+	uint8_t ucIotApAct = 0;
+	uint64_t u8IotApAct = 0;
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
-
-	prWifiVar = &prAdapter->rWifiVar;
-	prBssInfo = prAdapter->aprBssInfo[ucBssIndex];
-
-	if (prBssInfo->eConnectionState == MEDIA_STATE_CONNECTED
-		&& NIC_IS_BSS_BELOW_11AC(prBssInfo)) {
-		if (NIC_IS_BSS_11B(prBssInfo))
-			prAdapter->u4AdjustCtrlBitmap |= BIT(ucBssIndex);
-
-		prBssInfo->u4NetifStopTh = NIC_BSS_LOW_RATE_TOKEN_CNT;
-		prBssInfo->u4NetifStartTh = prBssInfo->u4NetifStopTh / 2;
-	} else {
-		prBssInfo->u4NetifStopTh = prWifiVar->u4NetifStopTh;
-		prBssInfo->u4NetifStartTh = prWifiVar->u4NetifStartTh;
-		prAdapter->u4AdjustCtrlBitmap &= ~BIT(ucBssIndex);
+	if (ucBssIndex > prAdapter->ucSwBssIdNum) {
+		DBGLOG(BSS, ERROR, "BSS index %d is invalid\n", ucBssIndex);
+		return WLAN_STATUS_FAILURE;
 	}
 
-	if ((prAdapter->rWifiVar.ucNSS == 1 && cnmIsMccMode(prAdapter))
-		|| prAdapter->u4AdjustCtrlBitmap != 0)
-		halSetAdjustCtrl(prAdapter, TRUE);
-	else
-		halSetAdjustCtrl(prAdapter, FALSE);
+	prBssInfo = prAdapter->aprBssInfo[ucBssIndex];
+
+	nicAdjustNetifTxTh(prAdapter, prBssInfo);
+	halUpdateBssTokenCnt(prAdapter, ucBssIndex);
 
 	kalMemZero(&rCmdSetBssInfo,
 		   sizeof(struct CMD_SET_BSS_INFO));
@@ -1957,15 +2767,7 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 					     prConnSettings->eEncStatus;
 		rCmdSetBssInfo.ucWapiMode = (uint8_t)
 					    prConnSettings->fgWapiMode;
-	}
-#if CFG_ENABLE_BT_OVER_WIFI
-	else if (IS_BSS_BOW(prBssInfo)) {
-		rCmdSetBssInfo.ucAuthMode = (uint8_t) AUTH_MODE_WPA2_PSK;
-		rCmdSetBssInfo.ucEncStatus = (uint8_t)
-					     ENUM_ENCRYPTION3_KEY_ABSENT;
-	}
-#endif
-	else {
+	} else {
 #if CFG_ENABLE_WIFI_DIRECT
 		if (prAdapter->fgIsP2PRegistered) {
 			if (kalP2PGetCcmpCipher(prAdapter->prGlueInfo,
@@ -1995,9 +2797,7 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 			}
 			/* Need the probe response to detect the PBC overlap */
 			rCmdSetBssInfo.ucIsApMode =
-				p2pFuncIsAPMode(
-					prAdapter->rWifiVar.prP2PConnSettings[
-					prBssInfo->u4PrivateData]);
+				IS_BSS_AP(prAdapter, prBssInfo);
 
 		}
 #else
@@ -2011,31 +2811,35 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 	if (IS_BSS_AIS(prBssInfo) &&
 	    (prBssInfo->eCurrentOPMode == OP_MODE_INFRASTRUCTURE) &&
 	    (prBssInfo->prStaRecOfAP != NULL)) {
-		struct BSS_DESC *prBssDesc;
-		struct AIS_FSM_INFO *prAisFsmInfo;
+#if CFG_SUPPORT_IOT_AP_BLOCKLIST
+		struct BSS_DESC *prBssDesc = aisGetTargetBssDesc(prAdapter,
+								 ucBssIndex);
 
+		if (prBssDesc != NULL && prBssDesc->ucIotVer == 1)
+			rCmdSetBssInfo.u8IotApAct = prBssDesc->u8IotApAct;
+		else if (prBssDesc != NULL && prBssDesc->ucIotVer == 0)
+			rCmdSetBssInfo.ucIotApAct = prBssDesc->u8IotApAct;
+#endif
 		rCmdSetBssInfo.ucStaRecIdxOfAP =
 			prBssInfo->prStaRecOfAP->ucIndex;
-		cnmAisInfraConnectNotify(prAdapter);
-		prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
-		prBssDesc = prAisFsmInfo->prTargetBssDesc;
-		if (prBssDesc != NULL)
-			rCmdSetBssInfo.ucIotApAct = prBssDesc->ucIotApAct;
 #if CFG_SUPPORT_SMART_GEAR
-		DBGLOG(SW4, INFO, "[SG]cnmAisInfraConnectNotify,%d\n",
+		DBGLOG(SW4, DEBUG, "[SG]cnmAisInfraConnectNotify,%d\n",
 		       prBssInfo->eConnectionState);
 		if (prBssInfo->eConnectionState == MEDIA_STATE_CONNECTED) {
 			uint8_t ucSGEnable = TRUE, ucDutNss = 0;
 			struct STA_RECORD *prCurStaRec;
 
 			ucDutNss = wlanGetSupportNss(prAdapter, ucBssIndex);
-			DBGLOG(SW4, INFO, "[SG]SG Get Dut NSS %d\n", ucDutNss);
-			if (rCmdSetBssInfo.ucIotApAct == WLAN_IOT_AP_DIS_SG) {
-				DBGLOG(SW4, INFO,
-					"[SG]Hit SG blacklist, disable SG\n");
+			DBGLOG(SW4, DEBUG, "[SG]SG Get Dut NSS %d\n", ucDutNss);
+#if (CFG_SUPPORT_IOT_AP_BLOCKLIST == 1)
+			if (prAdapter && prBssDesc &&
+			    bssIsIotAp(prAdapter, prBssDesc,
+				       WLAN_IOT_AP_DIS_SG)){
+				DBGLOG(SW4, DEBUG,
+					"[SG]Hit SG blocklist, disable SG\n");
 				ucSGEnable = FALSE;
 			}
-
+#endif
 			prCurStaRec = prBssInfo->prStaRecOfAP;
 
 			/* Check peer Rx Nss Cap */
@@ -2062,8 +2866,9 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 				}
 			}
 			/*Send Event  to Enable/Disable SG*/
-			wlandioSetSGStatus(prAdapter,
-			ucSGEnable, 0xFF, ucDutNss);
+			if (IS_FEATURE_ENABLED(prAdapter->rWifiVar.ucSGCfg))
+				wlandioSetSGStatus(prAdapter,	ucSGEnable,
+						   0xFF, ucDutNss);
 		}
 #endif
 	}
@@ -2076,18 +2881,10 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 			prBssInfo->prStaRecOfAP->ucIndex;
 	}
 #endif
-
-#if CFG_ENABLE_BT_OVER_WIFI
-/* disabled for BOW to finish ucBssIndex migration */
-	else if (prBssInfo->eNetworkType == NETWORK_TYPE_BOW &&
-		 prBssInfo->eCurrentOPMode == OP_MODE_BOW
-		 && prBssInfo->prStaRecOfAP != NULL) {
-		rCmdSetBssInfo.ucStaRecIdxOfAP =
-			prBssInfo->prStaRecOfAP->ucIndex;
-	}
-#endif
 	else
 		rCmdSetBssInfo.ucStaRecIdxOfAP = STA_REC_INDEX_NOT_FOUND;
+
+	rlmDomainBssUpdateNotify(prAdapter, ucBssIndex);
 
 #if (CFG_SUPPORT_802_11AX == 1)
 	if (fgEfuseCtrlAxOn == 1) {
@@ -2096,11 +2893,14 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 		rCmdSetBssInfo.ucBssColorInfo = prBssInfo->ucBssColorInfo;
 		rCmdSetBssInfo.u2HeBasicMcsSet =
 			prBssInfo->u2HeBasicMcsSet;
-		if (IS_BSS_AIS(prBssInfo) &&
-		    IS_FEATURE_ENABLED(prAdapter->rWifiVar.ucVcoreBoostEnable))
-			DBGLOG(BSS, INFO, "VcoreBoost[%d]\n",
-				kalCheckVcoreBoost(prAdapter, ucBssIndex));
 	}
+
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+	if (prAdapter->fgTpcEn)
+		rCmdSetBssInfo.uc6GPwrRegBitMap |= BIT(PWR_REG_6G_TPC);
+	if (prAdapter->e6GPwrMode[ucBssIndex] == PWR_MODE_6G_VLP)
+		rCmdSetBssInfo.uc6GPwrRegBitMap |= BIT(PWR_REG_6G_VLP);
+#endif /* CFG_SUPPORT_CE_6G_PWR_REGULATIONS */
 #endif
 
 #if (CFG_SUPPORT_802_11V_MBSSID == 1)
@@ -2108,17 +2908,29 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 	rCmdSetBssInfo.ucMBSSIDIndex = prBssInfo->ucMBSSIDIndex;
 #endif
 
+#if (CFG_SUPPORT_IOT_AP_BLOCKLIST == 1)
+	ucIotApAct = rCmdSetBssInfo.ucIotApAct;
+	u8IotApAct = rCmdSetBssInfo.u8IotApAct;
+#endif
+
 	DBGLOG(BSS, INFO,
-	       "Update Bss[%u] ConnState[%u] OPmode[%u] BSSID[" MACSTR
-	       "] AuthMode[%u] EncStatus[%u] IotAct[%u] NetIfTh[%u:%u]\n",
+	       "Update Bss[%u] OMAC[%u] WMM[%u] ConnState[%u] OPmode[%u] BSSID["
+	       MACSTR
+	       "] AuthMode[%u] EncStatus[%u] IotAct[%u:%u] eBand[%u] Bw[%u] NetIfTh[%u:%u] 6GPwrReg[%u]",
 	       ucBssIndex,
+	       prBssInfo->ucOwnMacIndex,
+	       rCmdSetBssInfo.ucWmmSet,
 	       prBssInfo->eConnectionState,
-	       prBssInfo->eCurrentOPMode, MAC2STR(prBssInfo->aucBSSID),
+	       prBssInfo->eCurrentOPMode,
+	       MAC2STR(prBssInfo->aucBSSID),
 	       rCmdSetBssInfo.ucAuthMode,
 	       rCmdSetBssInfo.ucEncStatus,
-	       rCmdSetBssInfo.ucIotApAct,
-	       prBssInfo->u4NetifStopTh,
-	       prBssInfo->u4NetifStartTh);
+	       ucIotApAct, u8IotApAct,
+	       prBssInfo->eBand,
+	       cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex),
+	       prBssInfo->u4TxStopTh,
+	       prBssInfo->u4TxStartTh,
+	       rCmdSetBssInfo.uc6GPwrRegBitMap);
 
 	u4Status = wlanSendSetQueryCmd(prAdapter,
 				       CMD_ID_SET_BSS_INFO,
@@ -2134,9 +2946,15 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 	 */
 	if (prBssInfo->eConnectionState ==
 	    MEDIA_STATE_DISCONNECTED && fgClearStaRec) {
+
+#if (CFG_MLO_CONCURRENT_SINGLE_PHY == 1)
+		prBssInfo->ucMLSRPausedLink = FALSE;
+#endif
+
+#if CFG_ENABLE_WIFI_DIRECT
 		/* clear client list */
 		bssInitializeClientList(prAdapter, prBssInfo);
-
+#endif
 #if DBG
 		DBGLOG(BSS, TRACE, "nicUpdateBss for disconnect state\n");
 #endif
@@ -2147,13 +2965,21 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
 			nicTxDirectClearBssAbsentQ(prAdapter, ucBssIndex);
 		else
 			qmFreeAllByBssIdx(prAdapter, ucBssIndex);
-		kalClearSecurityFramesByBssIdx(prAdapter->prGlueInfo,
-					       ucBssIndex);
 #if CFG_SUPPORT_DBDC
-		cnmDbdcRuntimeCheckDecision(prAdapter, ucBssIndex);
+		cnmDbdcRuntimeCheckDecision(prAdapter,
+						ucBssIndex,
+						FALSE);
 #endif
 	}
 
+#if (CFG_DYNAMIC_DMASHDL_MAX_QUOTA == 1)
+	cnmCtrlDynamicMaxQuota(prAdapter);
+#endif /* CFG_DYNAMIC_DMASHDL_MAX_QUOTA == 1 */
+#if (CFG_SUPPORT_DBDC == 1 && CFG_UPDATE_STATIC_DBDC_QUOTA == 1)
+	if (prAdapter->rWifiVar.eDbdcMode ==
+		ENUM_DBDC_MODE_STATIC)
+		cnmUpdateStaticDbdcQuota(prAdapter);
+#endif
 	return u4Status;
 }
 
@@ -2169,16 +2995,20 @@ uint32_t nicUpdateBssEx(IN struct ADAPTER *prAdapter,
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicPmIndicateBssCreated(IN struct ADAPTER
-				 *prAdapter, IN uint8_t ucBssIndex)
+uint32_t nicPmIndicateBssCreated(struct ADAPTER
+				 *prAdapter, uint8_t ucBssIndex)
 {
 	struct BSS_INFO *prBssInfo;
 	struct CMD_INDICATE_PM_BSS_CREATED rCmdIndicatePmBssCreated = {0};
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
+		return WLAN_STATUS_FAILURE;
+	}
 
 	rCmdIndicatePmBssCreated.ucBssIndex = ucBssIndex;
 	rCmdIndicatePmBssCreated.ucDtimPeriod =
@@ -2210,16 +3040,20 @@ uint32_t nicPmIndicateBssCreated(IN struct ADAPTER
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicPmIndicateBssConnected(IN struct ADAPTER
-				   *prAdapter, IN uint8_t ucBssIndex)
+uint32_t nicPmIndicateBssConnected(struct ADAPTER
+				   *prAdapter, uint8_t ucBssIndex)
 {
 	struct BSS_INFO *prBssInfo;
 	struct CMD_INDICATE_PM_BSS_CONNECTED rCmdIndicatePmBssConnected = {0};
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
+		return WLAN_STATUS_FAILURE;
+	}
 
 	rCmdIndicatePmBssConnected.ucBssIndex = ucBssIndex;
 	rCmdIndicatePmBssConnected.ucDtimPeriod =
@@ -2267,6 +3101,17 @@ uint32_t nicPmIndicateBssConnected(IN struct ADAPTER
 		rCmdIndicatePmBssConnected.fgIsUapsdConnection = 0;
 	}
 
+	DBGLOG(INIT, DEBUG,
+		"Bss%d dtim=%d,aid=%d,bcn_int=%d,atim=%d,bmp_d=%d,bmp_t=%d,uapsd=%d\n",
+		rCmdIndicatePmBssConnected.ucBssIndex,
+		rCmdIndicatePmBssConnected.ucDtimPeriod,
+		rCmdIndicatePmBssConnected.u2AssocId,
+		rCmdIndicatePmBssConnected.u2BeaconInterval,
+		rCmdIndicatePmBssConnected.u2AtimWindow,
+		rCmdIndicatePmBssConnected.ucBmpDeliveryAC,
+		rCmdIndicatePmBssConnected.ucBmpTriggerAC,
+		rCmdIndicatePmBssConnected.fgIsUapsdConnection);
+
 	return wlanSendSetQueryCmd(prAdapter,
 	   CMD_ID_INDICATE_PM_BSS_CONNECTED,
 	   TRUE,
@@ -2289,15 +3134,18 @@ uint32_t nicPmIndicateBssConnected(IN struct ADAPTER
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicPmIndicateBssAbort(IN struct ADAPTER *prAdapter,
-			       IN uint8_t ucBssIndex)
+uint32_t nicPmIndicateBssAbort(struct ADAPTER *prAdapter,
+			       uint8_t ucBssIndex)
 {
 	struct CMD_INDICATE_PM_BSS_ABORT rCmdIndicatePmBssAbort = {0};
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
 	rCmdIndicatePmBssAbort.ucBssIndex = ucBssIndex;
+
+	DBGLOG(INIT, DEBUG, "Bss%d aborted\n",
+		rCmdIndicatePmBssAbort.ucBssIndex);
 
 	return wlanSendSetQueryCmd(prAdapter,
 				   CMD_ID_INDICATE_PM_BSS_ABORT,
@@ -2323,36 +3171,61 @@ uint32_t nicPmIndicateBssAbort(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-nicPowerSaveInfoMap(IN struct ADAPTER *prAdapter,
-		    IN uint8_t ucBssIndex,
-		    IN enum PARAM_POWER_MODE ePowerMode,
-		    IN enum POWER_SAVE_CALLER ucCaller)
+nicPowerSaveInfoMap(struct ADAPTER *prAdapter,
+		    uint8_t ucBssIndex,
+		    enum PARAM_POWER_MODE ePowerMode,
+		    enum POWER_SAVE_CALLER ucCaller)
 {
 	uint32_t u4Flag;
+	struct BSS_INFO *prBssInfo;
 
-	/* max caller is 24 */
-	if (ucCaller >= PS_CALLER_MAX_NUM)
-		ASSERT(0);
-
-	u4Flag = prAdapter->rWlanInfo.u4PowerSaveFlag[ucBssIndex];
-
-	/* set send command flag */
-	if (ePowerMode != Param_PowerModeCAM) {
-		if ((u4Flag & 0x00FFFFFF) == BIT(ucCaller))
-			u4Flag |= PS_SYNC_WITH_FW;
-		u4Flag &= ~BIT(ucCaller);
-	} else {
-		if (u4Flag == 0)
-			u4Flag |= PS_SYNC_WITH_FW;
-		u4Flag |= BIT(ucCaller);
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
+		return;
 	}
 
-	DBGLOG(NIC, INFO,
+	/* max caller is 24 */
+	if (ucCaller >= PS_CALLER_MAX_NUM) {
+		DBGLOG(INIT, ERROR, "ucCaller:%d not accepted\n", ucCaller);
+		return;
+	}
+
+	u4Flag = prBssInfo->u4PowerSaveFlag;
+
+	if (ucCaller == PS_CALLER_WOW) {
+		/* For WOW,
+		 * must switch to sleep mode for low power
+		 */
+		if (ePowerMode == Param_PowerModeCAM) {
+			u4Flag &= ~BIT(ucCaller);
+			/* WOW disable, if other callers request to CAM --> sync to FW */
+			if ((u4Flag & PS_CALLER_ACTIVE) != 0)
+				u4Flag |= PS_SYNC_WITH_FW;
+		} else {
+			/* WOW enable */
+			u4Flag |= BIT(ucCaller);
+			u4Flag |= PS_SYNC_WITH_FW;
+		}
+	} else {
+		/* set send command flag */
+		if (ePowerMode != Param_PowerModeCAM) {
+			u4Flag &= ~BIT(ucCaller);
+			if ((u4Flag & PS_CALLER_ACTIVE) == 0)
+				u4Flag |= PS_SYNC_WITH_FW;
+		} else {
+			if ((u4Flag & PS_CALLER_ACTIVE) == 0)
+				u4Flag |= PS_SYNC_WITH_FW;
+			u4Flag |= BIT(ucCaller);
+		}
+	}
+
+	DBGLOG(NIC, TRACE,
 		"Flag=0x%04x, Caller=%d, PM=%d, PSFlag[%d]=0x%04x\n",
 		u4Flag, ucCaller, ePowerMode, ucBssIndex,
-		prAdapter->rWlanInfo.u4PowerSaveFlag[ucBssIndex]);
+		prBssInfo->u4PowerSaveFlag);
 
-	prAdapter->rWlanInfo.u4PowerSaveFlag[ucBssIndex] = u4Flag;
+	prBssInfo->u4PowerSaveFlag = u4Flag;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -2373,42 +3246,135 @@ nicPowerSaveInfoMap(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nicConfigPowerSaveProfile(IN struct ADAPTER *prAdapter,
-			  IN uint8_t ucBssIndex,
-			  IN enum PARAM_POWER_MODE ePwrMode,
-			  IN u_int8_t fgEnCmdEvent,
-			  IN enum POWER_SAVE_CALLER ucCaller)
+nicConfigPowerSaveProfileEntry(struct ADAPTER *prAdapter,
+			  uint8_t ucBssIndex,
+			  enum PARAM_POWER_MODE ePwrMode,
+			  u_int8_t fgEnCmdEvent,
+			  enum POWER_SAVE_CALLER ucCaller)
 {
-	DEBUGFUNC("nicConfigPowerSaveProfile");
+	struct BSS_INFO *prBssInfo;
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	struct MLD_BSS_INFO *prMldBssInfo = NULL;
+#endif
+
+	DBGLOG(INIT, DEBUG,
+		"ucBssIndex:%d, ePwrMode:%d, fgEnCmdEvent:%d\n",
+		ucBssIndex, ePwrMode, fgEnCmdEvent);
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
+		return WLAN_STATUS_NOT_SUPPORTED;
+	}
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	prMldBssInfo = mldBssGetByBss(prAdapter, prBssInfo);
+	if (prMldBssInfo) {
+		struct BSS_INFO *bss;
+
+		LINK_FOR_EACH_ENTRY(bss, &prMldBssInfo->rBssList,
+			rLinkEntryMld, struct BSS_INFO) {
+			if (bss->eNetworkType >= NETWORK_TYPE_NUM ||
+			    bss->eNetworkType != prBssInfo->eNetworkType) {
+				DBGLOG(INIT, WARN,
+					   "Bss%d invalid eNetworkType: %d\n",
+					   bss->ucBssIndex,
+					   bss->eNetworkType);
+			} else if (prAdapter->rWifiVar.ucPresetLinkId ==
+							MLD_LINK_ID_NONE ||
+			    prAdapter->rWifiVar.ucPresetLinkId ==
+							bss->ucLinkId) {
+				nicConfigPowerSaveProfile(prAdapter,
+					bss->ucBssIndex,
+					ePwrMode,
+					fgEnCmdEvent,
+					ucCaller);
+			}
+		}
+
+		prAdapter->rWifiVar.ucPresetLinkId = MLD_LINK_ID_NONE;
+	} else
+#endif
+	{
+		nicConfigPowerSaveProfile(prAdapter, ucBssIndex,
+			ePwrMode, fgEnCmdEvent, ucCaller);
+	}
+
+	return WLAN_STATUS_SUCCESS;
+} /* end of nicConfigPowerSaveProfile */
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * @brief This utility function is used to set power save profile
+ *
+ *
+ * @param prAdapter          Pointer of ADAPTER_T
+ *        ucBssIndex         Index of BSS-INFO
+ *        ucSet              enter power save or not(1 PS, 0 not PS)
+ *        fgEnCmdEvent       Enable the functions when command done and timeout
+ *        ucCaller           index of bit map for caller
+ *
+ * @retval WLAN_STATUS_SUCCESS
+ * @retval WLAN_STATUS_PENDING
+ * @retval WLAN_STATUS_FAILURE
+ * @retval WLAN_STATUS_NOT_SUPPORTED
+ */
+/*----------------------------------------------------------------------------*/
+uint32_t
+nicConfigPowerSaveProfile(struct ADAPTER *prAdapter,
+			  uint8_t ucBssIndex,
+			  enum PARAM_POWER_MODE ePwrMode,
+			  u_int8_t fgEnCmdEvent,
+			  enum POWER_SAVE_CALLER ucCaller)
+{
+	struct BSS_INFO *prBssInfo;
+
 	DBGLOG(INIT, TRACE,
 		"ucBssIndex:%d, ePwrMode:%d, fgEnCmdEvent:%d\n",
 		ucBssIndex, ePwrMode, fgEnCmdEvent);
 
-	ASSERT(prAdapter);
-
-	if (ucBssIndex >= prAdapter->ucHwBssIdNum) {
-		ASSERT(0);
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
 		return WLAN_STATUS_NOT_SUPPORTED;
 	}
 
 	nicPowerSaveInfoMap(prAdapter, ucBssIndex, ePwrMode, ucCaller);
+	prBssInfo->ePwrMode = ePwrMode;
 
-	prAdapter->rWlanInfo.arPowerSaveMode[ucBssIndex].ucBssIndex
-		= ucBssIndex;
-	prAdapter->rWlanInfo.arPowerSaveMode[ucBssIndex].ucPsProfile
-		= (uint8_t) ePwrMode;
+#ifdef CFG_SUPPORT_TWT_EXT
+	if (IS_BSS_AIS(prBssInfo)) {
+		if (ucCaller == PS_CALLER_COMMON &&
+			ePwrMode == Param_PowerModeCAM) {
+			if (IS_FEATURE_ENABLED(
+				prAdapter->rWifiVar.ucTWTRequester))
+				twtPlannerCheckTeardownSuspend(prAdapter,
+					TRUE, TRUE, TEARDOWN_BY_PSDISABLE);
+		} else if (ucCaller == PS_CALLER_COMMON &&
+					ePwrMode == Param_PowerModeFast_PSP) {
+			if (IS_FEATURE_ENABLED(
+				prAdapter->rWifiVar.ucTWTRequester))
+				twtEventNotify(prAdapter, ucBssIndex,
+					0, NULL,
+					ENUM_TWT_EVENT_NOTIFICATION,
+					0, NOTIFI_READY, 0);
+		}
+	}
+#endif
 
-	if (PS_SYNC_WITH_FW
-		& prAdapter->rWlanInfo.u4PowerSaveFlag[ucBssIndex]) {
+	if (PS_SYNC_WITH_FW & prBssInfo->u4PowerSaveFlag) {
+		struct CMD_PS_PROFILE ps = {0};
 		uint32_t rWlanStatus = WLAN_STATUS_SUCCESS;
 
-		prAdapter->rWlanInfo.u4PowerSaveFlag[ucBssIndex]
-			&= ~PS_SYNC_WITH_FW;
+		ps.ucBssIndex = ucBssIndex;
+		ps.ucPsProfile = (uint8_t) ePwrMode;
+
+		prBssInfo->u4PowerSaveFlag &= ~PS_SYNC_WITH_FW;
 
 		DBGLOG(NIC, TRACE,
 			"SYNC_WITH_FW u4PowerSaveFlag[%d]=0x%04x\n",
 			ucBssIndex,
-			prAdapter->rWlanInfo.u4PowerSaveFlag[ucBssIndex]);
+			prBssInfo->u4PowerSaveFlag);
 
 		rWlanStatus = wlanSendSetQueryCmd(prAdapter,	/* prAdapter */
 			CMD_ID_POWER_SAVE_MODE,		/* ucCID */
@@ -2426,8 +3392,7 @@ nicConfigPowerSaveProfile(IN struct ADAPTER *prAdapter,
 			sizeof(struct CMD_PS_PROFILE),
 
 			/* pucInfoBuffer */
-			(uint8_t *) &(prAdapter->rWlanInfo
-				.arPowerSaveMode[ucBssIndex]),
+			(uint8_t *) &ps,
 
 			/* pvSetQueryBuffer */
 			NULL,
@@ -2443,31 +3408,37 @@ nicConfigPowerSaveProfile(IN struct ADAPTER *prAdapter,
 } /* end of nicConfigPowerSaveProfile */
 
 uint32_t
-nicConfigProcSetCamCfgWrite(IN struct ADAPTER *prAdapter,
-	IN u_int8_t enabled, IN uint8_t ucBssIndex)
+nicConfigProcSetCamCfgWrite(struct ADAPTER *prAdapter,
+	u_int8_t enabled, uint8_t ucBssIndex)
 {
 	enum PARAM_POWER_MODE ePowerMode;
-	struct CMD_PS_PROFILE rPowerSaveMode = { 0, 0, { 0, 0 } };
+	struct CMD_PS_PROFILE rPowerSaveMode = {0};
+	struct BSS_INFO *prBssInfo;
+	struct WLAN_INFO *prWlanInfo;
 
 	if ((!prAdapter))
 		return WLAN_STATUS_FAILURE;
 
-	if (ucBssIndex >= BSS_DEFAULT_NUM)
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
 		return WLAN_STATUS_FAILURE;
+	}
+
+	prWlanInfo = &prAdapter->rWlanInfo;
+
 	rPowerSaveMode.ucBssIndex = ucBssIndex;
 
 	if (enabled) {
-		prAdapter->rWlanInfo.fgEnSpecPwrMgt = TRUE;
+		prWlanInfo->fgEnSpecPwrMgt = TRUE;
 		ePowerMode = Param_PowerModeCAM;
 		rPowerSaveMode.ucPsProfile = (uint8_t) ePowerMode;
-		DBGLOG(INIT, INFO, "Enable CAM BssIndex:%d, PowerMode:%d\n",
+		DBGLOG(INIT, DEBUG, "Enable CAM BssIndex:%d, PowerMode:%d\n",
 		       ucBssIndex, rPowerSaveMode.ucPsProfile);
 	} else {
-		prAdapter->rWlanInfo.fgEnSpecPwrMgt = FALSE;
-		rPowerSaveMode.ucPsProfile =
-			prAdapter->rWlanInfo.arPowerSaveMode[ucBssIndex].
-			ucPsProfile;
-		DBGLOG(INIT, INFO,
+		prWlanInfo->fgEnSpecPwrMgt = FALSE;
+		rPowerSaveMode.ucPsProfile = (uint8_t) prBssInfo->ePwrMode;
+		DBGLOG(INIT, DEBUG,
 		       "Disable CAM BssIndex:%d, PowerMode:%d\n",
 		       ucBssIndex, rPowerSaveMode.ucPsProfile);
 	}
@@ -2484,25 +3455,34 @@ nicConfigProcSetCamCfgWrite(IN struct ADAPTER *prAdapter,
 				   NULL, 0);
 }
 
-uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
+uint32_t nicEnterCtiaMode(struct ADAPTER *prAdapter,
 			  u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	struct CMD_SW_DBG_CTRL rCmdSwCtrl;
 	/* CMD_ACCESS_REG rCmdAccessReg; */
 	uint32_t rWlanStatus;
-	uint8_t ucBssIdx;
+	uint8_t ucAisIdx;
 #if (CFG_SUPPORT_POWER_THROTTLING == 1)
 	uint32_t u4Level = 0;
 #endif
 	u_int8_t fgEnCmdEvtSetting = 0;
+#if CFG_CONTROL_ASPM_BY_FW
+#if CFG_SUPPORT_PCIE_ASPM
+	struct GL_HIF_INFO *prHifInfo;
+#endif
+#endif
 
-	DEBUGFUNC("nicEnterCtiaMode");
 	DBGLOG(INIT, TRACE, "nicEnterCtiaMode: %d\n", fgEnterCtia);
 
 	ASSERT(prAdapter);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
 	kalMemZero(&rCmdSwCtrl, sizeof(struct CMD_SW_DBG_CTRL));
+#if CFG_CONTROL_ASPM_BY_FW
+#if CFG_SUPPORT_PCIE_ASPM
+	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+#endif
+#endif
 
 	if (fgEnterCtia) {
 		/* 1. Disable On-Lin Scan */
@@ -2522,7 +3502,7 @@ uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
 			(uint8_t *)&rCmdSwCtrl, NULL, 0);
 
 		/* 2. Keep at CAM mode */
-		for (ucBssIdx = 0; ucBssIdx < KAL_AIS_NUM; ucBssIdx++) {
+		for (ucAisIdx = 0; ucAisIdx < KAL_AIS_NUM; ucAisIdx++) {
 			enum PARAM_POWER_MODE ePowerMode;
 
 			prAdapter->u4CtiaPowerMode = 0;
@@ -2530,11 +3510,11 @@ uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
 
 			ePowerMode = Param_PowerModeCAM;
 			fgEnCmdEvtSetting =
-				(ucBssIdx + 1 == KAL_AIS_NUM)
+				(ucAisIdx + 1 == KAL_AIS_NUM)
 				? fgEnCmdEvent : FALSE;
 			rWlanStatus = nicConfigPowerSaveProfile(
 				prAdapter,
-				ucBssIdx,
+				AIS_MAIN_BSS_INDEX(prAdapter, ucAisIdx),
 				ePowerMode,
 				fgEnCmdEvtSetting,
 				PS_CALLER_CTIA);
@@ -2549,6 +3529,18 @@ uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
 		u4Level = CONN_PWR_THR_LV_0;
 		connsys_power_event_notification(CONN_PWR_EVENT_LEVEL,
 							&u4Level);
+#endif
+
+#if (CFG_SUPPORT_TWT == 1)
+		/* 7. Disable TWT under CTIA mode */
+		prAdapter->rWifiVar.ucTWTRequester = 0;
+#endif
+
+		/* keep PCIE L0 */
+#if CFG_CONTROL_ASPM_BY_FW
+#if CFG_SUPPORT_PCIE_ASPM
+		glBusConfigASPM(prHifInfo->pdev, DISABLE_ASPM_L1);
+#endif
 #endif
 	} else {
 		/* 1. Enaable On-Lin Scan */
@@ -2570,7 +3562,7 @@ uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
 			(uint8_t *)&rCmdSwCtrl, NULL, 0);
 
 		/* 2. Keep at Fast PS */
-		for (ucBssIdx = 0; ucBssIdx < KAL_AIS_NUM; ucBssIdx++) {
+		for (ucAisIdx = 0; ucAisIdx < KAL_AIS_NUM; ucAisIdx++) {
 			enum PARAM_POWER_MODE ePowerMode;
 
 			prAdapter->u4CtiaPowerMode = 2;
@@ -2578,11 +3570,11 @@ uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
 
 			ePowerMode = Param_PowerModeFast_PSP;
 			fgEnCmdEvtSetting =
-				(ucBssIdx + 1 == KAL_AIS_NUM)
+				(ucAisIdx + 1 == KAL_AIS_NUM)
 				? fgEnCmdEvent : FALSE;
 			rWlanStatus = nicConfigPowerSaveProfile(
 				prAdapter,
-				ucBssIdx,
+				AIS_MAIN_BSS_INDEX(prAdapter, ucAisIdx),
 				ePowerMode,
 				fgEnCmdEvtSetting,
 				PS_CALLER_CTIA);
@@ -2601,18 +3593,33 @@ uint32_t nicEnterCtiaMode(IN struct ADAPTER *prAdapter,
 		connsys_power_event_notification(CONN_PWR_EVENT_LEVEL,
 						&(prAdapter->u4PwrLevel));
 #endif
+
+#if (CFG_SUPPORT_TWT == 1)
+		/* 7. Enable TWT support after CTIA mode */
+		prAdapter->rWifiVar.ucTWTRequester = 1;
+#endif
+
+#if CFG_CONTROL_ASPM_BY_FW
+#if CFG_SUPPORT_PCIE_ASPM
+		glBusConfigASPM(prHifInfo->pdev, DISABLE_ASPM_L1);
+		glBusConfigASPML1SS(prHifInfo->pdev,
+			PCI_L1PM_CTR1_ASPM_L12_EN |
+			PCI_L1PM_CTR1_ASPM_L11_EN);
+		glBusConfigASPM(prHifInfo->pdev, ENABLE_ASPM_L1);
+#endif
+#endif
 	}
 
 	return rWlanStatus;
 }				/* end of nicEnterCtiaMode() */
 
-uint32_t nicEnterCtiaModeOfScan(IN struct ADAPTER
+uint32_t nicEnterCtiaModeOfScan(struct ADAPTER
 	*prAdapter, u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	uint32_t rWlanStatus;
 
 	ASSERT(prAdapter);
-	DBGLOG(INIT, INFO, "nicEnterCtiaModeOfScan: %d\n",
+	DBGLOG(INIT, DEBUG, "%s: %d\n", __func__,
 	       fgEnterCtia);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
@@ -2628,14 +3635,14 @@ uint32_t nicEnterCtiaModeOfScan(IN struct ADAPTER
 	return rWlanStatus;
 }
 
-uint32_t nicEnterCtiaModeOfRoaming(IN struct ADAPTER
+uint32_t nicEnterCtiaModeOfRoaming(struct ADAPTER
 	*prAdapter, u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	struct CMD_SW_DBG_CTRL rCmdSwCtrl;
 	uint32_t rWlanStatus;
 
 	ASSERT(prAdapter);
-	DBGLOG(INIT, INFO, "nicEnterCtiaModeOfRoaming: %d\n",
+	DBGLOG(INIT, DEBUG, "%s: %d\n", __func__,
 	       fgEnterCtia);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
@@ -2668,21 +3675,21 @@ uint32_t nicEnterCtiaModeOfRoaming(IN struct ADAPTER
 	return rWlanStatus;
 }
 
-uint32_t nicEnterCtiaModeOfCAM(IN struct ADAPTER *prAdapter,
+uint32_t nicEnterCtiaModeOfCAM(struct ADAPTER *prAdapter,
 			       u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	uint32_t rWlanStatus;
-	uint8_t ucBssIdx;
+	uint8_t ucAisIdx;
 
 	ASSERT(prAdapter);
-	DBGLOG(INIT, INFO, "nicEnterCtiaModeOfCAM: %d\n",
+	DBGLOG(INIT, DEBUG, "%s: %d\n", __func__,
 	       fgEnterCtia);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
 
 	if (fgEnterCtia) {
 		/* Keep at CAM mode */
-		for (ucBssIdx = 0; ucBssIdx < KAL_AIS_NUM; ucBssIdx++) {
+		for (ucAisIdx = 0; ucAisIdx < KAL_AIS_NUM; ucAisIdx++) {
 			enum PARAM_POWER_MODE ePowerMode;
 
 			prAdapter->u4CtiaPowerMode = 0;
@@ -2690,12 +3697,12 @@ uint32_t nicEnterCtiaModeOfCAM(IN struct ADAPTER *prAdapter,
 
 			ePowerMode = Param_PowerModeCAM;
 			rWlanStatus = nicConfigPowerSaveProfile(prAdapter,
-				ucBssIdx,
+				AIS_MAIN_BSS_INDEX(prAdapter, ucAisIdx),
 				ePowerMode, fgEnCmdEvent, PS_CALLER_CTIA_CAM);
 		}
 	} else {
 		/* Keep at Fast PS */
-		for (ucBssIdx = 0; ucBssIdx < KAL_AIS_NUM; ucBssIdx++) {
+		for (ucAisIdx = 0; ucAisIdx < KAL_AIS_NUM; ucAisIdx++) {
 			enum PARAM_POWER_MODE ePowerMode;
 
 			prAdapter->u4CtiaPowerMode = 2;
@@ -2703,7 +3710,7 @@ uint32_t nicEnterCtiaModeOfCAM(IN struct ADAPTER *prAdapter,
 
 			ePowerMode = Param_PowerModeFast_PSP;
 			rWlanStatus = nicConfigPowerSaveProfile(prAdapter,
-				ucBssIdx,
+				AIS_MAIN_BSS_INDEX(prAdapter, ucAisIdx),
 				ePowerMode, fgEnCmdEvent, PS_CALLER_CTIA_CAM);
 		}
 	}
@@ -2711,13 +3718,13 @@ uint32_t nicEnterCtiaModeOfCAM(IN struct ADAPTER *prAdapter,
 	return rWlanStatus;
 }
 
-uint32_t nicEnterCtiaModeOfBCNTimeout(IN struct ADAPTER
+uint32_t nicEnterCtiaModeOfBCNTimeout(struct ADAPTER
 	*prAdapter, u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	uint32_t rWlanStatus;
 
 	ASSERT(prAdapter);
-	DBGLOG(INIT, INFO, "nicEnterCtiaModeOfBCNTimeout: %d\n",
+	DBGLOG(INIT, DEBUG, "%s: %d\n", __func__,
 	       fgEnterCtia);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
@@ -2733,14 +3740,14 @@ uint32_t nicEnterCtiaModeOfBCNTimeout(IN struct ADAPTER
 	return rWlanStatus;
 }
 
-uint32_t nicEnterCtiaModeOfAutoTxPower(IN struct ADAPTER
+uint32_t nicEnterCtiaModeOfAutoTxPower(struct ADAPTER
 	*prAdapter, u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	struct CMD_SW_DBG_CTRL rCmdSwCtrl = {0};
 	uint32_t rWlanStatus;
 
 	ASSERT(prAdapter);
-	DBGLOG(INIT, INFO, "nicEnterCtiaModeOfAutoTxPower: %d\n",
+	DBGLOG(INIT, DEBUG, "%s: %d\n", __func__,
 	       fgEnterCtia);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
@@ -2778,14 +3785,14 @@ uint32_t nicEnterCtiaModeOfAutoTxPower(IN struct ADAPTER
 	return rWlanStatus;
 }
 
-uint32_t nicEnterCtiaModeOfFIFOFullNoAck(IN struct ADAPTER
+uint32_t nicEnterCtiaModeOfFIFOFullNoAck(struct ADAPTER
 		*prAdapter, u_int8_t fgEnterCtia, u_int8_t fgEnCmdEvent)
 {
 	struct CMD_SW_DBG_CTRL rCmdSwCtrl = {0};
 	uint32_t rWlanStatus;
 
 	ASSERT(prAdapter);
-	DBGLOG(INIT, INFO, "nicEnterCtiaModeOfFIFOFullNoAck: %d\n",
+	DBGLOG(INIT, DEBUG, "%s: %d\n", __func__,
 	       fgEnterCtia);
 
 	rWlanStatus = WLAN_STATUS_SUCCESS;
@@ -2823,8 +3830,8 @@ uint32_t nicEnterCtiaModeOfFIFOFullNoAck(IN struct ADAPTER
 	return rWlanStatus;
 }
 
-uint32_t nicEnterTPTestMode(IN struct ADAPTER *prAdapter,
-			    IN uint8_t ucFuncMask)
+uint32_t nicEnterTPTestMode(struct ADAPTER *prAdapter,
+			    uint8_t ucFuncMask)
 {
 	struct CMD_SW_DBG_CTRL rCmdSwCtrl = {0};
 	uint32_t rWlanStatus;
@@ -2851,12 +3858,12 @@ uint32_t nicEnterTPTestMode(IN struct ADAPTER *prAdapter,
 		}
 		/* 3. Keep at CAM mode */
 		if (ucFuncMask & TEST_MODE_FIXED_CAM_MODE)
-			for (ucBssIdx = 0; ucBssIdx < prAdapter->ucHwBssIdNum;
+			for (ucBssIdx = 0; ucBssIdx < prAdapter->ucSwBssIdNum;
 			     ucBssIdx++) {
 				prBssInfo =
 					GET_BSS_INFO_BY_INDEX(prAdapter,
 						ucBssIdx);
-				if (prBssInfo->fgIsInUse
+				if (prBssInfo && prBssInfo->fgIsInUse
 				    && (prBssInfo->eCurrentOPMode
 				    == OP_MODE_INFRASTRUCTURE))
 					nicConfigPowerSaveProfile(prAdapter,
@@ -2880,10 +3887,10 @@ uint32_t nicEnterTPTestMode(IN struct ADAPTER *prAdapter,
 				    (uint8_t *)&rCmdSwCtrl, NULL, 0);
 
 		/* 3. Keep at Fast PS */
-		for (ucBssIdx = 0; ucBssIdx < prAdapter->ucHwBssIdNum;
+		for (ucBssIdx = 0; ucBssIdx < prAdapter->ucSwBssIdNum;
 		     ucBssIdx++) {
 			prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
-			if (prBssInfo->fgIsInUse
+			if (prBssInfo && prBssInfo->fgIsInUse
 			    && (prBssInfo->eCurrentOPMode
 						== OP_MODE_INFRASTRUCTURE))
 				nicConfigPowerSaveProfile(prAdapter, ucBssIdx,
@@ -2917,18 +3924,16 @@ uint32_t nicEnterTPTestMode(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nicUpdateBeaconIETemplate(IN struct ADAPTER *prAdapter,
-			  IN enum ENUM_IE_UPD_METHOD eIeUpdMethod,
-			  IN uint8_t ucBssIndex, IN uint16_t u2Capability,
-			  IN uint8_t *aucIe, IN uint16_t u2IELen)
+nicUpdateBeaconIETemplate(struct ADAPTER *prAdapter,
+			  enum ENUM_IE_UPD_METHOD eIeUpdMethod,
+			  uint8_t ucBssIndex, uint16_t u2Capability,
+			  uint8_t *aucIe, uint16_t u2IELen)
 {
-	struct CMD_BEACON_TEMPLATE_UPDATE *prCmdBcnUpdate;
-	uint16_t u2CmdBufLen = 0, cmd_size;
+	struct CMD_BEACON_TEMPLATE_UPDATE rCmdBcnUpdate;
+	uint16_t u2CmdBufLen = 0;
 	struct GLUE_INFO *prGlueInfo;
-	struct CMD_INFO *prCmdInfo;
 	struct mt66xx_chip_info *prChipInfo;
 
-	DEBUGFUNC("wlanUpdateBeaconIETemplate");
 	DBGLOG(INIT, LOUD, "\n");
 
 	ASSERT(prAdapter);
@@ -2954,51 +3959,44 @@ nicUpdateBeaconIETemplate(IN struct ADAPTER *prAdapter,
 		return WLAN_STATUS_FAILURE;
 	}
 
-	/* prepare command info */
-	cmd_size = prChipInfo->u2CmdTxHdrSize + u2CmdBufLen;
-	prCmdInfo = cmdBufAllocateCmdInfo(prAdapter, cmd_size);
-	if (!prCmdInfo) {
-		DBGLOG(INIT, ERROR, "Allocate CMD_INFO_T ==> FAILED.\n");
-		return WLAN_STATUS_FAILURE;
-	}
-
-	/* Setup common CMD Info Packet */
-	prCmdInfo->eCmdType = COMMAND_TYPE_NETWORK_IOCTL;
-	prCmdInfo->u2InfoBufLen = cmd_size;
-	prCmdInfo->pfCmdDoneHandler = NULL;	/* @FIXME */
-	prCmdInfo->pfCmdTimeoutHandler = NULL;	/* @FIXME */
-	prCmdInfo->fgIsOid = FALSE;
-	prCmdInfo->ucCID = CMD_ID_UPDATE_BEACON_CONTENT;
-	prCmdInfo->fgSetQuery = TRUE;
-	prCmdInfo->fgNeedResp = FALSE;
-	prCmdInfo->u4SetInfoLen = u2CmdBufLen;
-	prCmdInfo->pvInformationBuffer = NULL;
-	prCmdInfo->u4InformationBufferLength = 0;
-
-	/* Setup WIFI_CMD_T (no payload) */
-	NIC_FILL_CMD_TX_HDR(prAdapter,
-		prCmdInfo->pucInfoBuffer,
-		prCmdInfo->u2InfoBufLen,
-		prCmdInfo->ucCID,
-		CMD_PACKET_TYPE_ID,
-		&prCmdInfo->ucCmdSeqNum,
-		prCmdInfo->fgSetQuery,
-		&prCmdBcnUpdate, FALSE, 0, S2D_INDEX_CMD_H2N);
-
 	/* fill beacon updating command */
-	prCmdBcnUpdate->ucUpdateMethod = (uint8_t) eIeUpdMethod;
-	prCmdBcnUpdate->ucBssIndex = ucBssIndex;
-	prCmdBcnUpdate->u2Capability = u2Capability;
-	prCmdBcnUpdate->u2IELen = u2IELen;
+	rCmdBcnUpdate.ucUpdateMethod = (uint8_t) eIeUpdMethod;
+	rCmdBcnUpdate.ucBssIndex = ucBssIndex;
+	rCmdBcnUpdate.u2Capability = u2Capability;
+	rCmdBcnUpdate.u2IELen = u2IELen;
 	if (u2IELen > 0)
-		kalMemCopy(prCmdBcnUpdate->aucIE, aucIe, u2IELen);
-	/* insert into prCmdQueue */
-	kalEnqueueCommand(prGlueInfo,
-			  (struct QUE_ENTRY *) prCmdInfo);
+		kalMemCopy(rCmdBcnUpdate.aucIE, aucIe, u2IELen);
 
-	/* wakeup txServiceThread later */
-	GLUE_SET_EVENT(prGlueInfo);
-	return WLAN_STATUS_PENDING;
+	return wlanSendSetQueryCmd(prAdapter,
+		CMD_ID_UPDATE_BEACON_CONTENT,
+		TRUE,
+		FALSE,
+		FALSE,
+		NULL,
+		NULL,
+		u2CmdBufLen,
+		(uint8_t *)&rCmdBcnUpdate,
+		NULL,
+		0);
+}
+
+uint32_t
+nicUpdateFilsDiscIETemplate(struct ADAPTER *prAdapter,
+			    uint8_t ucBssIndex,
+			    uint32_t u4MaxInterval,
+			    uint32_t u4MinInterval,
+			    uint8_t *aucIe,
+			    uint16_t u2IELen)
+{
+	if (!aucIe || !u2IELen)
+		return WLAN_STATUS_INVALID_DATA;
+
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+	return nicUniCmdFilsDiscovery(prAdapter, ucBssIndex, u4MaxInterval,
+		u4MinInterval, aucIe, u2IELen);
+#else
+	return WLAN_STATUS_NOT_SUPPORTED;
+#endif
 }
 
 /*----------------------------------------------------------------------------*/
@@ -3011,18 +4009,50 @@ nicUpdateBeaconIETemplate(IN struct ADAPTER *prAdapter,
  * @retval none
  */
 /*----------------------------------------------------------------------------*/
-void nicSetAvailablePhyTypeSet(IN struct ADAPTER *prAdapter)
+void nicSetAvailablePhyTypeSet(struct ADAPTER *prAdapter)
 {
-	ASSERT(prAdapter);
-
-	if (prAdapter->rWifiVar.eDesiredPhyConfig >= PHY_CONFIG_NUM) {
-		ASSERT(0);
+	if (!prAdapter)
 		return;
-	}
+
+#if (CFG_SUPPORT_802_11BE == 1)
+	prAdapter->rWifiVar.eDesiredPhyConfig
+		= PHY_CONFIG_802_11ABGNACAXBE;
+#elif (CFG_SUPPORT_802_11AX == 1)
+	prAdapter->rWifiVar.eDesiredPhyConfig
+		= PHY_CONFIG_802_11ABGNACAX;
+#elif CFG_SUPPORT_802_11AC
+	prAdapter->rWifiVar.eDesiredPhyConfig
+		= PHY_CONFIG_802_11ABGNAC;
+#else
+	prAdapter->rWifiVar.eDesiredPhyConfig
+		= PHY_CONFIG_802_11ABGN;
+#endif
+
+#if (CFG_SUPPORT_802_11AX == 1)
+	if (fgEfuseCtrlAxOn == 0)
+		prAdapter->rWifiVar.eDesiredPhyConfig = PHY_CONFIG_802_11ABGNAC;
+#endif
+
+	if (prAdapter->rWifiVar.ucHwNotSupportAC)
+		prAdapter->rWifiVar.eDesiredPhyConfig = PHY_CONFIG_802_11ABGN;
+
+	/* Set default bandwidth modes */
+	prAdapter->rWifiVar.uc2G4BandwidthMode =
+		(prAdapter->rWifiVar.ucSta2gBandwidth == MAX_BW_40MHZ)
+		? CONFIG_BW_20_40M
+		: CONFIG_BW_20M;
+	prAdapter->rWifiVar.uc5GBandwidthMode = CONFIG_BW_20_40M;
+	prAdapter->rWifiVar.uc6GBandwidthMode = CONFIG_BW_20_40_80M;
+
+	if (prAdapter->rWifiVar.eDesiredPhyConfig >= PHY_CONFIG_NUM)
+		return;
 
 	prAdapter->rWifiVar.ucAvailablePhyTypeSet =
-		aucPhyCfg2PhyTypeSet[
-		prAdapter->rWifiVar.eDesiredPhyConfig];
+		aucPhyCfg2PhyTypeSet[prAdapter->rWifiVar.eDesiredPhyConfig];
+
+	DBGLOG(P2P, TRACE, "Avail Phy type: 0x%x, %d\n",
+		prAdapter->rWifiVar.ucAvailablePhyTypeSet,
+		prAdapter->rWifiVar.eDesiredPhyConfig);
 
 	if (prAdapter->rWifiVar.ucAvailablePhyTypeSet &
 	    PHY_TYPE_BIT_ERP)
@@ -3035,6 +4065,28 @@ void nicSetAvailablePhyTypeSet(IN struct ADAPTER *prAdapter)
 
 }
 
+static u_int8_t nicIsWmmPriorityInverse(struct AC_QUE_PARMS arACQueParms[])
+{
+	enum ENUM_WMM_ACI eLowPrioAc;
+	enum ENUM_WMM_ACI eHighPrioAc;
+
+	for (eLowPrioAc = WMM_AC_BE_INDEX;
+	     eLowPrioAc < WMM_AC_VI_INDEX; eLowPrioAc++) {
+		for (eHighPrioAc = WMM_AC_VI_INDEX;
+		     eHighPrioAc < WMM_AC_INDEX_NUM; eHighPrioAc++) {
+			if (arACQueParms[eLowPrioAc].u2Aifsn <=
+			    arACQueParms[eHighPrioAc].u2Aifsn)
+				return TRUE;
+
+			if (arACQueParms[eLowPrioAc].u2CWmin <=
+			    arACQueParms[eHighPrioAc].u2CWmin)
+				return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This utility function is used to update WMM Parms
@@ -3045,8 +4097,7 @@ void nicSetAvailablePhyTypeSet(IN struct ADAPTER *prAdapter)
  * @retval -
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicQmUpdateWmmParms(IN struct ADAPTER *prAdapter,
-			     IN uint8_t ucBssIndex)
+uint32_t nicQmUpdateWmmParms(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 {
 	struct BSS_INFO *prBssInfo;
 	struct CMD_UPDATE_WMM_PARMS rCmdUpdateWmmParms = {0};
@@ -3070,20 +4121,25 @@ uint32_t nicQmUpdateWmmParms(IN struct ADAPTER *prAdapter,
 	rCmdUpdateWmmParms.ucBssIndex = (uint8_t) ucBssIndex;
 	kalMemCopy(&rCmdUpdateWmmParms.arACQueParms[0],
 		   &prBssInfo->arACQueParms[0],
-		   (sizeof(struct AC_QUE_PARMS) * AC_NUM));
+		   sizeof(struct AC_QUE_PARMS) * WMM_AC_INDEX_NUM);
 
 	rCmdUpdateWmmParms.fgIsQBSS = prBssInfo->fgIsQBSS;
-	rCmdUpdateWmmParms.ucWmmSet = (uint8_t)
-				      prBssInfo->ucWmmQueSet;
+	rCmdUpdateWmmParms.ucWmmSet = (uint8_t) prBssInfo->ucWmmQueSet;
 
-	/* If VI use worse parameter than BE, need to use round-robbin queue
-	 *   to enqueue data from HIF to HW.
-	 *  (Should revise if HIF can have separate queue for each AC)
-	 */
-	if (rCmdUpdateWmmParms.arACQueParms[AC1].u2Aifsn
-		< rCmdUpdateWmmParms.arACQueParms[AC2].u2Aifsn) {
+	DBGLOG(QM, DEBUG,
+	       "WMM[%d], [AC/Aifsn/CWmin]: [0/%u/%u] [1/%u/%u] [2/%u/%u]\n",
+		rCmdUpdateWmmParms.ucWmmSet,
+		rCmdUpdateWmmParms.arACQueParms[AC0].u2Aifsn,
+		rCmdUpdateWmmParms.arACQueParms[AC0].u2CWmin,
+		rCmdUpdateWmmParms.arACQueParms[AC1].u2Aifsn,
+		rCmdUpdateWmmParms.arACQueParms[AC1].u2CWmin,
+		rCmdUpdateWmmParms.arACQueParms[AC2].u2Aifsn,
+		rCmdUpdateWmmParms.arACQueParms[AC2].u2CWmin);
 
-		/* Use round-robbin queuing in HIF */
+	if (nicIsWmmPriorityInverse(rCmdUpdateWmmParms.arACQueParms)) {
+		/* Use round-robbin queuing in HIF to enqueue data to HW
+		 * Should revise if HIF can have separate queue for each AC
+		 */
 		prAdapter->rWifiVar.ucTxMsduQueue = 1;
 
 		/* The ratio of each AC is 1:1:1:1 in this case */
@@ -3095,10 +4151,10 @@ uint32_t nicQmUpdateWmmParms(IN struct ADAPTER *prAdapter,
 		u4TxHifRes = prAdapter->rWifiVar.u4TxHifRes;
 	}
 
-	DBGLOG_LIMITED(QM, INFO, "ucTxMsduQueue:[%u], u4TxHifRes[%d]",
+	DBGLOG_LIMITED(QM, DEBUG, "ucTxMsduQueue:[%u], u4TxHifRes[0x%08x]",
 		prAdapter->rWifiVar.ucTxMsduQueue, u4TxHifRes);
 
-	for (u4Idx = 0; u4Idx < TX_PORT_NUM && u4TxHifRes; u4Idx++) {
+	for (u4Idx = 0; u4Idx < TC_NUM && u4TxHifRes; u4Idx++) {
 		prAdapter->au4TxHifResCtl[u4Idx] = u4TxHifRes & BITS(0, 3);
 		u4TxHifRes = u4TxHifRes >> 4;
 	}
@@ -3114,20 +4170,16 @@ uint32_t nicQmUpdateWmmParms(IN struct ADAPTER *prAdapter,
 }
 
 #if (CFG_SUPPORT_802_11AX == 1)
-uint32_t nicQmUpdateMUEdcaParams(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex)
+uint32_t nicQmUpdateMUEdcaParams(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex)
 {
 	struct BSS_INFO *prBssInfo;
 	struct _CMD_MQM_UPDATE_MU_EDCA_PARMS_T rCmdUpdateMUEdcaParms = {0};
 
 	ASSERT(prAdapter);
 
-	DBGLOG(QM, INFO, "Update MU EDCA parameters for BSS[%u]\n", ucBssIndex);
-
-	DBGLOG(QM, EVENT, "sizeof(CMD_MU_EDCA_PARAMS_T): %d\n",
-		sizeof(struct _CMD_MU_EDCA_PARAMS_T));
-	DBGLOG(QM, EVENT, "sizeof(CMD_MQM_UPDATE_MU_EDCA_PARMS_T): %d\n",
-		sizeof(struct _CMD_MQM_UPDATE_MU_EDCA_PARMS_T));
+	DBGLOG(QM, DEBUG,
+	       "Update MU EDCA parameters for BSS[%u]\n", ucBssIndex);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
 	rCmdUpdateMUEdcaParms.ucBssIndex = (uint8_t) ucBssIndex;
@@ -3151,7 +4203,8 @@ uint32_t nicQmUpdateMUEdcaParams(IN struct ADAPTER *prAdapter,
 	} else {
 		kalMemCopy(&rCmdUpdateMUEdcaParms.arMUEdcaParams[0],
 			&prBssInfo->arMUEdcaParams[0],
-			(sizeof(struct _CMD_MU_EDCA_PARAMS_T) * AC_NUM));
+			sizeof(struct _CMD_MU_EDCA_PARAMS_T) *
+				WMM_AC_INDEX_NUM);
 	}
 
 	rCmdUpdateMUEdcaParms.fgIsQBSS = prBssInfo->fgIsQBSS;
@@ -3167,20 +4220,22 @@ uint32_t nicQmUpdateMUEdcaParams(IN struct ADAPTER *prAdapter,
 				(uint8_t *)&rCmdUpdateMUEdcaParms, NULL, 0);
 }
 
-uint32_t nicRlmUpdateSRParams(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex)
+uint32_t nicRlmUpdateSRParams(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex)
 {
 	struct BSS_INFO *prBssInfo;
 	struct _CMD_RLM_UPDATE_SR_PARMS_T rCmdUpdateSRParms = {0};
 
 	ASSERT(prAdapter);
 
-	DBGLOG(RLM, INFO,
-		"Update Spatial Reuse parameters for BSS[%u] size: %d\n",
-			ucBssIndex,
-			sizeof(struct _CMD_RLM_UPDATE_SR_PARMS_T));
+	DBGLOG(RLM, INFO, "Update Spatial Reuse parameters for BSS[%u]\n",
+		ucBssIndex);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "ucBssIndex:%d not found\n", ucBssIndex);
+		return WLAN_STATUS_FAILURE;
+	}
 	rCmdUpdateSRParms.ucBssIndex = ucBssIndex;
 	rCmdUpdateSRParms.ucSRControl = prBssInfo->ucSRControl;
 	rCmdUpdateSRParms.ucNonSRGObssPdMaxOffset =
@@ -3221,11 +4276,9 @@ uint32_t nicRlmUpdateSRParams(IN struct ADAPTER *prAdapter,
  *         WLAN_STATUS_FAILURE
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicUpdateTxPower(IN struct ADAPTER *prAdapter,
-			  IN struct CMD_TX_PWR *prTxPwrParam)
+uint32_t nicUpdateTxPower(struct ADAPTER *prAdapter,
+			  struct CMD_TX_PWR *prTxPwrParam)
 {
-	DEBUGFUNC("nicUpdateTxPower");
-
 	ASSERT(prAdapter);
 
 	return wlanSendSetQueryCmd(prAdapter,
@@ -3247,11 +4300,9 @@ uint32_t nicUpdateTxPower(IN struct ADAPTER *prAdapter,
  *         WLAN_STATUS_FAILURE
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicSetAutoTxPower(IN struct ADAPTER *prAdapter,
-			   IN struct CMD_AUTO_POWER_PARAM *prAutoPwrParam)
+uint32_t nicSetAutoTxPower(struct ADAPTER *prAdapter,
+			   struct CMD_AUTO_POWER_PARAM *prAutoPwrParam)
 {
-	DEBUGFUNC("nicSetAutoTxPower");
-
 	ASSERT(prAdapter);
 
 	return wlanSendSetQueryCmd(prAdapter,
@@ -3276,11 +4327,9 @@ uint32_t nicSetAutoTxPower(IN struct ADAPTER *prAdapter,
  *         WLAN_STATUS_FAILURE
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicSetAutoTxPowerControl(IN struct ADAPTER
-	*prAdapter, IN struct CMD_TX_PWR *prTxPwrParam)
+uint32_t nicSetAutoTxPowerControl(struct ADAPTER
+	*prAdapter, struct CMD_TX_PWR *prTxPwrParam)
 {
-	DEBUGFUNC("nicUpdateTxPower");
-
 	ASSERT(prAdapter);
 
 	return wlanSendSetQueryCmd(prAdapter,
@@ -3302,12 +4351,10 @@ uint32_t nicSetAutoTxPowerControl(IN struct ADAPTER
  *         WLAN_STATUS_FAILURE
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicUpdate5GOffset(IN struct ADAPTER *prAdapter,
-			   IN struct CMD_5G_PWR_OFFSET *pr5GPwrOffset)
+uint32_t nicUpdate5GOffset(struct ADAPTER *prAdapter,
+			   struct CMD_5G_PWR_OFFSET *pr5GPwrOffset)
 {
 #if 0				/* It is not needed anymore */
-	DEBUGFUNC("nicUpdate5GOffset");
-
 	ASSERT(prAdapter);
 
 	return wlanSendSetQueryCmd(prAdapter,
@@ -3333,11 +4380,9 @@ uint32_t nicUpdate5GOffset(IN struct ADAPTER *prAdapter,
  *         WLAN_STATUS_FAILURE
  */
 /*----------------------------------------------------------------------------*/
-uint32_t nicUpdateDPD(IN struct ADAPTER *prAdapter,
-		      IN struct CMD_PWR_PARAM *prDpdCalResult)
+uint32_t nicUpdateDPD(struct ADAPTER *prAdapter,
+		      struct CMD_PWR_PARAM *prDpdCalResult)
 {
-	DEBUGFUNC("nicUpdateDPD");
-
 	ASSERT(prAdapter);
 
 	return wlanSendSetQueryCmd(prAdapter,
@@ -3359,14 +4404,17 @@ uint32_t nicUpdateDPD(IN struct ADAPTER *prAdapter,
  * @retval none
  */
 /*----------------------------------------------------------------------------*/
-void nicInitSystemService(IN struct ADAPTER *prAdapter,
-				   IN const u_int8_t bAtResetFlow)
+void nicInitSystemService(struct ADAPTER *prAdapter,
+				   const u_int8_t bAtResetFlow)
 {
 	ASSERT(prAdapter);
 
 	/* <1> Initialize MGMT Memory pool and STA_REC */
 	if (!bAtResetFlow) {
 		cnmMemInit(prAdapter);
+#if CFG_SUPPORT_NAN
+		nanResetMemory();
+#endif
 		cnmStaRecInit(prAdapter);
 	}
 
@@ -3375,10 +4423,10 @@ void nicInitSystemService(IN struct ADAPTER *prAdapter,
 	if (!bAtResetFlow) {
 		/* <2> Mailbox Initialization */
 		mboxInitialize(prAdapter);
-
-		/* <3> Timer Initialization */
-		cnmTimerInitialize(prAdapter);
 	}
+
+	/* <3> Timer Initialization */
+	cnmTimerInitialize(prAdapter);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -3391,7 +4439,7 @@ void nicInitSystemService(IN struct ADAPTER *prAdapter,
  * @retval none
  */
 /*----------------------------------------------------------------------------*/
-void nicResetSystemService(IN struct ADAPTER *prAdapter)
+void nicResetSystemService(struct ADAPTER *prAdapter)
 {
 	ASSERT(prAdapter);
 }
@@ -3405,7 +4453,7 @@ void nicResetSystemService(IN struct ADAPTER *prAdapter)
  * @retval none
  */
 /*----------------------------------------------------------------------------*/
-void nicUninitSystemService(IN struct ADAPTER *prAdapter)
+void nicUninitSystemService(struct ADAPTER *prAdapter)
 {
 	ASSERT(prAdapter);
 
@@ -3426,8 +4474,8 @@ void nicUninitSystemService(IN struct ADAPTER *prAdapter)
  * @retval none
  */
 /*----------------------------------------------------------------------------*/
-void nicInitMGMT(IN struct ADAPTER *prAdapter,
-		 IN struct REG_INFO *prRegInfo)
+void nicInitMGMT(struct ADAPTER *prAdapter,
+		 struct REG_INFO *prRegInfo)
 {
 	uint8_t i;
 
@@ -3436,33 +4484,54 @@ void nicInitMGMT(IN struct ADAPTER *prAdapter,
 	/* register for power level control */
 	kalPwrLevelHdlrRegister(prAdapter, cnmPowerControl);
 #endif
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	mldBssInit(prAdapter);
+	mldStarecInit(prAdapter);
+#endif
+
 	/* CNM Module - initialization */
 	cnmInit(prAdapter);
-
-	wmmInit(prAdapter);
-
-	/* RLM Module - initialization */
-	rlmFsmEventInit(prAdapter);
 
 	/* SCN Module - initialization */
 	scnInit(prAdapter);
 
+	wlanDfsChannelsReqInit(prAdapter);
+
+	if (prAdapter->u4UapsdAcBmp == 0) {
+		prAdapter->u4UapsdAcBmp = CFG_INIT_UAPSD_AC_BMP;
+	}
+
 	for (i = 0; i < KAL_AIS_NUM; i++) {
 		/* AIS Module - intiailization */
-		aisFsmInit(prAdapter, i);
-		aisInitializeConnectionSettings(prAdapter,
-			prRegInfo,
-			i);
-#if CFG_SUPPORT_ROAMING
-		/* Roaming Module - intiailization */
-		roamingFsmInit(prAdapter, i);
-#endif /* CFG_SUPPORT_ROAMING */
+		aisFsmInit(prAdapter, prRegInfo, i);
 	}
+
+	/* RLM Module - initialization */
+	rlmFsmEventInit(prAdapter);
+
+	/* Support AP Selection */
+	LINK_MGMT_INIT(&prAdapter->rWifiVar.rBlockList);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	LINK_MGMT_INIT(&prAdapter->rWifiVar.rMldBlockList);
+#endif
 
 #if CFG_SUPPORT_SWCR
 	swCrDebugInit(prAdapter);
 #endif /* CFG_SUPPORT_SWCR */
 
+#if CFG_SUPPORT_RTT
+	rttInit(prAdapter);
+#endif
+
+#if CFG_SUPPORT_PASN
+	pasnInit(prAdapter);
+#endif
+
+#if CFG_SUPPORT_CCM
+	/* CCM Module - initialization */
+	ccmInit(prAdapter);
+#endif /* CFG_SUPPORT_CCM */
 }
 
 /*----------------------------------------------------------------------------*/
@@ -3474,7 +4543,7 @@ void nicInitMGMT(IN struct ADAPTER *prAdapter,
  * @retval none
  */
 /*----------------------------------------------------------------------------*/
-void nicUninitMGMT(IN struct ADAPTER *prAdapter)
+void nicUninitMGMT(struct ADAPTER *prAdapter)
 {
 	uint8_t i;
 
@@ -3485,19 +4554,23 @@ void nicUninitMGMT(IN struct ADAPTER *prAdapter)
 #endif /* CFG_SUPPORT_SWCR */
 
 	for (i = 0; i < KAL_AIS_NUM; i++) {
-#if CFG_SUPPORT_ROAMING
-		/* Roaming Module - unintiailization */
-		roamingFsmUninit(prAdapter, i);
-#endif /* CFG_SUPPORT_ROAMING */
-
 		/* AIS Module - unintiailization */
 		aisFsmUninit(prAdapter, i);
 	}
 
+	/* Support AP Selection */
+	LINK_MGMT_UNINIT(&prAdapter->rWifiVar.rBlockList,
+			 struct AIS_BLOCKLIST_ITEM, VIR_MEM_TYPE);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	LINK_MGMT_UNINIT(&prAdapter->rWifiVar.rMldBlockList,
+			struct MLD_BLOCKLIST_ITEM, VIR_MEM_TYPE);
+#endif
+
 	/* SCN Module - unintiailization */
 	scnUninit(prAdapter);
 
-	wmmUnInit(prAdapter);
+	wlanDfsChannelsReqDeInit(prAdapter);
 
 	/* RLM Module - uninitialization */
 	rlmFsmEventUninit(prAdapter);
@@ -3505,6 +4578,21 @@ void nicUninitMGMT(IN struct ADAPTER *prAdapter)
 	/* CNM Module - uninitialization */
 	cnmUninit(prAdapter);
 
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	mldStarecUninit(prAdapter);
+	mldBssUninit(prAdapter);
+#endif
+#if CFG_SUPPORT_RTT
+	rttUninit(prAdapter);
+#endif
+
+#if CFG_SUPPORT_PASN
+	pasnUninit(prAdapter);
+#endif
+
+#if CFG_SUPPORT_CCM
+	ccmUninit(prAdapter);
+#endif /* CFG_SUPPORT_CCM */
 }
 
 /*----------------------------------------------------------------------------*/
@@ -3527,16 +4615,16 @@ void nicUninitMGMT(IN struct ADAPTER *prAdapter)
  */
 /*----------------------------------------------------------------------------*/
 void
-nicAddScanResult(IN struct ADAPTER *prAdapter,
-		 IN uint8_t rMacAddr[PARAM_MAC_ADDR_LEN],
-		 IN struct PARAM_SSID *prSsid,
-		 IN uint16_t u2CapInfo,
-		 IN int32_t rRssi,
-		 IN enum ENUM_PARAM_NETWORK_TYPE eNetworkType,
-		 IN struct PARAM_802_11_CONFIG *prConfiguration,
-		 IN enum ENUM_PARAM_OP_MODE eOpMode,
-		 IN uint8_t rSupportedRates[PARAM_MAX_LEN_RATES_EX],
-		 IN uint16_t u2IELength, IN uint8_t *pucIEBuf)
+nicAddScanResult(struct ADAPTER *prAdapter,
+		 uint8_t rMacAddr[PARAM_MAC_ADDR_LEN],
+		 struct PARAM_SSID *prSsid,
+		 uint16_t u2CapInfo,
+		 int32_t rRssi,
+		 enum ENUM_PARAM_NETWORK_TYPE eNetworkType,
+		 struct PARAM_802_11_CONFIG *prConfiguration,
+		 enum ENUM_PARAM_OP_MODE eOpMode,
+		 uint8_t rSupportedRates[PARAM_MAX_LEN_RATES_EX],
+		 uint16_t u2IELength, uint8_t *pucIEBuf)
 {
 	u_int8_t bReplace;
 	uint32_t i;
@@ -3545,27 +4633,33 @@ nicAddScanResult(IN struct ADAPTER *prAdapter,
 	uint32_t u4BufferSize;
 	/* Privicy setting 0: Open / 1: WEP/WPA/WPA2 enabled */
 	uint32_t u4Privacy = u2CapInfo & CAP_INFO_PRIVACY ? 1 : 0;
+	struct WLAN_INFO *prWlanInfo;
+	struct PARAM_BSSID_EX *prScanResult;
 
 	ASSERT(prAdapter);
 
+	prWlanInfo = &prAdapter->rWlanInfo;
+	prScanResult = prWlanInfo->arScanResult;
+
 	rWeakestRssi = (int32_t) INT_MAX;
-	u4BufferSize = ARRAY_SIZE(
-			       prAdapter->rWlanInfo.aucScanIEBuf);
+	u4BufferSize = ARRAY_SIZE(prWlanInfo->aucScanIEBuf);
 
 	bReplace = FALSE;
 
 	/* decide to replace or add */
-	for (i = 0; i < prAdapter->rWlanInfo.u4ScanResultNum; i++) {
+	for (i = 0; i < prWlanInfo->u4ScanResultNum; i++) {
 		uint8_t j;
 		u_int8_t bUnMatch = TRUE;
 
 		for (j = 0; j < KAL_AIS_NUM; j++) {
 			struct PARAM_BSSID_EX *prCurrBssid;
 
+			if (!AIS_MAIN_BSS_INFO(prAdapter, j))
+				continue;
+
 			prCurrBssid = aisGetCurrBssId(prAdapter,
-				j);
-			if (EQUAL_MAC_ADDR
-				(prAdapter->rWlanInfo.
+				AIS_MAIN_BSS_INDEX(prAdapter, j));
+			if (EQUAL_MAC_ADDR(prWlanInfo->
 				arScanResult[i].arMacAddress,
 				prCurrBssid->arMacAddress)) {
 				bUnMatch = FALSE;
@@ -3574,100 +4668,69 @@ nicAddScanResult(IN struct ADAPTER *prAdapter,
 		}
 
 		/* find weakest entry && not connected one */
-		if (bUnMatch
-		    && prAdapter->rWlanInfo.arScanResult[i].rRssi <
-		    rWeakestRssi) {
+		if (bUnMatch && prScanResult[i].rRssi < rWeakestRssi) {
 			u4IdxWeakest = i;
-			rWeakestRssi
-				= prAdapter->rWlanInfo.arScanResult[i].rRssi;
+			rWeakestRssi = prScanResult[i].rRssi;
 		}
 
-		if (prAdapter->rWlanInfo.arScanResult[i].eOpMode == eOpMode
-		    &&
-		    EQUAL_MAC_ADDR(&(prAdapter->rWlanInfo.
-					arScanResult[i].arMacAddress), rMacAddr)
-		    &&
-		    (EQUAL_SSID
-		     (prAdapter->rWlanInfo.arScanResult[i].rSsid.aucSsid,
-		      prAdapter->rWlanInfo.arScanResult[i].rSsid.u4SsidLen,
-		      prSsid->aucSsid, prSsid->u4SsidLen)
-		     || prAdapter->rWlanInfo.arScanResult[i].rSsid.u4SsidLen ==
-		     0)) {
+		if (prScanResult[i].eOpMode == eOpMode &&
+		    EQUAL_MAC_ADDR(&prScanResult[i].arMacAddress, rMacAddr) &&
+		    (EQUAL_SSID(prScanResult[i].rSsid.aucSsid,
+				prScanResult[i].rSsid.u4SsidLen,
+				prSsid->aucSsid, prSsid->u4SsidLen) ||
+		     prScanResult[i].rSsid.u4SsidLen == 0)) {
 			/* replace entry */
 			bReplace = TRUE;
 
 			/* free IE buffer then zero */
 			nicFreeScanResultIE(prAdapter, i);
-			kalMemZero(&(prAdapter->rWlanInfo.arScanResult[i]),
-				   OFFSET_OF(struct PARAM_BSSID_EX, aucIEs));
+			/* prScanResult[i].pucIE will be set later */
+			kalMemZero(&prScanResult[i],
+				   sizeof(struct PARAM_BSSID_EX));
 
 			/* then fill buffer */
-			prAdapter->rWlanInfo.arScanResult[i].u4Length =
-				OFFSET_OF(struct PARAM_BSSID_EX, aucIEs)
-					+ u2IELength;
-			COPY_MAC_ADDR(
-				prAdapter->rWlanInfo.arScanResult[i].
-				arMacAddress,
-				rMacAddr);
-			COPY_SSID(
-				prAdapter->rWlanInfo.arScanResult[i].rSsid.
-				aucSsid,
-				prAdapter->rWlanInfo.arScanResult[i].rSsid.
-				u4SsidLen,
-				prSsid->aucSsid, prSsid->u4SsidLen);
-			prAdapter->rWlanInfo.arScanResult[i].u4Privacy
-				= u4Privacy;
-			prAdapter->rWlanInfo.arScanResult[i].rRssi = rRssi;
-			prAdapter->rWlanInfo.arScanResult[i].eNetworkTypeInUse =
-				eNetworkType;
-			kalMemCopy(&
-				(prAdapter->rWlanInfo.arScanResult[i].
-				rConfiguration),
-				prConfiguration,
-				sizeof(struct PARAM_802_11_CONFIG));
-			prAdapter->rWlanInfo.arScanResult[i].eOpMode = eOpMode;
-			kalMemCopy((
-				prAdapter->rWlanInfo.
-				arScanResult[i].rSupportedRates),
-				rSupportedRates, (sizeof(uint8_t) *
-				PARAM_MAX_LEN_RATES_EX));
-			prAdapter->rWlanInfo.arScanResult[i].u4IELength =
-				(uint32_t) u2IELength;
+			prScanResult[i].u4Length =
+				sizeof(struct PARAM_BSSID_EX) + u2IELength;
+			COPY_MAC_ADDR(prScanResult[i].arMacAddress, rMacAddr);
+			COPY_SSID(prScanResult[i].rSsid.aucSsid,
+				  prScanResult[i].rSsid.u4SsidLen,
+				  prSsid->aucSsid, prSsid->u4SsidLen);
+			prScanResult[i].u4Privacy = u4Privacy;
+			prScanResult[i].rRssi = rRssi;
+			prScanResult[i].eNetworkTypeInUse = eNetworkType;
+			kalMemCopy(&prScanResult[i].rConfiguration,
+				   prConfiguration,
+				   sizeof(struct PARAM_802_11_CONFIG));
+			prScanResult[i].eOpMode = eOpMode;
+			kalMemCopy(prScanResult[i].rSupportedRates,
+				   rSupportedRates,
+				   sizeof(uint8_t) * PARAM_MAX_LEN_RATES_EX);
+			prScanResult[i].u4IELength = (uint32_t) u2IELength;
 
 			/* IE - allocate buffer and update pointer */
 			if (u2IELength > 0) {
 				if (ALIGN_4(u2IELength) +
-				    prAdapter->rWlanInfo.u4ScanIEBufferUsage
+				    prWlanInfo->u4ScanIEBufferUsage
 						<= u4BufferSize) {
-					kalMemCopy(&
-						(prAdapter->rWlanInfo.
-						aucScanIEBuf[prAdapter->
-						rWlanInfo.
-						u4ScanIEBufferUsage]),
-						pucIEBuf,
-						u2IELength);
+					kalMemCopy(&prWlanInfo->aucScanIEBuf[
+					       prWlanInfo->u4ScanIEBufferUsage],
+					       pucIEBuf,
+					       u2IELength);
 
-					prAdapter->rWlanInfo.
-					apucScanResultIEs[i]
-						=	&(prAdapter->rWlanInfo.
-						  aucScanIEBuf[prAdapter->
-						  rWlanInfo.
-						  u4ScanIEBufferUsage]);
+					prScanResult[i].pucIE =
+					       &prWlanInfo->aucScanIEBuf[
+					       prWlanInfo->u4ScanIEBufferUsage];
 
-					prAdapter->rWlanInfo.u4ScanIEBufferUsage
+					prWlanInfo->u4ScanIEBufferUsage
 						+= ALIGN_4(u2IELength);
 				} else {
 					/* buffer is not enough */
-					prAdapter->rWlanInfo.
-					arScanResult[i].u4Length -= u2IELength;
-					prAdapter->rWlanInfo.
-					arScanResult[i].u4IELength = 0;
-					prAdapter->rWlanInfo.
-					apucScanResultIEs[i] = NULL;
+					prScanResult[i].u4Length -= u2IELength;
+					prScanResult[i].u4IELength = 0;
+					prScanResult[i].pucIE = NULL;
 				}
 			} else {
-				prAdapter->rWlanInfo.
-				apucScanResultIEs[i] = NULL;
+				prScanResult[i].pucIE = NULL;
 			}
 
 			break;
@@ -3675,159 +4738,113 @@ nicAddScanResult(IN struct ADAPTER *prAdapter,
 	}
 
 	if (bReplace == FALSE) {
-		if (prAdapter->rWlanInfo.u4ScanResultNum <
-		    (CFG_MAX_NUM_BSS_LIST - 1)) {
-			i = prAdapter->rWlanInfo.u4ScanResultNum;
+		if (prWlanInfo->u4ScanResultNum < (CFG_MAX_NUM_BSS_LIST - 1)) {
+			i = prWlanInfo->u4ScanResultNum;
 
 			/* zero */
-			kalMemZero(&(prAdapter->rWlanInfo.arScanResult[i]),
-				   OFFSET_OF(struct PARAM_BSSID_EX, aucIEs));
+			/* prScanResult[i].pucIE will be set later */
+			kalMemZero(&prScanResult[i],
+				   sizeof(struct PARAM_BSSID_EX));
 
 			/* then fill buffer */
-			prAdapter->rWlanInfo.arScanResult[i].u4Length =
-				OFFSET_OF(struct PARAM_BSSID_EX, aucIEs)
-					+ u2IELength;
-			COPY_MAC_ADDR(
-				prAdapter->rWlanInfo.arScanResult[i].
-				arMacAddress,
-				rMacAddr);
-			COPY_SSID(
-				prAdapter->rWlanInfo.arScanResult[i].
-				rSsid.aucSsid,
-				prAdapter->rWlanInfo.arScanResult[i].
-				rSsid.u4SsidLen,
-				prSsid->aucSsid, prSsid->u4SsidLen);
-			prAdapter->rWlanInfo.arScanResult[i].
-				u4Privacy = u4Privacy;
-			prAdapter->rWlanInfo.arScanResult[i].rRssi = rRssi;
-			prAdapter->rWlanInfo.arScanResult[i].eNetworkTypeInUse =
-				eNetworkType;
-			kalMemCopy(&
-				(prAdapter->rWlanInfo.arScanResult[i].
-				rConfiguration),
-				prConfiguration,
-				sizeof(struct PARAM_802_11_CONFIG));
-			prAdapter->rWlanInfo.arScanResult[i].eOpMode = eOpMode;
-			kalMemCopy((
-				prAdapter->rWlanInfo.arScanResult[i].
-				rSupportedRates),
-				rSupportedRates, (sizeof(uint8_t) *
-				PARAM_MAX_LEN_RATES_EX));
-			prAdapter->rWlanInfo.arScanResult[i].u4IELength =
-				(uint32_t) u2IELength;
+			prScanResult[i].u4Length =
+				sizeof(struct PARAM_BSSID_EX) + u2IELength;
+			COPY_MAC_ADDR(prScanResult[i].arMacAddress, rMacAddr);
+			COPY_SSID(prScanResult[i].rSsid.aucSsid,
+				  prScanResult[i].rSsid.u4SsidLen,
+				  prSsid->aucSsid, prSsid->u4SsidLen);
+			prScanResult[i].u4Privacy = u4Privacy;
+			prScanResult[i].rRssi = rRssi;
+			prScanResult[i].eNetworkTypeInUse = eNetworkType;
+			kalMemCopy(&prScanResult[i].rConfiguration,
+				   prConfiguration,
+				   sizeof(struct PARAM_802_11_CONFIG));
+			prScanResult[i].eOpMode = eOpMode;
+			kalMemCopy(prScanResult[i].rSupportedRates,
+				   rSupportedRates,
+				   sizeof(uint8_t) * PARAM_MAX_LEN_RATES_EX);
+			prScanResult[i].u4IELength = (uint32_t) u2IELength;
 
 			/* IE - allocate buffer and update pointer */
 			if (u2IELength > 0) {
 				if (ALIGN_4(u2IELength) +
-				    prAdapter->rWlanInfo.u4ScanIEBufferUsage
+				    prWlanInfo->u4ScanIEBufferUsage
 							<= u4BufferSize) {
-					kalMemCopy(&
-						(prAdapter->rWlanInfo.
-						aucScanIEBuf[prAdapter->
-						rWlanInfo.
-						u4ScanIEBufferUsage]),
-						pucIEBuf,
-						u2IELength);
+					kalMemCopy(&prWlanInfo->aucScanIEBuf[
+					       prWlanInfo->u4ScanIEBufferUsage],
+					       pucIEBuf,
+					       u2IELength);
 
-					prAdapter->rWlanInfo.
-						apucScanResultIEs[i]
-						=	&(prAdapter->rWlanInfo.
-						  aucScanIEBuf[prAdapter->
-						  rWlanInfo.
-						  u4ScanIEBufferUsage]);
+					prScanResult[i].pucIE =
+					       &prWlanInfo->aucScanIEBuf[
+					       prWlanInfo->u4ScanIEBufferUsage];
 
-					prAdapter->rWlanInfo.u4ScanIEBufferUsage
-						+= ALIGN_4(u2IELength);
+					prWlanInfo->u4ScanIEBufferUsage +=
+						ALIGN_4(u2IELength);
 				} else {
 					/* buffer is not enough */
-					prAdapter->rWlanInfo.arScanResult[i].
-					u4Length -= u2IELength;
-					prAdapter->rWlanInfo.arScanResult[i].
-					u4IELength = 0;
-					prAdapter->rWlanInfo.
-					apucScanResultIEs[i] = NULL;
+					prScanResult[i].u4Length -= u2IELength;
+					prScanResult[i].u4IELength = 0;
+					prScanResult[i].pucIE = NULL;
 				}
 			} else {
-				prAdapter->rWlanInfo.apucScanResultIEs[i]
-					= NULL;
+				prScanResult[i].pucIE = NULL;
 			}
 
-			prAdapter->rWlanInfo.u4ScanResultNum++;
+			prWlanInfo->u4ScanResultNum++;
 		} else if (rWeakestRssi != (int32_t) INT_MAX) {
 			/* replace weakest one */
 			i = u4IdxWeakest;
 
 			/* free IE buffer then zero */
 			nicFreeScanResultIE(prAdapter, i);
-			kalMemZero(&(prAdapter->rWlanInfo.arScanResult[i]),
-				   OFFSET_OF(struct PARAM_BSSID_EX, aucIEs));
+			/* prScanResult[i].pucIE will be set later */
+			kalMemZero(&prScanResult[i],
+				   sizeof(struct PARAM_BSSID_EX));
 
 			/* then fill buffer */
-			prAdapter->rWlanInfo.arScanResult[i].u4Length =
-				OFFSET_OF(struct PARAM_BSSID_EX, aucIEs)
-					+ u2IELength;
-			COPY_MAC_ADDR(
-				prAdapter->rWlanInfo.arScanResult[i].
-				arMacAddress,
-				rMacAddr);
-			COPY_SSID(
-				prAdapter->rWlanInfo.arScanResult[i].
-				rSsid.aucSsid,
-				prAdapter->rWlanInfo.arScanResult[i].
-				rSsid.u4SsidLen,
-				prSsid->aucSsid, prSsid->u4SsidLen);
-			prAdapter->rWlanInfo.arScanResult[i].u4Privacy
-				= u4Privacy;
-			prAdapter->rWlanInfo.arScanResult[i].rRssi = rRssi;
-			prAdapter->rWlanInfo.arScanResult[i].eNetworkTypeInUse =
-				eNetworkType;
-			kalMemCopy(&(prAdapter->rWlanInfo.
-				arScanResult[i].rConfiguration),
-				prConfiguration,
-				sizeof(struct PARAM_802_11_CONFIG));
-			prAdapter->rWlanInfo.arScanResult[i].eOpMode = eOpMode;
-			kalMemCopy((
-				prAdapter->rWlanInfo.arScanResult[i].
-				rSupportedRates),
-				rSupportedRates, (sizeof(uint8_t) *
-				PARAM_MAX_LEN_RATES_EX));
-			prAdapter->rWlanInfo.arScanResult[i].u4IELength =
-				(uint32_t) u2IELength;
+			prScanResult[i].u4Length =
+				sizeof(struct PARAM_BSSID_EX) + u2IELength;
+			COPY_MAC_ADDR(prScanResult[i].arMacAddress, rMacAddr);
+			COPY_SSID(prScanResult[i].rSsid.aucSsid,
+				  prScanResult[i].rSsid.u4SsidLen,
+				  prSsid->aucSsid, prSsid->u4SsidLen);
+			prScanResult[i].u4Privacy = u4Privacy;
+			prScanResult[i].rRssi = rRssi;
+			prScanResult[i].eNetworkTypeInUse = eNetworkType;
+			kalMemCopy(&prScanResult[i].rConfiguration,
+				   prConfiguration,
+				   sizeof(struct PARAM_802_11_CONFIG));
+			prScanResult[i].eOpMode = eOpMode;
+			kalMemCopy(prScanResult[i].rSupportedRates,
+				   rSupportedRates,
+				   (sizeof(uint8_t) * PARAM_MAX_LEN_RATES_EX));
+			prScanResult[i].u4IELength = (uint32_t) u2IELength;
 
 			if (u2IELength > 0) {
 				/* IE - allocate buffer and update pointer */
 				if (ALIGN_4(u2IELength) +
-				    prAdapter->rWlanInfo.u4ScanIEBufferUsage
+				    prWlanInfo->u4ScanIEBufferUsage
 							<= u4BufferSize) {
-					kalMemCopy(&
-						   (prAdapter->rWlanInfo.
-						    aucScanIEBuf[
-						    prAdapter->rWlanInfo.
-						    u4ScanIEBufferUsage]),
-						   pucIEBuf,
-						   u2IELength);
+					kalMemCopy(&prWlanInfo->aucScanIEBuf[
+					       prWlanInfo->u4ScanIEBufferUsage],
+					       pucIEBuf,
+					       u2IELength);
 
-					prAdapter->rWlanInfo.
-					apucScanResultIEs[i]
-						= &(prAdapter->rWlanInfo.
-						  aucScanIEBuf[prAdapter->
-						  rWlanInfo.
-						  u4ScanIEBufferUsage]);
+					prScanResult[i].pucIE =
+					       &prWlanInfo->aucScanIEBuf[
+					       prWlanInfo->u4ScanIEBufferUsage];
 
-					prAdapter->rWlanInfo.u4ScanIEBufferUsage
-						+= ALIGN_4(u2IELength);
+					prWlanInfo->u4ScanIEBufferUsage +=
+						ALIGN_4(u2IELength);
 				} else {
 					/* buffer is not enough */
-					prAdapter->rWlanInfo.arScanResult[i].
-					u4Length -= u2IELength;
-					prAdapter->rWlanInfo.arScanResult[i].
-					u4IELength = 0;
-					prAdapter->rWlanInfo.
-					apucScanResultIEs[i] = NULL;
+					prScanResult[i].u4Length -= u2IELength;
+					prScanResult[i].u4IELength = 0;
+					prScanResult[i].pucIE = NULL;
 				}
 			} else {
-				prAdapter->rWlanInfo.apucScanResultIEs[i]
-					= NULL;
+				prScanResult[i].pucIE = NULL;
 			}
 		}
 	}
@@ -3843,57 +4860,58 @@ nicAddScanResult(IN struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void nicFreeScanResultIE(IN struct ADAPTER *prAdapter,
-			 IN uint32_t u4Idx)
+void nicFreeScanResultIE(struct ADAPTER *prAdapter, uint32_t u4Idx)
 {
 	uint32_t i;
 	uint8_t *pucPivot, *pucMovePivot;
 	uint32_t u4MoveSize, u4FreeSize, u4ReserveSize;
+	struct WLAN_INFO *prWlanInfo;
+	struct PARAM_BSSID_EX *prScanResult;
 
 	ASSERT(prAdapter);
-	ASSERT(u4Idx < CFG_MAX_NUM_BSS_LIST);
-
-	if (prAdapter->rWlanInfo.arScanResult[u4Idx].u4IELength == 0
-	    || prAdapter->rWlanInfo.apucScanResultIEs[u4Idx] == NULL) {
+	if (u4Idx >= CFG_MAX_NUM_BSS_LIST) {
+		DBGLOG(SCN, ERROR, "u4Idx %d is invalid\n", u4Idx);
 		return;
 	}
 
-	u4FreeSize = ALIGN_4(
-		prAdapter->rWlanInfo.arScanResult[u4Idx].u4IELength);
+	prWlanInfo = &prAdapter->rWlanInfo;
+	prScanResult = prWlanInfo->arScanResult;
 
-	pucPivot = prAdapter->rWlanInfo.apucScanResultIEs[u4Idx];
-	pucMovePivot = (uint8_t *) ((unsigned long) (
-		prAdapter->rWlanInfo.apucScanResultIEs[u4Idx]) +
-		u4FreeSize);
+	if (prScanResult[u4Idx].u4IELength == 0 || !prScanResult[u4Idx].pucIE)
+		return;
 
-	u4ReserveSize = ((unsigned long) pucPivot) -
-		(unsigned long) (&(prAdapter->rWlanInfo.aucScanIEBuf[0]));
-	u4MoveSize = prAdapter->rWlanInfo.u4ScanIEBufferUsage -
+	u4FreeSize = ALIGN_4(prScanResult[u4Idx].u4IELength);
+
+	pucPivot = prScanResult[u4Idx].pucIE;
+	pucMovePivot = (uint8_t *)
+		((uintptr_t) (prScanResult[u4Idx].pucIE) + u4FreeSize);
+
+	u4ReserveSize = ((uintptr_t) pucPivot) -
+		(uintptr_t) (&(prWlanInfo->aucScanIEBuf[0]));
+	u4MoveSize = prWlanInfo->u4ScanIEBufferUsage -
 		     u4ReserveSize - u4FreeSize;
 
 	/* 1. rest of buffer to move forward */
 	kalMemCopy(pucPivot, pucMovePivot, u4MoveSize);
 
 	/* 1.1 modify pointers */
-	for (i = 0; i < prAdapter->rWlanInfo.u4ScanResultNum; i++) {
+	for (i = 0; i < prWlanInfo->u4ScanResultNum; i++) {
 		if (i != u4Idx) {
-			if (prAdapter->rWlanInfo.apucScanResultIEs[i] >=
-			    pucMovePivot) {
-				prAdapter->rWlanInfo.apucScanResultIEs[i] =
-					(uint8_t *) ((unsigned long) (
-						prAdapter->rWlanInfo.
-						apucScanResultIEs[i])
+			if (prScanResult[i].pucIE >= pucMovePivot) {
+				prScanResult[i].pucIE =
+					(uint8_t *) ((uintptr_t) (
+						prScanResult[i].pucIE)
 						- u4FreeSize);
 			}
 		}
 	}
 
 	/* 1.2 reset the freed one */
-	prAdapter->rWlanInfo.arScanResult[u4Idx].u4IELength = 0;
-	prAdapter->rWlanInfo.apucScanResultIEs[i] = NULL;
+	prScanResult[u4Idx].u4IELength = 0;
+	prScanResult[i].pucIE = NULL; /* TODO: redundant? */
 
 	/* 2. reduce IE buffer usage */
-	prAdapter->rWlanInfo.u4ScanIEBufferUsage -= u4FreeSize;
+	prWlanInfo->u4ScanIEBufferUsage -= u4FreeSize;
 
 }
 
@@ -3914,13 +4932,13 @@ void nicFreeScanResultIE(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nicUpdateRateParams(IN struct ADAPTER *prAdapter,
-		    IN enum ENUM_REGISTRY_FIXED_RATE eRateSetting,
-		    IN uint8_t *pucDesiredPhyTypeSet,
-		    IN uint16_t *pu2DesiredNonHTRateSet,
-		    IN uint16_t *pu2BSSBasicRateSet,
-		    IN uint8_t *pucMcsSet, IN uint8_t *pucSupMcs32,
-		    IN uint16_t *pu2HtCapInfo)
+nicUpdateRateParams(struct ADAPTER *prAdapter,
+		    enum ENUM_REGISTRY_FIXED_RATE eRateSetting,
+		    uint8_t *pucDesiredPhyTypeSet,
+		    uint16_t *pu2DesiredNonHTRateSet,
+		    uint16_t *pu2BSSBasicRateSet,
+		    uint8_t *pucMcsSet, uint8_t *pucSupMcs32,
+		    uint16_t *pu2HtCapInfo)
 {
 	ASSERT(prAdapter);
 	ASSERT(eRateSetting > FIXED_RATE_NONE
@@ -4469,8 +5487,8 @@ nicUpdateRateParams(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 
-uint32_t nicWriteMcr(IN struct ADAPTER *prAdapter,
-		     IN uint32_t u4Address, IN uint32_t u4Value)
+uint32_t nicWriteMcr(struct ADAPTER *prAdapter,
+		     uint32_t u4Address, uint32_t u4Value)
 {
 	struct CMD_ACCESS_REG rCmdAccessReg;
 
@@ -4526,10 +5544,10 @@ uint32_t nicWriteMcr(IN struct ADAPTER *prAdapter,
 /*----------------------------------------------------------------------------*/
 
 uint32_t
-nicRlmArUpdateParms(IN struct ADAPTER *prAdapter,
-		    IN uint32_t u4ArSysParam0,
-		    IN uint32_t u4ArSysParam1, IN uint32_t u4ArSysParam2,
-		    IN uint32_t u4ArSysParam3)
+nicRlmArUpdateParms(struct ADAPTER *prAdapter,
+		    uint32_t u4ArSysParam0,
+		    uint32_t u4ArSysParam1, uint32_t u4ArSysParam2,
+		    uint32_t u4ArSysParam3)
 {
 	uint8_t ucArVer, ucAbwVer, ucAgiVer;
 	uint16_t u2HtClrMask;
@@ -4559,13 +5577,13 @@ nicRlmArUpdateParms(IN struct ADAPTER *prAdapter,
 	ucArPerH = (uint8_t) (((u4ArSysParam1 >> 16) & BITS(0, 7)));
 	ucArPerL = (uint8_t) (((u4ArSysParam1 >> 24) & BITS(0, 7)));
 
-	DBGLOG(INIT, INFO, "ArParam %u %u %u %u\n", u4ArSysParam0,
+	DBGLOG(INIT, DEBUG, "ArParam %u %u %u %u\n", u4ArSysParam0,
 	       u4ArSysParam1, u4ArSysParam2, u4ArSysParam3);
-	DBGLOG(INIT, INFO, "ArVer %u AbwVer %u AgiVer %u\n",
+	DBGLOG(INIT, DEBUG, "ArVer %u AbwVer %u AgiVer %u\n",
 	       ucArVer, ucAbwVer, ucAgiVer);
-	DBGLOG(INIT, INFO, "HtMask %x LegacyMask %x\n", u2HtClrMask,
+	DBGLOG(INIT, DEBUG, "HtMask %x LegacyMask %x\n", u2HtClrMask,
 	       u2LegacyClrMask);
-	DBGLOG(INIT, INFO,
+	DBGLOG(INIT, DEBUG,
 	       "CheckWin %u RateDownPer %u PerH %u PerL %u\n",
 	       ucArCheckWindow,
 	       ucArPerForceRateDownPer, ucArPerH, ucArPerL);
@@ -4650,198 +5668,124 @@ nicRlmArUpdateParms(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }
 
+#if (CFG_TWT_SMART_STA == 1)
+void nicUpdateLinkQualityForTwt(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, int8_t cRssi)
+{
+	struct _MSG_TWT_PARAMS_SET_T *prTWTParamSetMsg = NULL;
+	struct _TWT_CTRL_T rTWTCtrl;
+
+	DBGLOG(RLM, INFO, "smarttwtreq=%d, smarttwtact=%d(%d)\n",
+		g_TwtSmartStaCtrl.fgTwtSmartStaReq,
+		g_TwtSmartStaCtrl.fgTwtSmartStaActivated,
+		g_TwtSmartStaCtrl.eState);
+
+	if ((cRssi >= (-35)) &&
+		(g_TwtSmartStaCtrl.u4TwtSwitch == 0) &&
+		((g_TwtSmartStaCtrl.fgTwtSmartStaReq == TRUE) &&
+		 (g_TwtSmartStaCtrl.fgTwtSmartStaActivated == FALSE) &&
+		 (g_TwtSmartStaCtrl.eState == TWT_SMART_STA_STATE_IDLE))
+	) {
+		rTWTCtrl.ucBssIdx = ucBssIndex;
+		rTWTCtrl.ucCtrlAction = 4;
+		rTWTCtrl.ucTWTFlowId = 0;
+		rTWTCtrl.rTWTParams.fgReq = TRUE;
+		rTWTCtrl.rTWTParams.ucSetupCmd = 1;
+		rTWTCtrl.rTWTParams.fgTrigger = 0;
+		rTWTCtrl.rTWTParams.fgUnannounced = 1;
+		rTWTCtrl.rTWTParams.ucWakeIntvalExponent = 10;
+		rTWTCtrl.rTWTParams.fgProtect = 0;
+		rTWTCtrl.rTWTParams.ucMinWakeDur = 255;
+		rTWTCtrl.rTWTParams.u2WakeIntvalMantiss = 512;
+		g_TwtSmartStaCtrl.eState = TWT_SMART_STA_STATE_REQUESTING;
+
+		prTWTParamSetMsg = cnmMemAlloc(prAdapter, RAM_TYPE_MSG,
+			sizeof(struct _MSG_TWT_REQFSM_RESUME_T));
+	}
+
+	if (((cRssi <= (-40)) ||
+		(g_TwtSmartStaCtrl.fgTwtSmartStaTeardownReq == TRUE))
+		&& (g_TwtSmartStaCtrl.fgTwtSmartStaActivated == TRUE)
+	) {
+		rTWTCtrl.ucBssIdx = ucBssIndex;
+		rTWTCtrl.ucCtrlAction = 5;
+		rTWTCtrl.ucTWTFlowId = g_TwtSmartStaCtrl.ucFlowId;
+
+		DBGLOG(RLM, INFO, "twtswitch=%d, rxrate=%d\n",
+			g_TwtSmartStaCtrl.u4TwtSwitch,
+			g_TwtSmartStaCtrl.u4LastTp);
+
+		prTWTParamSetMsg = cnmMemAlloc(prAdapter, RAM_TYPE_MSG,
+			sizeof(struct _MSG_TWT_REQFSM_RESUME_T));
+	}
+
+	if (prTWTParamSetMsg) {
+		prTWTParamSetMsg->rMsgHdr.eMsgId = MID_TWT_PARAMS_SET;
+		kalMemCopy(&prTWTParamSetMsg->rTWTCtrl, &rTWTCtrl,
+			sizeof(rTWTCtrl));
+
+		mboxSendMsg(prAdapter, MBOX_ID_0,
+			(struct MSG_HDR *) prTWTParamSetMsg,
+			MSG_SEND_METHOD_BUF);
+	}
+}
+#endif /* CFG_TWT_SMART_STA */
+
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This function is called to update Link Quality information
  *
  * @param prAdapter      Pointer of Adapter Data Structure
  *        ucBssIndex
- *        prEventLinkQuality
  *        cRssi
  *        cLinkQuality
- *
+ *		  u2LinkSpeed
+ *		  ucMediumBusyPercentage,
+ *		  ucIsLQ0Rdy
  * @return none
  */
 /*----------------------------------------------------------------------------*/
-void nicUpdateLinkQuality(IN struct ADAPTER *prAdapter,
-			  IN uint8_t ucBssIndex,
-			  IN struct EVENT_LINK_QUALITY *prEventLinkQuality)
+void nicUpdateLinkQuality(struct ADAPTER *prAdapter,
+			  uint8_t ucBssIndex,
+			  int8_t cRssi,
+			  int8_t cLinkQuality,
+			  uint16_t u2LinkSpeed,
+			  uint8_t ucMediumBusyPercentage,
+			  uint8_t ucIsLQ0Rdy)
 {
-	int8_t cRssi;
-	uint16_t u2AdjustRssi = 10;
-	struct LINK_SPEED_EX_ *prLq;
-
-#if (CFG_TWT_SMART_STA == 1)
-	struct _MSG_TWT_PARAMS_SET_T *prTWTParamSetMsg;
-	struct _TWT_CTRL_T rTWTCtrl;
-#endif
+	struct BSS_INFO *prBssInfo;
 
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
-	ASSERT(prEventLinkQuality);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
-	prLq = &prAdapter->rLinkQuality.rLq[ucBssIndex];
-	switch (GET_BSS_INFO_BY_INDEX(prAdapter,
-				      ucBssIndex)->eNetworkType) {
+	if (ucBssIndex >= MAX_BSSID_NUM) {
+		DBGLOG(NIC, ERROR, "ucBssIndex out of range!\n");
+		return;
+	}
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+
+	if (prBssInfo->eConnectionState != MEDIA_STATE_CONNECTED)
+		return;
+
+	if (!ucIsLQ0Rdy)
+		return;
+
+	switch (prBssInfo->eNetworkType) {
 	case NETWORK_TYPE_AIS:
-		if (GET_BSS_INFO_BY_INDEX(prAdapter,
-					  ucBssIndex)->eConnectionState ==
-		    MEDIA_STATE_CONNECTED) {
-			/* check is to prevent RSSI to be updated by
-			 * incorrect initial RSSI from hardware
-			 */
-			/* buffer statistics for further query */
-			if (prLq->fgIsLinkQualityValid == FALSE ||
-			    (kalGetTimeTick() - prLq->rLinkQualityUpdateTime) >
-			    CFG_LINK_QUALITY_VALID_PERIOD) {
-				/* ranged from (-128 ~ 30) in unit of dBm */
-				cRssi =
-					prEventLinkQuality->rLq[ucBssIndex].
-					cRssi;
-				cRssi =
-					(int8_t) (((int16_t)
-					(cRssi) * u2AdjustRssi) / 10);
-				DBGLOG(RLM, INFO,
-					"Rssi=%d, NewRssi=%d\n",
-					prEventLinkQuality->rLq[ucBssIndex].
-					cRssi,
-					cRssi);
-				nicUpdateRSSI(prAdapter, ucBssIndex, cRssi,
-					prEventLinkQuality->rLq[ucBssIndex].
-					cLinkQuality);
-
 #if (CFG_TWT_SMART_STA == 1)
-
-				DBGLOG(RLM, INFO,
-					"smarttwtreq=%d, smarttwtact=%d(%d)\n",
-					g_TwtSmartStaCtrl.
-					fgTwtSmartStaReq,
-					g_TwtSmartStaCtrl.
-					fgTwtSmartStaActivated,
-					g_TwtSmartStaCtrl.eState);
-
-				if ((cRssi >= (-35)) &&
-					(g_TwtSmartStaCtrl.u4TwtSwitch == 0) &&
-					((g_TwtSmartStaCtrl.
-					fgTwtSmartStaReq == TRUE) &&
-					(g_TwtSmartStaCtrl.
-					fgTwtSmartStaActivated == FALSE)
-					&& (g_TwtSmartStaCtrl.
-					eState ==
-					TWT_SMART_STA_STATE_IDLE))
-					) {
-					rTWTCtrl.ucBssIdx
-						= ucBssIndex;
-					rTWTCtrl.ucCtrlAction
-						= 4;
-					rTWTCtrl.ucTWTFlowId
-						= 0;
-					rTWTCtrl.rTWTParams.
-						fgReq = TRUE;
-					rTWTCtrl.rTWTParams.
-						ucSetupCmd = 1;
-					rTWTCtrl.rTWTParams.
-						fgTrigger = 0;
-					rTWTCtrl.rTWTParams.
-						fgUnannounced
-						= 1;
-					rTWTCtrl.rTWTParams.
-						ucWakeIntvalExponent
-						= 10;
-					rTWTCtrl.rTWTParams.
-						fgProtect = 0;
-					rTWTCtrl.rTWTParams.
-						ucMinWakeDur
-						= 255;
-					rTWTCtrl.rTWTParams.
-						u2WakeIntvalMantiss
-						= 512;
-
-					g_TwtSmartStaCtrl.eState =
-				TWT_SMART_STA_STATE_REQUESTING;
-
-					prTWTParamSetMsg =
-						cnmMemAlloc(prAdapter,
-						RAM_TYPE_MSG,
-						sizeof(struct
-					_MSG_TWT_REQFSM_RESUME_T));
-				}
-
-				if (((cRssi <= (-40)) ||
-					(g_TwtSmartStaCtrl.
-					fgTwtSmartStaTeardownReq
-					== TRUE)) &&
-					(g_TwtSmartStaCtrl.
-					fgTwtSmartStaActivated
-					== true)) {
-					rTWTCtrl.ucBssIdx
-						= ucBssIndex;
-					rTWTCtrl.ucCtrlAction
-						= 5;
-					rTWTCtrl.ucTWTFlowId
-						= g_TwtSmartStaCtrl.
-						ucFlowId;
-
-					DBGLOG(RLM, INFO,
-						"twtswitch=%d, rxrate=%d\n",
-						g_TwtSmartStaCtrl.u4TwtSwitch,
-						g_TwtSmartStaCtrl.u4LastTp);
-
-					prTWTParamSetMsg
-						= cnmMemAlloc(prAdapter,
-						RAM_TYPE_MSG,
-						sizeof(struct
-					_MSG_TWT_REQFSM_RESUME_T));
-					}
-
-				if (prTWTParamSetMsg) {
-					prTWTParamSetMsg->
-						rMsgHdr.eMsgId =
-						MID_TWT_PARAMS_SET;
-					kalMemCopy(
-						&prTWTParamSetMsg->
-						rTWTCtrl,
-						&rTWTCtrl,
-						sizeof(rTWTCtrl));
-
-					mboxSendMsg(prAdapter,
-						MBOX_ID_0,
-						(struct MSG_HDR *)
-						prTWTParamSetMsg,
-						MSG_SEND_METHOD_BUF);
-				}
-
-
+		nicUpdateLinkQualityForTwt(prAdapter, ucBssIndex, cRssi);
 #endif
-			}
-
-			if (prLq->fgIsLinkRateValid == FALSE ||
-			    (kalGetTimeTick() - prLq->rLinkRateUpdateTime)
-			    > CFG_LINK_QUALITY_VALID_PERIOD) {
-				nicUpdateLinkSpeed(prAdapter, ucBssIndex,
-					prEventLinkQuality->rLq[ucBssIndex].
-					u2LinkSpeed);
-			}
-
-		}
-		break;
-
-#if 0
-/* #if CFG_ENABLE_WIFI_DIRECT && CFG_SUPPORT_P2P_RSSI_QUERY */
+		/*
+		 * fallthrough
+		 * update RSSI/LinkSpeed for both STA and P2P
+		 */
 	case NETWORK_TYPE_P2P:
-		if (prAdapter->fgIsP2pLinkQualityValid == FALSE
-		    || (kalGetTimeTick() - prAdapter->rP2pLinkQualityUpdateTime)
-		    > CFG_LINK_QUALITY_VALID_PERIOD) {
-			struct EVENT_LINK_QUALITY_EX *prEventLQEx =
-				(struct EVENT_LINK_QUALITY_EX *)
-				prEventLinkQuality;
+		nicUpdateRSSI(prAdapter, ucBssIndex, cRssi, cLinkQuality);
 
-			nicUpdateRSSI(prAdapter, ucBssIndex,
-				prEventLQEx->cRssiP2P,
-				prEventLQEx->cLinkQualityP2P);
-		}
+		nicUpdateLinkSpeed(prAdapter, ucBssIndex, u2LinkSpeed);
 		break;
-#endif
+
 	default:
 		break;
 
@@ -4861,46 +5805,52 @@ void nicUpdateLinkQuality(IN struct ADAPTER *prAdapter,
  * @return none
  */
 /*----------------------------------------------------------------------------*/
-void nicUpdateRSSI(IN struct ADAPTER *prAdapter,
-		   IN uint8_t ucBssIndex, IN int8_t cRssi,
-		   IN int8_t cLinkQuality)
+void nicUpdateRSSI(struct ADAPTER *prAdapter,
+		   uint8_t ucBssIndex, int8_t cRssi,
+		   int8_t cLinkQuality)
 {
+	struct BSS_INFO *prBssInfo;
+	struct LINK_SPEED_EX_ *prLq;
+	struct BSS_DESC *prBssDesc;
+
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
-	switch (GET_BSS_INFO_BY_INDEX(prAdapter,
-				      ucBssIndex)->eNetworkType) {
+	if (ucBssIndex >= MAX_BSSID_NUM) {
+		DBGLOG(NIC, ERROR, "ucBssIndex out of range!\n");
+		return;
+	}
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo)
+		return;
+
+	if (prBssInfo->eConnectionState != MEDIA_STATE_CONNECTED)
+		return;
+
+	prLq = &prAdapter->rLinkQuality.rLq[ucBssIndex];
+	prBssDesc =
+		scanSearchBssDescByBssid(prAdapter, prBssInfo->aucBSSID);
+
+	if (prBssDesc) {
+		prAdapter->ucScanRcpi[ucBssIndex] = prBssDesc->ucRCPI;
+		kalMemCopy(prAdapter->aucScanRcpiAnt[ucBssIndex],
+		prBssDesc->aucRCPIAnt, sizeof(prBssDesc->aucRCPIAnt));
+	}
+
+	switch (prBssInfo->eNetworkType) {
 	case NETWORK_TYPE_AIS:
-		if (GET_BSS_INFO_BY_INDEX(prAdapter,
-					  ucBssIndex)->eConnectionState ==
-		    MEDIA_STATE_CONNECTED) {
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				fgIsLinkQualityValid = TRUE;
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				rLinkQualityUpdateTime = kalGetTimeTick();
-
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				cRssi = cRssi;
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				cLinkQuality = cLinkQuality;
-			/* indicate to glue layer */
-			kalUpdateRSSI(prAdapter->prGlueInfo,
-				      ucBssIndex, cRssi, cLinkQuality);
-		}
-
-		break;
-#if CFG_ENABLE_WIFI_DIRECT && CFG_SUPPORT_P2P_RSSI_QUERY
 	case NETWORK_TYPE_P2P:
-		prAdapter->fgIsP2pLinkQualityValid = TRUE;
-		prAdapter->rP2pLinkQualityUpdateTime = kalGetTimeTick();
+		prLq->fgIsLinkQualityValid = TRUE;
+		prLq->rLinkQualityUpdateTime = kalGetTimeTick();
 
-		prAdapter->rP2pLinkQuality.cRssi = cRssi;
-		prAdapter->rP2pLinkQuality.cLinkQuality = cLinkQuality;
+		prLq->cRssi = cRssi;
+		prLq->cLinkQuality = cLinkQuality;
 
+		/* indicate to glue layer */
 		kalUpdateRSSI(prAdapter->prGlueInfo,
-			      ucBssIndex, cRssi, cLinkQuality);
+			ucBssIndex, cRssi, cLinkQuality);
 		break;
-#endif
 	default:
 		break;
 
@@ -4921,45 +5871,69 @@ void nicUpdateRSSI(IN struct ADAPTER *prAdapter,
  * @return none
  */
 /*----------------------------------------------------------------------------*/
-void nicUpdateLinkSpeed(IN struct ADAPTER *prAdapter,
-			IN uint8_t ucBssIndex, IN uint16_t u2LinkSpeed)
+void nicUpdateLinkSpeed(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, uint16_t u2TxLinkSpeed)
 {
+	struct BSS_INFO *prBssInfo;
+	uint32_t u4CurRxRate, u4MaxRxRate;
+	struct RxRateInfo rRxRateInfo = {0};
+
 	ASSERT(prAdapter);
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
-	switch (GET_BSS_INFO_BY_INDEX(prAdapter,
-				      ucBssIndex)->eNetworkType) {
-	case NETWORK_TYPE_AIS:
-		if (GET_BSS_INFO_BY_INDEX(prAdapter,
-					  ucBssIndex)->eConnectionState ==
-		    MEDIA_STATE_CONNECTED) {
-			/* buffer statistics for further query */
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				fgIsLinkRateValid = TRUE;
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				rLinkRateUpdateTime = kalGetTimeTick();
-
-			prAdapter->rLinkQuality.rLq[ucBssIndex].
-				u2TxLinkSpeed = u2LinkSpeed;
-		}
-		break;
-
-	default:
-		break;
-
+	if (ucBssIndex >= MAX_BSSID_NUM) {
+		DBGLOG(NIC, ERROR, "ucBssIndex out of range!\n");
+		return;
 	}
 
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo)
+		return;
+
+	if (prBssInfo->eConnectionState != MEDIA_STATE_CONNECTED)
+		return;
+
+	if ((prBssInfo->eNetworkType != NETWORK_TYPE_AIS &&
+		prBssInfo->eNetworkType != NETWORK_TYPE_P2P))
+		return;
+
+	/*Fill Rx Rate in unit of 100bps*/
+	if (wlanGetRxRateByBssid(prAdapter->prGlueInfo, ucBssIndex,
+			&u4CurRxRate, &u4MaxRxRate, &rRxRateInfo) == 0) {
+		prAdapter->rLinkQuality.rLq[ucBssIndex].
+			u2RxLinkSpeed = u4CurRxRate * 1000;
+		prAdapter->rLinkQuality.rLq[ucBssIndex].
+			u4RxBw = rRxRateInfo.u4Bw;
+	} else {
+		prAdapter->rLinkQuality.rLq[ucBssIndex].u2RxLinkSpeed = 0;
+		prAdapter->rLinkQuality.rLq[ucBssIndex].u4RxBw = 0;
+	}
+	/* change to unit of 100 bps */
+	/*
+	 *  FW report in 500kbps because u2TxLinkSpeed is 16 bytes
+	 *  TODO:
+	 *    driver and fw should change u2TxLinkSpeed to u4
+	 *    because it will overflow in wifi7
+	 */
+	prAdapter->rLinkQuality.rLq[ucBssIndex].
+		u2TxLinkSpeed = u2TxLinkSpeed * 5000;
+
+	prAdapter->rLinkQuality.rLq[ucBssIndex].fgIsLinkRateValid = TRUE;
+	prAdapter->rLinkQuality.rLq[ucBssIndex].rLinkRateUpdateTime
+		= kalGetTimeTick();
+	DBGLOG(NIC, TRACE, "bss:%u linkspeed:%u/%u LRValid:%u updateTime:%u\n",
+		ucBssIndex,
+		prAdapter->rLinkQuality.rLq[ucBssIndex].u2TxLinkSpeed,
+		prAdapter->rLinkQuality.rLq[ucBssIndex].u2RxLinkSpeed,
+		prAdapter->rLinkQuality.rLq[ucBssIndex].fgIsLinkRateValid,
+		prAdapter->rLinkQuality.rLq[ucBssIndex].rLinkRateUpdateTime);
 }
 
 #if CFG_SUPPORT_RDD_TEST_MODE
-uint32_t nicUpdateRddTestMode(IN struct ADAPTER *prAdapter,
-			      IN struct CMD_RDD_CH *prRddChParam)
+uint32_t nicUpdateRddTestMode(struct ADAPTER *prAdapter,
+			      struct CMD_RDD_CH *prRddChParam)
 {
-	DEBUGFUNC("nicUpdateRddTestMode.\n");
-
 	ASSERT(prAdapter);
-
-	/* aisFsmScanRequest(prAdapter, NULL); */
 
 	return wlanSendSetQueryCmd(prAdapter,
 				   CMD_ID_SET_RDD_CH,
@@ -4969,7 +5943,75 @@ uint32_t nicUpdateRddTestMode(IN struct ADAPTER *prAdapter,
 				   (uint8_t *) prRddChParam, NULL, 0);
 }
 #endif
+#if CFG_ENABLE_WIFI_DIRECT
+void nicApplyP2pNetworkAddress(struct ADAPTER *prAdapter)
+{
+	uint8_t i, j;
+	u_int8_t fgIsMacDuplicate;
+	uint8_t *aucMacAddr;
 
+	for (i = 0; i < KAL_P2P_NUM; i++) {
+		aucMacAddr = prAdapter->rWifiVar.aucP2pDeviceAddress[i];
+		COPY_MAC_ADDR(aucMacAddr, prAdapter->rMyMacAddr);
+		aucMacAddr[0] = MAC_ADDR_LOCAL_ADMIN;
+		do {
+			kalRandomGetBytes(&aucMacAddr[3], 3);
+
+			fgIsMacDuplicate = FALSE;
+			if (EQUAL_MAC_ADDR(aucMacAddr,
+			    prAdapter->rWifiVar.aucDeviceAddress))
+				fgIsMacDuplicate = TRUE;
+			for (j = 0; j < i; j++)
+				if (EQUAL_MAC_ADDR(aucMacAddr,
+				    prAdapter->rWifiVar.aucP2pDeviceAddress[j]))
+					fgIsMacDuplicate = TRUE;
+		} while (fgIsMacDuplicate);
+
+		/* Let p2p group interface MAC addr same as P2P Device */
+		aucMacAddr = prAdapter->rWifiVar.aucP2pInterfaceAddress[i];
+		COPY_MAC_ADDR(aucMacAddr, prAdapter->rWifiVar
+			.aucP2pDeviceAddress[i]);
+
+		DBGLOG(NIC, TRACE,
+			"P2P[%u] DEV mac:" MACSTR " INF mac:" MACSTR "\n",
+			i, MAC2STR(prAdapter->rWifiVar.aucP2pDeviceAddress[i]),
+			MAC2STR(prAdapter->rWifiVar.aucP2pInterfaceAddress[i]));
+	}
+
+}
+
+void nicApplyP2pNetworkFixAddress(struct ADAPTER *prAdapter)
+{
+	uint8_t i;
+	uint8_t *aucMacAddr;
+
+	for (i = 0; i < KAL_P2P_NUM; i++) {
+		aucMacAddr = prAdapter->rWifiVar.aucP2pDeviceAddress[i];
+		COPY_MAC_ADDR(aucMacAddr, prAdapter->rMyMacAddr);
+#if (CFG_TC10_FEATURE == 1)
+		aucMacAddr[0] |= P2P_DEV_MAC_1ST_BYTE_MASK;
+		aucMacAddr[5] ^= i;
+#else
+		aucMacAddr[0] |= 0x2;
+		aucMacAddr[0] ^=
+			i << MAC_ADDR_LOCAL_ADMIN;
+#endif
+
+		/* Let p2p group interface MAC addr same as P2P Device */
+		aucMacAddr = prAdapter->rWifiVar.aucP2pInterfaceAddress[i];
+		COPY_MAC_ADDR(aucMacAddr, prAdapter->rWifiVar
+			.aucP2pDeviceAddress[i]);
+#if (CFG_TC10_FEATURE == 1)
+		aucMacAddr[4] ^= P2P_DEV_MAC_5TH_BYTE_MASK;
+#endif
+
+		DBGLOG(NIC, DEBUG,
+			"P2P[%u] DEV mac:" MACSTR " INF mac:" MACSTR "\n",
+			i, MAC2STR(prAdapter->rWifiVar.aucP2pDeviceAddress[i]),
+			MAC2STR(prAdapter->rWifiVar.aucP2pInterfaceAddress[i]));
+	}
+}
+#endif
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This function is called to apply network address setting to
@@ -4980,56 +6022,31 @@ uint32_t nicUpdateRddTestMode(IN struct ADAPTER *prAdapter,
  * @return none
  */
 /*----------------------------------------------------------------------------*/
-
-uint32_t nicApplyNetworkAddress(IN struct ADAPTER
-				*prAdapter)
+uint32_t nicApplyNetworkAddress(struct ADAPTER *prAdapter)
 {
-	uint32_t i;
+	uint8_t i;
+
+	_Static_assert(KAL_AIS_NUM < 8,
+		"Large KAL_AIS_NUM would cause out-of-range bit XOR");
 
 	ASSERT(prAdapter);
 
 	/* copy to adapter */
 	COPY_MAC_ADDR(prAdapter->rMyMacAddr,
 		      prAdapter->rWifiVar.aucMacAddress);
+	DBGLOG(NIC, DEBUG, "WLAN0 mac: " MACSTR "\n",
+		MAC2STR(prAdapter->rMyMacAddr));
 
 	/* 4 <3> Update new MAC address to all 3 networks */
 	COPY_MAC_ADDR(prAdapter->rWifiVar.aucDeviceAddress,
 		      prAdapter->rMyMacAddr);
-	prAdapter->rWifiVar.aucDeviceAddress[0] ^=
-		MAC_ADDR_LOCAL_ADMIN;
-
-	for (i = 0; i < KAL_P2P_NUM; i++) {
-		COPY_MAC_ADDR(prAdapter->rWifiVar.aucInterfaceAddress[i],
-			      prAdapter->rMyMacAddr);
-		prAdapter->rWifiVar.aucInterfaceAddress[i][0] |= 0x2;
-		prAdapter->rWifiVar.aucInterfaceAddress[i][0] ^=
-			i << MAC_ADDR_LOCAL_ADMIN;
-	}
+	prAdapter->rWifiVar.aucDeviceAddress[0] = MAC_ADDR_LOCAL_ADMIN;
 
 #if CFG_ENABLE_WIFI_DIRECT
-	if (prAdapter->fgIsP2PRegistered) {
-		for (i = 0; i < prAdapter->ucHwBssIdNum; i++) {
-			if (prAdapter->rWifiVar.arBssInfoPool[i].eNetworkType ==
-			    NETWORK_TYPE_P2P) {
-				COPY_MAC_ADDR(
-					prAdapter->rWifiVar.arBssInfoPool[i].
-					aucOwnMacAddr,
-					prAdapter->rWifiVar.aucDeviceAddress);
-			}
-		}
-	}
-#endif
-
-#if CFG_ENABLE_BT_OVER_WIFI
-	for (i = 0; i < prAdapter->ucHwBssIdNum; i++) {
-		if (prAdapter->rWifiVar.arBssInfoPool[i].eNetworkType ==
-		    NETWORK_TYPE_BOW) {
-			COPY_MAC_ADDR(
-				prAdapter->rWifiVar.arBssInfoPool[i].
-				aucOwnMacAddr,
-				prAdapter->rWifiVar.aucDeviceAddress);
-		}
-	}
+	if (prAdapter->rWifiVar.ucP2pMacAddrOverride == FALSE)
+		nicApplyP2pNetworkAddress(prAdapter);
+	else
+		nicApplyP2pNetworkFixAddress(prAdapter);
 #endif
 
 #if CFG_TEST_WIFI_DIRECT_GO
@@ -5042,50 +6059,91 @@ uint32_t nicApplyNetworkAddress(IN struct ADAPTER
 #endif
 
 	kalUpdateMACAddress(prAdapter->prGlueInfo,
-			    prAdapter->rWifiVar.aucMacAddress);
+			    prAdapter->rWifiVar.aucMacAddress[0]);
 
-	if (KAL_AIS_NUM > 1) {
+	for (i = 1; i < KAL_AIS_NUM; i++) {
 		/* Generate from wlan0 MAC */
-		COPY_MAC_ADDR(prAdapter->rWifiVar.aucMacAddress1,
+		COPY_MAC_ADDR(prAdapter->rWifiVar.aucMacAddress[i],
 			prAdapter->rWifiVar.aucMacAddress);
-		/* Update wlan1 address */
-		prAdapter->rWifiVar.aucMacAddress1[3] ^= BIT(1);
+		/* Update wlan#i address */
+		prAdapter->rWifiVar.aucMacAddress[i][3] ^= BIT(i);
+		DBGLOG(NIC, TRACE, "WLAN%d mac: " MACSTR "\n",
+			i, MAC2STR(prAdapter->rWifiVar.aucMacAddress[i]));
 	}
 
 	return WLAN_STATUS_SUCCESS;
 }
 
+void nicApplyLinkAddress(struct ADAPTER *prAdapter,
+	uint8_t *pucSrcMAC,
+	uint8_t *pucDestMAC,
+	uint8_t ucLinkIdx)
+{
+	uint8_t src[MAC_ADDR_LEN];
+
+	COPY_MAC_ADDR(src, pucSrcMAC);
+	COPY_MAC_ADDR(pucDestMAC, src);
+	pucDestMAC[5] ^= ucLinkIdx;
+
+	DBGLOG(NIC, DEBUG,
+	       "ucLinkIdx: %d, src mac: " MACSTR ", dest mac: " MACSTR "\n",
+	       ucLinkIdx,
+	       MAC2STR(src),
+	       MAC2STR(pucDestMAC));
+}
+
 #if 1
-uint8_t nicGetChipHwVer(void)
+uint8_t nicGetChipHwVer(struct ADAPTER *prAdapter)
 {
-	return g_eco_info.ucHwVer;
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return 0;
+
+	return prAdapter->prGlueInfo->eco_info.ucHwVer;
 }
 
-uint8_t nicGetChipSwVer(void)
+uint8_t nicGetChipSwVer(struct ADAPTER *prAdapter)
 {
-	return g_eco_info.ucRomVer;
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return 0;
+
+	return prAdapter->prGlueInfo->eco_info.ucRomVer;
 }
 
-uint8_t nicGetChipFactoryVer(void)
+uint8_t nicGetChipFactoryVer(struct ADAPTER *prAdapter)
 {
-	return g_eco_info.ucFactoryVer;
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return 0;
+
+	return prAdapter->prGlueInfo->eco_info.ucFactoryVer;
 }
 
-uint8_t nicSetChipHwVer(uint8_t value)
+uint8_t nicSetChipHwVer(struct ADAPTER *prAdapter, uint8_t value)
 {
-	g_eco_info.ucHwVer = value;
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return 0;
+
+	prAdapter->prGlueInfo->eco_info.ucHwVer = value;
+
 	return 0;
 }
 
-uint8_t nicSetChipSwVer(uint8_t value)
+uint8_t nicSetChipSwVer(struct ADAPTER *prAdapter, uint8_t value)
 {
-	g_eco_info.ucRomVer = value;
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return 0;
+
+	prAdapter->prGlueInfo->eco_info.ucRomVer = value;
+
 	return 0;
 }
 
-uint8_t nicSetChipFactoryVer(uint8_t value)
+uint8_t nicSetChipFactoryVer(struct ADAPTER *prAdapter, uint8_t value)
 {
-	g_eco_info.ucFactoryVer = value;
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return 0;
+
+	prAdapter->prGlueInfo->eco_info.ucFactoryVer = value;
+
 	return 0;
 }
 
@@ -5107,15 +6165,15 @@ uint8_t nicGetChipFactoryVer(void)
 }
 #endif
 
-uint8_t nicGetChipEcoVer(IN struct ADAPTER *prAdapter)
+uint8_t nicGetChipEcoVer(struct ADAPTER *prAdapter)
 {
 	struct ECO_INFO *prEcoInfo;
 	uint8_t ucEcoVer;
 	uint8_t ucCurSwVer, ucCurHwVer, ucCurFactoryVer;
 
-	ucCurSwVer = nicGetChipSwVer();
-	ucCurHwVer = nicGetChipHwVer();
-	ucCurFactoryVer = nicGetChipFactoryVer();
+	ucCurSwVer = nicGetChipSwVer(prAdapter);
+	ucCurHwVer = nicGetChipHwVer(prAdapter);
+	ucCurFactoryVer = nicGetChipFactoryVer(prAdapter);
 
 	ucEcoVer = 0;
 
@@ -5146,7 +6204,7 @@ uint8_t nicGetChipEcoVer(IN struct ADAPTER *prAdapter)
 	}
 
 #if 0
-	DBGLOG(INIT, INFO,
+	DBGLOG(INIT, DEBUG,
 	       "Cannot get ECO version for SwVer[0x%02x]HwVer[0x%02x]FactoryVer[0x%1x],recognize as latest version[E%u]\n",
 	       ucCurSwVer, ucCurHwVer, ucCurFactoryVer,
 	       prAdapter->chip_info->eco_info[ucEcoVer].ucEcoVer);
@@ -5154,7 +6212,7 @@ uint8_t nicGetChipEcoVer(IN struct ADAPTER *prAdapter)
 	return prAdapter->chip_info->eco_info[ucEcoVer].ucEcoVer;
 }
 
-u_int8_t nicIsEcoVerEqualTo(IN struct ADAPTER *prAdapter,
+u_int8_t nicIsEcoVerEqualTo(struct ADAPTER *prAdapter,
 			    uint8_t ucEcoVer)
 {
 	if (ucEcoVer == prAdapter->chip_info->eco_ver)
@@ -5163,7 +6221,7 @@ u_int8_t nicIsEcoVerEqualTo(IN struct ADAPTER *prAdapter,
 		return FALSE;
 }
 
-u_int8_t nicIsEcoVerEqualOrLaterTo(IN struct ADAPTER
+u_int8_t nicIsEcoVerEqualOrLaterTo(struct ADAPTER
 				   *prAdapter, uint8_t ucEcoVer)
 {
 	if (ucEcoVer <= prAdapter->chip_info->eco_ver)
@@ -5172,12 +6230,20 @@ u_int8_t nicIsEcoVerEqualOrLaterTo(IN struct ADAPTER
 		return FALSE;
 }
 
-void nicSerStopTxRx(IN struct ADAPTER *prAdapter)
+u_int8_t nicNeedDumpActionFrame(struct WLAN_MAC_HEADER *pHeader,
+				uint16_t u2FrameLength)
 {
-	struct BUS_INFO *prBusInfo = prAdapter->chip_info->bus_info;
+#if CFG_SUPPORT_NAN
+	if (nanIsNanActionFrame(pHeader, u2FrameLength))
+		return TRUE;
+#endif
+	return FALSE;
+}
 
+void nicSerStopTxRx(struct ADAPTER *prAdapter)
+{
 #if defined(_HIF_USB)
-	unsigned long ulFlags;
+	KAL_SPIN_LOCK_DECLARATION();
 
 	/*TODO: multiple spinlocks seems risky.
 	* http://www.linuxgrill.com/anonymous/fire/netfilter/
@@ -5199,48 +6265,56 @@ void nicSerStopTxRx(IN struct ADAPTER *prAdapter)
 	*	Then, hif_thread acquires the lock, knows that SER is ongoing,
 	*	and bypass usb_submit_urb.
 	*/
-	spin_lock_irqsave(&prAdapter->prGlueInfo->rHifInfo.rStateLock,
-				ulFlags);
+	KAL_HIF_STATE_LOCK(prAdapter->prGlueInfo);
 #endif
 
-	DBGLOG(NIC, WARN, "SER: Stop HIF Tx/Rx!\n");
+	DBGLOG(NIC, WARN, "[SER] host set STOP_TRX!\n");
 
 	prAdapter->ucSerState = SER_STOP_HOST_TX_RX;
-	if (prBusInfo->setDmaIntMask)
-		prBusInfo->setDmaIntMask(prAdapter->prGlueInfo,
-			BIT(DMA_INT_TYPE_TRX),
-			FALSE);
+#if defined(_HIF_PCIE) || defined(_HIF_AXI)
+	{
+		struct BUS_INFO *prBusInfo = prAdapter->chip_info->bus_info;
+
+		if (prBusInfo->setDmaIntMask)
+			prBusInfo->setDmaIntMask(prAdapter->prGlueInfo,
+				BIT(DMA_INT_TYPE_TRX),
+				FALSE);
+	}
+#endif
 
 	/* Force own to FW as ACK and stop HIF */
 	prAdapter->fgWiFiInSleepyState = TRUE;
 
 #if defined(_HIF_USB)
-	spin_unlock_irqrestore(&prAdapter->prGlueInfo->rHifInfo.rStateLock,
-				ulFlags);
+	KAL_HIF_STATE_UNLOCK(prAdapter->prGlueInfo);
 #endif
 
 }
 
-void nicSerStopTx(IN struct ADAPTER *prAdapter)
+void nicSerStopTx(struct ADAPTER *prAdapter)
 {
-	DBGLOG(NIC, WARN, "SER: Stop HIF Tx!\n");
+	DBGLOG(NIC, WARN, "[SER] Stop HIF Tx!\n");
 
 	prAdapter->ucSerState = SER_STOP_HOST_TX;
 }
 
-void nicSerStartTxRx(IN struct ADAPTER *prAdapter)
+void nicSerStartTxRx(struct ADAPTER *prAdapter)
 {
-	struct BUS_INFO *prBusInfo = prAdapter->chip_info->bus_info;
+	DBGLOG(NIC, WARN, "[SER] Start HIF T/R!\n");
+#if defined(_HIF_PCIE) || defined(_HIF_AXI)
+	{
+		struct BUS_INFO *prBusInfo = prAdapter->chip_info->bus_info;
 
-	DBGLOG(NIC, WARN, "SER: Start HIF T/R!\n");
-	if (prBusInfo->setDmaIntMask)
-		prBusInfo->setDmaIntMask(prAdapter->prGlueInfo,
-			BIT(DMA_INT_TYPE_TRX),
-			TRUE);
+		if (prBusInfo->setDmaIntMask)
+			prBusInfo->setDmaIntMask(prAdapter->prGlueInfo,
+				BIT(DMA_INT_TYPE_TRX),
+				TRUE);
+	}
+#endif
 	prAdapter->ucSerState = SER_IDLE_DONE;
 }
 
-u_int8_t nicSerIsWaitingReset(IN struct ADAPTER *prAdapter)
+u_int8_t nicSerIsWaitingReset(struct ADAPTER *prAdapter)
 {
 	if (prAdapter->ucSerState == SER_STOP_HOST_TX_RX)
 		return TRUE;
@@ -5248,7 +6322,7 @@ u_int8_t nicSerIsWaitingReset(IN struct ADAPTER *prAdapter)
 		return FALSE;
 }
 
-u_int8_t nicSerIsTxStop(IN struct ADAPTER *prAdapter)
+u_int8_t nicSerIsTxStop(struct ADAPTER *prAdapter)
 {
 	switch (prAdapter->ucSerState) {
 	case SER_STOP_HOST_TX:
@@ -5262,7 +6336,7 @@ u_int8_t nicSerIsTxStop(IN struct ADAPTER *prAdapter)
 	}
 }
 
-u_int8_t nicSerIsRxStop(IN struct ADAPTER *prAdapter)
+u_int8_t nicSerIsRxStop(struct ADAPTER *prAdapter)
 {
 	switch (prAdapter->ucSerState) {
 	case SER_STOP_HOST_TX_RX:
@@ -5276,67 +6350,103 @@ u_int8_t nicSerIsRxStop(IN struct ADAPTER *prAdapter)
 	}
 }
 
-void nicSerReInitBeaconFrame(IN struct ADAPTER *prAdapter)
-{
-	struct P2P_ROLE_FSM_INFO *prRoleP2pFsmInfo;
+#if (CFG_ENABLE_WIFI_DIRECT)
 
-	prRoleP2pFsmInfo = P2P_ROLE_INDEX_2_ROLE_FSM_INFO(prAdapter,
-			   0);
-	if (prRoleP2pFsmInfo != NULL) {
-		bssUpdateBeaconContent(prAdapter,
-				       prRoleP2pFsmInfo->ucBssIndex);
-		DBGLOG(NIC, INFO, "SER beacon frame is updated\n");
+void nicSerReInitBeaconFrame(struct ADAPTER *prAdapter)
+{
+	struct MSG_HDR *prBeaconReinitMsg;
+
+	prBeaconReinitMsg = cnmMemAlloc(prAdapter,
+		RAM_TYPE_MSG, sizeof(struct MSG_HDR));
+	if (!prBeaconReinitMsg) {
+		DBGLOG(HAL, WARN, "Allocate memory fail\n");
+	} else {
+		/* To manipulate p2p role in main_thread */
+		prBeaconReinitMsg->eMsgId =
+			MID_MNY_P2P_BEACON_REINIT;
+		mboxSendMsg(prAdapter,
+			MBOX_ID_0,
+			prBeaconReinitMsg,
+			MSG_SEND_METHOD_BUF);
 	}
 }
+#endif
 
 #if defined(_HIF_USB)
-void nicSerTimerHandler(IN struct ADAPTER *prAdapter,
-	IN unsigned long plParamPtr)
+void nicSerTimerHandler(struct ADAPTER *prAdapter,
+	uintptr_t plParamPtr)
 {
 	halSerSyncTimerHandler(prAdapter);
 	cnmTimerStartTimer(prAdapter,
-		&rSerSyncTimer,
+		&prAdapter->rSerSyncTimer,
 		WIFI_SER_SYNC_TIMER_TIMEOUT_IN_MS);
 }
 #endif
 
-void nicSerInit(IN struct ADAPTER *prAdapter)
+void nicSerInit(struct ADAPTER *prAdapter, const u_int8_t bAtResetFlow)
 {
-#if defined(_HIF_USB)
-	/* check SER is supported or not */
-	if (prAdapter->rWifiVar.fgEnableSer == TRUE &&
-	    prAdapter->chip_info->u4SerUsbMcuEventAddr != 0) {
-		cnmTimerInitTimer(prAdapter,
-			&rSerSyncTimer,
-			(PFN_MGMT_TIMEOUT_FUNC) nicSerTimerHandler,
-			(unsigned long) NULL);
-		cnmTimerStartTimer(prAdapter,
-			&rSerSyncTimer,
-			WIFI_SER_SYNC_TIMER_TIMEOUT_IN_MS);
+	if (prAdapter->chip_info->asicSerInit)
+		prAdapter->chip_info->asicSerInit(prAdapter, bAtResetFlow);
+
+#if CFG_CHIP_RESET_SUPPORT && !CFG_WMT_RESET_API_SUPPORT
+	if (prAdapter->chip_info->fgIsSupportL0p5Reset) {
+		if (!bAtResetFlow) {
+			glSetWfsysResetState(prAdapter, WFSYS_RESET_STATE_IDLE);
+			INIT_WORK(&prAdapter->prGlueInfo->rWfsysResetWork,
+				  WfsysResetHdlr);
+		}
+		if (prAdapter->rWifiVar.eEnableSerL0p5 ==
+		    FEATURE_OPT_SER_DISABLE)
+			wlanoidSerExtCmd(prAdapter, SER_ACTION_L0P5_CTRL,
+					 SER_ACTION_L0P5_CTRL_PAUSE_WDT, 0);
 	}
 #endif
-	/* if ser is not enabled, disable this feature in FW */
-	if (prAdapter->rWifiVar.fgEnableSer == FALSE
-#if defined(_HIF_USB)
-	    || prAdapter->chip_info->u4SerUsbMcuEventAddr == 0
-#endif
-	) {
+
+	/* if SER L1 is not enabled, disable this feature in FW */
+	if (prAdapter->rWifiVar.eEnableSerL1 == FEATURE_OPT_SER_DISABLE)
 		wlanoidSerExtCmd(prAdapter, SER_ACTION_SET,
 				SER_SET_DISABLE, 0);
+
+#if defined(_HIF_USB)
+	if (prAdapter->chip_info->u4SerUsbMcuEventAddr != 0) {
+		if (!bAtResetFlow) {
+			cnmTimerInitTimer(prAdapter,
+					  &prAdapter->rSerSyncTimer,
+					  nicSerTimerHandler,
+					  (uintptr_t)NULL);
+		}
+		cnmTimerStartTimer(prAdapter,
+				   &prAdapter->rSerSyncTimer,
+				   WIFI_SER_SYNC_TIMER_TIMEOUT_IN_MS);
 	}
+#endif /* _HIF_USB */
+
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+//add for  connectivity power monitor
+	oplusLpmUeventInit(prAdapter);
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 
 }
 
-void nicSerDeInit(IN struct ADAPTER *prAdapter)
+void nicSerDeInit(struct ADAPTER *prAdapter)
 {
-#if defined(_HIF_USB)
-	cnmTimerStopTimer(prAdapter, &rSerSyncTimer);
+#if CFG_CHIP_RESET_SUPPORT && !CFG_WMT_RESET_API_SUPPORT
+	if (prAdapter->chip_info->fgIsSupportL0p5Reset)
+		cancel_work_sync(&prAdapter->prGlueInfo->rWfsysResetWork);
 #endif
+
+#if defined(_HIF_USB)
+	cnmTimerStopTimer(prAdapter, &prAdapter->rSerSyncTimer);
+#endif
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+//add for  connectivity power monitor
+	oplusConnUeventDeinit(prAdapter);
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 }
 /* fos_change begin */
 #if CFG_SUPPORT_WAKEUP_STATISTICS
-void nicUpdateWakeupStatistics(IN struct ADAPTER *prAdapter,
-	IN enum WAKEUP_TYPE intType)
+void nicUpdateWakeupStatistics(struct ADAPTER *prAdapter,
+	enum WAKEUP_TYPE intType)
 {
 	struct WAKEUP_STATISTIC *prWakeupSta =
 		&prAdapter->arWakeupStatistic[intType];
@@ -5350,24 +6460,53 @@ void nicUpdateWakeupStatistics(IN struct ADAPTER *prAdapter,
 				rCurrent-prWakeupSta->rStartTime;
 		}
 		GET_CURRENT_SYSTIME(&prWakeupSta->rStartTime);
-		DBGLOG(RX, INFO, "wakeup frequency: %d",
+		DBGLOG(RX, DEBUG, "wakeup frequency: %d",
 			prWakeupSta->u2TimePerHundred);
 	}
 }
 #endif /* fos_change end */
 
+#if CFG_SUPPORT_PKT_OFLD
 
-void nicRxdChNumTranslate(
-	IN enum ENUM_BAND eBand, IN uint8_t *pucHwChannelNum)
+void nicRXDataModeConfig(struct ADAPTER *prAdapter)
+{
+	struct PARAM_CUSTOM_CHIP_CONFIG_STRUCT rChipConfigInfo = {0};
+	uint8_t cmd[30] = {0};
+	uint8_t strLen = 0;
+	uint32_t strOutLen = 0;
+
+	strLen = kalSnprintf(cmd, sizeof(cmd),
+			"PktOfldRxDataMode %d",
+			prAdapter->ucRxDataMode);
+	DBGLOG(RX, DEBUG, "Notify FW %s, strlen=%d", cmd, strLen);
+
+	rChipConfigInfo.ucType = CHIP_CONFIG_TYPE_ASCII;
+	rChipConfigInfo.u2MsgSize = strLen;
+	kalStrnCpy(rChipConfigInfo.aucCmd, cmd, strLen);
+	wlanSetChipConfig(prAdapter, &rChipConfigInfo,
+			sizeof(rChipConfigInfo), &strOutLen, FALSE);
+}
+
+#endif
+
+uint8_t nicRxdChNumTranslate(enum ENUM_BAND eBand, uint8_t ucHwChannelNum)
 {
 #if (CFG_SUPPORT_WIFI_6G == 1)
-	if ((eBand == BAND_6G) && (pucHwChannelNum != NULL))
-		*pucHwChannelNum = (((*pucHwChannelNum-181) << 2) + 1);
+	if (eBand != BAND_6G)
+		return ucHwChannelNum;
+
+	if (ucHwChannelNum != HW_CHNL_NUM_MAX_2G4 + 1)
+		return (((ucHwChannelNum - CHNL_NUM_BASE_6G) << 2) + 1);
+	/* 6 GHz channel 2, RXV channel will assign to 15 */
+	else
+		return 2;
 #endif
+	return ucHwChannelNum;
 }
-void nicDumpMsduInfo(IN struct MSDU_INFO *prMsduInfo)
+
+void nicDumpMsduInfo(struct MSDU_INFO *prMsduInfo)
 {
-	struct sk_buff *prSkb;
+	uint8_t *pucData = NULL;
 
 	if (!prMsduInfo) {
 		DBGLOG(NIC, ERROR, "Invalid MsduInfo, skip dump.");
@@ -5408,7 +6547,7 @@ void nicDumpMsduInfo(IN struct MSDU_INFO *prMsduInfo)
 #define TEMP_LINE4 \
 	"[31][%u], [32][%p], [33][%u], [34][%u]\n"
 
-	DBGLOG(NIC, INFO, TEMP_LINE1,
+	DBGLOG(NIC, DEBUG, TEMP_LINE1,
 		prMsduInfo->prPacket, prMsduInfo->eSrc,
 		prMsduInfo->ucUserPriority, prMsduInfo->ucTC,
 		prMsduInfo->ucPacketType, prMsduInfo->ucStaRecIndex,
@@ -5416,7 +6555,7 @@ void nicDumpMsduInfo(IN struct MSDU_INFO *prMsduInfo)
 		prMsduInfo->ucPacketFormat, prMsduInfo->fgIs802_1x
 		);
 
-	DBGLOG(NIC, INFO, TEMP_LINE2,
+	DBGLOG(NIC, DEBUG, TEMP_LINE2,
 		prMsduInfo->fgIs802_1x_NonProtected, prMsduInfo->fgIs802_11,
 		prMsduInfo->fgIs802_3, prMsduInfo->fgIsVlanExists,
 		prMsduInfo->u4Option, prMsduInfo->cPowerOffset,
@@ -5424,7 +6563,7 @@ void nicDumpMsduInfo(IN struct MSDU_INFO *prMsduInfo)
 		prMsduInfo->u4RemainingLifetime, prMsduInfo->ucControlFlag
 		);
 
-	DBGLOG(NIC, INFO, TEMP_LINE3,
+	DBGLOG(NIC, DEBUG, TEMP_LINE3,
 		prMsduInfo->ucRateMode, prMsduInfo->u4FixedRateOption,
 		prMsduInfo->fgIsTXDTemplateValid, prMsduInfo->ucMacHeaderLength,
 		prMsduInfo->ucLlcLength, prMsduInfo->u2FrameLength,
@@ -5432,7 +6571,7 @@ void nicDumpMsduInfo(IN struct MSDU_INFO *prMsduInfo)
 		prMsduInfo->ucTxSeqNum, prMsduInfo->ucPID
 		);
 
-	DBGLOG(NIC, INFO, TEMP_LINE4,
+	DBGLOG(NIC, DEBUG, TEMP_LINE4,
 		prMsduInfo->ucWmmQueSet, prMsduInfo->pfTxDoneHandler,
 		prMsduInfo->u4TxDoneTag, prMsduInfo->ucPktType
 		);
@@ -5444,7 +6583,205 @@ void nicDumpMsduInfo(IN struct MSDU_INFO *prMsduInfo)
 	/* dump txd */
 	if (prMsduInfo->ucPacketType == TX_PACKET_TYPE_DATA
 		&& prMsduInfo->prPacket) {
-		prSkb = prMsduInfo->prPacket;
-		DBGLOG_MEM8(NIC, INFO, prSkb->data, 64);
+		kalGetPacketBuf(prMsduInfo->prPacket, &pucData);
+		DBGLOG_MEM8(NIC, DEBUG, pucData, 64);
 	}
 }
+
+#if (CFG_COALESCING_INTERRUPT == 1)
+uint32_t nicSetCoalescingInt(struct ADAPTER *prAdapter,
+			u_int8_t fgPktThEn, u_int8_t fgTmrThEn)
+{
+	struct CMD_PF_CF_COALESCING_INT rCmdSetCoalescingInt;
+	struct CMD_PF_CF_COALESCING_INT *prCmdSetCoalescingInt;
+
+	ASSERT(prAdapter);
+	prCmdSetCoalescingInt = &rCmdSetCoalescingInt;
+	prCmdSetCoalescingInt->ucPktThEn = fgPktThEn;
+	prCmdSetCoalescingInt->ucTmrThEn = fgTmrThEn;
+	prCmdSetCoalescingInt->u2MaxPkt =
+		prAdapter->rWifiVar.u2CoalescingIntMaxPk;
+	prCmdSetCoalescingInt->u2MaxTime =
+		prAdapter->rWifiVar.u2CoalescingIntMaxTime;
+	prCmdSetCoalescingInt->u2FilterMask =
+		prAdapter->rWifiVar.u2CoalescingIntuFilterMask;
+
+	return wlanSendSetQueryCmd(prAdapter,
+	    CMD_ID_PF_CF_COALESCING_INT,
+	    TRUE,
+	    FALSE,
+	    FALSE,
+	    NULL,
+	    NULL,
+	    sizeof(struct CMD_PF_CF_COALESCING_INT),
+	    (uint8_t *)prCmdSetCoalescingInt, NULL, 0);
+}
+#endif
+
+uint8_t nicGetActiveTspec(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex)
+{
+	uint8_t ucActivedTspec = 0;
+
+	if (IS_BSS_INDEX_AIS(prAdapter, ucBssIndex)) {
+		ucActivedTspec = wmmHasActiveTspec(
+			aisGetWMMInfo(prAdapter, ucBssIndex));
+	}
+
+	return ucActivedTspec;
+}
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+void nicMgmtMAT_Tx_M2L(struct ADAPTER *prAdapter,
+		       struct MSDU_INFO *prMsduInfo,
+		       uint8_t ucGroupMldId,
+		       uint8_t ucForceTxWlanId)
+{
+	struct WLAN_MAC_HEADER *prWlanHdr;
+	struct MLD_BSS_INFO *prMldBss;
+	struct MLD_STA_RECORD *prMldSta;
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec;
+
+	prWlanHdr = (struct WLAN_MAC_HEADER *)
+		((uintptr_t) prMsduInfo->prPacket +
+		MAC_TX_RESERVED_FIELD);
+
+	prMldBss = mldBssGetByIdx(prAdapter, ucGroupMldId);
+	prMldSta = mldStarecGetByMldAddr(prAdapter, prMldBss,
+					 prWlanHdr->aucAddr1);
+	if (!prMldBss || !prMldSta)
+		return;
+
+	prStaRec = cnmGetStaRecByIndex(prAdapter,
+		secGetStaIdxByWlanIdx(prAdapter,
+			ucForceTxWlanId));
+	if (!prStaRec) {
+		DBGLOG(NIC, WARN,
+			"NULL prStaRec, u2ForceTxWlanId=%u\n",
+			ucForceTxWlanId);
+		return;
+	} else if (prStaRec->ucMldStaIndex != prMldSta->ucIdx) {
+		DBGLOG(NIC, WARN,
+			"mld sta idx mismatch, %u %u\n",
+			prStaRec->ucMldStaIndex,
+			prMldSta->ucIdx);
+		return;
+	}
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+		prStaRec->ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(NIC, WARN,
+			"NULL prBssInfo, ucBssIndex=%u\n",
+			prStaRec->ucBssIndex);
+		return;
+	}
+
+	DBGLOG(NIC, TRACE,
+		"Before A1/A2/A3 ["MACSTR"/"MACSTR"/"MACSTR"]\n",
+		MAC2STR(prWlanHdr->aucAddr1),
+		MAC2STR(prWlanHdr->aucAddr2),
+		MAC2STR(prWlanHdr->aucAddr3));
+
+	COPY_MAC_ADDR(prWlanHdr->aucAddr1, prStaRec->aucMacAddr);
+	COPY_MAC_ADDR(prWlanHdr->aucAddr2, prBssInfo->aucOwnMacAddr);
+	if (IS_BSS_APGO(prBssInfo))
+		COPY_MAC_ADDR(prWlanHdr->aucAddr3,
+			prBssInfo->aucBSSID);
+	else
+		COPY_MAC_ADDR(prWlanHdr->aucAddr3,
+			prStaRec->aucMacAddr);
+
+	DBGLOG(NIC, TRACE,
+		"After A1/A2/A3 ["MACSTR"/"MACSTR"/"MACSTR"]\n",
+		MAC2STR(prWlanHdr->aucAddr1),
+		MAC2STR(prWlanHdr->aucAddr2),
+		MAC2STR(prWlanHdr->aucAddr3));
+}
+
+void nicMgmtMAT_Tx_L2M(struct ADAPTER *prAdapter,
+		       struct MSDU_INFO *prMsduInfo)
+{
+	struct WLAN_MAC_HEADER *prWlanHdr;
+	struct MLD_BSS_INFO *prMldBss;
+	struct MLD_STA_RECORD *prMldSta;
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec;
+
+	prWlanHdr = (struct WLAN_MAC_HEADER *)
+		((uintptr_t) prMsduInfo->prPacket +
+			     MAC_TX_RESERVED_FIELD);
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+					  prMsduInfo->ucBssIndex);
+	prMldBss = mldBssGetByBss(prAdapter, prBssInfo);
+	prStaRec = cnmGetStaRecByIndex(prAdapter,
+				       prMsduInfo->ucStaRecIndex);
+	prMldSta = mldStarecGetByStarec(prAdapter, prStaRec);
+	if (!prBssInfo || !prStaRec || !prMldBss || !prMldSta)
+		return;
+
+	DBGLOG(NIC, TRACE,
+		"Before A1["MACSTR"] A2["MACSTR"] A3["MACSTR"]\n",
+		MAC2STR(prWlanHdr->aucAddr1),
+		MAC2STR(prWlanHdr->aucAddr2),
+		MAC2STR(prWlanHdr->aucAddr3));
+
+	COPY_MAC_ADDR(prWlanHdr->aucAddr1, prMldSta->aucPeerMldAddr);
+	COPY_MAC_ADDR(prWlanHdr->aucAddr2, prMldBss->aucOwnMldAddr);
+	COPY_MAC_ADDR(prWlanHdr->aucAddr3, prBssInfo->aucBSSID);
+
+	DBGLOG(NIC, TRACE,
+		"After A1["MACSTR"] A2["MACSTR"] A3["MACSTR"]\n",
+		MAC2STR(prWlanHdr->aucAddr1),
+		MAC2STR(prWlanHdr->aucAddr2),
+		MAC2STR(prWlanHdr->aucAddr3));
+}
+
+void nicMgmtMAT_Rx_L2M(struct ADAPTER *prAdapter,
+		       struct SW_RFB *prSwRfb)
+{
+	struct WLAN_MAC_HEADER *prWlanHdr;
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec;
+	struct MLD_BSS_INFO *prMldBss;
+	struct MLD_STA_RECORD *prMldSta;
+
+	if (!prAdapter || !prSwRfb)
+		return;
+
+	prWlanHdr = (struct WLAN_MAC_HEADER *)prSwRfb->pvHeader;
+	prStaRec = cnmGetStaRecByIndex(prAdapter, prSwRfb->ucStaRecIdx);
+	if (!prStaRec) {
+		DBGLOG(NIC, WARN,
+			"NULL prStaRec, ucStaRecIdx=%u\n",
+			prSwRfb->ucStaRecIdx);
+		return;
+	}
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
+	prMldBss = mldBssGetByBss(prAdapter, prBssInfo);
+	prMldSta = mldStarecGetByStarec(prAdapter, prStaRec);
+	if (!prMldBss || !prMldSta)
+		return;
+
+	DBGLOG(NIC, TRACE,
+		"Before A1["MACSTR"] A2["MACSTR"] A3["MACSTR"]\n",
+		MAC2STR(prWlanHdr->aucAddr1),
+		MAC2STR(prWlanHdr->aucAddr2),
+		MAC2STR(prWlanHdr->aucAddr3));
+
+	COPY_MAC_ADDR(prWlanHdr->aucAddr1, prMldBss->aucOwnMldAddr);
+	COPY_MAC_ADDR(prWlanHdr->aucAddr2, prMldSta->aucPeerMldAddr);
+	if (IS_BSS_APGO(prBssInfo))
+		COPY_MAC_ADDR(prWlanHdr->aucAddr3, prMldBss->aucOwnMldAddr);
+	else
+		COPY_MAC_ADDR(prWlanHdr->aucAddr3, prMldSta->aucPeerMldAddr);
+
+	DBGLOG(NIC, TRACE,
+		"After A1["MACSTR"] A2["MACSTR"] A3["MACSTR"]\n",
+		MAC2STR(prWlanHdr->aucAddr1),
+		MAC2STR(prWlanHdr->aucAddr2),
+		MAC2STR(prWlanHdr->aucAddr3));
+}
+#endif

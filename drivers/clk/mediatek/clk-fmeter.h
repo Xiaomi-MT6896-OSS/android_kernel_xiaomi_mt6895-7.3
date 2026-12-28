@@ -17,6 +17,7 @@ enum FMETER_TYPE {
 	ABIST_2,
 	SUBSYS,
 	VLPCK,
+	CKGEN_CK2,
 };
 
 enum FMETER_ID {

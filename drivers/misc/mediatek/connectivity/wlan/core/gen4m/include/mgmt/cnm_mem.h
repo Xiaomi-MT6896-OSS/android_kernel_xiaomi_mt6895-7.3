@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3
- *     /include/mgmt/cnm_mem.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "cnm_mem.h"
@@ -106,6 +55,8 @@
 #define MGT_BUFFER_SIZE		(MAX_NUM_OF_BUF_BLOCKS * MGT_BUF_BLOCK_SIZE)
 #define MSG_BUFFER_SIZE		(MAX_NUM_OF_BUF_BLOCKS * MSG_BUF_BLOCK_SIZE)
 
+#define ANY_BSS_INDEX			0xFF
+
 /* STA_REC related definitions */
 #define STA_REC_INDEX_BMCAST		0xFF
 #define STA_REC_INDEX_NOT_FOUND		0xFE
@@ -129,6 +80,10 @@
  * will be free. No one will be free
  */
 #define STA_REC_EXCLUDE_NONE		CFG_STA_REC_NUM
+
+#define MLD_LINK_INDEX_NOT_FOUND	0xFF
+#define DUMP_LOG_BUF_SIZE		4096
+
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -216,10 +171,10 @@ struct SEC_INFO {
 struct FRAG_INFO {
 	uint16_t u2SeqNo;
 	uint8_t ucNextFragNo;
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 	uint8_t ucSecMode;
 	uint64_t u8NextPN;
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 	uint8_t *pucNextFragStart;
 	struct SW_RFB *pr1stFrag;
 
@@ -259,18 +214,32 @@ struct STA_PMF_CFG {
 };
 #endif
 
+/* Define a structure identical to cfg80211_qos_map in linux kernel redundantly
+ * for independent from underlying OS
+ */
+#define QOS_MAP_MAX_EX 21
+struct DSCP_EXCEPTION {
+	uint8_t dscp;
+	uint8_t up;
+};
+
+struct DSCP_RANGE {
+	uint8_t low;
+	uint8_t high;
+};
+
+struct QOS_MAP {
+	uint8_t ucDscpExNum; /* 0..21 */
+	struct DSCP_EXCEPTION arDscpException[QOS_MAP_MAX_EX];
+	struct DSCP_RANGE arDscpRange[WMM_UP_INDEX_NUM];
+};
+
 /* Define STA record structure */
 struct STA_RECORD {
 	struct LINK_ENTRY rLinkEntry;
+	struct LINK_ENTRY rLinkEntryMld;
 	uint8_t ucIndex;	/* Not modify it except initializing */
 	uint8_t ucWlanIndex;	/* WLAN table index */
-
-#if 0 /* TODO: Remove this */
-	/* The BSS STA Rx WLAN index, IBSS Rx BC WLAN table
-	 * index, work at IBSS Open and WEP
-	 */
-	uint8_t ucBMCWlanIndex;
-#endif
 
 	u_int8_t fgIsInUse;	/* Indicate if this entry is in use or not */
 	uint8_t aucMacAddr[MAC_ADDR_LEN];	/* MAC address */
@@ -284,7 +253,26 @@ struct STA_RECORD {
 	/* Indicate the role of this STA in the network (for example, P2P GO) */
 	enum ENUM_STA_TYPE eStaType;
 
+	/* Indicate if it's a RTT network */
+	enum ENUM_STA_SUBTYPE eStaSubtype;
+
 	uint8_t ucBssIndex;	/* BSS_INFO_I index */
+	uint8_t ucLinkId;
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	uint8_t ucMldStaIndex;	/* MLD_STAREC index */
+	/*
+	 * the tid-to-link bitmap,  BIT0 for TID0, BIT1 for TID1...
+	 *     1'b1: supoort transmission for the TID in this link
+	 *     1'b0: NOT support transmission for the TID in this link
+	 */
+	uint8_t ucULTidBitmap;
+	uint8_t ucDLTidBitmap;
+	uint8_t ucPendingULTidBitmap;
+	uint8_t ucPendingDLTidBitmap;
+	uint8_t aucMldAddr[MAC_ADDR_LEN];
+	uint8_t fgApRemoval;
+#endif
 
 	uint8_t ucStaState;	/* STATE_1,2,3 */
 
@@ -329,9 +317,6 @@ struct STA_RECORD {
 	uint16_t u2OperationalRateSet;	/* Operational Rate Set of peer BSS */
 	uint16_t u2BSSBasicRateSet;	/* Basic Rate Set of peer BSS */
 
-	/* For IBSS Mode, to indicate that Merge is ongoing */
-	u_int8_t fgIsMerging;
-
 	/* For Infra/AP Mode, to diagnose the Connection with this peer
 	 * by sending ProbeReq/Null frame
 	 */
@@ -372,6 +357,7 @@ struct STA_RECORD {
 	uint16_t u2VhtTxHighestSupportedDataRate;
 	uint8_t ucVhtOpMode;
 #endif
+	uint8_t ucOpModeInOpNotificationIE;
 
 #if (CFG_SUPPORT_802_11AX == 1)
 	/*--------------------------------------------------------------------*/
@@ -399,6 +385,11 @@ struct STA_RECORD {
 	/*--------------------------------------------------------------------*/
 	uint8_t ucEhtMacCapInfo[EHT_MAC_CAP_BYTE_NUM];
 	uint8_t ucEhtPhyCapInfo[EHT_PHY_CAP_BYTE_NUM];
+	uint8_t ucEhtPhyCapInfoExt[EHT_PHY_CAP_BYTE_NUM];
+	uint8_t aucMcsMap20MHzSta[4];
+	uint8_t aucMcsMap80MHz[3];
+	uint8_t aucMcsMap160MHz[3];
+	uint8_t aucMcsMap320MHz[3];
 #endif
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
@@ -469,6 +460,10 @@ struct STA_RECORD {
 	 */
 	struct TIMER rDeauthTxDoneTimer;
 
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+	struct FILS_INFO *prFilsInfo;
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
+
 	/*----------------------------------------------------------------------
 	 * Power Management related fields (for STA/ AP/ P2P/ BOW power saving
 	 * mode)
@@ -522,10 +517,10 @@ struct STA_RECORD {
 
 	u_int8_t afgIsIgnoreAmsduDuplicate[TID_NUM + 1];
 
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 	uint16_t au2AmsduInvalidSN[TID_NUM + 1];
 	u_int8_t afgIsAmsduInvalid[TID_NUM + 1];
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 
 #if 0
 	/* RXM */
@@ -542,16 +537,6 @@ struct STA_RECORD {
 	struct SEC_INFO rSecInfo; /* The security state machine */
 #endif
 
-#if CFG_SUPPORT_ADHOC
-	/* Ad-hoc RSN Rx BC key exist flag, only reserved two
-	 * entry for each peer
-	 */
-	u_int8_t fgAdhocRsnBcKeyExist[2];
-
-	/* Ad-hoc RSN Rx BC wlan index */
-	uint8_t ucAdhocRsnBcWlanIndex[2];
-#endif
-
 	u_int8_t fgPortBlock;	/* The 802.1x Port Control flag */
 
 	u_int8_t fgTransmitKeyExist;	/* Unicast key exist for this STA */
@@ -561,6 +546,9 @@ struct STA_RECORD {
 
 	uint8_t *pucAssocReqIe;
 	uint16_t u2AssocReqIeLen;
+
+	uint8_t *pucAssocRespIe;
+	uint16_t u2AssocRespIeLen;
 
 	/* link layer satatistics */
 	struct WIFI_WMM_AC_STAT arLinkStatistics[WMM_AC_INDEX_NUM];
@@ -642,13 +630,13 @@ struct STA_RECORD {
 	uint32_t u4EnqueueCounter;
 	uint32_t u4DeqeueuCounter;
 #endif
-
-#if 1
-	/*----------------------------------------------------------------------
-	 * To be removed, this is to make que_mgt compilation success only
-	 *----------------------------------------------------------------------
-	 */
-	/* When this STA_REC is in use, set to TRUE. */
+#if CFG_AP_80211KVR_INTERFACE
+	uint64_t u8TotalTxBytes;
+	uint64_t u8TotalRxBytes;
+	uint64_t u8TotalRxPkts;
+	uint64_t u8GetDataRateTime;
+#endif
+	/* When this STA_REC called qmActivateStaRec, set to TRUE. */
 	u_int8_t fgIsValid;
 
 	/* TX key is ready */
@@ -669,10 +657,17 @@ struct STA_RECORD {
 	 */
 	struct QUE *aprTargetQueue[NUM_OF_PER_STA_TX_QUEUES];
 
+#if CFG_QUEUE_RX_IF_CONN_NOT_READY
+	/* When the STA is ready to indicate packet to host */
+	u_int8_t fgIsRxAllowed;
+#endif /* CFG_QUEUE_RX_IF_CONN_NOT_READY */
+
 	/* Reorder Parameter reference table */
 	struct RX_BA_ENTRY *aprRxReorderParamRefTbl[CFG_RX_MAX_BA_TID_NUM];
 
-#endif
+	/* Support change QM RX BA entry miss timeout (unit: ms) dynamically */
+	uint32_t u4QmRxBaMissTimeout;
+	uint32_t u4QmRxBaMissTimeoutType[RX_REORDER_TIMEOUT_TYPE_MAX];
 
 #if CFG_SUPPORT_802_11V_TIMING_MEASUREMENT
 	struct TIMINGMSMT_PARAM rWNMTimingMsmt;
@@ -692,6 +687,9 @@ struct STA_RECORD {
 	uint16_t u2MaxLinkSpeed;	/* unit is 0.5 Mbps */
 	uint16_t u2MinLinkSpeed;
 	uint32_t u4Flags;	/* reserved for MTK Synergies */
+#if CFG_SUPPORT_RXSMM_ALLOWLIST
+	u_int8_t fgRxsmmEnable;	/* AllowList for RxSMM enable */
+#endif
 
 #if CFG_SUPPORT_TDLS
 	u_int8_t fgTdlsIsProhibited;	/* TRUE: AP prohibits TDLS links */
@@ -706,20 +704,17 @@ struct STA_RECORD {
 
 	struct PARAM_KEY rTdlsKeyTemp;	/* temp to queue the key information */
 	uint8_t ucTdlsIndex;
+	u_int8_t fgTdlsIsNeedWaitTeardownTxDone;
+	u_int8_t fgTdlsIsNeedDisableLink;
 #endif	/* CFG_SUPPORT_TDLS */
 #if CFG_SUPPORT_TX_BF
 	struct TXBF_PFMU_STA_INFO rTxBfPfmuStaInfo;
 #endif
 #if CFG_SUPPORT_MSP
-	uint32_t u4RxVector0;
-	uint32_t u4RxVector1;
-	uint32_t u4RxVector2;
-	uint32_t u4RxVector3;
-	uint32_t u4RxVector4;
+	uint32_t au4RxV[RXV_NUM];
+	uint32_t au4RxVRecord[RXV_RECORD_NUM][RXV_NUM];
+	uint8_t ucRxVRecordIdx;
 #endif
-	uint8_t fgPRXVValid;
-	uint8_t fgCRXVValid;
-
 	uint8_t ucSmDialogToken;	/* Spectrum Mngt Dialog Token */
 	uint8_t ucSmMsmtRequestMode;	/* Measurement Request Mode */
 	uint8_t ucSmMsmtToken;		/* Measurement Request Token */
@@ -732,20 +727,62 @@ struct STA_RECORD {
 #if CFG_SUPPORT_802_11W
 	/* AP PMF */
 	struct STA_PMF_CFG rPmfCfg;
+	/* STA PMF */
+	uint32_t u4assocComeBackTime;
 #endif
-#if DSCP_SUPPORT
-	uint8_t  qosMapSet[64];
+#if CFG_AP_80211V_SUPPORT
+	struct TIMER rBTMReqDisassocTimer;
+#endif /* CFG_AP_80211V_SUPPORT */
+
+#if QOS_MAP_LEGACY_DSCP_TABLE
+	uint8_t qosMapTable[64]; /* a legacy QoS Map for DSCP to TID */
 #endif
+	struct QOS_MAP rQosMap; /* a structure for cfg80211_classify8021d */
+
 #if (CFG_SUPPORT_TWT == 1)
 	/* TWT Requester state */
 	enum _ENUM_TWT_REQUESTER_STATE_T aeTWTReqState;
 	struct _TWT_FLOW_T arTWTFlow[TWT_MAX_FLOW_NUM];
+#if (CFG_SUPPORT_BTWT == 1)
+	struct _TWT_FLOW_T arBTWTFlow[RTWT_MAX_FLOW_NUM];
 #endif
+#if (CFG_SUPPORT_RTWT == 1)
+	struct _TWT_FLOW_T arRTWTFlow[RTWT_MAX_FLOW_NUM];
+#endif
+
+#if (CFG_SUPPORT_TWT_HOTSPOT == 1)
+	u_int8_t ucTWTHospotSupport;
+	u_int8_t ucTWTFlowId;
+	struct _TWT_HOTSPOT_CTRL_T TWTHotspotCtrl;
+	struct _TWT_HOTSPOT_STA_NODE *prTWTHotspotStaNode;
+#endif
+
+#if (CFG_SUPPORT_TWT_STA_CNM == 1)
+	/* Get current TSF timer */
+	struct TIMER rTwtGetCurrentTsfTimeoutTimer;
+	/* FSM Wait Resp Timer */
+	struct TIMER rTwtFsmWaitRespTimeoutTimer;
+	/* FSM Teardown Timer */
+	struct TIMER rTwtFsmTeardownTimeoutTimer;
+#endif
+#endif
+	uint32_t au4Timestamp[2];
 #if (CFG_SUPPORT_802_11AX == 1)
 	struct HE_A_CTRL_OM_T arHeACtrlOm;
 #endif
 
-	u_int8_t fgSupportBTM; /* Indicates whether to support BTM */
+#if (CFG_EXT_FEATURE == 1)
+	u_int8_t fgSupportProxyARP;
+	u_int8_t fgSupportTFS;
+	u_int8_t fgSupportWNMSleep;
+	u_int8_t fgSupportTIMBcast;
+	u_int8_t fgSupportDMS;
+	u_int8_t ucSupportedBand;
+#endif
+	uint32_t u4SupportedOpClassBits;
+	uint16_t u2SupportedChnlBits_2g;
+	uint32_t u4SupportedChnlBits_5g_0;
+	uint16_t u2SupportedChnlBits_5g_1;
 
 	/*
 	 * Flag used to record the connected status of upper layer.
@@ -756,16 +793,19 @@ struct STA_RECORD {
 #if CFG_SUPPORT_HE_ER
 	u_int8_t fgIsExtendedRange;
 #endif
-
 /* fos_change begin*/
 #if CFG_SUPPORT_STAT_STATISTICS
 	uint32_t u4LastPhyRate;
 	uint8_t ucNoise_avg;
 #endif /* fos_change end*/
 #if CFG_SUPPORT_NAN
+	/* Set in nanSetTxAllowedByFlowCtrl() on handling flow control events;
+	 * checked in nanIsSendTimeExpired() on handling TX NAN packets
+	 */
 	OS_SYSTIME rNanExpiredSendTime;
 	unsigned char fgNanSendTimeExpired;
 	atomic_t NanRefCount;
+	uint8_t ucOtherWlanIndex;	/* WLAN table other index */
 #endif
 
 #if CFG_SUPPORT_LLS
@@ -790,175 +830,83 @@ struct STA_RECORD {
 			[STATS_LLS_MAX_VHT_BW_NUM][STATS_LLS_VHT_NUM];
 		uint32_t u4RxMpduHE[STATS_LLS_MAX_NSS_NUM]
 			[STATS_LLS_MAX_HE_BW_NUM][STATS_LLS_HE_NUM];
+		uint32_t u4RxMpduEHT[STATS_LLS_MAX_NSS_NUM]
+			[STATS_LLS_MAX_EHT_BW_NUM][STATS_LLS_EHT_NUM];
 	};
 #endif
+#if CFG_SUPPORT_STA_INFO
+	uint32_t u4RxBmcCnt;
+	uint32_t u4RxRetryCnt;
+#endif
+#if (CFG_WIFI_GET_MCS_INFO == 1)
+	uint32_t au4RxV0[MCS_INFO_SAMPLE_CNT];
+	uint32_t au4RxV1[MCS_INFO_SAMPLE_CNT];
+	uint32_t au4RxV2[MCS_INFO_SAMPLE_CNT];
+#endif
 
+#if CFG_SUPPORT_MLR
+	/* Peer MLR capability */
+	uint8_t ucMlrSupportBitmap;
+	/* Peer MLR status */
+	uint8_t ucMlrMode;
+	uint8_t ucMlrState;
+	u_int8_t fgEnableTxFrag;
+#endif
 	u_int8_t fgIsMscsSupported;
 	struct LINK rMscsMonitorList;
 	struct LINK rMscsTcpMonitorList;
+	u_int8_t fgIsEapEncrypt;
+
+	u_int8_t fgEcsaCapable;
+	u_int8_t fgCapChnlUsageSupp;
+	u_int8_t fgCapNotifSupp;
+	u_int8_t fgCapGcCsaSupp;
+	u_int8_t fgIsPeerWithMtkOui;
 };
 
-#if 0
-/* use nic_tx.h instead */
-/* MSDU_INFO and SW_RFB structure */
-struct MSDU_INFO {
-
-	/* 4 ----------------MSDU_INFO and SW_RFB Common Fields-------------- */
-
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct MLD_STA_RECORD {
 	struct LINK_ENTRY rLinkEntry;
-	uint8_t *pucBuffer;	/* Pointer to the associated buffer */
-
-	uint8_t ucBufferSource;	/* HIF TX0, HIF TX1, MAC RX, or MNG Pool */
-
-	/* Network type index that this TX packet is assocaited with */
-	uint8_t ucNetworkTypeIndex;
-
-	/* 0 to 5 (used by HIF TX to increment the corresponding TC counter) */
-	uint8_t ucTC;
-
-	uint8_t ucTID;		/* Traffic Identification */
-
-	u_int8_t fgIs802_11Frame;	/* Set to TRUE for 802.11 frame */
-	uint8_t ucMacHeaderLength;
-	uint16_t u2PayloadLength;
-	uint8_t *pucMacHeader;	/* 802.11 header  */
-	uint8_t *pucPayload;	/* 802.11 payload */
-
-	OS_SYSTIME rArrivalTime;	/* System Timestamp (4) */
-	struct STA_RECORD *prStaRec;
-
-#if CFG_PROFILE_BUFFER_TRACING
-	ENUM_BUFFER_ACTIVITY_TYPE_T eActivity[2];
-	uint32_t rActivityTime[2];
+	uint8_t fgIsInUse;
+	uint8_t ucIdx;
+	uint8_t ucGroupMldId; /* id from mld bss */
+	uint8_t aucPeerMldAddr[MAC_ADDR_LEN];
+	uint16_t u2PrimaryMldId;
+	uint16_t u2SecondMldId;
+	uint16_t u2SetupWlanId;
+	uint8_t fgEPCS;
+	uint8_t fgMldType;
+	uint8_t aucStrBitmap[UNI_MLD_LINK_MAX];
+	uint16_t u2EmlCap;
+	uint16_t u2MldCap;
+	uint8_t ucEmlEnabled;
+	uint8_t ucMaxSimuLinks;
+	uint16_t u2ExtMldCap;
+	uint8_t fgMlrcOp;
+	struct LINK rStarecList;
+	uint64_t aucRxPktCnt[ENUM_BAND_NUM];
+	unsigned long long u8StaBitmap;
+	unsigned long long u8ActiveStaBitmap;
+	struct TIMER rLinkStableTimer;
+#if (CFG_SINGLE_BAND_MLSR_56 == 1)
+	uint8_t fgIsSbMlsr; /* single band MLSR 5+6 */
+#endif /* CFG_SINGLE_BAND_MLSR_56 */
+#if (CFG_SUPPORT_802_11BE_EPCS == 1)
+	uint8_t ucEpcsTxDialogToken;
+	uint8_t ucEpcsRxDialogToken;
+	uint8_t ucEpcsRspRetryCnt;
+	struct TIMER rEpcsTimer;
+#endif /* CFG_SUPPORT_802_11BE_EPCS */
+#if (CFG_SUPPORT_802_11BE_T2LM == 1)
+	enum ENUM_T2LM_STATE eT2LMState;
+	enum ENUM_T2LM_STATE eT2LMNextState;
+	struct TIMER rT2LMTimer;
+	struct TIMER rT2LMFsmTimer;
+	struct T2LM_INFO rT2LMParams;
 #endif
-#if DBG && CFG_BUFFER_FREE_CHK
-	u_int8_t fgBufferInSource;
-#endif
-
-	/* For specify some Control Flags, e.g. Basic Rate */
-	uint8_t ucControlFlag;
-
-	/* 4 -----------------------Non-Common ------------------------- */
-	/* TODO: move flags to ucControlFlag */
-
-	u_int8_t fgIs1xFrame;	/* Set to TRUE for 802.1x frame */
-
-	/* TXM: For TX Done handling, callback function & parameter (5) */
-	u_int8_t fgIsTxFailed;	/* Set to TRUE if transmission failure */
-
-	PFN_TX_DONE_HANDLER pfTxDoneHandler;
-
-	uint64_t u8TimeStamp;	/* record the TX timestamp */
-
-	/* TXM: For PS forwarding control (per-STA flow control) */
-	/* Delivery-enabled, non-delivery-enabled, non-PS */
-	uint8_t ucPsForwardingType;
-
-	/* The Power Save session id for PS forwarding control */
-	uint8_t ucPsSessionID;
-
-	/* TXM: For MAC TX DMA operations */
-	uint8_t ucMacTxQueIdx;	/*  MAC TX queue: AC0-AC6, BCM, or BCN */
-
-	/* Set to true if Ack is not required for this packet */
-	u_int8_t fgNoAck;
-
-	u_int8_t fgBIP;		/* Set to true if BIP is used for this packet */
-	uint8_t ucFragTotalCount;
-	uint8_t ucFragFinishedCount;
-
-	/* Fragmentation threshold without WLAN Header & FCS */
-	uint16_t u2FragThreshold;
-
-	u_int8_t fgFixedRate;	/* If a fixed rate is used, set to TRUE. */
-
-	/* The rate code copied to MAC TX Desc */
-	uint8_t ucFixedRateCode;
-
-	/* The retry limit when a fixed rate is used */
-	uint8_t ucFixedRateRetryLimit;
-
-	/* Set to true if this packet is the end of BMC */
-	u_int8_t fgIsBmcQueueEnd;
-
-	/* TXM: For flushing ACL frames */
-	uint16_t u2PalLLH;	/* 802.11 PAL LLH */
-	/* UINT_16     u2LLH; */
-	uint16_t u2ACLSeq;	/* u2LLH+u2ACLSeq for AM HCI flush ACL frame */
-
-	/* TXM for retransmitting a flushed packet */
-	u_int8_t fgIsSnAssigned;
-
-	/* To remember the Sequence Control field of this MPDU */
-	uint16_t u2SequenceNumber;
-};
-#endif
-
-#if 0
-/* nic_rx.h */
-struct SW_RFB {
-
-	/* 4 ----------------MSDU_INFO and SW_RFB Common Fields-------------- */
-
-	struct LINK_ENTRY rLinkEntry;
-	uint8_t *pucBuffer;	/* Pointer to the associated buffer */
-
-	uint8_t ucBufferSource;	/* HIF TX0, HIF TX1, MAC RX, or MNG Pool */
-
-	/* Network type index that this TX packet is assocaited with */
-	uint8_t ucNetworkTypeIndex;
-
-	/* 0 to 5 (used by HIF TX to increment the corresponding TC counter) */
-	uint8_t ucTC;
-
-	uint8_t ucTID;		/* Traffic Identification */
-
-	u_int8_t fgIs802_11Frame;	/* Set to TRUE for 802.11 frame */
-	uint8_t ucMacHeaderLength;
-	uint16_t u2PayloadLength;
-	uint8_t *pucMacHeader;	/* 802.11 header  */
-	uint8_t *pucPayload;	/* 802.11 payload */
-
-	OS_SYSTIME rArrivalTime;	/* System Timestamp (4) */
-	struct STA_RECORD *prStaRec;
-
-#if CFG_PROFILE_BUFFER_TRACING
-	ENUM_BUFFER_ACTIVITY_TYPE_T eActivity[2];
-	uint32_t rActivityTime[2];
-#endif
-#if DBG && CFG_BUFFER_FREE_CHK
-	u_int8_t fgBufferInSource;
-#endif
-
-	/* For specify some Control Flags, e.g. Basic Rate */
-	uint8_t ucControlFlag;
-
-	/* 4 -----------------------Non-Common ------------------------- */
-
-	/* For composing the HIF RX Header (TODO: move flags to
-	 * ucControlFlag)
-	 */
-	/* Pointer to the Response packet to * HIF RX0 or RX1 */
-	uint8_t *pucHifRxPacket;
-
-	uint16_t u2HifRxPacketLength;
-	uint8_t ucHeaderOffset;
-	uint8_t ucHifRxPortIndex;
-
-	uint16_t u2SequenceControl;
-
-	/* (For MAC RX packet parsing) set to TRUE if 4 addresses are present */
-	u_int8_t fgIsA4Frame;
-
-	u_int8_t fgIsBAR;
-	u_int8_t fgIsQoSData;
-	u_int8_t fgIsAmsduSubframe;	/* Set to TRUE for A-MSDU Subframe */
-
-	/* For HIF RX DMA Desc */
-	u_int8_t fgTUChecksumCheckRequired;
-	u_int8_t fgIPChecksumCheckRequired;
-	uint8_t ucEtherTypeOffset;
-
+	uint8_t ucFreeQuotaForDelivery;
+	uint8_t ucFreeQuotaForNonDelivery;
+	u_int8_t fgSkipDeauthTxDone;
 };
 #endif
 
@@ -986,7 +934,10 @@ struct CMD_PEER_UPDATE_HT_CAP_MCS_INFO {
 };
 
 struct CMD_PEER_UPDATE_VHT_CAP_MCS_INFO {
-	uint8_t arRxMask[SUP_MCS_RX_BITMASK_OCTET_NUM];
+	uint16_t u2RxMcsMap;
+	uint16_t u2RxHighest;
+	uint16_t u2TxMcsMap;
+	uint16_t u2TxHighest;
 };
 
 struct CMD_PEER_UPDATE_HT_CAP {
@@ -1002,10 +953,43 @@ struct CMD_PEER_UPDATE_HT_CAP {
 };
 
 struct CMD_PEER_UPDATE_VHT_CAP {
-	uint16_t u2CapInfo;
+	uint32_t u4CapInfo;
 	/* 16 bytes MCS information */
 	struct CMD_PEER_UPDATE_VHT_CAP_MCS_INFO rVMCS;
 
+};
+
+struct CMD_PEER_UPDATE_HE_CAP {
+#if CFG_SUPPORT_TDLS_11AX
+	uint8_t ucHeMacCapInfo[HE_MAC_CAP_BYTE_NUM];
+	uint8_t ucHePhyCapInfo[HE_PHY_CAP_BYTE_NUM];
+	uint16_t u2HeRxMcsMapBW80;
+	uint16_t u2HeRxMcsMapBW80Assoc;
+	uint16_t u2HeTxMcsMapBW80;
+	uint16_t u2HeRxMcsMapBW160;
+	uint16_t u2HeRxMcsMapBW160Assoc;
+	uint16_t u2HeTxMcsMapBW160;
+	uint16_t u2HeRxMcsMapBW80P80;
+	uint16_t u2HeRxMcsMapBW80P80Assoc;
+	uint16_t u2HeTxMcsMapBW80P80;
+#endif
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t u2He6gBandCapInfo;
+#endif
+	uint8_t ucReserved;
+};
+
+struct CMD_PEER_UPDATE_EHT_CAP {
+#if CFG_SUPPORT_TDLS_11BE
+	uint8_t ucEhtMacCapInfo[EHT_MAC_CAP_BYTE_NUM];
+	uint8_t ucEhtPhyCapInfo[EHT_PHY_CAP_BYTE_NUM];
+	uint8_t ucEhtPhyCapInfoExt[EHT_PHY_CAP_BYTE_NUM];
+	uint8_t aucMcsMap20MHzSta[4];
+	uint8_t aucMcsMap80MHz[3];
+	uint8_t aucMcsMap160MHz[3];
+	uint8_t aucMcsMap320MHz[3];
+#endif
+	uint8_t ucReserved;
 };
 
 struct CMD_PEER_UPDATE {
@@ -1031,8 +1015,12 @@ struct CMD_PEER_UPDATE {
 
 	struct CMD_PEER_UPDATE_HT_CAP rHtCap;
 	struct CMD_PEER_UPDATE_VHT_CAP rVHtCap;
-
+	struct CMD_PEER_UPDATE_HE_CAP rHeCap;
+	struct CMD_PEER_UPDATE_EHT_CAP rEhtCap;
 	u_int8_t fgIsSupHt;
+	u_int8_t fgIsSupVht;
+	u_int8_t fgIsSupHe;
+	u_int8_t fgIsSupEht;
 	enum ENUM_STA_TYPE eStaType;
 	uint8_t ucBssIdx;
 
@@ -1072,12 +1060,45 @@ struct CMD_PEER_UPDATE {
 #endif
 
 #if CFG_DBG_MGT_BUF
+/**
+ * struct MEM_TRACK - A structure for tracking dynamic allocated memory
+ *
+ * DO NOT attempt to reorder the structure to eliminate the slop, which might
+ * break the byte alignment assumption of aucData.
+ *
+ * @rLinkEntry: link entry linked all the allocated memory
+ * @ucCmdId: Command ID
+ * @ucWhere: log the processed location of the memory block
+ *  0x10: the CmdId enqueue to rCmdQueue and is waiting for main_thread handling
+ *  0x11: the CmdId drop in driver
+ *  0x12: the CmdId drop in driver
+ *  0x13: the CmdId queue back to rCmdQueue
+ *  0x14: the CmdId can't enqueue to TxCmdQueue due to card removal
+ *  0x15: the CmdId can't enqueue to TxCmdQueue due to out of resource
+ *  0x20: the CmdId is in TxCmdQueue and is waiting for main_thread handling
+ *  0x30: the CmdId needs to send to FW via HIF
+ *  0x40: the CmdId enqueues to TxCmdDone queue
+ *  0x50: the CmdId is sent to WFDMA by HIF
+ *  0x60: the CmdId is in PendingCmdQuene and already report to module
+ * @pucFileAndLine: the caller information of the memory block
+ * @aucData: returned memory pointer to the caller
+ */
 struct MEM_TRACK {
 	struct LINK_ENTRY rLinkEntry;
-	uint16_t u2CmdIdAndWhere;
-	uint8_t *pucFileAndLine;
+	uint8_t ucCmdId;
+	uint8_t ucWhere; /* followed by slop, but it doesn't matter */
+	uint8_t *pucFileAndLine; /* A pointer here forces aucData aligned */
+	uint8_t aucData[];
 };
 #endif
+
+#ifdef UEFI
+struct UEFI_CNM_MEM_SIZE_HEADER {
+	uint32_t u4AllocatedSize;
+	uint8_t aucData[];
+};
+#endif
+
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -1125,63 +1146,81 @@ struct MEM_TRACK {
  *******************************************************************************
  */
 
-struct MSDU_INFO *cnmPktAllocWrapper(IN struct ADAPTER *prAdapter,
-	IN uint32_t u4Length, IN uint8_t *pucStr);
+struct MSDU_INFO *cnmPktAllocWrapper(struct ADAPTER *prAdapter,
+	uint32_t u4Length, uint8_t *pucStr);
 
-void cnmPktFreeWrapper(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo, IN uint8_t *pucStr);
+void cnmPktFreeWrapper(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo, uint8_t *pucStr);
 
 #if CFG_DBG_MGT_BUF
-struct MSDU_INFO *cnmPktAllocX(IN struct ADAPTER *prAdapter,
-	IN uint32_t u4Length, uint8_t *fileAndLine);
+struct MSDU_INFO *cnmPktAllocX(struct ADAPTER *prAdapter,
+	uint32_t u4Length, uint8_t *fileAndLine);
 #else
-struct MSDU_INFO *cnmPktAlloc(IN struct ADAPTER *prAdapter,
-	IN uint32_t u4Length);
+struct MSDU_INFO *cnmPktAlloc(struct ADAPTER *prAdapter,
+	uint32_t u4Length);
 #endif
-void cnmPktFree(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO *prMsduInfo);
+void cnmPktFree(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo);
 
-void cnmMemInit(IN struct ADAPTER *prAdapter);
+void cnmMemInit(struct ADAPTER *prAdapter);
 
 #if CFG_DBG_MGT_BUF
-void *cnmMemAllocX(IN struct ADAPTER *prAdapter,
-	IN enum ENUM_RAM_TYPE eRamType, IN uint32_t u4Length,
+void *cnmMemAllocX(struct ADAPTER *prAdapter,
+	enum ENUM_RAM_TYPE eRamType, uint32_t u4Length,
 	uint8_t *fileAndLine);
 #else
-void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
-	IN uint32_t u4Length);
+void *cnmMemAlloc(struct ADAPTER *prAdapter, enum ENUM_RAM_TYPE eRamType,
+	uint32_t u4Length);
 #endif
 
-void cnmMemFree(IN struct ADAPTER *prAdapter, IN void *pvMemory);
+void cnmMemFree(struct ADAPTER *prAdapter, void *pvMemory);
 
-void cnmStaRecInit(IN struct ADAPTER *prAdapter);
+void cnmStaRecInit(struct ADAPTER *prAdapter);
 
 struct STA_RECORD *
-cnmStaRecAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_STA_TYPE eStaType,
-	IN uint8_t ucBssIndex, IN uint8_t *pucMacAddr);
+cnmStaRecAlloc(struct ADAPTER *prAdapter, enum ENUM_STA_TYPE eStaType,
+	uint8_t ucBssIndex, uint8_t *pucMacAddr);
 
-void cnmStaRecFree(IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec);
+void cnmStaRecFree(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec);
+
+uint32_t cnmStaRecGetUsedCntByBss(struct ADAPTER *prAdapter,
+				  uint8_t ucBssIdx);
 
 void cnmStaFreeAllStaByNetwork(struct ADAPTER *prAdapter, uint8_t ucBssIndex,
 	uint8_t ucStaRecIndexExcluded);
 
-struct STA_RECORD *cnmGetStaRecByIndex(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucIndex);
+struct STA_RECORD *cnmGetStaRecByIndex(struct ADAPTER *prAdapter,
+	uint8_t ucIndex);
+
+struct STA_RECORD *cnmGetStaRecByWlanIndex(struct ADAPTER *prAdapter,
+	uint8_t ucWlanIndex);
 
 struct STA_RECORD *cnmGetStaRecByIndexWithoutInUseCheck(
 	struct ADAPTER *prAdapter,
 	uint8_t ucIndex);
 
 struct STA_RECORD *cnmGetStaRecByAddress(struct ADAPTER *prAdapter,
-	uint8_t ucBssIndex, uint8_t aucPeerMACAddress[]);
+	uint8_t ucBssIndex, const uint8_t aucPeerMACAddress[]);
 
-void cnmStaRecChangeState(IN struct ADAPTER *prAdapter,
-	IN OUT struct STA_RECORD *prStaRec, IN uint8_t ucNewState);
+void cnmStaRecChangeState(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec, uint8_t ucNewState);
 
-void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx);
+uint8_t *cnmStaRecAuthAddr(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec);
 
-uint32_t cnmDumpMemoryStatus(IN struct ADAPTER *prAdapter, IN uint8_t *pucBuf,
-	IN uint32_t u4Max);
+uint8_t cnmStaRecIsActive(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec);
+
+int cnmShowBssInfo(struct ADAPTER *prAdapter, struct BSS_INFO *prBssInfo,
+	char *pcCommand, int i4TotalLen);
+int cnmShowStaRec(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+	char *pcCommand, int i4TotalLen);
+
+void cnmDumpBssInfo(struct ADAPTER *prAdapter, uint8_t ucBssIdx);
+void cnmDumpStaRec(struct ADAPTER *prAdapter, uint8_t ucStaRecIdx);
+
+uint32_t cnmDumpMemoryStatus(struct ADAPTER *prAdapter, uint8_t *pucBuf,
+	uint32_t u4Max);
 
 #if CFG_SUPPORT_TDLS
 uint32_t			/* TDLS_STATUS */
@@ -1196,8 +1235,13 @@ struct STA_RECORD *cnmGetTdlsPeerByAddress(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex, uint8_t aucPeerMACAddress[]);
 #endif
 
+#if CFG_SUPPORT_TX_BF
 void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 	 struct TXBF_PFMU_STA_INFO *prTxBfPfmuStaInfo, u_int8_t fgNeedResp);
+#else
+void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+	 void *prTxBfPfmuStaInfo, u_int8_t fgNeedResp);
+#endif
 
 /*******************************************************************************
  *                              F U N C T I O N S

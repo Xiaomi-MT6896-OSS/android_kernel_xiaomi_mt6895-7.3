@@ -17,11 +17,17 @@
 #include "gps_dl_name_list.h"
 #include "gps_dl_context.h"
 #include "gps_dl_subsys_reset.h"
+#include "gps_dl_hist_rec.h"
+
+
+#if GPS_DL_ON_LINUX
 #if GPS_DL_HAS_PLAT_DRV
 #include "gps_dl_linux_plat_drv.h"
 #endif
-
 #include "linux/errno.h"
+#endif
+
+
 
 
 void gps_each_link_init(enum gps_dl_link_id_enum link_id)
@@ -327,6 +333,7 @@ int gps_each_link_close_or_suspend(enum gps_dl_link_id_enum link_id,
 	long sigval = 0;
 	int retval;
 	bool hw_suspend;
+	bool okay = false;
 
 	state = gps_each_link_get_state(link_id);
 	hw_suspend = !!(close_or_suspend_op == GDL_DPSTOP || close_or_suspend_op == GDL_CLKEXT);
@@ -397,7 +404,14 @@ int gps_each_link_close_or_suspend(enum gps_dl_link_id_enum link_id,
 			break;
 		}
 
-		retval = 0;
+		okay = gps_each_link_get_bool_flag(link_id, LINK_CLOSE_RESULT_OKAY);
+
+		if (okay)
+			retval = 0;
+		else
+			/*DSP's status machine doesn't meet expectations, return error*/
+			retval = -EBUSY;
+
 		break;
 	default:
 		retval = -EINVAL;
@@ -551,7 +565,6 @@ int gps_each_link_hw_resume(enum gps_dl_link_id_enum link_id, bool revert_for_mv
 			gps_dl_link_event_send(GPS_DL_EVT_LINK_LEAVE_DPSTOP2, link_id);
 		else
 			gps_dl_link_event_send(GPS_DL_EVT_LINK_LEAVE_DPSTOP, link_id);
-
 		gps_dl_link_open_wait(link_id, &sigval);
 		if (sigval != 0) {
 			GDL_LOGXW_ONF(link_id, "sigval = %ld", sigval);

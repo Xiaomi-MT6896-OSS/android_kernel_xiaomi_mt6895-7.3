@@ -59,9 +59,8 @@ struct gps2scp_dev *gps2scp_devobj;
 static unsigned char o_buf[GPS2SCP_BUFFER_SIZE];	/* output buffer of write() */
 static struct semaphore wr_mtx, rd_mtx, ring_buf_mtx;
 static wait_queue_head_t GPS2SCP_wq;
-#define SCP2GPS_BUFF_SIZE       1024
+#define SCP2GPS_BUFF_SIZE       10240
 #define SCP2GPS_BUFF_NUM  24
-#define DRV_TYPE_GPS    1
 struct scp2gps_data {
 	int size;
 	unsigned int msg_id;
@@ -259,16 +258,18 @@ static int gps2scp_open(struct inode *inode, struct file *file)
 	int conap_status;
 
 	conap_status = conap_scp_is_drv_ready(DRV_TYPE_GPS);
-	if (conap_status != 0) {
+	if (conap_status == 1) {
 		gps2scp_cb.conap_scp_msg_notify_cb = gps2scp_msg_cb;
 		gps2scp_cb.conap_scp_state_notify_cb = gps2scp_state_notify_cb;
-		conap_scp_register_drv(DRV_TYPE_GPS, &gps2scp_cb);
-	}
-	conap_status = conap_scp_is_drv_ready(DRV_TYPE_GPS);
-	if (conap_status == 0)
+		if (conap_scp_register_drv(DRV_TYPE_GPS, &gps2scp_cb) < 0) {
+			pr_info("conap gps register fail! Try Again!\n");
+			return -EAGAIN;
+		}
 		pr_info("conap ready! conap_status = %d\n", conap_status);
-	else
+	} else {
 		pr_info("conap not ready! conap_status = %d\n", conap_status);
+		return -EAGAIN;
+	}
 
 	pr_info("%s: gps2scp open major %d minor %d (pid %d)\n", __func__, imajor(inode), iminor(inode), current->pid);
 	return 0;
@@ -560,7 +561,11 @@ static int gps2scp_test_init(void)
 		pr_info("cdev_add fail: %d\n", err);
 		goto err_out;
 	}
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	gps2scp_devobj_test->cls = class_create("gps2scp_test");
+#else
+	gps2scp_devobj_test->cls = class_create(THIS_MODULE, "gps2scp_test");
+#endif
 	if (IS_ERR(gps2scp_devobj_test->cls)) {
 		pr_info("Unable to create class, err = %d\n", (int)PTR_ERR(gps2scp_devobj_test->cls));
 	goto err_out;
@@ -620,7 +625,11 @@ static int gps2scp_init(void)
 		pr_info("cdev_add fail: %d\n", err);
 		goto err_out;
 	}
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	gps2scp_devobj->cls = class_create("gps2scp");
+#else
+	gps2scp_devobj->cls = class_create(THIS_MODULE, "gps2scp");
+#endif
 	if (IS_ERR(gps2scp_devobj->cls)) {
 		pr_info("Unable to create class, err = %d\n", (int)PTR_ERR(gps2scp_devobj->cls));
 	goto err_out;
@@ -731,5 +740,4 @@ module_exit(mtk_gps2scp_exit);
 MODULE_AUTHOR("Tianfang li <Tianfang.Li@mediatek.com>");
 MODULE_DESCRIPTION("GPS2SCP stp dev");
 MODULE_LICENSE("GPL");
-
 

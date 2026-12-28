@@ -1,6 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef __WF_WFDMA_HOST_DMA0_REGS_H__
@@ -63,10 +63,6 @@ extern "C" {
 	(WF_WFDMA_HOST_DMA0_BASE + 0x390)
 #define WF_WFDMA_HOST_DMA0_WPDMA_TX_RING10_CTRL0_ADDR \
 	(WF_WFDMA_HOST_DMA0_BASE + 0x3a0)
-#if CFG_TRI_TX_RING
-#define WF_WFDMA_HOST_DMA0_WPDMA_TX_RING11_CTRL0_ADDR \
-	(WF_WFDMA_HOST_DMA0_BASE + 0x3b0)
-#endif
 #define WF_WFDMA_HOST_DMA0_WPDMA_TX_RING14_CTRL0_ADDR \
 	(WF_WFDMA_HOST_DMA0_BASE + 0x3e0)
 #define WF_WFDMA_HOST_DMA0_WPDMA_TX_RING15_CTRL0_ADDR \

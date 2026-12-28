@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: include/mgmt/privacy.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   privacy.h
@@ -75,8 +25,8 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
-/* 0: unicast, 1-3: GTK, 4-5: IGTK*/
-#define MAX_KEY_NUM                             6
+/* 0: unicast, 1-3: GTK, 4-5: IGTK, 6-7: BIGTK */
+#define MAX_KEY_NUM                             8
 #define WEP_40_LEN                              5
 #define WEP_104_LEN                             13
 #define WEP_128_LEN                             16
@@ -103,6 +53,7 @@
 #define CIPHER_SUITE_CCMP               4
 #define CIPHER_SUITE_WEP104             5
 #define CIPHER_SUITE_BIP                6
+#define CIPHER_SUITE_BIP_CMAC_128       CIPHER_SUITE_BIP
 #define CIPHER_SUITE_WEP128             7
 #define CIPHER_SUITE_WPI                8
 #define CIPHER_SUITE_CCMP_W_CCX         9 /* CCMP-128 for DFP or CCX MFP */
@@ -110,6 +61,13 @@
 #define CIPHER_SUITE_GCMP_128           11
 #define CIPHER_SUITE_GCMP_256           12
 #define CIPHER_SUITE_GCM_WPI_128        13
+#define CIPHER_SUITE_BIP_CMAC_256       14
+#define CIPHER_SUITE_BCN_PROT_CMAC_128  15
+#define CIPHER_SUITE_BCN_PROT_CMAC_256  16
+#define CIPHER_SUITE_BIP_GMAC_256       17
+#define CIPHER_SUITE_BCN_PROT_GMAC_128  18
+#define CIPHER_SUITE_BCN_PROT_GMAC_256  19
+
 
 /* Todo:: Move to register */
 #if defined(MT6630)
@@ -120,11 +78,17 @@
 /* Todo:: By chip capability */
 /* Max wlan table size, the max+1 used for probe request,... mgmt frame */
 /*sending use basic rate and no security */
-#define WTBL_SIZE                       32
+#ifdef CFG_WTBL_MAXSIZE
+#define WTBL_SIZE                   CFG_WTBL_MAXSIZE
+#else
+#define WTBL_SIZE                   32
+#endif
+
 
 #define WTBL_ALLOC_FAIL                 WTBL_RESERVED_ENTRY
 #define WTBL_DEFAULT_ENTRY              0
-
+#define DUMP_WTBL_BUF_SIZE              900
+#define ROW_OF_WTBL_SIZE                50
 /*******************************************************************************
  *                         D A T A   T Y P E S
  *******************************************************************************
@@ -180,114 +144,133 @@ struct PMKID_ENTRY {
  *                                 M A C R O S
  *******************************************************************************
  */
+/* TRUE if CM error || Unprotected UC frame */
+#define IS_INCORRECT_SEC_RX_FRAME(_prSwRfb, _aucDestAddr, u2FrameCtrl) \
+		(_prSwRfb->fgIsCipherMS || \
+		(IS_UCAST_MAC_ADDR(_aucDestAddr) && \
+			!(u2FrameCtrl & MASK_FC_PROTECTED_FRAME)))
 
 /*******************************************************************************
  *                  F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
 
-void secInit(IN struct ADAPTER *prAdapter,
-	     IN uint8_t ucBssIndex);
+void secInit(struct ADAPTER *prAdapter,
+	     uint8_t ucBssIndex);
 
-void secSetPortBlocked(IN struct ADAPTER *prAdapter,
-		       IN struct STA_RECORD *prSta, IN u_int8_t fgPort);
+void secSetPortBlocked(struct ADAPTER *prAdapter,
+		       struct STA_RECORD *prSta, u_int8_t fgPort);
 
-u_int8_t secCheckClassError(IN struct ADAPTER *prAdapter,
-			    IN struct SW_RFB *prSwRfb,
-			    IN struct STA_RECORD *prStaRec);
+u_int8_t secCheckClassError(struct ADAPTER *prAdapter,
+			    struct SW_RFB *prSwRfb,
+			    struct STA_RECORD *prStaRec);
 
-u_int8_t secTxPortControlCheck(IN struct ADAPTER *prAdapter,
-			       IN struct MSDU_INFO *prMsduInfo,
-			       IN struct STA_RECORD *prStaRec);
+u_int8_t secTxPortControlCheck(struct ADAPTER *prAdapter,
+			       struct MSDU_INFO *prMsduInfo,
+			       struct STA_RECORD *prStaRec);
 
-u_int8_t secRxPortControlCheck(IN struct ADAPTER *prAdapter,
-			       IN struct SW_RFB *prSWRfb);
+u_int8_t secRxPortControlCheck(struct ADAPTER *prAdapter,
+			       struct SW_RFB *prSWRfb);
 
-void secSetCipherSuite(IN struct ADAPTER *prAdapter,
-		       IN uint32_t u4CipherSuitesFlags,
-		       IN uint8_t ucBssIndex);
+void secSetCipherSuite(struct ADAPTER *prAdapter,
+		       uint32_t u4CipherSuitesFlags,
+		       uint8_t ucBssIndex);
 
-u_int8_t secIsProtectedFrame(IN struct ADAPTER *prAdapter,
-			     IN struct MSDU_INFO *prMsdu,
-			     IN struct STA_RECORD *prStaRec);
+u_int8_t secIsProtectedFrame(struct ADAPTER *prAdapter,
+			     struct MSDU_INFO *prMsdu,
+			     struct STA_RECORD *prStaRec);
 
-u_int8_t secRsnKeyHandshakeEnabled(IN struct ADAPTER
+u_int8_t secRsnKeyHandshakeEnabled(struct ADAPTER
 				   *prAdapter);
 
-uint8_t secGetBmcWlanIndex(IN struct ADAPTER *prAdapter,
-			   IN enum ENUM_NETWORK_TYPE eNetType,
-			   IN struct STA_RECORD *prStaRec);
+uint8_t secGetBmcWlanIndex(struct ADAPTER *prAdapter,
+			   enum ENUM_NETWORK_TYPE eNetType,
+			   struct STA_RECORD *prStaRec);
 
-u_int8_t secTransmitKeyExist(IN struct ADAPTER *prAdapter,
-			     IN struct STA_RECORD *prSta);
+u_int8_t secTransmitKeyExist(struct ADAPTER *prAdapter,
+			     struct STA_RECORD *prSta);
 
-u_int8_t secEnabledInAis(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex);
+u_int8_t secEnabledInAis(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex);
 
-u_int8_t secPrivacySeekForEntry(IN struct ADAPTER
-				*prAdapter, IN struct STA_RECORD *prSta);
+u_int8_t secPrivacySeekForEntry(struct ADAPTER
+				*prAdapter, struct STA_RECORD *prSta);
 
-void secPrivacyFreeForEntry(IN struct ADAPTER *prAdapter,
-			    IN uint8_t ucEntry);
+void secPrivacyFreeForEntry(struct ADAPTER *prAdapter,
+			    uint8_t ucEntry);
 
-void secPrivacyFreeSta(IN struct ADAPTER *prAdapter,
-		       IN struct STA_RECORD *prStaRec);
+void secPrivacyResetForEntry(struct ADAPTER *prAdapter,
+			    uint8_t ucEntry);
 
-void secRemoveBssBcEntry(IN struct ADAPTER *prAdapter,
-			 IN struct BSS_INFO *prBssInfo, IN u_int8_t fgRoam);
+void secPrivacyFreeSta(struct ADAPTER *prAdapter,
+		       struct STA_RECORD *prStaRec);
+
+void secRemoveBssBcEntry(struct ADAPTER *prAdapter, struct BSS_INFO *prBssInfo);
 
 uint8_t
-secPrivacySeekForBcEntry(IN struct ADAPTER *prAdapter,
-			 IN uint8_t ucBssIndex,
-			 IN uint8_t *pucAddr, IN uint8_t ucStaIdx,
-			 IN uint8_t ucAlg, IN uint8_t ucKeyId);
+secPrivacySeekForBcEntry(struct ADAPTER *prAdapter,
+			 uint8_t ucBssIndex,
+			 uint8_t *pucAddr, uint8_t ucStaIdx,
+			 uint8_t ucAlg, uint8_t ucKeyId);
 
-uint8_t secGetStaIdxByWlanIdx(IN struct ADAPTER *prAdapter,
-			      IN uint8_t ucWlanIdx);
+uint8_t secGetStaIdxByWlanIdx(struct ADAPTER *prAdapter,
+			      uint8_t ucWlanIdx);
 
-uint8_t secGetBssIdxByWlanIdx(IN struct ADAPTER *prAdapter,
-			      IN uint8_t ucWlanIdx);
+uint8_t secGetWlanIdxByStaIdx(struct ADAPTER *prAdapter,
+				uint8_t ucStaIndex);
 
-uint8_t secGetBssIdxByRfb(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb);
+uint8_t secGetBssIdxByWlanIdx(struct ADAPTER *prAdapter,
+			      uint8_t ucWlanIdx);
+
+uint8_t secGetBssIdxByRfb(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
+
+struct BSS_INFO *secGetBssByRfb(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
 
 uint8_t secLookupStaRecIndexFromTA(struct ADAPTER
 				   *prAdapter, uint8_t *pucMacAddress);
 
-void secPrivacyDumpWTBL(IN struct ADAPTER *prAdapter);
+void secPrivacyDumpWTBL(struct ADAPTER *prAdapter);
 
-u_int8_t secCheckWTBLAssign(IN struct ADAPTER *prAdapter);
+uint8_t secCheckWTBLwlanIdxInUseByOther(struct ADAPTER *prAdapter,
+			uint8_t ucWlanIdx, uint8_t ucBssIndex);
 
-u_int8_t secIsProtected1xFrame(IN struct ADAPTER *prAdapter,
-			       IN struct STA_RECORD *prStaRec);
+u_int8_t secCheckWTBLAssign(struct ADAPTER *prAdapter);
 
-u_int8_t secIsProtectedBss(IN struct ADAPTER *prAdapter,
-			   IN struct BSS_INFO *prBssInfo);
+u_int8_t secIsProtectedBss(struct ADAPTER *prAdapter,
+			   struct BSS_INFO *prBssInfo);
 
-u_int8_t secIsRobustActionFrame(IN struct ADAPTER *prAdapter,
-			   IN void *prPacket);
+u_int8_t secIsRobustActionFrame(struct ADAPTER *prAdapter,
+			   void *prPacket);
 
-u_int8_t secIsRobustMgmtFrame(IN struct ADAPTER *prAdapter,
-			IN void *prPacket);
+u_int8_t secIsRobustMgmtFrame(struct ADAPTER *prAdapter,
+			void *prPacket);
 
-u_int8_t secIsWepBss(IN struct ADAPTER *prAdapter,
-			IN struct BSS_INFO *prBssInfo);
+u_int8_t secIsWepBss(struct ADAPTER *prAdapter,
+			struct BSS_INFO *prBssInfo);
 
-u_int8_t tkipMicDecapsulate(IN struct SW_RFB *prSwRfb,
-			    IN uint8_t *pucMicKey);
-
+u_int8_t tkipMicDecapsulate(struct SW_RFB *prSwRfb,
+			    uint8_t *pucMicKey);
 u_int8_t tkipMicDecapsulateInRxHdrTransMode(
-	IN struct SW_RFB *prSwRfb, IN uint8_t *pucMicKey);
+	struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb,
+	uint8_t *pucMicKey);
 
-void secPostUpdateAddr(IN struct ADAPTER *prAdapter,
-		       IN struct BSS_INFO *prBssInfo);
+void secPostUpdateAddr(struct ADAPTER *prAdapter,
+		       struct BSS_INFO *prBssInfo);
 
 enum ENUM_EAPOL_KEY_TYPE_T secGetEapolKeyType(
 	uint8_t *pucPacket);
 
-void secHandleNoWtbl(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb);
+uint8_t secIsEapPacket(uint8_t *pucPkt);
 
+void secHandleNoWtbl(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
+
+void secCheckRxEapolPacketEncryption(struct ADAPTER *prAdapter,
+	struct SW_RFB *prRetSwRfb,
+	struct STA_RECORD *prStaRec);
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************

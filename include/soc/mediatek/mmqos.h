@@ -7,6 +7,8 @@
 #ifndef MTK_MMQOS_H
 #define MTK_MMQOS_H
 
+#define MTK_MMQOS_MAX_BW	(0x10000000)
+
 enum hrt_type {
 	HRT_MD,
 	HRT_CAM,
@@ -36,6 +38,8 @@ s32 mtk_mmqos_register_bw_throttle_notifier(struct notifier_block *nb);
 s32 mtk_mmqos_unregister_bw_throttle_notifier(struct notifier_block *nb);
 s32 mtk_mmqos_hrt_scen(enum hrt_scen, bool is_start);
 s32 mtk_mmqos_system_qos_update(unsigned short qos_status);
+s32 mtk_mmqos_get_cam_hrt(void);
+void mtk_mmqos_is_dualpipe_enable(bool is_enable);
 #else
 static inline void
 mtk_mmqos_wait_throttle_done(void) { return; }
@@ -61,6 +65,12 @@ mtk_mmqos_hrt_scen(enum hrt_scen, bool is_start) { return 0; }
 
 static inline s32
 mtk_mmqos_system_qos_update(unsigned short qos_status) { return 0; }
+static inline s32 mtk_mmqos_get_cam_hrt(void) { return 0; }
+static inline void mtk_mmqos_is_dualpipe_enable(bool is_enable) { }
 #endif
+
+/* Newer mmqos debug hooks; not present in this 5.10-derived driver. */
+static inline void mmqos_stop_record(void) { }
+static inline void mmqos_hrt_dump(void) { }
 
 #endif /* MTK_MMQOS_H */

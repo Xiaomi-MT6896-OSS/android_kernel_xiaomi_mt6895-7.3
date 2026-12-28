@@ -1,28 +1,9 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
-#include <cpu_ctrl.h>
-#include <topo_ctrl.h>
-#include "gl_os.h"
-
-#if KERNEL_VERSION(4, 19, 0) <= CFG80211_VERSION_CODE
-#include <linux/soc/mediatek/mtk-pm-qos.h>
-#include <helio-dvfsrc-opp.h>
-#define pm_qos_add_request(_req, _class, _value) \
-		mtk_pm_qos_add_request(_req, _class, _value)
-#define pm_qos_update_request(_req, _value) \
-		mtk_pm_qos_update_request(_req, _value)
-#define pm_qos_remove_request(_req) \
-		mtk_pm_qos_remove_request(_req)
-#define pm_qos_request mtk_pm_qos_request
-#define PM_QOS_DDR_OPP MTK_PM_QOS_DDR_OPP
-#define ppm_limit_data cpu_ctrl_data
-#else
-#include <linux/pm_qos.h>
-#include <helio-dvfsrc-opp.h>
-#endif
+#include "gl_plat.h"
 
 #include "precomp.h"
 #include "wmt_exp.h"
@@ -41,7 +22,6 @@
 
 #define MAX_CPU_FREQ (3 * 1024 * 1024) /* in kHZ */
 #define MAX_CLUSTER_NUM  3
-#define CPU_ALL_CORE (0xff)
 #define CPU_BIG_CORE (0xc0)
 #define CPU_LITTLE_CORE (CPU_ALL_CORE - CPU_BIG_CORE)
 
@@ -59,11 +39,11 @@ uint32_t kalGetCpuBoostThreshold(void)
 	return 5;
 }
 
-int32_t kalCheckTputLoad(IN struct ADAPTER *prAdapter,
-			 IN uint32_t u4CurrPerfLevel,
-			 IN uint32_t u4TarPerfLevel,
-			 IN int32_t i4Pending,
-			 IN uint32_t u4Used)
+int32_t kalCheckTputLoad(struct ADAPTER *prAdapter,
+			 uint32_t u4CurrPerfLevel,
+			 uint32_t u4TarPerfLevel,
+			 int32_t i4Pending,
+			 uint32_t u4Used)
 {
 	uint32_t pendingTh =
 		CFG_TX_STOP_NETIF_PER_QUEUE_THRESHOLD *
@@ -77,76 +57,12 @@ int32_t kalCheckTputLoad(IN struct ADAPTER *prAdapter,
 	       TRUE : FALSE;
 }
 
-void kalSetTaskUtilMinPct(IN int pid, IN unsigned int min)
+int32_t kalBoostCpu(struct ADAPTER *prAdapter,
+		    uint32_t u4TarPerfLevel,
+		    uint32_t u4BoostCpuTh)
 {
-#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
-	int ret = 0;
-	unsigned int blc_1024;
-	struct task_struct *p;
-	struct sched_attr attr = {};
-
-	if (pid < 0)
-		return;
-
-	/* Fill in sched_attr */
-	attr.sched_policy = -1;
-	attr.sched_flags =
-		SCHED_FLAG_KEEP_ALL |
-		SCHED_FLAG_UTIL_CLAMP |
-		SCHED_FLAG_RESET_ON_FORK;
-
-	if (min == 0) {
-		attr.sched_util_min = -1;
-		attr.sched_util_max = -1;
-	} else {
-		blc_1024 = (min << 10) / 100U;
-		blc_1024 = clamp(blc_1024, 1U, 1024U);
-		attr.sched_util_min = (blc_1024 << 10) / 1280;
-		attr.sched_util_max = (blc_1024 << 10) / 1280;
-	}
-
-	/* get task_struct */
-	rcu_read_lock();
-	p = find_task_by_vpid(pid);
-	if (likely(p))
-		get_task_struct(p);
-	rcu_read_unlock();
-
-	/* sched_setattr */
-	if (likely(p)) {
-		ret = sched_setattr(p, &attr);
-		put_task_struct(p);
-	}
-#elif KERNEL_VERSION(4, 19, 0) <= CFG80211_VERSION_CODE
-	/* TODO */
-#else
-	set_task_util_min_pct(pid, min);
-#endif
-}
-
-#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
-#else
-int32_t kalBoostCpu(IN struct ADAPTER *prAdapter,
-		    IN uint32_t u4TarPerfLevel,
-		    IN uint32_t u4BoostCpuTh)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ppm_limit_data freq_to_set[MAX_CLUSTER_NUM];
-	int32_t i = 0, i4Freq = -1;
-
-	static struct pm_qos_request wifi_qos_request;
+	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	static u_int8_t fgRequested = ENUM_CPU_BOOST_STATUS_INIT;
-
-	uint32_t u4ClusterNum = topo_ctrl_get_nr_clusters();
-
-	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
-	ASSERT(u4ClusterNum <= MAX_CLUSTER_NUM);
-	/* ACAO, we dont have to set core number */
-	i4Freq = (u4TarPerfLevel >= u4BoostCpuTh) ? MAX_CPU_FREQ : -1;
-	for (i = 0; i < u4ClusterNum; i++) {
-		freq_to_set[i].min = i4Freq;
-		freq_to_set[i].max = i4Freq;
-	}
 
 	if (fgRequested == ENUM_CPU_BOOST_STATUS_INIT) {
 		/* initially enable rps working at small cores */
@@ -156,50 +72,35 @@ int32_t kalBoostCpu(IN struct ADAPTER *prAdapter,
 
 	if (u4TarPerfLevel >= u4BoostCpuTh) {
 		if (fgRequested == ENUM_CPU_BOOST_STATUS_STOP) {
-			pr_info("kalBoostCpu start (%d>=%d)\n",
-				u4TarPerfLevel, u4BoostCpuTh);
+			pr_info("%s start (%d>=%d)\n",
+				__func__, u4TarPerfLevel, u4BoostCpuTh);
 			fgRequested = ENUM_CPU_BOOST_STATUS_START;
 
 			kalSetTaskUtilMinPct(prGlueInfo->u4TxThreadPid, 100);
 			kalSetTaskUtilMinPct(prGlueInfo->u4RxThreadPid, 100);
 			kalSetTaskUtilMinPct(prGlueInfo->u4HifThreadPid, 100);
 			kalSetRpsMap(prGlueInfo, CPU_BIG_CORE);
-			update_userlimit_cpu_freq(CPU_KIR_WIFI,
-				u4ClusterNum, freq_to_set);
-
-			KAL_ACQUIRE_MUTEX(prAdapter, MUTEX_BOOST_CPU);
-			pr_info("Max Dram Freq start\n");
-			pm_qos_add_request(&wifi_qos_request,
-					   PM_QOS_DDR_OPP,
-					   DDR_OPP_0);
-			pm_qos_update_request(&wifi_qos_request, DDR_OPP_0);
-			KAL_RELEASE_MUTEX(prAdapter, MUTEX_BOOST_CPU);
+			kalSetCpuFreq(MAX_CPU_FREQ, CPU_ALL_CORE);
+			kalSetDramBoost(prAdapter, 0);
 		}
 	} else {
 		if (fgRequested == ENUM_CPU_BOOST_STATUS_START) {
-			pr_info("kalBoostCpu stop (%d<%d)\n",
-				u4TarPerfLevel, u4BoostCpuTh);
+			pr_info("%s stop (%d<%d)\n",
+				__func__, u4TarPerfLevel, u4BoostCpuTh);
 			fgRequested = ENUM_CPU_BOOST_STATUS_STOP;
 
 			kalSetTaskUtilMinPct(prGlueInfo->u4TxThreadPid, 0);
 			kalSetTaskUtilMinPct(prGlueInfo->u4RxThreadPid, 0);
 			kalSetTaskUtilMinPct(prGlueInfo->u4HifThreadPid, 0);
 			kalSetRpsMap(prGlueInfo, CPU_LITTLE_CORE);
-			update_userlimit_cpu_freq(CPU_KIR_WIFI,
-				u4ClusterNum, freq_to_set);
-
-			KAL_ACQUIRE_MUTEX(prAdapter, MUTEX_BOOST_CPU);
-			pr_info("Max Dram Freq end\n");
-			pm_qos_update_request(&wifi_qos_request, DDR_OPP_UNREQ);
-			pm_qos_remove_request(&wifi_qos_request);
-			KAL_RELEASE_MUTEX(prAdapter, MUTEX_BOOST_CPU);
+			kalSetCpuFreq(AUTO_CPU_FREQ, CPU_ALL_CORE);
+			kalSetDramBoost(prAdapter, -1);
 		}
 	}
 	kalTraceInt(fgRequested == ENUM_CPU_BOOST_STATUS_START, "kalBoostCpu");
 
 	return 0;
 }
-#endif
 
 #ifdef CONFIG_WLAN_MTK_EMI
 void kalSetEmiMpuProtection(phys_addr_t emiPhyBase, bool enable)
@@ -209,13 +110,14 @@ void kalSetEmiMpuProtection(phys_addr_t emiPhyBase, bool enable)
 void kalSetDrvEmiMpuProtection(phys_addr_t emiPhyBase, uint32_t offset,
 			       uint32_t size)
 {
+#if KERNEL_VERSION(6, 0, 0) >= LINUX_VERSION_CODE
 	struct emimpu_region_t region;
 	unsigned long long start = emiPhyBase + offset;
 	unsigned long long end = emiPhyBase + offset + size - 1;
 	int ret;
 
-	DBGLOG(INIT, INFO, "emiPhyBase: 0x%p, offset: %d, size: %d\n",
-				emiPhyBase, offset, size);
+	DBGLOG(INIT, DEBUG, "emiPhyBase: %pa, offset: %d, size: %d\n",
+				&emiPhyBase, offset, size);
 
 	ret = mtk_emimpu_init_region(&region, 18);
 	if (ret) {
@@ -233,21 +135,28 @@ void kalSetDrvEmiMpuProtection(phys_addr_t emiPhyBase, uint32_t offset,
 			"mtk_emimpu_set_protection failed, ret: %d\n",
 			ret);
 	mtk_emimpu_free_region(&region);
+#endif
 }
 #endif
 
-const char* kalGetFwFlavorByPlat(void)
+int32_t kalGetFwFlavorByPlat(uint8_t *flavor)
 {
+	int32_t ret = 1;
 	const uint32_t adie_chip_id = mtk_wcn_wmt_ic_info_get(WMTCHIN_ADIE);
 
-	DBGLOG(INIT, INFO, "adie_chip_id: 0x%x\n", adie_chip_id);
+	DBGLOG(INIT, DEBUG, "adie_chip_id: 0x%x\n", adie_chip_id);
 
 	switch (adie_chip_id) {
 	case 0x6631:
-		return "c";
+		*flavor = 'c';
+		break;
 	case 0x6635:
-		return "d";
+		*flavor = 'd';
+		break;
 	default:
-		return NULL;
+		ret = 0;
+		break;
 	}
+
+	return ret;
 }

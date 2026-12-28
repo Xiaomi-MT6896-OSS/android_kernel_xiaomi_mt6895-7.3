@@ -444,6 +444,7 @@ extern INT32 wmt_lib_merge_if_flag_get(UINT32 enable);
 
 extern PUINT8 wmt_lib_get_cpupcr_xml_format(PUINT32 len);
 extern PUINT8 wmt_lib_get_cpupcr_reg_info(PUINT32 len, PUINT32 consys_reg);
+extern INT32 wmt_lib_get_host_assert_info(PUINT32 type, PUINT32 reason, PUINT32 en);
 extern UINT32 wmt_lib_set_host_assert_info(UINT32 type, UINT32 reason, UINT32 en);
 extern INT8 wmt_lib_co_clock_get(VOID);
 extern UINT32 wmt_lib_soc_set_wifiver(UINT32 wifiver);
@@ -468,9 +469,6 @@ extern UINT32 wmt_lib_jtag_flag_set(UINT32 en);
 #endif
 
 UINT32 wmt_lib_get_gps_lna_pin_num(VOID);
-/* begin ,prize-lifenfen-20181211, add FM_LNA_EN */
-UINT32 wmt_lib_get_fm_lna_pin_num(VOID);
-/* end ,prize-lifenfen-20181211, add FM_LNA_EN */
 extern INT32 wmt_lib_fw_log_ctrl(enum wmt_fw_log_type type, UINT8 onoff, UINT8 level);
 VOID wmt_lib_print_wmtd_op_history(VOID);
 VOID wmt_lib_print_worker_op_history(VOID);
@@ -497,9 +495,11 @@ extern INT32 wmt_lib_dump_cpupcr(UINT32 times, UINT32 sleep_ms);
 extern INT32 wmt_lib_dump_pc_log(VOID);
 extern INT32 wmt_lib_cmd_tx_timeout_dump(VOID);
 extern INT32 wmt_lib_cmd_rx_timeout_dump(VOID);
+extern INT32 wmt_lib_cmd_pre_rx_timeout_dump(VOID);
 extern INT32 wmt_lib_coredump_timeout_dump(VOID);
 extern INT32 wmt_lib_assert_timeout_dump(VOID);
 extern INT32 wmt_lib_before_chip_reset_dump(VOID);
+extern INT32 wmt_lib_get_firmware_version(char *buffer, UINT32 buffer_len);
 
 /*******************************************************************************
 *                              F U N C T I O N S

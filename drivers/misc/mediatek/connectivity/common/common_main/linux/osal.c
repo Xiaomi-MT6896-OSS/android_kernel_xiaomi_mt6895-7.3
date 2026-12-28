@@ -120,12 +120,14 @@ INT32 osal_strncmp(const PINT8 dst, const PINT8 src, UINT32 len)
 
 PINT8 osal_strcpy(PINT8 dst, const PINT8 src)
 {
-	return strscpy(dst, src, strlen(src)+1);
+	strscpy(dst, src, strlen(src)+1);
+	return dst;
 }
 
 PINT8 osal_strncpy(PINT8 dst, const PINT8 src, UINT32 len)
 {
-	return strscpy(dst, src, len);
+	strscpy(dst, src, len);
+	return dst;
 }
 
 PINT8 osal_strcat(PINT8 dst, const PINT8 src)
@@ -371,7 +373,7 @@ INT32 osal_thread_create(P_OSAL_THREAD pThread)
 	if (!pThread)
 		return -1;
 
-	pThread->pThread = kthread_create(pThread->pThreadFunc, pThread->pThreadData, pThread->threadName);
+	pThread->pThread = kthread_create(pThread->pThreadFunc, pThread->pThreadData, "%s", pThread->threadName);
 	if (pThread->pThread == NULL)
 		return -1;
 
@@ -460,8 +462,14 @@ static INT32 osal_thread_sched_retrieve(P_OSAL_THREAD pThread, P_OSAL_THREAD_SCH
 
 	sched->time = sec*1000 + usec/1000;
 	sched->exec = se.sum_exec_runtime;
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0))
+	sched->runnable = pThread->pThread->stats.wait_sum;
+	sched->iowait = pThread->pThread->stats.iowait_sum;
+#else
 	sched->runnable = se.statistics.wait_sum;
 	sched->iowait = se.statistics.iowait_sum;
+#endif
+
 
 	return 0;
 #else
@@ -1540,21 +1548,9 @@ VOID osal_op_raise_signal(P_OSAL_OP pOp, INT32 result)
 
 INT32 osal_ftrace_print(const PINT8 str, ...)
 {
-	int ret = 0;
-#ifdef CONFIG_TRACING
-	va_list args;
-	INT8 tempString[DBG_LOG_STR_SIZE];
+	/* disable trace_printk */
 
-	if (ftrace_flag) {
-		va_start(args, str);
-		ret = vsnprintf(tempString, DBG_LOG_STR_SIZE, str, args);
-		va_end(args);
-
-		if (ret > 0)
-			trace_printk("%s\n", tempString);
-	}
-#endif
-	return ret;
+	return 0;
 }
 
 INT32 osal_ftrace_print_ctrl(INT32 flag)

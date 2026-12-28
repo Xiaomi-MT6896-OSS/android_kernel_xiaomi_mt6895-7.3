@@ -1,8 +1,9 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
+#if (CFG_SUPPORT_NAN == 1)
 
 #include "precomp.h"
 #include "nan_base.h"
@@ -40,17 +41,23 @@
 
 uint8_t g_aucRangingIEBuffer[NAN_IE_BUF_MAX_SIZE];
 
-static uint8_t *apucDebugRangingState[RANGING_STATE_NUM] = {
-	(uint8_t *)DISP_STRING("IDLE"),
-	(uint8_t *)DISP_STRING("INIT"),
-	(uint8_t *)DISP_STRING("SCHEDULE"),
-	(uint8_t *)DISP_STRING("REQUEST"),
-	(uint8_t *)DISP_STRING("REQUEST_IND"),
-	(uint8_t *)DISP_STRING("RESPONSE"),
-	(uint8_t *)DISP_STRING("ACTIVE"),
-	(uint8_t *)DISP_STRING("REPORT"),
-	(uint8_t *)DISP_STRING("TERMINATE"),
+static const char * const apucDebugRangingState[RANGING_STATE_NUM] = {
+	"IDLE",
+	"INIT",
+	"SCHEDULE",
+	"REQUEST",
+	"REQUEST_IND",
+	"RESPONSE",
+	"ACTIVE",
+	"REPORT",
+	"TERMINATE",
 };
+
+
+#if CFG_SUPPORT_RTT
+/* TODO */
+static int32_t g_AllowRangingReq = 1;
+#endif
 
 /*******************************************************************************
  *                                 M A C R O S
@@ -148,6 +155,10 @@ nanRangingInstanceInit(struct ADAPTER *prAdapter,
 		return;
 	}
 
+#if CFG_SUPPORT_RTT
+	g_AllowRangingReq = 1;
+#endif
+
 	prRangingInfo = &(prAdapter->rRangingInfo);
 
 	kalMemSet(&prRanging->ranging_ctrl, 0,
@@ -176,7 +187,7 @@ nanRangingInstanceInit(struct ADAPTER *prAdapter,
 	prRanging->ranging_ctrl.rNanFtmParam.uc2BurstTimeout = 11;
 	prRanging->ranging_ctrl.rNanFtmParam.ucBurstExponent = 0;
 
-	DBGLOG(NAN, INFO, "Default FTMBandwidth (%d)\n",
+	DBGLOG(NAN, DEBUG, "Default FTMBandwidth (%d)\n",
 	       prAdapter->rWifiVar.ucNanFtmBw);
 
 	if (ucRole == NAN_PROTOCOL_INITIATOR) {
@@ -187,10 +198,14 @@ nanRangingInstanceInit(struct ADAPTER *prAdapter,
 		prRanging->ranging_ctrl.rNanFtmParam.fgASAP_CAP = 1;
 	}
 
+#if CFG_SUPPORT_RTT
+	kalMemSet(&prRanging->ranging_ctrl.rRangingRttResult, 0,
+				sizeof(struct RTT_RESULT));
+#endif /* CFG_SUPPORT_RTT */
 	cnmTimerInitTimer(prAdapter,
 			  &(prRanging->ranging_ctrl.rRangingSessionTimer),
-			  (PFN_MGMT_TIMEOUT_FUNC)nanRangingSessionTimeout,
-			  (unsigned long)prRanging);
+			  nanRangingSessionTimeout,
+			  (uintptr_t)prRanging);
 
 	nanRangingFsmStep(prAdapter, prRanging, RANGING_STATE_INIT);
 }
@@ -223,7 +238,7 @@ nanRangingInstanceAdd(struct ADAPTER *prAdapter,
 
 	prRanging->ranging_ctrl.u2RangingId = nanRangingGenerateId(prAdapter);
 
-	DBGLOG(NAN, INFO, "ID (%d)\n", prRanging->ranging_ctrl.u2RangingId);
+	DBGLOG(NAN, DEBUG, "ID (%d)\n", prRanging->ranging_ctrl.u2RangingId);
 }
 
 void
@@ -247,7 +262,10 @@ nanRangingInstanceDel(struct ADAPTER *prAdapter,
 		return;
 	}
 
-	DBGLOG(NAN, INFO, "ID (%d)\n", prRanging->ranging_ctrl.u2RangingId);
+	DBGLOG(NAN, DEBUG, "ID (%d)\n", prRanging->ranging_ctrl.u2RangingId);
+
+	cnmTimerStopTimer(prAdapter,
+		  &(prRanging->ranging_ctrl.rRangingSessionTimer));
 
 	dl_list_del(&(prRanging->list));
 
@@ -311,11 +329,11 @@ nanRangingInstanceSearchByMac(struct ADAPTER *prAdapter,
 			 struct _NAN_RANGING_INSTANCE_T, list) {
 		if (prRanging == NULL)
 			return NULL;
-		if (prRanging) {
-			if (kalMemCmp(prRanging->ranging_ctrl.aucPeerAddr,
-				      puc_peer_mac, MAC_ADDR_LEN) == 0)
-				return prRanging;
-		}
+
+		if (EQUAL_MAC_ADDR(prRanging->ranging_ctrl.aucPeerAddr,
+				   puc_peer_mac))
+			return prRanging;
+
 	}
 
 	return NULL;
@@ -342,10 +360,10 @@ nanRangingInstanceSearchById(struct ADAPTER *prAdapter, uint16_t u2RangingId) {
 			 struct _NAN_RANGING_INSTANCE_T, list) {
 		if (prRanging == NULL)
 			return NULL;
-		if (prRanging) {
-			if (prRanging->ranging_ctrl.u2RangingId == u2RangingId)
-				return prRanging;
-		}
+
+		if (prRanging->ranging_ctrl.u2RangingId == u2RangingId)
+			return prRanging;
+
 	}
 
 	return NULL;
@@ -485,8 +503,7 @@ nanGetRangingSetupAttr(struct ADAPTER *prAdapter, uint8_t **ppucAttr,
 	prAttr->ucRangingCtl = prRanging->ranging_ctrl.RangingControl;
 	pucPos = (uint8_t *)&prAttr->rFtmParameter;
 
-	if ((prRanging->ranging_ctrl.TypeStatus & NAN_RANGING_TYPE_MASK) ==
-	    NAN_RANGING_TYPE_TERMINATION) {
+	if (prRanging->ranging_ctrl.b4Type == NAN_RANGING_TYPE_TERMINATION) {
 		fgFtmParameter = FALSE;
 		fgScheduleEntry = FALSE;
 	}
@@ -513,8 +530,8 @@ nanGetRangingSetupAttr(struct ADAPTER *prAdapter, uint8_t **ppucAttr,
 		uint8_t *pucSched;
 		uint32_t u4SchedLen;
 
-		u4Status = nanSchedNegoGetRangingScheduleList(
-			prAdapter, &pucSched, &u4SchedLen);
+		u4Status = nanSchedNegoGetRangingScheduleList(prAdapter,
+							&pucSched, &u4SchedLen);
 
 		if (u4Status == WLAN_STATUS_SUCCESS) {
 			kalMemCopy(pucPos, pucSched, u4SchedLen);
@@ -538,7 +555,8 @@ nanGetRangingSetupAttr(struct ADAPTER *prAdapter, uint8_t **ppucAttr,
 void
 nanRangingFrameCompose(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
 		       struct _NAN_RANGING_INSTANCE_T *prRanging,
-		       uint8_t ucNafSubType) {
+		       uint8_t ucNafSubType)
+{
 	struct _NAN_ACTION_FRAME_T *prActionFrame = NULL;
 	struct _NAN_SPECIFIC_BSS_INFO_T *prNanSpecificBssInfo;
 	struct BSS_INFO *prBssInfo;
@@ -562,6 +580,11 @@ nanRangingFrameCompose(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
 		nanGetSpecificBssInfo(prAdapter, NAN_BSS_INDEX_BAND0);
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
 					  prNanSpecificBssInfo->ucBssIndex);
+
+	if (prBssInfo == NULL) {
+		DBGLOG(NAN, ERROR, "[%s] prBssInfo is NULL\n", __func__);
+		return;
+	}
 
 	prActionFrame = (struct _NAN_ACTION_FRAME_T *)prMsduInfo->prPacket;
 
@@ -609,8 +632,8 @@ nanRangingFrameCompose(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
 	}
 
 	/* Ranging Info */
-	if ((ucNafSubType == NAN_ACTION_RANGING_REQUEST) ||
-	    (ucNafSubType == NAN_ACTION_RANGING_RESPONSE)) {
+	if (ucNafSubType == NAN_ACTION_RANGING_REQUEST ||
+	    ucNafSubType == NAN_ACTION_RANGING_RESPONSE) {
 		nanGetRangingInfoAttr(prAdapter, &pucAttr, &u4AttrLen,
 				      prRanging->ranging_ctrl.aucPeerAddr);
 		kalMemCopy(((uint8_t *)prMsduInfo->prPacket) +
@@ -620,9 +643,9 @@ nanRangingFrameCompose(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
 	}
 
 	/* Ranging Setup */
-	if ((ucNafSubType == NAN_ACTION_RANGING_REQUEST) ||
-	    (ucNafSubType == NAN_ACTION_RANGING_RESPONSE) ||
-	    (ucNafSubType == NAN_ACTION_RANGING_TERMINATION)) {
+	if (ucNafSubType == NAN_ACTION_RANGING_REQUEST ||
+	    ucNafSubType == NAN_ACTION_RANGING_RESPONSE ||
+	    ucNafSubType == NAN_ACTION_RANGING_TERMINATION) {
 		nanGetRangingSetupAttr(prAdapter, &pucAttr, &u4AttrLen,
 				       prRanging->ranging_ctrl.aucPeerAddr);
 		kalMemCopy(((uint8_t *)prMsduInfo->prPacket) +
@@ -632,15 +655,15 @@ nanRangingFrameCompose(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
 	}
 
 	/* NAN Availability */
-	if ((ucNafSubType == NAN_ACTION_RANGING_REQUEST) ||
-	    (ucNafSubType == NAN_ACTION_RANGING_RESPONSE)) {
+	if (ucNafSubType == NAN_ACTION_RANGING_REQUEST ||
+	    ucNafSubType == NAN_ACTION_RANGING_RESPONSE) {
 
 		uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
-		rStatus = nanSchedGetAvailabilityAttr(prAdapter, &pucAttr,
-						      &u4AttrLen);
+		rStatus = nanSchedGetAvailabilityAttr(prAdapter, NULL,
+						      &pucAttr, &u4AttrLen);
 
-		DBGLOG(NAN, INFO, "nanSchedGetAvailabilityAttr 0x%08x\n",
+		DBGLOG(NAN, DEBUG, "nanSchedGetAvailabilityAttr 0x%08x\n",
 		       rStatus);
 
 		if (rStatus == WLAN_STATUS_SUCCESS) {
@@ -652,8 +675,8 @@ nanRangingFrameCompose(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
 	}
 
 	/* Device Capability */
-	if ((ucNafSubType == NAN_ACTION_RANGING_REQUEST) ||
-	    (ucNafSubType == NAN_ACTION_RANGING_RESPONSE)) {
+	if (ucNafSubType == NAN_ACTION_RANGING_REQUEST ||
+	    ucNafSubType == NAN_ACTION_RANGING_RESPONSE) {
 		if (nanSchedGetDevCapabilityAttr(prAdapter, &pucAttr,
 						 &u4AttrLen) ==
 		    WLAN_STATUS_SUCCESS) {
@@ -767,10 +790,8 @@ nanRangingSetupAttrHandler(struct ADAPTER *prAdapter,
 
 	prRanging->ranging_ctrl.TypeStatus = prAttr->ucTypeStatus;
 
-	if (((prRanging->ranging_ctrl.TypeStatus & NAN_RANGING_TYPE_MASK) ==
-	     NAN_RANGING_TYPE_RESPONSE) ||
-	    ((prRanging->ranging_ctrl.TypeStatus & NAN_RANGING_TYPE_MASK) ==
-	     NAN_RANGING_TYPE_TERMINATION)) {
+	if (prRanging->ranging_ctrl.b4Type == NAN_RANGING_TYPE_RESPONSE ||
+	    prRanging->ranging_ctrl.b4Type == NAN_RANGING_TYPE_TERMINATION) {
 		prRanging->ranging_ctrl.ReasonCode = prAttr->ucReasonCode;
 	}
 
@@ -799,7 +820,7 @@ nanRangingSetupAttrHandler(struct ADAPTER *prAdapter,
 			(struct _NAN_SCHEDULE_ENTRY_T *)pucPos,
 			NAN_ATTR_SIZE(prAttr) - u4Length);
 
-		DBGLOG(NAN, INFO,
+		DBGLOG(NAN, DEBUG,
 		       "nanSchedPeerUpdateRangingScheduleList 0x%08x\n",
 		       rStatus);
 	}
@@ -808,8 +829,8 @@ nanRangingSetupAttrHandler(struct ADAPTER *prAdapter,
 }
 
 uint32_t
-nanParseRangingFrame(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb,
-		     IN struct _NAN_RANGING_INSTANCE_T *prRanging) {
+nanParseRangingFrame(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb,
+		     struct _NAN_RANGING_INSTANCE_T *prRanging) {
 	uint16_t u2Offset;
 	uint8_t *pucNanAttr;
 	uint16_t u2ContentLen;
@@ -831,7 +852,7 @@ nanParseRangingFrame(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb,
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	prActionFrame = (struct _NAN_ACTION_FRAME_T *)(prSwRfb->pvHeader);
 	pucNanAttr = prActionFrame->aucInfoContent;
@@ -840,7 +861,7 @@ nanParseRangingFrame(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb,
 
 	NAN_ATTR_FOR_EACH(pucNanAttr, u2ContentLen, u2Offset) {
 
-		DBGLOG(NAN, INFO, "ID %d, size %d\n", NAN_ATTR_ID(pucNanAttr),
+		DBGLOG(NAN, DEBUG, "ID %d, size %d\n", NAN_ATTR_ID(pucNanAttr),
 		       NAN_ATTR_SIZE(pucNanAttr));
 
 		switch (NAN_ATTR_ID(pucNanAttr)) {
@@ -868,12 +889,13 @@ nanParseRangingFrame(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb,
 			break;
 
 		case NAN_ATTR_ID_NAN_AVAILABILITY:
-			rStatus = nanSchedPeerUpdateAvailabilityAttr(
-				prAdapter, prActionFrame->aucSrcAddr,
-				(uint8_t *)pucNanAttr);
+			rStatus = nanSchedPeerUpdateAvailabilityAttr(prAdapter,
+				prActionFrame->ucOUISubtype,
+				prActionFrame->aucSrcAddr,
+				(uint8_t *)pucNanAttr, NULL);
 
-			DBGLOG(NAN, INFO,
-			       "nanSchedPeerUpdateAvailabilityAttr 0x%08x\n",
+			DBGLOG(NAN, DEBUG,
+			       "nanSchedPeerUpdateAvailabilityAttr=0x%08x\n",
 			       rStatus);
 			break;
 
@@ -896,7 +918,10 @@ nanParseRangingFrame(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb,
 
 uint32_t
 nanRangingFrameSend(struct ADAPTER *prAdapter, uint8_t *PeerAddr,
-		    uint8_t ucNafSubType) {
+		    uint8_t ucNafSubType)
+{
+	struct _NAN_ACTION_FRAME_T *prNAF = NULL;
+	uint8_t ucOuiSubtype;
 	struct _NAN_RANGING_INSTANCE_T *prRanging;
 	uint16_t u2FrameLen = 0;
 	struct MSDU_INFO *prMsduInfo = NULL;
@@ -927,15 +952,15 @@ nanRangingFrameSend(struct ADAPTER *prAdapter, uint8_t *PeerAddr,
 
 	nanRangingFrameCompose(prAdapter, prMsduInfo, prRanging, ucNafSubType);
 
+	prNAF = (struct _NAN_ACTION_FRAME_T *)prMsduInfo->prPacket;
 	if (ucNafSubType == NAN_ACTION_RANGING_REQUEST)
-		pfTxDoneHandler = (PFN_TX_DONE_HANDLER)nanRangingRequestTxDone;
+		pfTxDoneHandler = nanRangingRequestTxDone;
 	else if (ucNafSubType == NAN_ACTION_RANGING_RESPONSE)
-		pfTxDoneHandler = (PFN_TX_DONE_HANDLER)nanRangingResponseTxDone;
+		pfTxDoneHandler = nanRangingResponseTxDone;
 	else if (ucNafSubType == NAN_ACTION_RANGING_TERMINATION)
-		pfTxDoneHandler =
-			(PFN_TX_DONE_HANDLER)nanRangingTerminationTxDone;
+		pfTxDoneHandler = nanRangingTerminationTxDone;
 	else if (ucNafSubType == NAN_ACTION_RANGING_REPORT)
-		pfTxDoneHandler = (PFN_TX_DONE_HANDLER)nanRangingReportTxDone;
+		pfTxDoneHandler = nanRangingReportTxDone;
 
 	prNanSpecificBssInfo =
 		nanGetSpecificBssInfo(prAdapter, NAN_BSS_INDEX_BAND0);
@@ -946,11 +971,19 @@ nanRangingFrameSend(struct ADAPTER *prAdapter, uint8_t *PeerAddr,
 		     prMsduInfo->u2FrameLength, pfTxDoneHandler,
 		     MSDU_RATE_MODE_AUTO);
 
+	ucOuiSubtype = prNAF->ucOUISubtype;
+	DBGLOG(NAN, INFO,
+		"Tx NAN Pub Action, StaIdx:%d, Wtbl:%d, OUISubtype:%d(%s), Src: "
+		MACSTR " Dest: " MACSTR "\n",
+		prMsduInfo->ucStaRecIndex, prMsduInfo->ucWlanIndex,
+		ucOuiSubtype, nanActionFrameOuiString(ucOuiSubtype),
+		MAC2STR(prNAF->aucSrcAddr), MAC2STR(prNAF->aucDestAddr));
+
 	prMsduInfo->ucTxToNafQueFlag = TRUE;
 
 	nicTxSetPktRetryLimit(prMsduInfo, 3);
 
-	nicTxSetPktLifeTime(prMsduInfo, 0);
+	nicTxSetPktLifeTime(prAdapter, prMsduInfo, 0);
 
 	/* 4 <6> Enqueue the frame to send this ranging frame. */
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
@@ -973,9 +1006,8 @@ nanRangingRequestTx(struct ADAPTER *prAdapter,
 	else
 		prRanging->ranging_ctrl.dialog_token = 1; /* always non-zero */
 
-	prRanging->ranging_ctrl.TypeStatus = NAN_RANGING_TYPE_REQUEST;
-
-	prRanging->ranging_ctrl.ReasonCode = NAN_REASON_CODE_RESERVED;
+	prRanging->ranging_ctrl.b4Type = NAN_RANGING_TYPE_REQUEST;
+	prRanging->ranging_ctrl.b4Status = NAN_REASON_CODE_RESERVED;
 
 	prRanging->ranging_ctrl.RangingControl =
 		(NAN_RANGING_CTL_FTM_PARAMETERS_PRESENT |
@@ -985,15 +1017,15 @@ nanRangingRequestTx(struct ADAPTER *prAdapter,
 				      prRanging->ranging_ctrl.aucPeerAddr,
 				      NAN_ACTION_RANGING_REQUEST);
 
-	DBGLOG(NAN, INFO, "nanRangingFrameSend %d\n", rStatus);
+	DBGLOG(NAN, DEBUG, "nanRangingFrameSend %d\n", rStatus);
 
 	return 0;
 }
 
 uint32_t
-nanRangingRequestTxDone(IN struct ADAPTER *prAdapter,
-			IN struct MSDU_INFO *prMsduInfo,
-			IN enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
+nanRangingRequestTxDone(struct ADAPTER *prAdapter,
+			struct MSDU_INFO *prMsduInfo,
+			enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
 	struct _NAN_ACTION_FRAME_T *prNAF;
 	struct _NAN_RANGING_INSTANCE_T *prRanging;
 
@@ -1010,23 +1042,23 @@ nanRangingRequestTxDone(IN struct ADAPTER *prAdapter,
 		return WLAN_STATUS_FAILURE;
 
 	if (rTxDoneStatus == TX_RESULT_SUCCESS) {
-		DBGLOG(NAN, INFO, "Success\n");
+		DBGLOG(NAN, DEBUG, "Success\n");
 	} else {
-		DBGLOG(NAN, INFO, "Failed\n");
+		DBGLOG(NAN, DEBUG, "Failed\n");
 		nanRangingFsmStep(prAdapter, prRanging, RANGING_STATE_IDLE);
 	}
 
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t
-nanRangingRequestRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
+uint32_t nanRangingRequestRx(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
+{
 	struct _NAN_RANGING_INFO_T *prRangingInfo;
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 	struct _NAN_ACTION_FRAME_T *prActionFrame = NULL;
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	if (prAdapter == NULL) {
 		DBGLOG(NAN, ERROR, "[%s] prAdapter is NULL\n", __func__);
@@ -1095,7 +1127,8 @@ nanRangingRequestRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
 
 int32_t
 nanRangingResponseTx(struct ADAPTER *prAdapter,
-		     struct _NAN_RANGING_INSTANCE_T *prRanging) {
+		     struct _NAN_RANGING_INSTANCE_T *prRanging)
+{
 	struct NanRangeResponseCtl *prResponseCtl;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
@@ -1111,40 +1144,31 @@ nanRangingResponseTx(struct ADAPTER *prAdapter,
 
 	prResponseCtl = &prRanging->ranging_ctrl.response_ctl;
 
-	DBGLOG(NAN, INFO, "auto response %d report required %d\n",
-	       (prResponseCtl->ranging_auto_response ==
-		NAN_RANGING_AUTO_RESPONSE_ENABLE)
-		       ? TRUE
-		       : FALSE,
-	       (prResponseCtl->range_report == NAN_ENABLE_RANGE_REPORT)
-		       ? TRUE
-		       : FALSE);
+	DBGLOG(NAN, DEBUG, "auto response %d report required %d\n",
+	       !!(prResponseCtl->ranging_auto_response ==
+		  NAN_RANGING_AUTO_RESPONSE_ENABLE),
+	       !!(prResponseCtl->range_report == NAN_ENABLE_RANGE_REPORT));
 
-	prRanging->ranging_ctrl.TypeStatus = NAN_RANGING_TYPE_RESPONSE;
+	prRanging->ranging_ctrl.b4Type = NAN_RANGING_TYPE_RESPONSE;
 
 	if (prResponseCtl->ranging_auto_response ==
 	    NAN_RANGING_AUTO_RESPONSE_DISABLE) {
 
 		if (prResponseCtl->ranging_response_code ==
 		    NAN_RANGE_REQUEST_ACCEPT) {
-			prRanging->ranging_ctrl.TypeStatus |=
-				(NAN_RANGING_STATUS_ACCEPTED
-				 << NAN_RANGING_STATUS_OFFSET);
+			prRanging->ranging_ctrl.b4Status =
+				NAN_RANGING_STATUS_ACCEPTED;
 		} else {
-			prRanging->ranging_ctrl.TypeStatus |=
-				(NAN_RANGING_STATUS_REJECTED
-				 << NAN_RANGING_STATUS_OFFSET);
+			prRanging->ranging_ctrl.b4Status =
+				NAN_RANGING_STATUS_REJECTED;
 		}
 	} else {
-
 		if (prRanging->ranging_ctrl.bSchedPass) {
-			prRanging->ranging_ctrl.TypeStatus |=
-				(NAN_RANGING_STATUS_ACCEPTED
-				 << NAN_RANGING_STATUS_OFFSET);
+			prRanging->ranging_ctrl.b4Status =
+				NAN_RANGING_STATUS_ACCEPTED;
 		} else {
-			prRanging->ranging_ctrl.TypeStatus |=
-				(NAN_RANGING_STATUS_REJECTED
-				 << NAN_RANGING_STATUS_OFFSET);
+			prRanging->ranging_ctrl.b4Status =
+				NAN_RANGING_STATUS_REJECTED;
 		}
 	}
 
@@ -1160,15 +1184,15 @@ nanRangingResponseTx(struct ADAPTER *prAdapter,
 				      prRanging->ranging_ctrl.aucPeerAddr,
 				      NAN_ACTION_RANGING_RESPONSE);
 
-	DBGLOG(NAN, INFO, "nanRangingFrameSend %d\n", rStatus);
+	DBGLOG(NAN, DEBUG, "nanRangingFrameSend %d\n", rStatus);
 
 	return 0;
 }
 
 uint32_t
-nanRangingResponseTxDone(IN struct ADAPTER *prAdapter,
-			 IN struct MSDU_INFO *prMsduInfo,
-			 IN enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
+nanRangingResponseTxDone(struct ADAPTER *prAdapter,
+			 struct MSDU_INFO *prMsduInfo,
+			 enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
 	struct _NAN_ACTION_FRAME_T *prNAF;
 	struct _NAN_RANGING_INSTANCE_T *prRanging;
 
@@ -1185,14 +1209,14 @@ nanRangingResponseTxDone(IN struct ADAPTER *prAdapter,
 		return WLAN_STATUS_FAILURE;
 
 	if (rTxDoneStatus == TX_RESULT_SUCCESS) {
-		DBGLOG(NAN, INFO, "Success\n");
+		DBGLOG(NAN, DEBUG, "Success\n");
 		if (prRanging->ranging_ctrl.bSchedPass) {
 			nanRangingFtmParamCmd(prAdapter, prRanging);
 			nanRangingFsmStep(prAdapter, prRanging,
 					  RANGING_STATE_ACTIVE);
 		}
 	} else {
-		DBGLOG(NAN, INFO, "Failed\n");
+		DBGLOG(NAN, DEBUG, "Failed\n");
 		if (prRanging->ranging_ctrl.bSchedPass)
 			nanRangingFsmStep(prAdapter, prRanging,
 					  RANGING_STATE_IDLE);
@@ -1202,7 +1226,7 @@ nanRangingResponseTxDone(IN struct ADAPTER *prAdapter,
 }
 
 uint32_t
-nanRangingResponseRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
+nanRangingResponseRx(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb) {
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 	struct _NAN_ACTION_FRAME_T *prActionFrame = NULL;
 	unsigned char bSchedPass = TRUE;
@@ -1213,7 +1237,7 @@ nanRangingResponseRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	if (prSwRfb == NULL) {
 		DBGLOG(NAN, ERROR, "[%s] prSwRfb is NULL\n", __func__);
@@ -1239,34 +1263,31 @@ nanRangingResponseRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
 
 	/* nan_report_upper_layer(RANGE_CONFIRM_INDICATON, DATA_SUCCESS); */
 
-	if ((prRanging->ranging_ctrl.TypeStatus & NAN_RANGING_STATUS_MASK) ==
-	    (NAN_RANGING_STATUS_ACCEPTED << NAN_RANGING_STATUS_OFFSET)) {
+	if (prRanging->ranging_ctrl.b4Status == NAN_RANGING_STATUS_ACCEPTED) {
 
 		uint32_t u4RejectCode = NAN_REASON_CODE_RESERVED;
 
 		u4Status =
-			nanSchedNegoChkRmtCrbProposal(prAdapter, &u4RejectCode);
+			nanSchedNegoChkRmtCrbProposal(
+				prAdapter, &u4RejectCode);
 
-		DBGLOG(NAN, INFO, "nanSchedNegoChkRmtCrbProposal 0x%08x\n",
+		DBGLOG(NAN, DEBUG, "nanSchedNegoChkRmtCrbProposal 0x%08x\n",
 		       u4Status);
 
-		if (u4Status == WLAN_STATUS_SUCCESS) {
-			bSchedPass = (u4RejectCode) ? FALSE : TRUE;
-			prRanging->ranging_ctrl.ReasonCode = u4RejectCode;
-		} else {
-			bSchedPass = FALSE;
-		}
+		bSchedPass = u4Status == WLAN_STATUS_SUCCESS &&
+			     u4RejectCode == 0;
+		prRanging->ranging_ctrl.ReasonCode = u4RejectCode;
 	} else {
 		bSchedPass = FALSE;
 	}
 
 	prRanging->ranging_ctrl.bSchedPass = bSchedPass;
 
-	DBGLOG(NAN, INFO, "bSchedPass %d\n", bSchedPass);
+	DBGLOG(NAN, DEBUG, "bSchedPass %d\n", bSchedPass);
 
 	nanSchedNegoStop(prAdapter);
 
-	DBGLOG(NAN, INFO, "nanSchedNegoStop\n");
+	DBGLOG(NAN, DEBUG, "nanSchedNegoStop\n");
 
 	if (bSchedPass) {
 		nanRangingFtmParamCmd(prAdapter, prRanging);
@@ -1293,7 +1314,7 @@ nanRangingTerminationTx(struct ADAPTER *prAdapter,
 	else
 		prRanging->ranging_ctrl.dialog_token = 1; /* always non-zero */
 
-	prRanging->ranging_ctrl.TypeStatus = NAN_RANGING_TYPE_TERMINATION;
+	prRanging->ranging_ctrl.b4Type = NAN_RANGING_TYPE_TERMINATION;
 
 	prRanging->ranging_ctrl.ReasonCode = NAN_REASON_CODE_RESERVED;
 
@@ -1303,26 +1324,26 @@ nanRangingTerminationTx(struct ADAPTER *prAdapter,
 				      prRanging->ranging_ctrl.aucPeerAddr,
 				      NAN_ACTION_RANGING_TERMINATION);
 
-	DBGLOG(NAN, INFO, "nanRangingFrameSend %d\n", rStatus);
+	DBGLOG(NAN, DEBUG, "nanRangingFrameSend %d\n", rStatus);
 
 	return 0;
 }
 
 uint32_t
-nanRangingTerminationTxDone(IN struct ADAPTER *prAdapter,
-			    IN struct MSDU_INFO *prMsduInfo,
-			    IN enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
+nanRangingTerminationTxDone(struct ADAPTER *prAdapter,
+			    struct MSDU_INFO *prMsduInfo,
+			    enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
 	if (rTxDoneStatus == TX_RESULT_SUCCESS)
-		DBGLOG(NAN, INFO, "Success\n");
+		DBGLOG(NAN, DEBUG, "Success\n");
 	else
-		DBGLOG(NAN, INFO, "Failed\n");
+		DBGLOG(NAN, DEBUG, "Failed\n");
 
 	return WLAN_STATUS_SUCCESS;
 }
 
 uint32_t
-nanRangingTerminationRx(IN struct ADAPTER *prAdapter,
-			IN struct SW_RFB *prSwRfb) {
+nanRangingTerminationRx(struct ADAPTER *prAdapter,
+			struct SW_RFB *prSwRfb) {
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 	struct _NAN_ACTION_FRAME_T *prActionFrame = NULL;
 
@@ -1371,25 +1392,25 @@ nanRangingReportTx(struct ADAPTER *prAdapter,
 				      prRanging->ranging_ctrl.aucPeerAddr,
 				      NAN_ACTION_RANGING_REPORT);
 
-	DBGLOG(NAN, INFO, "nanRangingFrameSend %d\n", rStatus);
+	DBGLOG(NAN, DEBUG, "nanRangingFrameSend %d\n", rStatus);
 
 	return 0;
 }
 
 uint32_t
-nanRangingReportTxDone(IN struct ADAPTER *prAdapter,
-		       IN struct MSDU_INFO *prMsduInfo,
-		       IN enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
+nanRangingReportTxDone(struct ADAPTER *prAdapter,
+		       struct MSDU_INFO *prMsduInfo,
+		       enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
 	if (rTxDoneStatus == TX_RESULT_SUCCESS)
-		DBGLOG(NAN, INFO, "Success\n");
+		DBGLOG(NAN, DEBUG, "Success\n");
 	else
-		DBGLOG(NAN, INFO, "Failed\n");
+		DBGLOG(NAN, DEBUG, "Failed\n");
 
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t
-nanRangingReportRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
+uint32_t nanRangingReportRx(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
+{
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 	struct _NAN_ACTION_FRAME_T *prActionFrame = NULL;
 	struct _NAN_RANGING_REPORT_CMD rgrpt;
@@ -1400,7 +1421,7 @@ nanRangingReportRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	if (prSwRfb == NULL) {
 		DBGLOG(NAN, ERROR, "[%s] prSwRfb is NULL\n", __func__);
@@ -1417,7 +1438,7 @@ nanRangingReportRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
 	prRanging = nanRangingInstanceSearchByMac(prAdapter,
 						  prActionFrame->aucSrcAddr);
 	if (prRanging == NULL)
-		return -1;
+		return WLAN_STATUS_FAILURE;
 
 	nanParseRangingFrame(prAdapter, prSwRfb, prRanging);
 
@@ -1453,7 +1474,7 @@ nanRangingReportRx(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb) {
 		nanRangingReportDiscCmd(prAdapter, &rgrpt);
 	}
 
-	return 0;
+	return WLAN_STATUS_SUCCESS;
 }
 
 /************************************************
@@ -1542,10 +1563,10 @@ nanRangingFsmStep(struct ADAPTER *prAdapter,
 }
 
 void
-nanRangingSessionTimeout(struct ADAPTER *prAdapter, unsigned long ulParam) {
+nanRangingSessionTimeout(struct ADAPTER *prAdapter, uintptr_t ulParam) {
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	prRanging = (struct _NAN_RANGING_INSTANCE_T *)ulParam;
 
@@ -1563,7 +1584,7 @@ nanRangingSessionTimeout(struct ADAPTER *prAdapter, unsigned long ulParam) {
  ************************************************
  */
 void
-nanRangingFtmParamCmd(IN struct ADAPTER *prAdapter,
+nanRangingFtmParamCmd(struct ADAPTER *prAdapter,
 		      struct _NAN_RANGING_INSTANCE_T *prRanging) {
 	uint32_t rStatus;
 	void *prCmdBuffer;
@@ -1577,7 +1598,7 @@ nanRangingFtmParamCmd(IN struct ADAPTER *prAdapter,
 		return;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	u4CmdBufferLen = sizeof(struct _CMD_EVENT_TLV_COMMOM_T) +
 			 sizeof(struct _CMD_EVENT_TLV_ELEMENT_T) +
@@ -1593,18 +1614,17 @@ nanRangingFtmParamCmd(IN struct ADAPTER *prAdapter,
 
 	prTlvCommon->u2TotalElementNum = 0;
 
-	rStatus = nicAddNewTlvElement(NAN_CMD_FTM_PARAM,
-				      sizeof(struct _NAN_FTM_PARAM_CMD),
-				      u4CmdBufferLen, prCmdBuffer);
-
+	rStatus = nicNanAddNewTlvElement(NAN_CMD_FTM_PARAM,
+					 sizeof(struct _NAN_FTM_PARAM_CMD),
+					 u4CmdBufferLen, prCmdBuffer);
 	if (rStatus != WLAN_STATUS_SUCCESS) {
 		DBGLOG(TX, ERROR, "Add new Tlv element fail\n");
 		cnmMemFree(prAdapter, prCmdBuffer);
 		return;
 	}
 
-	prTlvElement = nicGetTargetTlvElement(1, prCmdBuffer);
-
+	prTlvElement = nicNanGetTargetTlvElement(prTlvCommon->u2TotalElementNum,
+					      prCmdBuffer);
 	if (prTlvElement == NULL) {
 		DBGLOG(TX, ERROR, "Get target Tlv element fail\n");
 		cnmMemFree(prAdapter, prCmdBuffer);
@@ -1623,7 +1643,7 @@ nanRangingFtmParamCmd(IN struct ADAPTER *prAdapter,
 
 	rStatus = wlanSendSetQueryCmd(prAdapter, CMD_ID_NAN_EXT_CMD, TRUE,
 				      FALSE, FALSE, NULL, NULL, u4CmdBufferLen,
-				      (uint8_t *)prCmdBuffer, NULL, 0);
+				      prCmdBuffer, NULL, 0);
 
 	cnmMemFree(prAdapter, prCmdBuffer);
 }
@@ -1641,11 +1661,11 @@ nanRangingUpdateDistance(struct ADAPTER *prAdapter,
 
 	if ((pCtrl->rNanFtmReport.ucRangeEntryCnt == 0) ||
 	    (pCtrl->rNanFtmReport.arRangeEntry[0].u4Range == 0)) {
-		DBGLOG(NAN, INFO, "No valid distance to update\n");
+		DBGLOG(NAN, DEBUG, "No valid distance to update\n");
 		return FALSE;
 	}
 
-	DBGLOG(NAN, INFO, "Report %u (1/4096 m), Range %u cm\n",
+	DBGLOG(NAN, DEBUG, "Report %u (1/4096 m), Range %lu cm\n",
 	       pCtrl->rNanFtmReport.arRangeEntry[0].u4Range,
 	       FTM_FMT_TO_RANGE_CM(
 		       pCtrl->rNanFtmReport.arRangeEntry[0].u4Range));
@@ -1654,7 +1674,7 @@ nanRangingUpdateDistance(struct ADAPTER *prAdapter,
 	pCtrl->range_measurement_cm = FTM_FMT_TO_RANGE_CM(
 		pCtrl->rNanFtmReport.arRangeEntry[0].u4Range);
 
-	DBGLOG(NAN, INFO, "Ingress Th %u cm, Egress Th %u cm\n", u4IngressTh,
+	DBGLOG(NAN, DEBUG, "Ingress Th %u cm, Egress Th %u cm\n", u4IngressTh,
 	       u4EgressTh);
 
 	/* Ingress geofence */
@@ -1698,7 +1718,7 @@ nanRangingGeofencingCheck(struct ADAPTER *prAdapter,
 
 		u4IndStatus |= NAN_RANGING_INDICATE_CONTINUOUS_MASK;
 
-		DBGLOG(NAN, INFO, "Continuous Indication! Range %u cm\n",
+		DBGLOG(NAN, DEBUG, "Continuous Indication! Range %u cm\n",
 		       prRanging->ranging_ctrl.range_measurement_cm);
 	}
 
@@ -1707,7 +1727,7 @@ nanRangingGeofencingCheck(struct ADAPTER *prAdapter,
 		if (!pCtrl->bPreInside && pCtrl->bCurInside) {
 			u4IndStatus |= NAN_RANGING_INDICATE_INGRESS_MET_MASK;
 
-			DBGLOG(NAN, INFO, "Ingress Indication! Range %u cm\n",
+			DBGLOG(NAN, DEBUG, "Ingress Indication! Range %u cm\n",
 			       prRanging->ranging_ctrl.range_measurement_cm);
 		}
 	}
@@ -1717,7 +1737,7 @@ nanRangingGeofencingCheck(struct ADAPTER *prAdapter,
 		if (!pCtrl->bPreOutside && pCtrl->bCurOutside) {
 			u4IndStatus |= NAN_RANGING_INDICATE_EGRESS_MET_MASK;
 
-			DBGLOG(NAN, INFO, "Egress Indication! Range %u cm\n",
+			DBGLOG(NAN, DEBUG, "Egress Indication! Range %u cm\n",
 			       prRanging->ranging_ctrl.range_measurement_cm);
 		}
 	}
@@ -1726,7 +1746,114 @@ nanRangingGeofencingCheck(struct ADAPTER *prAdapter,
 }
 
 void
-nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
+nanRangingCtrlEvt(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf)
+{
+#if CFG_SUPPORT_RTT
+	struct _NAN_RANGING_INSTANCE_T *prRanging;
+	struct _NAN_RANGING_CTRL_EVENT *prCtrlEvt;
+	struct PARAM_RTT_REQUEST rttReq;
+	uint32_t u4OpClass = 0;
+	uint32_t u4PrimaryChnl = 0;
+	uint8_t ucBssIndex = 0;
+	/* Peer frequency */
+	uint32_t u4Freq = 0;
+	/* Channel width */
+	uint8_t ucWidth = WIFI_CHAN_WIDTH_80;
+	/* 11az: I2R LMR feedback */
+	uint8_t ucI2rLmrFeedback = 0;
+	/* 11az: Immeidate R2I feedback */
+	uint8_t ucImmeR2iFeedback = 0;
+	/* 11az: Immediate I2R feedback */
+	uint8_t ucImmeI2rFeedback = 0;
+	/* 11az: Force reply I2R LMR */
+	uint8_t ucForceReplyI2rLmr = 0;
+
+	prCtrlEvt = (struct _NAN_RANGING_CTRL_EVENT *)pcuEvtBuf;
+
+	kalMemZero(&rttReq, sizeof(struct PARAM_RTT_REQUEST));
+
+	rttReq.fgEnable = prCtrlEvt->ucIsEnabled;
+
+	u4OpClass =
+		prCtrlEvt->arChnlInfo.u4OperatingClass;
+	u4PrimaryChnl =
+		prCtrlEvt->arChnlInfo.u4PrimaryChnl;
+
+	if (IS_2G_OP_CLASS(u4OpClass)) {
+		ucBssIndex = nanGetBssIdxbyBand(prAdapter, BAND_2G4);
+		u4Freq = nicChannelNum2Freq(
+			u4PrimaryChnl,
+			BAND_2G4) / 1000;
+		ucWidth = WIFI_CHAN_WIDTH_20;
+	} else {
+		ucBssIndex = nanGetBssIdxbyBand(prAdapter, BAND_5G);
+		u4Freq = nicChannelNum2Freq(
+			u4PrimaryChnl,
+			BAND_5G) / 1000;
+		ucWidth = WIFI_CHAN_WIDTH_80;
+	}
+
+	/* TODO */
+	if (prCtrlEvt->ucIsEnabled &&
+		(g_AllowRangingReq-- > 0)) {
+		prRanging = nanRangingInstanceSearchByMac(prAdapter,
+			prCtrlEvt->aucNanAddress);
+		if (prRanging == NULL) {
+			DBGLOG(NAN, ERROR, "prRanging is NULL\n");
+			return;
+		}
+
+		if (prRanging->ranging_ctrl.ucRole ==
+			NAN_PROTOCOL_RESPONDER) {
+			DBGLOG(NAN, ERROR, "Skip Responder\n");
+			return;
+		}
+
+		rttReq.ucConfigNum = 1;
+
+		COPY_MAC_ADDR(rttReq.arRttConfigs[0].aucAddr,
+			prCtrlEvt->aucNanAddress);
+		rttReq.arRttConfigs[0].eType = RTT_TYPE_2_SIDED;
+		rttReq.arRttConfigs[0].ePeer = RTT_PEER_NAN_RSTA;
+		rttReq.arRttConfigs[0].rChannel.width =
+			(enum WIFI_CHANNEL_WIDTH) ucWidth;
+		rttReq.arRttConfigs[0].rChannel.center_freq =
+			u4Freq;
+		rttReq.arRttConfigs[0].rChannel.center_freq0 = 0;
+		rttReq.arRttConfigs[0].rChannel.center_freq1 = 0;
+		rttReq.arRttConfigs[0].u2BurstPeriod = 0;
+		rttReq.arRttConfigs[0].u2NumBurstExponent = 0;
+		rttReq.arRttConfigs[0].u2PreferencePartialTsfTimer = 0;
+		rttReq.arRttConfigs[0].ucNumFramesPerBurst = 14;
+		rttReq.arRttConfigs[0].ucNumRetriesPerRttFrame = 3;
+		rttReq.arRttConfigs[0].ucNumRetriesPerFtmr = 0;
+		rttReq.arRttConfigs[0].ucLciRequest = 0;
+		rttReq.arRttConfigs[0].ucLcrRequest = 0;
+		rttReq.arRttConfigs[0].ucBurstDuration = 11;
+		rttReq.arRttConfigs[0].ePreamble =
+			WIFI_RTT_PREAMBLE_VHT;
+		rttReq.arRttConfigs[0].eBw =
+			rttBssBwToRttBw(ucWidth);
+		rttReq.arRttConfigs[0].ucASAP = 1;
+		rttReq.arRttConfigs[0].ucFtmMinDeltaTime = 40;
+
+		/* 11az configruation */
+		rttReq.arRttConfigs[0].ucI2rLmrFeedback =
+			ucI2rLmrFeedback;
+		rttReq.arRttConfigs[0].ucImmeR2iFeedback =
+			ucImmeR2iFeedback;
+		rttReq.arRttConfigs[0].ucImmeI2rFeedback =
+			ucImmeI2rFeedback;
+		rttReq.arRttConfigs[0].ucForceReplyI2rLmr =
+			ucForceReplyI2rLmr;
+
+		rttHandleRttRequest(prAdapter, &rttReq, ucBssIndex);
+	}
+#endif
+}
+
+void
+nanRangingFtmDoneEvt(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf) {
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 	struct _NAN_FTM_DONE_EVENT *prEvent;
 	struct _NAN_RANGING_REPORT_CMD rgrpt;
@@ -1746,7 +1873,7 @@ nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
 		return;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	prEvent = (struct _NAN_FTM_DONE_EVENT *)pcuEvtBuf;
 
@@ -1761,8 +1888,6 @@ nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
 	prRanging->ranging_ctrl.rNanFtmReport.ucRangeEntryCnt = ucRangeEntryCnt;
 
 	for (u4Idx = 0; u4Idx < ucRangeEntryCnt; u4Idx++) {
-		if (u4Idx >= NAN_FTM_REPORT_OK_MAX_NUM)
-			break;
 		kalMemCopy(&prRanging->ranging_ctrl.rNanFtmReport
 				    .arRangeEntry[u4Idx],
 			   &prEvent->rNanFtmReport.arRangeEntry[u4Idx],
@@ -1775,15 +1900,13 @@ nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
 	prRanging->ranging_ctrl.rNanFtmReport.ucErrorEntryCnt = ucErrorEntryCnt;
 
 	for (u4Idx = 0; u4Idx < ucErrorEntryCnt; u4Idx++) {
-		if (u4Idx >= NAN_FTM_REPORT_NG_MAX_NUM)
-			break;
 		kalMemCopy(&prRanging->ranging_ctrl.rNanFtmReport
 				    .arErrorEntry[u4Idx],
 			   &prEvent->rNanFtmReport.arErrorEntry[u4Idx],
 			   sizeof(struct _FTM_REPORT_ERROR_ENTRY_T));
 	}
 
-	DBGLOG(NAN, INFO, "ucRangeEntryCnt (%u), ucErrorEntryCnt (%u)\n",
+	DBGLOG(NAN, DEBUG, "ucRangeEntryCnt (%u), ucErrorEntryCnt (%u)\n",
 	       ucRangeEntryCnt, ucErrorEntryCnt);
 
 	/* Send Ranging report if need */
@@ -1791,7 +1914,7 @@ nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
 	    NAN_RANGING_CTL_REPORT_REQUIRED)
 		bReportEn = TRUE;
 
-	DBGLOG(NAN, INFO, "report required %d\n", bReportEn);
+	DBGLOG(NAN, DEBUG, "report required %d\n", bReportEn);
 
 	if (bReportEn)
 		nanRangingFsmStep(prAdapter, prRanging, RANGING_STATE_REPORT);
@@ -1807,6 +1930,8 @@ nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
 	u4IndChk = nanRangingGeofencingCheck(prAdapter, prRanging);
 	if (!u4IndChk)
 		return;
+
+	nanRangingReportDiscResult(prAdapter, prEvent->aucPeerAddr);
 
 	if (prRanging->ranging_ctrl.ucInvoker == NAN_RANGING_APPLICATION) {
 
@@ -1830,7 +1955,7 @@ nanRangingFtmDoneEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf) {
 }
 
 void
-nanRangingReportDiscCmd(IN struct ADAPTER *prAdapter,
+nanRangingReportDiscCmd(struct ADAPTER *prAdapter,
 			struct _NAN_RANGING_REPORT_CMD *msg) {
 	uint32_t rStatus;
 	void *prCmdBuffer;
@@ -1844,7 +1969,7 @@ nanRangingReportDiscCmd(IN struct ADAPTER *prAdapter,
 		return;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	u4CmdBufferLen = sizeof(struct _CMD_EVENT_TLV_COMMOM_T) +
 			 sizeof(struct _CMD_EVENT_TLV_ELEMENT_T) +
@@ -1860,18 +1985,17 @@ nanRangingReportDiscCmd(IN struct ADAPTER *prAdapter,
 
 	prTlvCommon->u2TotalElementNum = 0;
 
-	rStatus = nicAddNewTlvElement(NAN_CMD_RANGING_REPORT_DISC,
+	rStatus = nicNanAddNewTlvElement(NAN_CMD_RANGING_REPORT_DISC,
 				      sizeof(struct _NAN_RANGING_REPORT_CMD),
 				      u4CmdBufferLen, prCmdBuffer);
-
 	if (rStatus != WLAN_STATUS_SUCCESS) {
 		DBGLOG(TX, ERROR, "Add new Tlv element fail\n");
 		cnmMemFree(prAdapter, prCmdBuffer);
 		return;
 	}
 
-	prTlvElement = nicGetTargetTlvElement(1, prCmdBuffer);
-
+	prTlvElement = nicNanGetTargetTlvElement(prTlvCommon->u2TotalElementNum,
+					      prCmdBuffer);
 	if (prTlvElement == NULL) {
 		DBGLOG(TX, ERROR, "Get target Tlv element fail\n");
 		cnmMemFree(prAdapter, prCmdBuffer);
@@ -1883,7 +2007,7 @@ nanRangingReportDiscCmd(IN struct ADAPTER *prAdapter,
 
 	rStatus = wlanSendSetQueryCmd(prAdapter, CMD_ID_NAN_EXT_CMD, TRUE,
 				      FALSE, FALSE, NULL, NULL, u4CmdBufferLen,
-				      (uint8_t *)prCmdBuffer, NULL, 0);
+				      prCmdBuffer, NULL, 0);
 
 	cnmMemFree(prAdapter, prCmdBuffer);
 }
@@ -1909,7 +2033,7 @@ nanRangingInvokedByDisc(struct ADAPTER *prAdapter, uint16_t *pu2Id,
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	prRangingInfo = &(prAdapter->rRangingInfo);
 	if (prRangingInfo == NULL) {
@@ -1968,14 +2092,14 @@ nanRangingInvokedByDisc(struct ADAPTER *prAdapter, uint16_t *pu2Id,
 }
 
 void
-nanRangingInvokedByDiscEvt(IN struct ADAPTER *prAdapter,
-		IN uint8_t *pcuEvtBuf) {
+nanRangingInvokedByDiscEvt(struct ADAPTER *prAdapter,
+		uint8_t *pcuEvtBuf) {
 	struct _NAN_RANGING_BY_DISC_EVENT *prEvent;
 	struct _NAN_RANGING_REPORT_CMD rgrpt;
 	uint16_t rgId = 0;
 	uint32_t rStatus;
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	if (prAdapter == NULL) {
 		DBGLOG(NAN, ERROR, "[%s] prAdapter is NULL\n", __func__);
@@ -2025,7 +2149,8 @@ nanRangingRequest(struct ADAPTER *prAdapter, uint16_t *pu2Id,
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, INFO, "RgId=%d "MACSTR"\n",
+			msg->range_id, MAC2STR(msg->peer_addr));
 
 	prRangingInfo = &(prAdapter->rRangingInfo);
 	if (prRangingInfo == NULL) {
@@ -2092,7 +2217,7 @@ nanRangingCancel(struct ADAPTER *prAdapter, struct NanRangeCancelRequest *msg) {
 		return -1;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	prRanging = nanRangingInstanceSearchByMac(prAdapter, msg->peer_addr);
 	if (prRanging == NULL)
@@ -2116,7 +2241,7 @@ nanRangingResponse(struct ADAPTER *prAdapter, struct NanRangeResponse *msg) {
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	prRangingInfo = &(prAdapter->rRangingInfo);
 
@@ -2145,7 +2270,7 @@ nanRangingResponse(struct ADAPTER *prAdapter, struct NanRangeResponse *msg) {
 	kalMemCopy(prResponseCtl, &msg->response_ctl,
 		   sizeof(struct NanRangeResponseCtl));
 
-	DBGLOG(NAN, INFO, "auto response %d report required %d\n",
+	DBGLOG(NAN, DEBUG, "auto response %d report required %d\n",
 	       (prResponseCtl->ranging_auto_response ==
 		NAN_RANGING_AUTO_RESPONSE_ENABLE)
 		       ? TRUE
@@ -2164,7 +2289,7 @@ nanRangingResponse(struct ADAPTER *prAdapter, struct NanRangeResponse *msg) {
 
 		nanSchedNegoStop(prAdapter);
 
-		DBGLOG(NAN, INFO, "nanSchedNegoStop\n");
+		DBGLOG(NAN, DEBUG, "nanSchedNegoStop\n");
 
 		if (prResponseCtl->ranging_response_code !=
 		    NAN_RANGE_REQUEST_ACCEPT)
@@ -2185,7 +2310,7 @@ nanRangingRequestIndication(struct ADAPTER *prAdapter,
 		return;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	event.eventID = ENUM_NAN_RG_INDICATION;
 	event.publish_id = prRanging->ranging_ctrl.u2RangingId;
@@ -2223,7 +2348,7 @@ nanRangingResult(struct ADAPTER *prAdapter,
 		return;
 	}
 
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG,
 	       "Peer Addr: " MACSTR ", Range: %d cm, Indication: 0x%x\n",
 	       MAC2STR(prRanging->ranging_ctrl.aucPeerAddr),
 	       prRanging->ranging_ctrl.range_measurement_cm, u4IndChk);
@@ -2250,7 +2375,8 @@ nanRangingResult(struct ADAPTER *prAdapter,
 void
 nanRangingScheduleNegoGranted(struct ADAPTER *prAdapter, uint8_t *pu1DevAddr,
 			      enum _ENUM_NAN_NEGO_TYPE_T eType,
-			      enum _ENUM_NAN_NEGO_ROLE_T eRole, void *pvToken) {
+			      enum _ENUM_NAN_NEGO_ROLE_T eRole, void *pvToken)
+{
 	struct _NAN_RANGING_INSTANCE_T *prRanging = NULL;
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 	unsigned char bSchedPass = TRUE;
@@ -2265,7 +2391,7 @@ nanRangingScheduleNegoGranted(struct ADAPTER *prAdapter, uint8_t *pu1DevAddr,
 
 		u4Status = nanSchedNegoGenLocalCrbProposal(prAdapter);
 
-		DBGLOG(NAN, INFO, "nanSchedNegoGenLocalCrbProposal 0x%08x\n",
+		DBGLOG(NAN, DEBUG, "nanSchedNegoGenLocalCrbProposal 0x%08x\n",
 		       u4Status);
 
 		bSchedPass = (u4Status == WLAN_STATUS_SUCCESS) ? TRUE : FALSE;
@@ -2273,7 +2399,7 @@ nanRangingScheduleNegoGranted(struct ADAPTER *prAdapter, uint8_t *pu1DevAddr,
 			NAN_REASON_CODE_RESOURCE_LIMITATION;
 		prRanging->ranging_ctrl.bSchedPass = bSchedPass;
 
-		DBGLOG(NAN, INFO, "bSchedPass %d\n", bSchedPass);
+		DBGLOG(NAN, DEBUG, "bSchedPass %d\n", bSchedPass);
 
 		if (bSchedPass)
 			nanRangingFsmStep(prAdapter, prRanging,
@@ -2284,25 +2410,24 @@ nanRangingScheduleNegoGranted(struct ADAPTER *prAdapter, uint8_t *pu1DevAddr,
 
 	} else { /* NAN_PROTOCOL_RESPONDER */
 
-		u4Status =
-			nanSchedNegoChkRmtCrbProposal(prAdapter, &u4RejectCode);
+		u4Status = nanSchedNegoChkRmtCrbProposal(prAdapter,
+							 &u4RejectCode);
 
-		DBGLOG(NAN, INFO, "nanSchedNegoChkRmtCrbProposal 0x%08x\n",
-		       u4Status);
+		DBGLOG(NAN, DEBUG,
+		       "nanSchedNegoChkRmtCrbProposal 0x%08x, u4RejectCode=%u\n",
+		       u4Status, u4RejectCode);
 
-		if (u4Status == WLAN_STATUS_SUCCESS) {
-			bSchedPass = (u4RejectCode) ? FALSE : TRUE;
-			prRanging->ranging_ctrl.ReasonCode = u4RejectCode;
-		} else {
-			bSchedPass = FALSE;
-		}
+		bSchedPass = u4Status == WLAN_STATUS_SUCCESS &&
+			     u4RejectCode == 0;
 
 		prRanging->ranging_ctrl.bSchedPass = bSchedPass;
+
+		prRanging->ranging_ctrl.ReasonCode = u4RejectCode;
 
 		ucAutoRsp = prRanging->ranging_ctrl.response_ctl
 				    .ranging_auto_response;
 
-		DBGLOG(NAN, INFO, "bSchedPass %d ucAutoRsp %d\n", bSchedPass,
+		DBGLOG(NAN, DEBUG, "bSchedPass %d ucAutoRsp %d\n", bSchedPass,
 		       ucAutoRsp);
 
 		if (bSchedPass &&
@@ -2319,7 +2444,7 @@ nanRangingScheduleNegoGranted(struct ADAPTER *prAdapter, uint8_t *pu1DevAddr,
 
 			nanSchedNegoStop(prAdapter);
 
-			DBGLOG(NAN, INFO, "nanSchedNegoStop\n");
+			DBGLOG(NAN, DEBUG, "nanSchedNegoStop\n");
 
 			if (bSchedPass == FALSE)
 				nanRangingFsmStep(prAdapter, prRanging,
@@ -2337,7 +2462,7 @@ nanRangingScheduleViolation(struct ADAPTER *prAdapter, uint8_t *pu1DevAddr) {
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	DBGLOG(NAN, INFO, "\n");
+	DBGLOG(NAN, DEBUG, "\n");
 
 	if (pu1DevAddr == NULL)
 		return WLAN_STATUS_INVALID_DATA;
@@ -2361,7 +2486,7 @@ nanRangingListPrint(struct ADAPTER *prAdapter) {
 		return;
 	}
 
-	DBGLOG(NAN, INFO, "u2RangingCnt %d\n",
+	DBGLOG(NAN, DEBUG, "u2RangingCnt %d\n",
 	       prAdapter->rRangingInfo.u2RangingCnt);
 
 	ranging_list = &prAdapter->rRangingInfo.ranging_list;
@@ -2370,7 +2495,7 @@ nanRangingListPrint(struct ADAPTER *prAdapter) {
 			 struct _NAN_RANGING_INSTANCE_T, list) {
 
 		if (prRanging) {
-			DBGLOG(NAN, INFO, "[%d] [" MACSTR "] [%s] [%s]\n",
+			DBGLOG(NAN, DEBUG, "[%d] [" MACSTR "] [%s] [%s]\n",
 			       prRanging->ranging_ctrl.u2RangingId,
 			       MAC2STR(prRanging->ranging_ctrl.aucPeerAddr),
 			       prRanging->ranging_ctrl.ucRole ==
@@ -2382,3 +2507,56 @@ nanRangingListPrint(struct ADAPTER *prAdapter) {
 		}
 	}
 }
+
+void
+nanRangingReportDiscResult(struct ADAPTER *prAdapter, uint8_t *pucPeerAddr)
+{
+	struct _NAN_SUBSCRIBE_INFO_T *prSubInfo = NULL;
+	struct _NAN_SUBSCRIBE_SPECIFIC_INFO_T *prSubSpecificInfo = NULL;
+	struct NAN_DISCOVERY_EVENT *prRangingDiscEvt = NULL;
+	int status;
+	uint8_t ucIdx = 0;
+
+	if (!prAdapter || !pucPeerAddr) {
+		DBGLOG(NAN, ERROR, "Adapter or Addr NULL\n");
+		return;
+	}
+	prSubInfo = &prAdapter->rSubscribeInfo;
+	for (ucIdx = 0; ucIdx < NAN_MAX_SUBSCRIBE_NUM; ucIdx++) {
+		prSubSpecificInfo = &prSubInfo->rSubSpecificInfo[ucIdx];
+		if (EQUAL_MAC_ADDR(pucPeerAddr,
+			    prSubSpecificInfo->rRangingDiscEvt.aucNanAddress)) {
+			prRangingDiscEvt = &prSubSpecificInfo->rRangingDiscEvt;
+			break;
+		}
+	}
+	if (!prRangingDiscEvt) {
+		DBGLOG(NAN, ERROR, "DiscEvt not found, PeerAddr="MACSTR"\n",
+					MAC2STR(pucPeerAddr));
+		return;
+	}
+	status = mtk_cfg80211_vendor_event_nan_match_indication(
+				prAdapter, (uint8_t *) prRangingDiscEvt);
+}
+
+struct NanRangeRequest *
+nanGetRangingReq(struct ADAPTER *prAdapter, uint8_t ucSubID)
+{
+	struct _NAN_SUBSCRIBE_INFO_T *prSubInfo = NULL;
+	struct _NAN_SUBSCRIBE_SPECIFIC_INFO_T *prSubSpecificInfo = NULL;
+	uint8_t ucIdx = 0;
+
+	if (!prAdapter) {
+		DBGLOG(NAN, ERROR, "Adapter NULL!\n");
+		return NULL;
+	}
+	prSubInfo = &prAdapter->rSubscribeInfo;
+	for (ucIdx = 0; ucIdx < NAN_MAX_SUBSCRIBE_NUM; ucIdx++) {
+		prSubSpecificInfo = &prSubInfo->rSubSpecificInfo[ucIdx];
+		if (prSubSpecificInfo->ucSubscribeId == ucSubID)
+			return &prSubSpecificInfo->rRangeReq;
+	}
+	return NULL;
+}
+
+#endif /* CFG_SUPPORT_NAN */

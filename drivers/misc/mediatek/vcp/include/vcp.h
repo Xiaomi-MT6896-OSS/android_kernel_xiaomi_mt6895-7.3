@@ -124,6 +124,7 @@ enum VCP_NOTIFY_EVENT {
 	VCP_EVENT_READY = 0,
 	VCP_EVENT_STOP,
 	VCP_EVENT_SUSPEND,
+	VCP_EVENT_RESUME,
 };
 /* the order of ipi_id should be consistent with IPI_LEGACY_GROUP */
 enum vcp_ipi_id {
@@ -157,6 +158,7 @@ enum feature_id {
 	VDEC_FEATURE_ID,
 	VENC_FEATURE_ID,
 	GCE_FEATURE_ID,
+	VDISP_FEATURE_ID,
 	NUM_FEATURE_ID,
 };
 
@@ -208,4 +210,3 @@ extern void vcp_deregister_feature(enum feature_id id);
 extern void vcp_wdt_reset(int cpu_id);
 
 #endif
-

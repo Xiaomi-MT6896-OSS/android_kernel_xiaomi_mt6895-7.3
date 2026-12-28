@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: common/dump.c
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "dump.c"
@@ -118,30 +68,43 @@
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void dumpHex(IN uint8_t *pucStartAddr, uint16_t u2Length)
+void dumpHex(const void *pBuffer, uint16_t u2Length)
 {
 #if !DBG_DISABLE_ALL_LOG
 #define BUFSIZE 100
+#define TEXTSIZE 40
+	const uint8_t *pucStartAddr = pBuffer;
 	uint8_t output[BUFSIZE] = {0};
-	uint8_t i = 0;
-	uint8_t printed = 0;
-	uint8_t offset = 0;
+	uint8_t text[2][TEXTSIZE / 2];
+	uint32_t i = 0;
+	uint32_t printed = 0;
+	uint32_t offset = 0;
 
-	ASSERT(pucStartAddr);
-	LOG_FUNC("DUMPHEX ADDRESS: 0x%x, Length: %d", pucStartAddr, u2Length);
+	LOG_FUNC("DUMPHEX ADDRESS: 0x%p, Length: %d\n", pucStartAddr, u2Length);
+
+	if (!pBuffer)
+		return;
 
 	while (u2Length > 0) {
+		kalMemZero(text, sizeof(text));
+
 		for (i = 0, offset = 0; i < 32 && u2Length; i++) {
 			offset += snprintf(output + offset, BUFSIZE - offset,
 					"%02x %s",
 					pucStartAddr[printed + i],
 					i + 1 == 16 ? "- " :
 					(i + 1) % 16 == 8 ? " " : "");
+			text[i / 16][i % 16] =
+				kalIsPrint(pucStartAddr[printed + i]) ?
+					   pucStartAddr[printed + i] : '.';
 			u2Length--;
 		}
-		LOG_FUNC("%04x: %s", printed, output);
+		LOG_FUNC("%04x: %-100s %s %s",
+			 printed, output, text[0], text[1]);
 		printed += 32;
 	}
+#undef BUFSIZE
+#undef TEXTSIZE
 #endif
 }
 
@@ -156,40 +119,40 @@ void dumpHex(IN uint8_t *pucStartAddr, uint16_t u2Length)
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void dumpMemory8(IN uint8_t *pucStartAddr,
-		 IN uint32_t u4Length)
+void dumpMemory8(uint8_t *pucStartAddr,
+		 uint32_t u4Length)
 {
 	ASSERT(pucStartAddr);
 
-	LOG_FUNC("DUMP8 ADDRESS: 0x%x, Length: %d\n", pucStartAddr,
+	LOG_FUNC("DUMP8 ADDRESS: 0x%p, Length: %d\n", pucStartAddr,
 		 u4Length);
 
-#define case16 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case16 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x %02x %02x  %02x %02x %02x %02x\n"
 
-#define case07 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x\n"
+#define case07 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x\n"
 
-#define case08 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x\n"
+#define case08 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x\n"
 
-#define case09 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case09 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x\n"
 
-#define case10 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case10 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x\n"
 
-#define case11 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case11 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x %02x\n"
 
-#define case12 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case12 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x %02x %02x\n"
 
-#define case13 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case13 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x %02x %02x  %02x\n"
 
-#define case14 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case14 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x %02x %02x  %02x %02x\n"
 
-#define case15 "(0x%x) %02x %02x %02x %02x  %02x %02x %02x %02x" \
+#define case15 "(0x%p) %02x %02x %02x %02x  %02x %02x %02x %02x" \
 			" - %02x %02x %02x %02x  %02x %02x %02x\n"
 
 	while (u4Length > 0) {
@@ -208,26 +171,26 @@ void dumpMemory8(IN uint8_t *pucStartAddr,
 		} else {
 			switch (u4Length) {
 			case 1:
-				LOG_FUNC("(0x%x) %02x\n", pucStartAddr,
+				LOG_FUNC("(0x%p) %02x\n", pucStartAddr,
 					 pucStartAddr[0]);
 				break;
 			case 2:
-				LOG_FUNC("(0x%x) %02x %02x\n", pucStartAddr,
+				LOG_FUNC("(0x%p) %02x %02x\n", pucStartAddr,
 					 pucStartAddr[0], pucStartAddr[1]);
 				break;
 			case 3:
-				LOG_FUNC("(0x%x) %02x %02x %02x\n",
+				LOG_FUNC("(0x%p) %02x %02x %02x\n",
 					 pucStartAddr, pucStartAddr[0],
 					 pucStartAddr[1], pucStartAddr[2]);
 				break;
 			case 4:
-				LOG_FUNC("(0x%x) %02x %02x %02x %02x\n",
+				LOG_FUNC("(0x%p) %02x %02x %02x %02x\n",
 					 pucStartAddr,
 					 pucStartAddr[0], pucStartAddr[1],
 					 pucStartAddr[2], pucStartAddr[3]);
 				break;
 			case 5:
-				LOG_FUNC("(0x%x) %02x %02x %02x %02x  %02x\n",
+				LOG_FUNC("(0x%p) %02x %02x %02x %02x  %02x\n",
 					 pucStartAddr,
 					 pucStartAddr[0], pucStartAddr[1],
 					 pucStartAddr[2], pucStartAddr[3],
@@ -235,7 +198,7 @@ void dumpMemory8(IN uint8_t *pucStartAddr,
 				break;
 			case 6:
 				LOG_FUNC
-				("(0x%x) %02x %02x %02x %02x  %02x %02x\n",
+				("(0x%p) %02x %02x %02x %02x  %02x %02x\n",
 				 pucStartAddr, pucStartAddr[0],
 				 pucStartAddr[1], pucStartAddr[2],
 				 pucStartAddr[3], pucStartAddr[4],
@@ -352,20 +315,20 @@ void dumpMemory8(IN uint8_t *pucStartAddr,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void dumpMemory32(IN uint32_t *pu4StartAddr,
-		  IN uint32_t u4Length)
+void dumpMemory32(uint32_t *pu4StartAddr,
+		  uint32_t u4Length)
 {
 	uint8_t *pucAddr;
-#define DM32_CASE15 "(0x%x) %08x %08x %08x --%02x%02x%02x\n"
+#define DM32_CASE15 "(0x%p) %08x %08x %08x --%02x%02x%02x\n"
 
 	ASSERT(pu4StartAddr);
 
-	LOG_FUNC("DUMP32 ADDRESS: 0x%x, Length: %d\n", pu4StartAddr,
+	LOG_FUNC("DUMP32 ADDRESS: 0x%p, Length: %d\n", pu4StartAddr,
 		 u4Length);
 
-	if (IS_NOT_ALIGN_4((unsigned long)pu4StartAddr)) {
+	if (IS_NOT_ALIGN_4((uintptr_t)pu4StartAddr)) {
 		uint32_t u4ProtrudeLen =
-			sizeof(uint32_t) - ((unsigned long)pu4StartAddr % 4);
+			sizeof(uint32_t) - ((uintptr_t)pu4StartAddr % 4);
 
 		u4ProtrudeLen =
 			((u4Length < u4ProtrudeLen) ? u4Length : u4ProtrudeLen);
@@ -374,15 +337,15 @@ void dumpMemory32(IN uint32_t *pu4StartAddr,
 
 		switch (u4ProtrudeLen) {
 		case 1:
-			LOG_FUNC("(0x%x) %02x------\n", pu4StartAddr,
+			LOG_FUNC("(0x%p) %02x------\n", pu4StartAddr,
 				pucAddr[0]);
 			break;
 		case 2:
-			LOG_FUNC("(0x%x) %02x%02x----\n", pu4StartAddr,
+			LOG_FUNC("(0x%p) %02x%02x----\n", pu4StartAddr,
 				 pucAddr[1], pucAddr[0]);
 			break;
 		case 3:
-			LOG_FUNC("(0x%x) %02x%02x%02x--\n", pu4StartAddr,
+			LOG_FUNC("(0x%p) %02x%02x%02x--\n", pu4StartAddr,
 				 pucAddr[2], pucAddr[1], pucAddr[0]);
 			break;
 		default:
@@ -391,12 +354,12 @@ void dumpMemory32(IN uint32_t *pu4StartAddr,
 
 		u4Length -= u4ProtrudeLen;
 		pu4StartAddr = (uint32_t *)
-			       ((unsigned long)pu4StartAddr + u4ProtrudeLen);
+			       ((uintptr_t)pu4StartAddr + u4ProtrudeLen);
 	}
 
 	while (u4Length > 0) {
 		if (u4Length >= 16) {
-			LOG_FUNC("(0x%x) %08x %08x %08x %08x\n",
+			LOG_FUNC("(0x%p) %08x %08x %08x %08x\n",
 				 pu4StartAddr,
 				 pu4StartAddr[0], pu4StartAddr[1],
 				 pu4StartAddr[2], pu4StartAddr[3]);
@@ -406,82 +369,82 @@ void dumpMemory32(IN uint32_t *pu4StartAddr,
 			switch (u4Length) {
 			case 1:
 				pucAddr = (uint8_t *) &pu4StartAddr[0];
-				LOG_FUNC("(0x%x) ------%02x\n",
+				LOG_FUNC("(0x%p) ------%02x\n",
 					 pu4StartAddr, pucAddr[0]);
 				break;
 			case 2:
 				pucAddr = (uint8_t *) &pu4StartAddr[0];
-				LOG_FUNC("(0x%x) ----%02x%02x\n", pu4StartAddr,
+				LOG_FUNC("(0x%p) ----%02x%02x\n", pu4StartAddr,
 					 pucAddr[1], pucAddr[0]);
 				break;
 			case 3:
 				pucAddr = (uint8_t *) &pu4StartAddr[0];
-				LOG_FUNC("(0x%x) --%02x%02x%02x\n",
+				LOG_FUNC("(0x%p) --%02x%02x%02x\n",
 					pu4StartAddr,
 					pucAddr[2], pucAddr[1], pucAddr[0]);
 				break;
 			case 4:
-				LOG_FUNC("(0x%x) %08x\n", pu4StartAddr,
+				LOG_FUNC("(0x%p) %08x\n", pu4StartAddr,
 					 pu4StartAddr[0]);
 				break;
 			case 5:
 				pucAddr = (uint8_t *) &pu4StartAddr[1];
-				LOG_FUNC("(0x%x) %08x ------%02x\n",
+				LOG_FUNC("(0x%p) %08x ------%02x\n",
 					pu4StartAddr,
 					pu4StartAddr[0], pucAddr[0]);
 				break;
 			case 6:
 				pucAddr = (uint8_t *) &pu4StartAddr[1];
-				LOG_FUNC("(0x%x) %08x ----%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x ----%02x%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pucAddr[1], pucAddr[0]);
 				break;
 			case 7:
 				pucAddr = (uint8_t *) &pu4StartAddr[1];
-				LOG_FUNC("(0x%x) %08x --%02x%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x --%02x%02x%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pucAddr[2], pucAddr[1], pucAddr[0]);
 				break;
 			case 8:
-				LOG_FUNC("(0x%x) %08x %08x\n", pu4StartAddr,
+				LOG_FUNC("(0x%p) %08x %08x\n", pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1]);
 				break;
 			case 9:
 				pucAddr = (uint8_t *) &pu4StartAddr[2];
-				LOG_FUNC("(0x%x) %08x %08x ------%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x ------%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pu4StartAddr[1], pucAddr[0]);
 				break;
 			case 10:
 				pucAddr = (uint8_t *) &pu4StartAddr[2];
-				LOG_FUNC("(0x%x) %08x %08x ----%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x ----%02x%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pu4StartAddr[1], pucAddr[1],
 					 pucAddr[0]);
 				break;
 			case 11:
 				pucAddr = (uint8_t *) &pu4StartAddr[2];
-				LOG_FUNC("(0x%x) %08x %08x --%02x%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x --%02x%02x%02x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pucAddr[2], pucAddr[1], pucAddr[0]);
 				break;
 			case 12:
-				LOG_FUNC("(0x%x) %08x %08x %08x\n",
+				LOG_FUNC("(0x%p) %08x %08x %08x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pu4StartAddr[2]);
 				break;
 			case 13:
 				pucAddr = (uint8_t *) &pu4StartAddr[3];
-				LOG_FUNC("(0x%x) %08x %08x %08x ------%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x %08x ------%02x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pu4StartAddr[2], pucAddr[0]);
 				break;
 			case 14:
 				pucAddr = (uint8_t *) &pu4StartAddr[3];
-				LOG_FUNC("(0x%x) %08x %08x %08x ----%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x %08x ----%02x%02x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pu4StartAddr[2],
@@ -514,24 +477,24 @@ void dumpMemory32(IN uint32_t *pu4StartAddr,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void dumpMemory128(IN uint32_t *pu4StartAddr,
-		  IN uint32_t u4Length)
+void dumpMemory128(uint32_t *pu4StartAddr,
+		  uint32_t u4Length)
 {
 	uint8_t *pucAddr;
-#define DM128_LEN64 "(0x%x) %08x %08x %08x %08x" \
+#define DM128_LEN64 "(0x%p) %08x %08x %08x %08x" \
 					" %08x %08x %08x %08x" \
 					" %08x %08x %08x %08x" \
 					" %08x %08x %08x %08x\n"
-#define DM128_CASE15 "(0x%x) %08x %08x %08x --%02x%02x%02x\n"
+#define DM128_CASE15 "(0x%p) %08x %08x %08x --%02x%02x%02x\n"
 
 	ASSERT(pu4StartAddr);
 
-	LOG_FUNC("DUMP32 ADDRESS: 0x%x, Length: %d ", pu4StartAddr,
+	LOG_FUNC("DUMP32 ADDRESS: 0x%p, Length: %d ", pu4StartAddr,
 		 u4Length);
 
-	if (IS_NOT_ALIGN_4((unsigned long)pu4StartAddr)) {
+	if (IS_NOT_ALIGN_4((uintptr_t)pu4StartAddr)) {
 		uint32_t u4ProtrudeLen =
-			sizeof(uint32_t) - ((unsigned long)pu4StartAddr % 4);
+			sizeof(uint32_t) - ((uintptr_t)pu4StartAddr % 4);
 
 		u4ProtrudeLen =
 			((u4Length < u4ProtrudeLen) ? u4Length : u4ProtrudeLen);
@@ -540,15 +503,15 @@ void dumpMemory128(IN uint32_t *pu4StartAddr,
 
 		switch (u4ProtrudeLen) {
 		case 1:
-			LOG_FUNC("(0x%x) %02x------\n", pu4StartAddr,
+			LOG_FUNC("(0x%p) %02x------\n", pu4StartAddr,
 				pucAddr[0]);
 			break;
 		case 2:
-			LOG_FUNC("(0x%x) %02x%02x----\n", pu4StartAddr,
+			LOG_FUNC("(0x%p) %02x%02x----\n", pu4StartAddr,
 				 pucAddr[1], pucAddr[0]);
 			break;
 		case 3:
-			LOG_FUNC("(0x%x) %02x%02x%02x--\n", pu4StartAddr,
+			LOG_FUNC("(0x%p) %02x%02x%02x--\n", pu4StartAddr,
 				 pucAddr[2], pucAddr[1], pucAddr[0]);
 			break;
 		default:
@@ -557,7 +520,7 @@ void dumpMemory128(IN uint32_t *pu4StartAddr,
 
 		u4Length -= u4ProtrudeLen;
 		pu4StartAddr = (uint32_t *)
-			       ((unsigned long)pu4StartAddr + u4ProtrudeLen);
+			       ((uintptr_t)pu4StartAddr + u4ProtrudeLen);
 	}
 
 	while (u4Length > 0) {
@@ -575,7 +538,7 @@ void dumpMemory128(IN uint32_t *pu4StartAddr,
 			pu4StartAddr += 16;
 			u4Length -= 64;
 		} else if (u4Length >= 16) {
-			LOG_FUNC("(0x%x) %08x %08x %08x %08x\n",
+			LOG_FUNC("(0x%p) %08x %08x %08x %08x\n",
 				 pu4StartAddr,
 				 pu4StartAddr[0], pu4StartAddr[1],
 				 pu4StartAddr[2], pu4StartAddr[3]);
@@ -585,82 +548,82 @@ void dumpMemory128(IN uint32_t *pu4StartAddr,
 			switch (u4Length) {
 			case 1:
 				pucAddr = (uint8_t *) &pu4StartAddr[0];
-				LOG_FUNC("(0x%x) ------%02x\n",
+				LOG_FUNC("(%p) ------%02x\n",
 					 pu4StartAddr, pucAddr[0]);
 				break;
 			case 2:
 				pucAddr = (uint8_t *) &pu4StartAddr[0];
-				LOG_FUNC("(0x%x) ----%02x%02x\n", pu4StartAddr,
+				LOG_FUNC("(0x%p) ----%02x%02x\n", pu4StartAddr,
 					 pucAddr[1], pucAddr[0]);
 				break;
 			case 3:
 				pucAddr = (uint8_t *) &pu4StartAddr[0];
-				LOG_FUNC("(0x%x) --%02x%02x%02x\n",
+				LOG_FUNC("(0x%p) --%02x%02x%02x\n",
 					pu4StartAddr,
 					pucAddr[2], pucAddr[1], pucAddr[0]);
 				break;
 			case 4:
-				LOG_FUNC("(0x%x) %08x\n", pu4StartAddr,
+				LOG_FUNC("(0x%p) %08x\n", pu4StartAddr,
 					 pu4StartAddr[0]);
 				break;
 			case 5:
 				pucAddr = (uint8_t *) &pu4StartAddr[1];
-				LOG_FUNC("(0x%x) %08x ------%02x\n",
+				LOG_FUNC("(0x%p) %08x ------%02x\n",
 					pu4StartAddr,
 					pu4StartAddr[0], pucAddr[0]);
 				break;
 			case 6:
 				pucAddr = (uint8_t *) &pu4StartAddr[1];
-				LOG_FUNC("(0x%x) %08x ----%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x ----%02x%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pucAddr[1], pucAddr[0]);
 				break;
 			case 7:
 				pucAddr = (uint8_t *) &pu4StartAddr[1];
-				LOG_FUNC("(0x%x) %08x --%02x%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x --%02x%02x%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pucAddr[2], pucAddr[1], pucAddr[0]);
 				break;
 			case 8:
-				LOG_FUNC("(0x%x) %08x %08x\n", pu4StartAddr,
+				LOG_FUNC("(0x%p) %08x %08x\n", pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1]);
 				break;
 			case 9:
 				pucAddr = (uint8_t *) &pu4StartAddr[2];
-				LOG_FUNC("(0x%x) %08x %08x ------%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x ------%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pu4StartAddr[1], pucAddr[0]);
 				break;
 			case 10:
 				pucAddr = (uint8_t *) &pu4StartAddr[2];
-				LOG_FUNC("(0x%x) %08x %08x ----%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x ----%02x%02x\n",
 					 pu4StartAddr, pu4StartAddr[0],
 					 pu4StartAddr[1], pucAddr[1],
 					 pucAddr[0]);
 				break;
 			case 11:
 				pucAddr = (uint8_t *) &pu4StartAddr[2];
-				LOG_FUNC("(0x%x) %08x %08x --%02x%02x%02x\n",
+				LOG_FUNC("(%p) %08x %08x --%02x%02x%02x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pucAddr[2], pucAddr[1], pucAddr[0]);
 				break;
 			case 12:
-				LOG_FUNC("(0x%x) %08x %08x %08x\n",
+				LOG_FUNC("(0x%p) %08x %08x %08x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pu4StartAddr[2]);
 				break;
 			case 13:
 				pucAddr = (uint8_t *) &pu4StartAddr[3];
-				LOG_FUNC("(0x%x) %08x %08x %08x ------%02x\n",
+				LOG_FUNC("(%p) %08x %08x %08x ------%02x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pu4StartAddr[2], pucAddr[0]);
 				break;
 			case 14:
 				pucAddr = (uint8_t *) &pu4StartAddr[3];
-				LOG_FUNC("(0x%x) %08x %08x %08x ----%02x%02x\n",
+				LOG_FUNC("(0x%p) %08x %08x %08x ----%02x%02x\n",
 					 pu4StartAddr,
 					 pu4StartAddr[0], pu4StartAddr[1],
 					 pu4StartAddr[2],

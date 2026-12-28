@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 /*! \file  soc7_0.h
 *    \brief This file contains the info of soc7_0
 */
@@ -22,33 +23,25 @@
 *                              C O N S T A N T S
 ********************************************************************************
 */
-#define CONNAC2x_CONN_CFG_ON_BASE				0x7C060000
-#define SOC7_0_TX_DESC_APPEND_LENGTH				32
-#define SOC7_0_RX_DESC_LENGTH					24
-#define SOC7_0_CHIP_ID						0x7961
-#define CONNAC2X_TOP_HCR					0x88000000
-#define CONNAC2X_TOP_HVR					0x88000000
-#define CONNAC2X_TOP_FVR					0x88000004
-#define SOC7_0_TOP_CFG_BASE					CONN_CFG_BASE
-#define SOC7_0_PATCH_START_ADDR					0x00900000
-#define SOC7_0_ARB_AC_MODE_ADDR					(0x820E315C)
-#define RX_DATA_RING_BASE_IDX					2
+#define CONNAC2x_CONN_CFG_ON_BASE			0x7C060000
+#define SOC7_0_TX_DESC_APPEND_LENGTH			32
+#define SOC7_0_RX_DESC_LENGTH				24
+#define SOC7_0_CHIP_ID					0x7961
+#define CONNAC2X_TOP_HCR				0x88000000
+#define CONNAC2X_TOP_HVR				0x88000000
+#define CONNAC2X_TOP_FVR				0x88000004
+#define SOC7_0_TOP_CFG_BASE				NIC_CONNAC_CFG_BASE
+#define SOC7_0_PATCH_START_ADDR				0x00900000
+#define SOC7_0_ARB_AC_MODE_ADDR				(0x820E315C)
+#define RX_DATA_RING_BASE_IDX				2
 #define CONNAC2x_CONN_CFG_ON_CONN_ON_MISC_DRV_FM_STAT_SYNC_SHFT	0
 #define CONNAC2x_CONN_CFG_ON_CONN_ON_MISC_ADDR \
 		(CONNAC2x_CONN_CFG_ON_BASE + 0xF0)
 
 #define CONN_DBG_CTL_BASE (0x7C023000)
-#define CONN_DBG_CTL_WF_MCU_GPR_BUS_DBGOUT_LOG_ADDR  (CONN_DBG_CTL_BASE + 0x608)
-#define CONN_DBG_CTL_WF_MCU_DBG_PC_LOG_ADDR          (CONN_DBG_CTL_BASE + 0x610)
+#define CONN_DBG_CTL_WF_MCU_GPR_BUS_DBGOUT_LOG_ADDR (CONN_DBG_CTL_BASE + 0x608)
+#define CONN_DBG_CTL_WF_MCU_DBG_PC_LOG_ADDR         (CONN_DBG_CTL_BASE + 0x610)
 
-#define CONN_INFRA_CFG_AP2WF_REMAP_1_ADDR \
-	(0x830c0000 + 0x0120)
-
-#define CONN_INFRA_CFG_PCIE2AP_REMAP_2_ADDR \
-	(0x7C00E000 + 0x068)
-
-#define SOC7_CONNSYS_VERSION_ID					0x02050100
-#define SOC7_WFSYS_VERSION_ID					0x02040100
 #define SOC7_WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_BASE	0x810F0000
 #define SOC7_REMAP0_BASE					0x18500000
 #define DEBUG_CTRL_AO_WFMCU_PWA_CTRL0				(SOC7_REMAP0_BASE + \
@@ -73,6 +66,9 @@
 #define WF_MCU_BUS_CR_BASE_ADDR 0x18400000
 #define WF_MCU_BUS_CR_AP2WF_REMAP_1 (WF_MCU_BUS_CR_BASE_ADDR + 0x0120)
 #define WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_BASE 0x810F0000
+
+#define SOC7_0_PCIE2AP_REMAP_BASE_ADDR	0x50000
+#define SOC7_0_REMAP_BASE_ADDR		0x7c500000
 
 /*------------------------------------------------------------------------------
  * MACRO for SOC7_0 RXVECTOR0(Same as SOC5_0) Parsing
@@ -125,7 +121,7 @@
 		(((_prRxVector) & SOC7_0_RX_VT_TXMODE_MASK)	\
 			 >> SOC7_0_RX_VT_TXMODE_OFFSET)
 
-#define RXV_GET_MUMIMO(_prRxVector)				\
+#define RXV_GET_RX_MUMIMO(_prRxVector)				\
 		(((_prRxVector) & SOC7_0_RX_VT_MUMIMO_MASK)	\
 			 >> SOC7_0_RX_VT_MUMIMO_OFFSET)
 
@@ -133,82 +129,27 @@ extern struct PLE_TOP_CR rSoc7_0_PleTopCr;
 extern struct PSE_TOP_CR rSoc7_0_PseTopCr;
 extern struct PP_TOP_CR rSoc7_0_PpTopCr;
 
-struct ROM_EMI_HEADER {
-	uint8_t ucDateTime[16];
-	uint8_t ucPLat[4];
-	uint16_t u2HwVer;
-	uint16_t u2SwVer;
-	uint32_t u4PatchAddr;
-	uint32_t u4PatchType;
-	uint32_t u4CRC[4];
-};
-
 /*******************************************************************************
 *                  F U N C T I O N   D E C L A R A T I O N S
 ********************************************************************************
 */
-extern void kalConstructDefaultFirmwarePrio(
-				struct GLUE_INFO	*prGlueInfo,
-				uint8_t **apucNameTable,
-				uint8_t **apucName,
-				uint8_t *pucNameIdx,
-				uint8_t ucMaxNameIdx);
-extern uint32_t kalFirmwareOpen(
-				IN struct GLUE_INFO *prGlueInfo,
-				IN uint8_t **apucNameTable);
-extern uint32_t kalFirmwareSize(
-				IN struct GLUE_INFO *prGlueInfo,
-				OUT uint32_t *pu4Size);
-extern uint32_t kalFirmwareLoad(
-			IN struct GLUE_INFO *prGlueInfo,
-			OUT void *prBuf, IN uint32_t u4Offset,
-			OUT uint32_t *pu4Size);
-extern uint32_t kalFirmwareClose(
-			IN struct GLUE_INFO *prGlueInfo);
-extern void wlanWakeLockInit(
-	struct GLUE_INFO *prGlueInfo);
-extern void wlanWakeLockUninit(
-	struct GLUE_INFO *prGlueInfo);
-extern struct wireless_dev *wlanNetCreate(
-		void *pvData,
-		void *pvDriverData);
-extern void wlanNetDestroy(
-	struct wireless_dev *prWdev);
-
 void soc7_0_show_wfdma_info(struct ADAPTER *prAdapter);
 void soc7_0_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd);
 void soc7_0_show_pse_info(struct ADAPTER *prAdapter);
 bool soc7_0_show_host_csr_info(struct ADAPTER *prAdapter);
-void soc7_0_show_wfdma_dbg_probe_info(IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
-void soc7_0_show_wfdma_wrapper_info(IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
-int soc7_0_Trigger_fw_assert(void);
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-int soc7_0_get_rx_rate_info(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		OUT uint32_t *pu4Rate, OUT uint32_t *pu4Nss,
-		OUT uint32_t *pu4RxMode, OUT uint32_t *pu4FrMode,
-		OUT uint32_t *pu4Sgi);
+void soc7_0_show_wfdma_dbg_probe_info(struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
+void soc7_0_show_wfdma_wrapper_info(struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
+int soc7_0_Trigger_fw_assert(struct ADAPTER *prAdapter);
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+int soc7_0_get_rx_rate_info(const uint32_t *prRxV,
+		struct RxRateInfo *prRxRateInfo);
 #endif
 
 #if CFG_SUPPORT_LLS
-void soc7_0_get_rx_link_stats(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prRetSwRfb, IN uint32_t u4RxVector0);
-#endif
-
-#if (CFG_POWER_ON_DOWNLOAD_EMI_ROM_PATCH == 1)
-void *soc7_0_kalFirmwareImageMapping(IN struct GLUE_INFO *prGlueInfo,
-	OUT void **ppvMapFileBuf, OUT uint32_t *pu4FileLength,
-	IN enum ENUM_IMG_DL_IDX_T eDlIdx);
-uint32_t soc7_0_wlanImageSectionDownloadStage(
-	IN struct ADAPTER *prAdapter, IN void *pvFwImageMapFile,
-	IN uint32_t u4FwImageFileLength, IN uint8_t ucSectionNumber,
-	IN enum ENUM_IMG_DL_IDX_T eDlIdx);
-uint32_t soc7_0_wlanPowerOnDownload(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucDownloadItem);
-int32_t soc7_0_wlanPowerOnInit(void);
+void soc7_0_get_rx_link_stats(struct ADAPTER *prAdapter,
+	struct SW_RFB *prRetSwRfb, uint32_t *pu4RxV);
 #endif
 
 void soc7_0_icapRiseVcoreClockRate(void);

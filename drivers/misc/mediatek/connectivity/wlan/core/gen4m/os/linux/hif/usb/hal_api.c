@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /******************************************************************************
 *[File]             hif_api.c
 *[Version]          v1.0
@@ -80,11 +34,16 @@
 #endif
 
 #include "mt66xx_reg.h"
+#include "hal_wfsys_reset_mt7961.h"
+#include "hif.h"
 
 /*******************************************************************************
 *                              C O N S T A N T S
 ********************************************************************************
 */
+
+#define MAX_DUMP_CMD_LEN	(128)
+#define MAX_DUMP_DATA_LEN	(128)
 
 /*******************************************************************************
 *                             D A T A   T Y P E S
@@ -117,6 +76,14 @@ static const uint16_t arTcToUSBEP[USB_TC_NUM] = {
 #endif
 };
 
+static const uint8_t arDmashdlGrpToTc[USB_DMASHDL_DATA_GROUP_NUM] = {
+	TC0_INDEX,
+	TC1_INDEX,
+	TC2_INDEX,
+	TC3_INDEX,
+	USB_DBDC1_TC,
+};
+
 /*******************************************************************************
 *                                 M A C R O S
 ********************************************************************************
@@ -143,7 +110,7 @@ static const uint16_t arTcToUSBEP[USB_TC_NUM] = {
 * @retval FALSE         CHIP ID is different from the setting compiled
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t halVerifyChipID(IN struct ADAPTER *prAdapter)
+u_int8_t halVerifyChipID(struct ADAPTER *prAdapter)
 {
 	uint32_t u4CIR = 0;
 	struct mt66xx_chip_info *prChipInfo;
@@ -170,18 +137,16 @@ u_int8_t halVerifyChipID(IN struct ADAPTER *prAdapter)
 }
 
 uint32_t
-halRxWaitResponse(IN struct ADAPTER *prAdapter,
-		  IN uint8_t ucPortIdx, OUT uint8_t *pucRspBuffer,
-		  IN uint32_t u4MaxRespBufferLen, OUT uint32_t *pu4Length,
-		  IN uint32_t u4WaitingInterval, IN uint32_t u4TimeoutValue)
+halRxWaitResponse(struct ADAPTER *prAdapter,
+		  uint8_t ucPortIdx, uint8_t *pucRspBuffer,
+		  uint32_t u4MaxRespBufferLen, uint32_t *pu4Length,
+		  uint32_t u4WaitingInterval, uint32_t u4TimeoutValue)
 {
 	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 	struct RX_CTRL *prRxCtrl;
 	u_int8_t ret = FALSE;
 	struct BUS_INFO *prBusInfo;
-
-	DEBUGFUNC("halRxWaitResponse");
 
 	ASSERT(prAdapter);
 	ASSERT(pucRspBuffer);
@@ -203,7 +168,9 @@ halRxWaitResponse(IN struct ADAPTER *prAdapter,
 				ucPortIdx = USB_DATA_EP_IN;
 				ret = kalDevPortRead(prAdapter->prGlueInfo, ucPortIdx,
 					ALIGN_4(u4MaxRespBufferLen) + LEN_USB_RX_PADDING_CSO,
-					prRxCtrl->pucRxCoalescingBufPtr, HIF_RX_COALESCING_BUFFER_SIZE);
+					prRxCtrl->pucRxCoalescingBufPtr,
+					HIF_RX_COALESCING_BUFFER_SIZE,
+					FALSE);
 
 				if (ret == TRUE) {
 					prHifInfo->eEventEpType = EVENT_EP_TYPE_DATA_EP;
@@ -211,7 +178,9 @@ halRxWaitResponse(IN struct ADAPTER *prAdapter,
 					ucPortIdx = USB_EVENT_EP_IN;
 					ret = kalDevPortRead(prAdapter->prGlueInfo, ucPortIdx,
 						ALIGN_4(u4MaxRespBufferLen) + LEN_USB_RX_PADDING_CSO,
-						prRxCtrl->pucRxCoalescingBufPtr, HIF_RX_COALESCING_BUFFER_SIZE);
+						prRxCtrl->pucRxCoalescingBufPtr,
+						HIF_RX_COALESCING_BUFFER_SIZE,
+						FALSE);
 				}
 				prHifInfo->fgEventEpDetected = TRUE;
 
@@ -236,7 +205,8 @@ halRxWaitResponse(IN struct ADAPTER *prAdapter,
 	}
 	ret = kalDevPortRead(prAdapter->prGlueInfo, ucPortIdx,
 		ALIGN_4(u4MaxRespBufferLen) + LEN_USB_RX_PADDING_CSO,
-		prRxCtrl->pucRxCoalescingBufPtr, HIF_RX_COALESCING_BUFFER_SIZE);
+		prRxCtrl->pucRxCoalescingBufPtr, HIF_RX_COALESCING_BUFFER_SIZE,
+		FALSE);
 
 	kalMemCopy(pucRspBuffer, prRxCtrl->pucRxCoalescingBufPtr, u4MaxRespBufferLen);
 	*pu4Length = u4MaxRespBufferLen;
@@ -247,9 +217,11 @@ halRxWaitResponse(IN struct ADAPTER *prAdapter,
 	return u4Status;
 }
 
-uint32_t halTxUSBSendCmd(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucTc, IN struct CMD_INFO *prCmdInfo)
+uint32_t halTxUSBSendCmd(struct GLUE_INFO *prGlueInfo, uint8_t ucTc,
+		struct CMD_INFO *prCmdInfo)
 {
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+	struct ADAPTER *prAdapter = prGlueInfo->prAdapter;
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 	struct USB_REQ *prUsbReq;
 	struct BUF_CTRL *prBufCtrl;
@@ -262,29 +234,36 @@ uint32_t halTxUSBSendCmd(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucTc, IN st
 
 	if (!(prHifInfo->state == USB_STATE_LINK_UP ||
 		prHifInfo->state == USB_STATE_PRE_RESUME ||
-		prHifInfo->state == USB_STATE_PRE_SUSPEND_START ||
-		prHifInfo->state == USB_STATE_READY))
+		prHifInfo->state == USB_STATE_PRE_SUSPEND))
 		return WLAN_STATUS_FAILURE;
 
 	prUsbReq = glUsbDequeueReq(prHifInfo, &prHifInfo->rTxCmdFreeQ, &prHifInfo->rTxCmdQLock);
-	if (prUsbReq == NULL)
+	if (prUsbReq == NULL) {
+		DBGLOG(HAL, ERROR, "TX CMD CID[0x%X] SEQ[%d] no URB!\n",
+				prCmdInfo->ucCID, prCmdInfo->ucCmdSeqNum);
 		return WLAN_STATUS_RESOURCES;
+	}
 
 	prBufCtrl = prUsbReq->prBufCtrl;
 
 	if ((TFCB_FRAME_PAD_TO_DW(prCmdInfo->u4TxdLen + prCmdInfo->u4TxpLen) + LEN_USB_UDMA_TX_TERMINATOR) >
 	    prBufCtrl->u4BufSize) {
-		DBGLOG(HAL, ERROR, "Command TX buffer underflow!\n");
+		DBGLOG(HAL, ERROR, "TX CMD CID[0x%X] buffer underflow!\n",
+		       prCmdInfo->ucCID);
 		glUsbEnqueueReq(prHifInfo, &prHifInfo->rTxCmdFreeQ, prUsbReq,
 				&prHifInfo->rTxCmdQLock, FALSE);
 		return WLAN_STATUS_RESOURCES;
 	}
 
-	DBGLOG(HAL, INFO, "TX URB[0x%p]\n", prUsbReq->prUrb);
+	DBGLOG(HAL, DEBUG, "TX CMD CID[0x%X] URB[0x%p] SEQ[%d]\n",
+			prCmdInfo->ucCID,
+			prUsbReq->prUrb, prCmdInfo->ucCmdSeqNum);
 
 	prChipInfo = prGlueInfo->prAdapter->chip_info;
 	prTxDescOps = prChipInfo->prTxDescOps;
-	HAL_WRITE_HIF_TXD(prChipInfo, prBufCtrl->pucBuf, (prCmdInfo->u4TxdLen + prCmdInfo->u4TxpLen));
+	HAL_WRITE_HIF_TXD(prChipInfo, prBufCtrl->pucBuf,
+			(prCmdInfo->u4TxdLen + prCmdInfo->u4TxpLen),
+				TXD_PKT_FORMAT_COMMAND);
 	u2OverallBufferLength += prChipInfo->u2HifTxdSize;
 
 	if (prCmdInfo->u4TxdLen) {
@@ -312,10 +291,22 @@ uint32_t halTxUSBSendCmd(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucTc, IN st
 			TRUE);
 	}
 
-	/* DBGLOG_MEM32(SW4, INFO, prBufCtrl->pucBuf, 32); */
+	/* DBGLOG_MEM32(SW4, DEBUG, prBufCtrl->pucBuf, 32); */
 	memset(prBufCtrl->pucBuf + u2OverallBufferLength, 0,
 	       ((TFCB_FRAME_PAD_TO_DW(u2OverallBufferLength) - u2OverallBufferLength) + LEN_USB_UDMA_TX_TERMINATOR));
 	prBufCtrl->u4WrIdx = TFCB_FRAME_PAD_TO_DW(u2OverallBufferLength) + LEN_USB_UDMA_TX_TERMINATOR;
+
+	if (prAdapter->rWifiVar.fgDumpTxD) {
+		uint32_t dump_len = 0;
+
+		if (prBufCtrl->u4WrIdx > MAX_DUMP_CMD_LEN)
+			dump_len = MAX_DUMP_CMD_LEN;
+		else
+			dump_len = prBufCtrl->u4WrIdx;
+		DBGLOG(HAL, DEBUG, "Dump CMD TXD: (total length: %d)\n",
+		       prBufCtrl->u4WrIdx);
+		dumpMemory8(prBufCtrl->pucBuf, dump_len);
+	}
 
 	prUsbReq->prPriv = (void *) prCmdInfo;
 	usb_fill_bulk_urb(prUsbReq->prUrb,
@@ -324,9 +315,6 @@ uint32_t halTxUSBSendCmd(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucTc, IN st
 			  (void *)prUsbReq->prBufCtrl->pucBuf,
 			  prBufCtrl->u4WrIdx, halTxUSBSendCmdComplete, (void *)prUsbReq);
 
-#if CFG_USB_CONSISTENT_DMA
-	prUsbReq->prUrb->transfer_flags |= URB_NO_TRANSFER_DMA_MAP;
-#endif
 	spin_lock_irqsave(&prHifInfo->rTxCmdQLock, flags);
 	ret = glUsbSubmitUrb(prHifInfo, prUsbReq->prUrb, SUBMIT_TYPE_TX_CMD);
 	if (ret) {
@@ -372,7 +360,8 @@ void halTxUSBSendCmdComplete(struct urb *urb)
 #endif
 }
 
-void halTxUSBProcessCmdComplete(IN struct ADAPTER *prAdapter, struct USB_REQ *prUsbReq)
+void halTxUSBProcessCmdComplete(struct ADAPTER *prAdapter,
+		struct USB_REQ *prUsbReq)
 {
 	struct urb *urb = prUsbReq->prUrb;
 	uint32_t u4SentDataSize;
@@ -383,15 +372,17 @@ void halTxUSBProcessCmdComplete(IN struct ADAPTER *prAdapter, struct USB_REQ *pr
 		/* TODO: handle error */
 	}
 
-	DBGLOG(HAL, INFO, "TX CMD DONE: URB[0x%p]\n", urb);
+	DBGLOG(HAL, DEBUG, "TX CMD DONE: URB[0x%p]\n", urb);
 
 	glUsbEnqueueReq(prHifInfo, &prHifInfo->rTxCmdFreeQ, prUsbReq, &prHifInfo->rTxCmdQLock, FALSE);
 
 	u4SentDataSize = urb->actual_length - LEN_USB_UDMA_TX_TERMINATOR;
-	nicTxReleaseResource_PSE(prAdapter, TC4_INDEX, nicTxGetPageCount(prAdapter, u4SentDataSize, TRUE), TRUE);
+	nicTxReleaseResource_PSE(prAdapter, TC4_INDEX,
+		halTxGetCmdPageCount(prAdapter, u4SentDataSize, TRUE), TRUE);
 }
 
-void halTxCancelSendingCmd(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo)
+void halTxCancelSendingCmd(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo)
 {
 	struct USB_REQ *prUsbReq, *prNext;
 	unsigned long flags;
@@ -414,14 +405,12 @@ void halTxCancelSendingCmd(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prC
 	}
 }
 
-void halTxCancelAllSending(IN struct ADAPTER *prAdapter)
+void halTxCancelAllSending(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct USB_REQ *prUsbReq, *prUsbReqNext;
 	struct GL_HIF_INFO *prHifInfo;
-#if CFG_USB_TX_AGG
 	uint8_t ucTc;
-#endif
 
 	ASSERT(prAdapter);
 	prGlueInfo = prAdapter->prGlueInfo;
@@ -431,16 +420,84 @@ void halTxCancelAllSending(IN struct ADAPTER *prAdapter)
 		usb_kill_urb(prUsbReq->prUrb);
 	}
 
-#if CFG_USB_TX_AGG
 	for (ucTc = 0; ucTc < USB_TC_NUM; ++ucTc)
 		usb_kill_anchored_urbs(&prHifInfo->rTxDataAnchor[ucTc]);
-#else
-	usb_kill_anchored_urbs(&prHifInfo->rTxDataAnchor);
-#endif
 }
 
-#if CFG_USB_TX_AGG
-uint32_t halTxUSBSendAggData(IN struct GL_HIF_INFO *prHifInfo, IN uint8_t ucTc, IN struct USB_REQ *prUsbReq)
+void halCancelTxRx(struct ADAPTER *prAdapter)
+{
+	/* stop TX BULK OUT URB */
+	halTxCancelAllSending(prAdapter);
+
+	/* stop RX BULK IN URB */
+	halDisableInterrupt(prAdapter);
+}
+
+#if CFG_CHIP_RESET_SUPPORT
+uint32_t halToggleWfsysRst(struct ADAPTER *prAdapter)
+{
+	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
+	struct CHIP_DBG_OPS *prChipDbg;
+	uint32_t u4CrVal;
+	u_int8_t fgStatus;
+
+#define CONN_SEMA00_M0_OWN_STA        0x18070000
+#define CONN_SEMA_OWN_BY_M0_STA_REP_1 0x18070400
+
+	prChipInfo = prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
+	prChipDbg = prChipInfo->prDebugOps;
+
+	/* Although we've already executed show_mcu_debug_info() in
+	 * glResetTriggerCommon(), it may not be a successful operation at that
+	 * time in USB mode due to the context is soft_irq which forbids the
+	 * execution of usb_control_msg(). Since we don't prefer to refactor it
+	 * at this stage, this is a workaround by performing it again here
+	 * where the context is kernel thread from workqueue.
+	 */
+	if (prChipDbg->show_mcu_debug_info)
+		prChipDbg->show_mcu_debug_info(prAdapter, NULL, 0,
+					       DBG_MCU_DBG_ALL, NULL);
+
+	/* set USB EP_RST_OPT as reset scope excludes toggle bit,
+	 * sequence number, etc.
+	 */
+	if (prBusInfo->asicUsbEpctlRstOpt)
+		prBusInfo->asicUsbEpctlRstOpt(prAdapter, FALSE);
+
+	HAL_UHW_RD(prAdapter, CONN_SEMA00_M0_OWN_STA, &u4CrVal, &fgStatus);
+	DBGLOG(HAL, DEBUG, "Read CONN_SEMA00_M0_OWN_STA: 0x%x\n", u4CrVal);
+
+	/* assert WF L0.5 reset */
+	if (prChipInfo->asicWfsysRst)
+		prChipInfo->asicWfsysRst(prAdapter, TRUE);
+
+	/* wait 2 ticks of 32K */
+	kalMsleep(20);
+
+	/* de-assert WF L0.5 reset */
+	if (prChipInfo->asicWfsysRst)
+		prChipInfo->asicWfsysRst(prAdapter, FALSE);
+
+	if (prChipInfo->asicPollWfsysSwInitDone)
+		if (!prChipInfo->asicPollWfsysSwInitDone(prAdapter)) {
+			DBGLOG(HAL, ERROR,
+			       "L0.5 reset polling sw init done fail\n");
+			return WLAN_STATUS_FAILURE;
+		}
+
+	HAL_UHW_RD(prAdapter, CONN_SEMA_OWN_BY_M0_STA_REP_1,
+		&u4CrVal, &fgStatus);
+	DBGLOG(HAL, DEBUG, "Read CONN_SEMA_OWN_BY_M0_STA_REP_1: 0x%x\n",
+		u4CrVal);
+
+	return WLAN_STATUS_SUCCESS;
+}
+#endif /* CFG_CHIP_RESET_SUPPORT */
+
+uint32_t halTxUSBSendAggData(struct GL_HIF_INFO *prHifInfo, uint8_t ucTc,
+		struct USB_REQ *prUsbReq)
 {
 	struct GLUE_INFO *prGlueInfo = prHifInfo->prGlueInfo;
 	struct BUF_CTRL *prBufCtrl = prUsbReq->prBufCtrl;
@@ -450,8 +507,7 @@ uint32_t halTxUSBSendAggData(IN struct GL_HIF_INFO *prHifInfo, IN uint8_t ucTc, 
 	memset(prBufCtrl->pucBuf + prBufCtrl->u4WrIdx, 0, LEN_USB_UDMA_TX_TERMINATOR);
 	prBufCtrl->u4WrIdx += LEN_USB_UDMA_TX_TERMINATOR;
 
-	if (!(prHifInfo->state == USB_STATE_LINK_UP ||
-		prHifInfo->state == USB_STATE_READY)) {
+	if (prHifInfo->state != USB_STATE_LINK_UP) {
 		/* No need to dequeue prUsbReq because LINK is not up */
 		prBufCtrl->u4WrIdx = 0;
 		return WLAN_STATUS_FAILURE;
@@ -463,9 +519,6 @@ uint32_t halTxUSBSendAggData(IN struct GL_HIF_INFO *prHifInfo, IN uint8_t ucTc, 
 			  prHifInfo->udev,
 			  usb_sndbulkpipe(prHifInfo->udev, arTcToUSBEP[ucTc]),
 			  (void *)prBufCtrl->pucBuf, prBufCtrl->u4WrIdx, halTxUSBSendDataComplete, (void *)prUsbReq);
-#if CFG_USB_CONSISTENT_DMA
-	prUsbReq->prUrb->transfer_flags |= URB_NO_TRANSFER_DMA_MAP;
-#endif
 
 	usb_anchor_urb(prUsbReq->prUrb, &prHifInfo->rTxDataAnchor[ucTc]);
 	ret = glUsbSubmitUrb(prHifInfo, prUsbReq->prUrb, SUBMIT_TYPE_TX_DATA);
@@ -480,7 +533,6 @@ uint32_t halTxUSBSendAggData(IN struct GL_HIF_INFO *prHifInfo, IN uint8_t ucTc, 
 #if CFG_USB_TX_HANDLE_IN_HIF_THREAD
 		kalSetIntEvent(prGlueInfo);
 #else
-		/*tasklet_hi_schedule(&prGlueInfo->rTxCompleteTask);*/
 		tasklet_schedule(&prGlueInfo->rTxCompleteTask);
 #endif
 		return WLAN_STATUS_FAILURE;
@@ -488,11 +540,50 @@ uint32_t halTxUSBSendAggData(IN struct GL_HIF_INFO *prHifInfo, IN uint8_t ucTc, 
 
 	return u4Status;
 }
+
+static uint8_t halUsbDetermineTc(struct mt66xx_chip_info *prChipInfo,
+				struct MSDU_INFO *prMsduInfo)
+{
+	uint8_t ucTc, ucDmashdlTc;
+	uint8_t *pucBuf;
+	uint8_t ucQueIdx, ucGrpIdx;
+	struct TX_DESC_OPS_T *prTxDescOps;
+	struct DMASHDL_CFG *prCfg = prChipInfo->bus_info->prDmashdlCfg;
+
+	pucBuf = ((struct sk_buff *)prMsduInfo->prPacket)->data;
+	prTxDescOps = prChipInfo->prTxDescOps;
+	ucQueIdx = prTxDescOps->nic_txd_queue_idx_op(
+		pucBuf, 0, FALSE);
+
+	ucTc = (prMsduInfo->ucWmmQueSet) ? USB_DBDC1_TC : prMsduInfo->ucTC;
+
+#if (CFG_TX_MGMT_BY_DATA_Q == 1)
+	if (prMsduInfo->fgMgmtUseDataQ)
+		ucTc = prMsduInfo->ucTC;
 #endif
 
-uint32_t halTxUSBSendData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *prMsduInfo)
+	ucGrpIdx = prCfg->aucQueue2Group[ucQueIdx];
+	if (ucGrpIdx < USB_DMASHDL_DATA_GROUP_NUM) {
+		ucDmashdlTc = arDmashdlGrpToTc[ucGrpIdx];
+		if (ucTc != ucDmashdlTc) {
+			DBGLOG(HAL, DEBUG, "ucTc mismatch! (%d != %d)\n", ucTc,
+			       ucDmashdlTc);
+
+			return ucDmashdlTc;
+		}
+	} else {
+		DBGLOG(HAL, WARN, "unexpected DMASHDL group number: %d",
+		       ucGrpIdx);
+	}
+
+	return ucTc;
+}
+
+uint32_t halTxUSBSendData(struct GLUE_INFO *prGlueInfo,
+		struct MSDU_INFO *prMsduInfo)
 {
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+	struct ADAPTER *prAdapter = prGlueInfo->prAdapter;
 	struct mt66xx_chip_info *prChipInfo;
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 	struct USB_REQ *prUsbReq;
@@ -503,18 +594,14 @@ uint32_t halTxUSBSendData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *
 	uint8_t *pucBuf;
 	uint32_t u4Length;
 	uint32_t u4TotalLen;
-#if CFG_USB_TX_AGG
 	unsigned long flags;
-#else
-	int ret;
-#endif
 
 	prChipInfo = prGlueInfo->prAdapter->chip_info;
 	skb = (struct sk_buff *)prMsduInfo->prPacket;
 	pucBuf = skb->data;
 	u4Length = skb->len;
 	u4TotalLen = u4Length + prChipInfo->u2HifTxdSize;
-	ucTc = USB_TRANS_MSDU_TC(prMsduInfo);
+	ucTc = halUsbDetermineTc(prChipInfo, prMsduInfo);
 #if (CFG_SUPPORT_DMASHDL_SYSDVT)
 	if (prMsduInfo->ucPktType == ENUM_PKT_ICMP) {
 		if (DMASHDL_DVT_QUEUE_MAPPING_TYPE1(prGlueInfo->prAdapter)
@@ -530,7 +617,6 @@ uint32_t halTxUSBSendData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *
 	}
 #endif /* CFG_SUPPORT_DMASHDL_SYSDVT */
 
-#if CFG_USB_TX_AGG
 	spin_lock_irqsave(&prHifInfo->rTxDataQLock, flags);
 
 	if (list_empty(&prHifInfo->rTxDataFreeQ[ucTc])) {
@@ -566,7 +652,8 @@ uint32_t halTxUSBSendData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *
 		prBufCtrl = prUsbReq->prBufCtrl;
 	}
 
-	HAL_WRITE_HIF_TXD(prChipInfo, prBufCtrl->pucBuf + prBufCtrl->u4WrIdx, u4Length);
+	HAL_WRITE_HIF_TXD(prChipInfo, prBufCtrl->pucBuf + prBufCtrl->u4WrIdx,
+				u4Length, TXD_PKT_FORMAT_TXD_PAYLOAD);
 	prBufCtrl->u4WrIdx += prChipInfo->u2HifTxdSize;
 	memcpy(prBufCtrl->pucBuf + prBufCtrl->u4WrIdx, pucBuf, u4Length);
 	prBufCtrl->u4WrIdx += u4Length;
@@ -577,67 +664,26 @@ uint32_t halTxUSBSendData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *
 		prBufCtrl->u4WrIdx += u4PaddingLength;
 	}
 
+	if (prAdapter->rWifiVar.fgDumpTxD) {
+		uint32_t dump_len = 0;
+
+		if (u4Length > MAX_DUMP_DATA_LEN)
+			dump_len = MAX_DUMP_DATA_LEN;
+		else
+			dump_len = u4Length;
+		DBGLOG(HAL, DEBUG, "Dump DATA TXD: (total length: %d)\n",
+		       u4Length);
+		dumpMemory8(pucBuf, dump_len);
+	}
+
 	if (!prMsduInfo->pfTxDoneHandler)
-		QUEUE_INSERT_TAIL(&prUsbReq->rSendingDataMsduInfoList, (struct QUE_ENTRY *) prMsduInfo);
+		QUEUE_INSERT_TAIL(&prUsbReq->rSendingDataMsduInfoList,
+				prMsduInfo);
 
 	if (usb_anchor_empty(&prHifInfo->rTxDataAnchor[ucTc]))
 		halTxUSBSendAggData(prHifInfo, ucTc, prUsbReq);
 
 	spin_unlock_irqrestore(&prHifInfo->rTxDataQLock, flags);
-#else
-	prUsbReq = glUsbDequeueReq(prHifInfo, &prHifInfo->rTxDataFreeQ,
-					&prHifInfo->rTxDataQLock);
-	if (prUsbReq == NULL) {
-		DBGLOG(HAL, ERROR, "run out of rTxDataFreeQ!!\n");
-		wlanProcessQueuedMsduInfo(prGlueInfo->prAdapter, prMsduInfo);
-		return WLAN_STATUS_RESOURCES;
-	}
-
-	prBufCtrl = prUsbReq->prBufCtrl;
-	prBufCtrl->u4WrIdx = 0;
-
-	HAL_WRITE_HIF_TXD(prChipInfo, prBufCtrl->pucBuf, u4Length);
-	prBufCtrl->u4WrIdx += prChipInfo->u2HifTxdSize;
-
-	memcpy(prBufCtrl->pucBuf + prChipInfo->u2HifTxdSize, pucBuf, u4Length);
-	prBufCtrl->u4WrIdx += u4Length;
-
-	u4PaddingLength = (ALIGN_4(u4TotalLen) - u4TotalLen);
-	if (u4PaddingLength) {
-		memset(prBufCtrl->pucBuf + prBufCtrl->u4WrIdx, 0, u4PaddingLength);
-		prBufCtrl->u4WrIdx += u4PaddingLength;
-	}
-
-	memset(prBufCtrl->pucBuf + prBufCtrl->u4WrIdx, 0, LEN_USB_UDMA_TX_TERMINATOR);
-	prBufCtrl->u4WrIdx += LEN_USB_UDMA_TX_TERMINATOR;
-
-	if (!prMsduInfo->pfTxDoneHandler)
-		QUEUE_INSERT_TAIL(&prUsbReq->rSendingDataMsduInfoList, (struct QUE_ENTRY *) prMsduInfo);
-
-	*((uint8_t *)&prUsbReq->prPriv) = ucTc;
-	usb_fill_bulk_urb(prUsbReq->prUrb,
-			  prHifInfo->udev,
-			  usb_sndbulkpipe(prHifInfo->udev, arTcToUSBEP[ucTc]),
-			  (void *)prUsbReq->prBufCtrl->pucBuf,
-			  prBufCtrl->u4WrIdx, halTxUSBSendDataComplete, (void *)prUsbReq);
-#if CFG_USB_CONSISTENT_DMA
-	prUsbReq->prUrb->transfer_flags |= URB_NO_TRANSFER_DMA_MAP;
-#endif
-
-	usb_anchor_urb(prUsbReq->prUrb, &prHifInfo->rTxDataAnchor);
-	ret = glUsbSubmitUrb(prHifInfo, prUsbReq->prUrb, SUBMIT_TYPE_TX_DATA);
-	if (ret) {
-		DBGLOG(HAL, ERROR,
-			"glUsbSubmitUrb() reports error (%d) [%s] (EP%d OUT)\n",
-			ret, __func__, arTcToUSBEP[ucTc]);
-		halTxUSBProcessMsduDone(prHifInfo->prGlueInfo, prUsbReq);
-		prBufCtrl->u4WrIdx = 0;
-		usb_unanchor_urb(prUsbReq->prUrb);
-		glUsbEnqueueReq(prHifInfo, &prHifInfo->rTxDataFreeQ, prUsbReq,
-					&prHifInfo->rTxDataQLock, FALSE);
-		return WLAN_STATUS_FAILURE;
-	}
-#endif
 
 	if (wlanIsChipRstRecEnabled(prGlueInfo->prAdapter)
 			&& wlanIsChipNoAck(prGlueInfo->prAdapter)) {
@@ -648,9 +694,8 @@ uint32_t halTxUSBSendData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *
 	return u4Status;
 }
 
-uint32_t halTxUSBKickData(IN struct GLUE_INFO *prGlueInfo)
+uint32_t halTxUSBKickData(struct GLUE_INFO *prGlueInfo)
 {
-#if CFG_USB_TX_AGG
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
 	struct USB_REQ *prUsbReq;
 	struct BUF_CTRL *prBufCtrl;
@@ -671,7 +716,6 @@ uint32_t halTxUSBKickData(IN struct GLUE_INFO *prGlueInfo)
 	}
 
 	spin_unlock_irqrestore(&prHifInfo->rTxDataQLock, flags);
-#endif
 
 	return WLAN_STATUS_SUCCESS;
 }
@@ -687,12 +731,12 @@ void halTxUSBSendDataComplete(struct urb *urb)
 #if CFG_USB_TX_HANDLE_IN_HIF_THREAD
 	kalSetIntEvent(prGlueInfo);
 #else
-	/*tasklet_hi_schedule(&prGlueInfo->rTxCompleteTask);*/
 	tasklet_schedule(&prGlueInfo->rTxCompleteTask);
 #endif
 }
 
-void halTxUSBProcessMsduDone(IN struct GLUE_INFO *prGlueInfo, struct USB_REQ *prUsbReq)
+void halTxUSBProcessMsduDone(struct GLUE_INFO *prGlueInfo,
+		struct USB_REQ *prUsbReq)
 {
 	uint8_t ucTc;
 	struct QUE rFreeQueue;
@@ -710,18 +754,18 @@ void halTxUSBProcessMsduDone(IN struct GLUE_INFO *prGlueInfo, struct USB_REQ *pr
 
 	u4SentDataSize = urb->actual_length - LEN_USB_UDMA_TX_TERMINATOR;
 	nicTxReleaseResource_PSE(prGlueInfo->prAdapter, ucTc,
-		nicTxGetPageCount(prGlueInfo->prAdapter, u4SentDataSize, TRUE), TRUE);
+		halTxGetDataPageCount(prGlueInfo->prAdapter, u4SentDataSize,
+			TRUE), TRUE);
 }
 
-void halTxUSBProcessDataComplete(IN struct ADAPTER *prAdapter, struct USB_REQ *prUsbReq)
+void halTxUSBProcessDataComplete(struct ADAPTER *prAdapter,
+		struct USB_REQ *prUsbReq)
 {
 	uint8_t ucTc;
 	u_int8_t fgFfa;
 	struct urb *urb = prUsbReq->prUrb;
 	struct GL_HIF_INFO *prHifInfo = prUsbReq->prHifInfo;
-#if CFG_USB_TX_AGG
 	struct BUF_CTRL *prBufCtrl = prUsbReq->prBufCtrl;
-#endif
 	unsigned long flags;
 
 	ucTc = *((uint8_t *)&prUsbReq->prPriv) & TC_MASK;
@@ -735,7 +779,6 @@ void halTxUSBProcessDataComplete(IN struct ADAPTER *prAdapter, struct USB_REQ *p
 	halTxUSBProcessMsduDone(prAdapter->prGlueInfo, prUsbReq);
 
 	spin_lock_irqsave(&prHifInfo->rTxDataQLock, flags);
-#if CFG_USB_TX_AGG
 	prBufCtrl->u4WrIdx = 0;
 
 	if ((fgFfa == FALSE) || list_empty(&prHifInfo->rTxDataFreeQ[ucTc]))
@@ -750,24 +793,23 @@ void halTxUSBProcessDataComplete(IN struct ADAPTER *prAdapter, struct USB_REQ *p
 		if (prBufCtrl->u4WrIdx != 0)
 			halTxUSBSendAggData(prHifInfo, ucTc, prUsbReq);	/* TODO */
 	}
-#else
-	list_add_tail(&prUsbReq->list, &prHifInfo->rTxDataFreeQ);
-#endif
 	spin_unlock_irqrestore(&prHifInfo->rTxDataQLock, flags);
 
 	if (!HAL_IS_TX_DIRECT(prAdapter)) {
 		if (kalGetTxPendingCmdCount(prAdapter->prGlueInfo) > 0 || wlanGetTxPendingFrameCount(prAdapter) > 0)
 			kalSetEvent(prAdapter->prGlueInfo);
+#if CFG_SUPPORT_MULTITHREAD
 		kalSetTxEvent2Hif(prAdapter->prGlueInfo);
+#endif
 	}
 }
 
 uint32_t halRxUSBEnqueueRFB(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t *pucBuf,
-	IN uint32_t u4Length,
-	IN uint32_t u4MinRfbCnt,
-	IN struct list_head *prCompleteQ)
+	struct ADAPTER *prAdapter,
+	uint8_t *pucBuf,
+	uint32_t u4Length,
+	uint32_t u4MinRfbCnt,
+	struct list_head *prCompleteQ)
 {
 	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	struct mt66xx_chip_info *prChipInfo;
@@ -840,22 +882,42 @@ uint32_t halRxUSBEnqueueRFB(
 			if (HAL_IS_RX_DIRECT(prAdapter)) {
 				switch (prSwRfb->ucPacketType) {
 				case RX_PKT_TYPE_RX_DATA:
-					spin_lock_bh(&prGlueInfo->rSpinLock[SPIN_LOCK_RX_DIRECT]);
-					nicRxProcessDataPacket(
+#if CFG_SUPPORT_RX_NAPI
+					if (prGlueInfo->prRxDirectNapi &&
+						KAL_FIFO_IN(&prGlueInfo
+							->rRxKfifoQ, prSwRfb)) {
+						kalNapiSchedule(prAdapter);
+					} else
+#endif
+					{
+						spin_lock_bh(&prGlueInfo
+							->rSpinLock
+							[SPIN_LOCK_RX_DIRECT]);
+						nicRxProcessDataPacket(
 							prAdapter, prSwRfb);
-					spin_unlock_bh(&prGlueInfo->rSpinLock[SPIN_LOCK_RX_DIRECT]);
+						spin_unlock_bh(&prGlueInfo
+							->rSpinLock
+							[SPIN_LOCK_RX_DIRECT]);
+					}
 					break;
 				default:
-					KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_QUE);
-					QUEUE_INSERT_TAIL(&prRxCtrl->rReceivedRfbList, &prSwRfb->rQueEntry);
-					KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_QUE);
+					KAL_ACQUIRE_SPIN_LOCK(prAdapter,
+							SPIN_LOCK_RX_QUE);
+					QUEUE_INSERT_TAIL(
+						&prRxCtrl->rReceivedRfbList,
+						&prSwRfb->rQueEntry);
+					KAL_RELEASE_SPIN_LOCK(prAdapter,
+							SPIN_LOCK_RX_QUE);
 					u4EnqCnt++;
 					break;
 				}
 			} else {
-				KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_QUE);
-				QUEUE_INSERT_TAIL(&prRxCtrl->rReceivedRfbList, &prSwRfb->rQueEntry);
-				KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_QUE);
+				KAL_ACQUIRE_SPIN_LOCK(prAdapter,
+						SPIN_LOCK_RX_QUE);
+				QUEUE_INSERT_TAIL(&prRxCtrl->rReceivedRfbList,
+						&prSwRfb->rQueEntry);
+				KAL_RELEASE_SPIN_LOCK(prAdapter,
+						SPIN_LOCK_RX_QUE);
 				u4EnqCnt++;
 			}
 			RX_INC_CNT(prRxCtrl, RX_MPDU_TOTAL_COUNT);
@@ -875,11 +937,10 @@ uint32_t halRxUSBEnqueueRFB(
 		set_bit(GLUE_FLAG_RX_BIT, &(prGlueInfo->ulFlag));
 		wake_up_interruptible(&(prGlueInfo->waitq));
 	}
-
 	return u4Length;
 }
 
-uint32_t halRxUSBReceiveEvent(IN struct ADAPTER *prAdapter, IN u_int8_t fgFillUrb)
+uint32_t halRxUSBReceiveEvent(struct ADAPTER *prAdapter, u_int8_t fgFillUrb)
 {
 	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
@@ -888,6 +949,10 @@ uint32_t halRxUSBReceiveEvent(IN struct ADAPTER *prAdapter, IN u_int8_t fgFillUr
 	int ret;
 
 	while (1) {
+		if (prAdapter == NULL ||
+		    GLUE_GET_REF_CNT(prAdapter->fgIsIntEnable) == 0)
+			break;
+
 		prUsbReq = glUsbDequeueReq(prHifInfo, &prHifInfo->rRxEventFreeQ, &prHifInfo->rRxEventQLock);
 		if (prUsbReq == NULL)
 			return WLAN_STATUS_RESOURCES;
@@ -938,9 +1003,8 @@ void halRxUSBReceiveEventComplete(struct urb *urb)
 	struct GLUE_INFO *prGlueInfo = prHifInfo->prGlueInfo;
 
 	if (!(prHifInfo->state == USB_STATE_LINK_UP ||
-			prHifInfo->state == USB_STATE_READY ||
 			prHifInfo->state == USB_STATE_PRE_RESUME ||
-			prHifInfo->state == USB_STATE_PRE_SUSPEND_START)) {
+			prHifInfo->state == USB_STATE_PRE_SUSPEND)) {
 		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxEventFreeQ, prUsbReq, &prHifInfo->rRxEventQLock, FALSE);
 		return;
 	}
@@ -968,7 +1032,6 @@ void halRxUSBReceiveEventComplete(struct urb *urb)
 	if (urb->status == 0) {
 		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxEventCompleteQ, prUsbReq, &prHifInfo->rRxEventQLock, FALSE);
 
-		/*tasklet_hi_schedule(&prGlueInfo->rRxTask);*/
 		tasklet_schedule(&prGlueInfo->rRxTask);
 	} else {
 		DBGLOG(RX, ERROR, "[%s] receive EVENT fail (status = %d)\n", __func__, urb->status);
@@ -979,7 +1042,8 @@ void halRxUSBReceiveEventComplete(struct urb *urb)
 #endif
 }
 
-uint32_t halRxUSBReceiveData(IN struct ADAPTER *prAdapter)
+#if CFG_CHIP_RESET_SUPPORT
+uint32_t halRxUSBReceiveWdt(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
@@ -988,6 +1052,113 @@ uint32_t halRxUSBReceiveData(IN struct ADAPTER *prAdapter)
 	int ret;
 
 	while (1) {
+		if (prAdapter == NULL ||
+		    GLUE_GET_REF_CNT(prAdapter->fgIsIntEnable) == 0)
+			break;
+
+		prUsbReq = glUsbDequeueReq(prHifInfo, &prHifInfo->rRxWdtFreeQ,
+					   &prHifInfo->rRxWdtQLock);
+		if (prUsbReq == NULL)
+			return WLAN_STATUS_RESOURCES;
+
+		usb_anchor_urb(prUsbReq->prUrb, &prHifInfo->rRxWdtAnchor);
+
+		prUsbReq->prBufCtrl->u4ReadSize = 0;
+
+		usb_fill_int_urb(prUsbReq->prUrb,
+				 prHifInfo->udev,
+				 usb_rcvintpipe(prHifInfo->udev,
+						USB_WDT_EP_IN),
+				 (void *)prUsbReq->prBufCtrl->pucBuf,
+				 prUsbReq->prBufCtrl->u4BufSize,
+				 halRxUSBReceiveWdtComplete,
+				 (void *)prUsbReq,
+				 1);
+
+		ret = glUsbSubmitUrb(prHifInfo, prUsbReq->prUrb,
+				     SUBMIT_TYPE_RX_WDT);
+		if (ret) {
+			DBGLOG(HAL, ERROR,
+			       "glUsbSubmitUrb() reports error (%d)\n", ret);
+
+			usb_unanchor_urb(prUsbReq->prUrb);
+			glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxWdtFreeQ,
+					prUsbReq, &prHifInfo->rRxWdtQLock,
+					FALSE);
+			break;
+		}
+	}
+
+	return u4Status;
+}
+
+void halRxUSBReceiveWdtComplete(struct urb *urb)
+{
+	struct USB_REQ *prUsbReq = urb->context;
+	struct GL_HIF_INFO *prHifInfo = prUsbReq->prHifInfo;
+	struct GLUE_INFO *prGlueInfo = prHifInfo->prGlueInfo;
+	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
+
+	prChipInfo = prGlueInfo->prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
+
+	if (!(prHifInfo->state == USB_STATE_LINK_UP ||
+			prHifInfo->state == USB_STATE_PRE_RESUME ||
+			prHifInfo->state == USB_STATE_PRE_SUSPEND)) {
+		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxWdtFreeQ, prUsbReq,
+						&prHifInfo->rRxWdtQLock, FALSE);
+		return;
+	}
+
+	if (urb->status == -ESHUTDOWN || urb->status == -ENOENT) {
+		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxWdtFreeQ, prUsbReq,
+						&prHifInfo->rRxWdtQLock, FALSE);
+		DBGLOG(RX, ERROR, "USB device shutdown skip Rx\n");
+		return;
+	}
+
+	if (urb->status == 0) {
+		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxWdtCompleteQ,
+				prUsbReq, &prHifInfo->rRxWdtQLock, FALSE);
+
+		tasklet_schedule(&prGlueInfo->rRxTask);
+	} else {
+		DBGLOG(RX, ERROR, "receive WDT fail (status = %d)\n",
+		       urb->status);
+		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxWdtFreeQ, prUsbReq,
+				&prHifInfo->rRxWdtQLock, FALSE);
+
+		halRxUSBReceiveWdt(prGlueInfo->prAdapter);
+	}
+}
+#endif /* CFG_CHIP_RESET_SUPPORT */
+
+uint32_t halRxUSBReceiveData(struct ADAPTER *prAdapter)
+{
+	struct GLUE_INFO *prGlueInfo;
+	struct GL_HIF_INFO *prHifInfo;
+	struct USB_REQ *prUsbReq;
+	uint32_t u4Status = WLAN_STATUS_SUCCESS;
+	int ret;
+
+	if (!prAdapter) {
+		DBGLOG(INIT, WARN, "Adapter NULL\n");
+		return WLAN_STATUS_FAILURE;
+	}
+	prGlueInfo = prAdapter->prGlueInfo;
+
+	if (!prGlueInfo) {
+		DBGLOG(INIT, WARN, "GlueInfo NULL\n");
+		return WLAN_STATUS_FAILURE;
+	}
+	prHifInfo = &prGlueInfo->rHifInfo;
+
+	while (1) {
+		if (prAdapter == NULL ||
+		    GLUE_GET_REF_CNT(prAdapter->fgIsIntEnable) == 0)
+			break;
+
 		prUsbReq = glUsbDequeueReq(prHifInfo, &prHifInfo->rRxDataFreeQ, &prHifInfo->rRxDataQLock);
 		if (prUsbReq == NULL)
 			return WLAN_STATUS_RESOURCES;
@@ -1022,7 +1193,8 @@ void halRxUSBReceiveDataComplete(struct urb *urb)
 	struct GLUE_INFO *prGlueInfo = prHifInfo->prGlueInfo;
 
 	if (!(prHifInfo->state == USB_STATE_LINK_UP ||
-			prHifInfo->state == USB_STATE_READY)) {
+			prHifInfo->state == USB_STATE_PRE_RESUME ||
+			prHifInfo->state == USB_STATE_PRE_SUSPEND)) {
 		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxDataFreeQ, prUsbReq, &prHifInfo->rRxDataQLock, FALSE);
 		return;
 	}
@@ -1048,7 +1220,6 @@ void halRxUSBReceiveDataComplete(struct urb *urb)
 	if (urb->status == 0) {
 		glUsbEnqueueReq(prHifInfo, &prHifInfo->rRxDataCompleteQ, prUsbReq, &prHifInfo->rRxDataQLock, FALSE);
 
-		/*tasklet_hi_schedule(&prGlueInfo->rRxTask);*/
 		tasklet_schedule(&prGlueInfo->rRxTask);
 	} else {
 		DBGLOG(RX, ERROR, "[%s] receive DATA fail (status = %d)\n", __func__, urb->status);
@@ -1059,7 +1230,7 @@ void halRxUSBReceiveDataComplete(struct urb *urb)
 #endif
 }
 
-void halRxUSBProcessEventDataComplete(IN struct ADAPTER *prAdapter,
+void halRxUSBProcessEventDataComplete(struct ADAPTER *prAdapter,
 	struct list_head *prCompleteQ, struct list_head *prFreeQ, uint32_t u4MinRfbCnt)
 {
 	struct USB_REQ *prUsbReq;
@@ -1091,12 +1262,39 @@ void halRxUSBProcessEventDataComplete(IN struct ADAPTER *prAdapter,
 		if (prUrb->status != 0) {
 			DBGLOG(RX, ERROR, "[%s] receive EVENT/DATA fail (status = %d)\n", __func__, prUrb->status);
 
-			glUsbEnqueueReq(prHifInfo, prFreeQ, prUsbReq, prLock,
-					FALSE);
-			prUsbReq = glUsbDequeueReq(prHifInfo, prCompleteQ,
-						prLock);
-			continue;
+			goto next_urb;
 		}
+
+#if CFG_CHIP_RESET_SUPPORT
+		if (prAdapter->chip_info->fgIsSupportL0p5Reset) {
+
+			KAL_ACQUIRE_SPIN_LOCK_BH(prAdapter,
+				SPIN_LOCK_WFSYS_RESET);
+
+			/* During WFSYS_RESET_STATE_REINIT,
+			* driver might need to receive
+			* events like response
+			* of EXT_CMD_ID_EFUSE_BUFFER_MODE.
+			 */
+			if (prAdapter->eWfsysResetState
+					!= WFSYS_RESET_STATE_IDLE &&
+			    prAdapter->eWfsysResetState
+					!= WFSYS_RESET_STATE_REINIT) {
+				KAL_RELEASE_SPIN_LOCK_BH(prAdapter,
+					SPIN_LOCK_WFSYS_RESET);
+
+				DBGLOG(RX, ERROR,
+				       "skip rx urb process due to L0.5 reset\n");
+
+				goto next_urb;
+			}
+
+			KAL_RELEASE_SPIN_LOCK_BH(prAdapter,
+				SPIN_LOCK_WFSYS_RESET);
+
+		}
+
+#endif /*CFG_CHIP_RESET_SUPPORT */
 
 		pucBufAddr = prBufCtrl->pucBuf + prBufCtrl->u4ReadSize;
 		u4BufLen = prUrb->actual_length - prBufCtrl->u4ReadSize;
@@ -1129,10 +1327,82 @@ void halRxUSBProcessEventDataComplete(IN struct ADAPTER *prAdapter,
 		if (unlikely(s_fgOutOfSwRfb == TRUE))
 			s_fgOutOfSwRfb = FALSE;
 
+next_urb:
 		glUsbEnqueueReq(prHifInfo, prFreeQ, prUsbReq, prLock, FALSE);
 		prUsbReq = glUsbDequeueReq(prHifInfo, prCompleteQ, prLock);
 	}
 }
+
+#if CFG_CHIP_RESET_SUPPORT
+void halRxUSBProcessWdtComplete(struct ADAPTER *prAdapter,
+				struct list_head *prCompleteQ,
+				struct list_head *prFreeQ, uint32_t u4MinRfbCnt)
+{
+	struct USB_REQ *prUsbReq;
+	struct urb *prUrb;
+	struct BUF_CTRL *prBufCtrl;
+	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
+	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+	spinlock_t *prLock = &prHifInfo->rRxWdtQLock;
+	uint8_t *pucBufAddr;
+	uint32_t u4BufLen;
+
+#define USB_WATCHDOG_TIMEOUT_EVENT        0xFF
+
+	/* Process complete WDT interrupt */
+	prUsbReq = glUsbDequeueReq(prHifInfo, prCompleteQ, prLock);
+	while (prUsbReq) {
+		prUrb = prUsbReq->prUrb;
+		prBufCtrl = prUsbReq->prBufCtrl;
+
+		DBGLOG(RX, LOUD, "Rx URB[0x%p] Len[%u] Sts[%u]\n",
+			prUrb, prUrb->actual_length, prUrb->status);
+
+		if (prUrb->status != 0) {
+			DBGLOG(RX, ERROR, "receive WDT fail (status = %d)\n",
+			       prUrb->status);
+
+			glUsbEnqueueReq(prHifInfo, prFreeQ, prUsbReq, prLock,
+					FALSE);
+			prUsbReq = glUsbDequeueReq(prHifInfo, prCompleteQ,
+						prLock);
+			continue;
+		}
+
+#if CFG_CHIP_RESET_SUPPORT
+		KAL_ACQUIRE_SPIN_LOCK_BH(prAdapter,
+			SPIN_LOCK_WFSYS_RESET);
+
+		if (prAdapter->eWfsysResetState != WFSYS_RESET_STATE_IDLE) {
+			KAL_RELEASE_SPIN_LOCK_BH(prAdapter,
+				SPIN_LOCK_WFSYS_RESET);
+			DBGLOG(RX, ERROR,
+				   "skip rx urb process due to L0.5 reset\n");
+
+			goto next_urb;
+		}
+		KAL_RELEASE_SPIN_LOCK_BH(prAdapter,
+			SPIN_LOCK_WFSYS_RESET);
+#endif /* CFG_CHIP_RESET_SUPPORT */
+
+		pucBufAddr = prBufCtrl->pucBuf + prBufCtrl->u4ReadSize;
+		u4BufLen = prUrb->actual_length - prBufCtrl->u4ReadSize;
+
+		if (u4BufLen == 1 &&
+		    pucBufAddr[0] == USB_WATCHDOG_TIMEOUT_EVENT)
+			GL_DEFAULT_RESET_TRIGGER(prAdapter, RST_WDT);
+		else {
+			DBGLOG(RX, ERROR, "receive unexpected WDT packet\n");
+			dumpMemory8(pucBufAddr, u4BufLen);
+			WARN_ON(1);
+		}
+
+next_urb:
+		glUsbEnqueueReq(prHifInfo, prFreeQ, prUsbReq, prLock, FALSE);
+		prUsbReq = glUsbDequeueReq(prHifInfo, prCompleteQ, prLock);
+	}
+}
+#endif /* CFG_CHIP_RESET_SUPPORT */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1143,7 +1413,7 @@ void halRxUSBProcessEventDataComplete(IN struct ADAPTER *prAdapter,
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void halEnableInterrupt(IN struct ADAPTER *prAdapter)
+void halEnableInterrupt(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct GL_HIF_INFO *prHifInfo;
@@ -1153,9 +1423,17 @@ void halEnableInterrupt(IN struct ADAPTER *prAdapter)
 	prGlueInfo = prAdapter->prGlueInfo;
 	prHifInfo = &prGlueInfo->rHifInfo;
 
+	GLUE_SET_REF_CNT(1, prAdapter->fgIsIntEnable);
+
 	halRxUSBReceiveData(prAdapter);
 	if (prHifInfo->eEventEpType != EVENT_EP_TYPE_DATA_EP)
 		halRxUSBReceiveEvent(prAdapter, TRUE);
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prAdapter->chip_info->fgIsSupportL0p5Reset &&
+	    prAdapter->chip_info->bus_info->fgIsSupportWdtEp)
+		halRxUSBReceiveWdt(prAdapter);
+#endif
 
 	glUdmaRxAggEnable(prGlueInfo, TRUE);
 } /* end of halEnableInterrupt() */
@@ -1169,7 +1447,7 @@ void halEnableInterrupt(IN struct ADAPTER *prAdapter)
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void halDisableInterrupt(IN struct ADAPTER *prAdapter)
+void halDisableInterrupt(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct GL_HIF_INFO *prHifInfo;
@@ -1178,11 +1456,18 @@ void halDisableInterrupt(IN struct ADAPTER *prAdapter)
 	prGlueInfo = prAdapter->prGlueInfo;
 	prHifInfo = &prGlueInfo->rHifInfo;
 
+	GLUE_SET_REF_CNT(0, prAdapter->fgIsIntEnable);
+
 	usb_kill_anchored_urbs(&prHifInfo->rRxDataAnchor);
 	usb_kill_anchored_urbs(&prHifInfo->rRxEventAnchor);
+#if CFG_CHIP_RESET_SUPPORT
+	if (prAdapter->chip_info->fgIsSupportL0p5Reset &&
+	    prAdapter->chip_info->bus_info->fgIsSupportWdtEp)
+		usb_kill_anchored_urbs(&prHifInfo->rRxWdtAnchor);
+#endif
 
-	glUdmaRxAggEnable(prGlueInfo, FALSE);
-	prAdapter->fgIsIntEnable = FALSE;
+	if (!wlanIsChipNoAck(prAdapter))
+		glUdmaRxAggEnable(prGlueInfo, FALSE);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1194,9 +1479,10 @@ void halDisableInterrupt(IN struct ADAPTER *prAdapter)
 * \return (none)
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
+uint32_t halSetDriverOwn(struct ADAPTER *prAdapter,
+		enum ENUM_DRV_OWN_SRC eDrvOwnSrc)
 {
-	return TRUE;
+	return WLAN_STATUS_SUCCESS;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1208,36 +1494,90 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 * \return (none)
 */
 /*----------------------------------------------------------------------------*/
-void halSetFWOwn(IN struct ADAPTER *prAdapter, IN u_int8_t fgEnableGlobalInt)
+void halSetFWOwn(struct ADAPTER *prAdapter, u_int8_t fgEnableGlobalInt)
 {
 }
 
-void halWakeUpWiFi(IN struct ADAPTER *prAdapter)
+void halWakeUpWiFi(struct ADAPTER *prAdapter)
 {
-	u_int8_t fgResult;
+	struct GL_HIF_INFO *prHifInfo;
+	struct mt66xx_chip_info *prChipInfo = NULL;
+	u_int8_t fgResult = FALSE;
+	u_int8_t fgVdrPwrOnResult = FALSE;
 	uint8_t ucCount = 0;
+	uint32_t u4Value;
 
-	DBGLOG(INIT, INFO, "Power on Wi-Fi....\n");
+	DBGLOG(INIT, DEBUG, "Power on Wi-Fi....\n");
+
+	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+	prChipInfo = prAdapter->chip_info;
 
 	HAL_WIFI_FUNC_READY_CHECK(prAdapter, WIFI_FUNC_INIT_DONE, &fgResult);
 
-	while (!fgResult) {
+	/* If check wifi already on before send power on vendor req,
+	*  the only case is BT help wifi dl patch, in this case need check
+	*  power on vendor req have already done or will result CMD fail
+	*  due to cal done will switch mcu state(if CMD send during switch
+	*  MCU state, CMD packet will be clear due to mcu will do MAC uninit).
+	*/
+	if (fgResult) {
+		/* Need clr vdr_pwr_on ack CR status first, due to FW
+		 * not clear this.
+		 */
+		HAL_MCR_WR(prAdapter, prChipInfo->vdr_pwr_on, 0);
+		HAL_MCR_RD(prAdapter, prChipInfo->vdr_pwr_on, &u4Value);
+
+		/* This polling mechanism in falcon need patch dl done, due
+		 * do FW add this mechanism in patch, after falcon will add
+		 * this in rom code.
+		 */
+		prChipInfo->is_need_check_vdr_pwr_on = TRUE;
+
+		/* Check vdr_pwr_on ack CR already be clear. */
+		while (u4Value != 0) {
+			kalMdelay(1);
+			HAL_MCR_RD(prAdapter, prChipInfo->vdr_pwr_on, &u4Value);
+			if (ucCount >= 5) {
+				DBGLOG(INIT, ERROR,
+					"Access vdr_pwr_on CR fail!!!\n");
+				prChipInfo->is_need_check_vdr_pwr_on = FALSE;
+
+				break;
+			}
+			ucCount++;
+		}
+		ucCount = 0;
+	}
+	if (!prChipInfo->is_need_check_vdr_pwr_on)
+		fgVdrPwrOnResult = TRUE;
+
+	while (1) {
 		HAL_WIFI_FUNC_POWER_ON(prAdapter);
 		kalMdelay(50);
 		HAL_WIFI_FUNC_READY_CHECK(prAdapter, WIFI_FUNC_INIT_DONE, &fgResult);
+		if (prChipInfo->is_need_check_vdr_pwr_on)
+			HAL_VDR_PWR_ON_READY_CHECK(prAdapter,
+				&fgVdrPwrOnResult);
+
+		if (fgResult && fgVdrPwrOnResult)
+			break;
 
 		ucCount++;
 
-		if (ucCount >= 5) {
+		if (ucCount >= 40) {
 			DBGLOG(INIT, WARN, "Power on failed!!!\n");
 			break;
 		}
 	}
 
+	if (prHifInfo->state == USB_STATE_WIFI_OFF && fgResult)
+		glUsbSetState(prHifInfo,
+			USB_STATE_LINK_UP);
+
 	prAdapter->fgIsFwOwn = FALSE;
 }
 
-void halEnableFWDownload(IN struct ADAPTER *prAdapter, IN u_int8_t fgEnable)
+void halEnableFWDownload(struct ADAPTER *prAdapter, u_int8_t fgEnable)
 {
 #if (CFG_UMAC_GENERATION >= 0x20)
 	struct mt66xx_chip_info *prChipInfo;
@@ -1262,7 +1602,7 @@ void halEnableFWDownload(IN struct ADAPTER *prAdapter, IN u_int8_t fgEnable)
 #endif
 }
 
-void halDevInit(IN struct ADAPTER *prAdapter)
+void halDevInit(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo;
 
@@ -1272,20 +1612,45 @@ void halDevInit(IN struct ADAPTER *prAdapter)
 	glUdmaRxAggEnable(prGlueInfo, FALSE);
 	glUdmaTxRxEnable(prGlueInfo, TRUE);
 }
+u_int32_t halTxGetFreeCmdCnt(struct ADAPTER *prAdapter)
+{
+	struct GLUE_INFO *prGlueInfo;
+	struct GL_HIF_INFO *prHifInfo;
+	struct USB_REQ *prUsbReq, *prNext;
+	unsigned long flags;
+	u_int16_t u2Cnt = 0;
 
-u_int8_t halTxIsCmdBufEnough(IN struct ADAPTER *prAdapter)
+	if (prAdapter == NULL) {
+		DBGLOG(HAL, ERROR, "prAdapter is NULL error\n");
+		return 0;
+	}
+	prGlueInfo = prAdapter->prGlueInfo;
+	prHifInfo = &prGlueInfo->rHifInfo;
+	if (prHifInfo == NULL) {
+		DBGLOG(HAL, ERROR, "prHifInfo is NULL error\n");
+		return 0;
+	}
+
+	spin_lock_irqsave(&prHifInfo->rTxCmdQLock, flags);
+	list_for_each_entry_safe(prUsbReq,
+			prNext, &prHifInfo->rTxCmdFreeQ, list)
+		u2Cnt++;
+	spin_unlock_irqrestore(&prHifInfo->rTxCmdQLock, flags);
+	return u2Cnt;
+}
+
+u_int8_t halTxIsCmdBufEnough(struct ADAPTER *prAdapter)
 {
 	return TRUE;
 }
 
-u_int8_t halTxIsDataBufEnough(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO *prMsduInfo)
+u_int8_t halTxIsDataBufEnough(struct ADAPTER *prAdapter,
+		struct MSDU_INFO *prMsduInfo)
 {
 	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
-#if CFG_USB_TX_AGG
 	struct USB_REQ *prUsbReq;
 	struct BUF_CTRL *prBufCtrl;
-#endif
 	uint8_t ucTc;
 	struct sk_buff *skb;
 	uint32_t u4Length;
@@ -1297,11 +1662,10 @@ u_int8_t halTxIsDataBufEnough(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO 
 	skb = (struct sk_buff *)prMsduInfo->prPacket;
 	u4Length = skb->len;
 	u4Length += prChipInfo->u2HifTxdSize;
-	ucTc = USB_TRANS_MSDU_TC(prMsduInfo);
+	ucTc = halUsbDetermineTc(prChipInfo, prMsduInfo);
 
 	spin_lock_irqsave(&prHifInfo->rTxDataQLock, flags);
 
-#if CFG_USB_TX_AGG
 	if (list_empty(&prHifInfo->rTxDataFreeQ[ucTc])) {
 		if (glUsbBorrowFfaReq(prHifInfo, ucTc) == FALSE) {
 			spin_unlock_irqrestore(&prHifInfo->rTxDataQLock, flags);
@@ -1325,29 +1689,92 @@ u_int8_t halTxIsDataBufEnough(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO 
 		}
 	}
 	prHifInfo->u4AggRsvSize[ucTc] += ALIGN_4(u4Length);
-#else
-	if (list_empty(&prHifInfo->rTxDataFreeQ)) {
-		spin_unlock_irqrestore(&prHifInfo->rTxDataQLock, flags);
-
-		return FALSE;
-	}
-#endif
 
 	spin_unlock_irqrestore(&prHifInfo->rTxDataQLock, flags);
 	return TRUE;
 }
 
-uint8_t halTxRingDataSelect(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo)
+u_int8_t halTxIsBssCntFull(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
+{
+	return FALSE;
+}
+
+uint8_t halTxRingDataSelect(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo)
 {
 	return 0;
 }
 
-void halUpdateTxMaxQuota(IN struct ADAPTER *prAdapter)
+void halUpdateTxMaxQuota(struct ADAPTER *prAdapter)
+{
+	struct BUS_INFO *prBusInfo;
+	uint32_t u4Ret;
+	uint32_t u4Quota;
+	bool fgRun;
+	uint8_t ucWmmIndex;
+
+	KAL_SPIN_LOCK_DECLARATION();
+
+	prBusInfo = prAdapter->chip_info->bus_info;
+
+	for (ucWmmIndex = 0; ucWmmIndex < prAdapter->ucWmmSetNum;
+		ucWmmIndex++) {
+		u4Ret = WLAN_STATUS_SUCCESS;
+
+		KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_UPDATE_WMM_QUOTA);
+		u4Quota = prAdapter->rWmmQuotaReqCS[ucWmmIndex].u4Quota;
+		fgRun = prAdapter->rWmmQuotaReqCS[ucWmmIndex].fgRun;
+		KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_UPDATE_WMM_QUOTA);
+
+		if (fgRun) {
+			if (prBusInfo->updateTxRingMaxQuota) {
+				u4Ret = prBusInfo->updateTxRingMaxQuota(
+							prAdapter,
+							(uint16_t)ucWmmIndex,
+							u4Quota);
+			} else {
+				DBGLOG(HAL, DEBUG,
+					"updateTxRingMaxQuota not implemented\n");
+				u4Ret = WLAN_STATUS_NOT_ACCEPTED;
+			}
+		}
+
+		DBGLOG(HAL, DEBUG,
+			"WmmQuota,Run,%u,Wmm,%u,Quota,0x%x,ret=0x%x\n",
+			fgRun, ucWmmIndex, u4Quota, u4Ret);
+		if (u4Ret != WLAN_STATUS_PENDING) {
+			KAL_ACQUIRE_SPIN_LOCK(prAdapter,
+				SPIN_LOCK_UPDATE_WMM_QUOTA);
+			prAdapter->rWmmQuotaReqCS[ucWmmIndex].fgRun
+				= false;
+			KAL_RELEASE_SPIN_LOCK(prAdapter,
+				SPIN_LOCK_UPDATE_WMM_QUOTA);
+		}
+	}
+}
+
+void halUpdateBssTokenCnt(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex)
 {
 }
 
-void halProcessTxInterrupt(IN struct ADAPTER *prAdapter)
+#if (CFG_TX_HIF_CREDIT_FEATURE == 1)
+void halAdjustBssTxCredit(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
+{
+}
+
+uint32_t halGetBssTxCredit(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
+{
+	return 0;
+}
+
+u_int8_t halTxIsBssCreditCntFull(uint32_t u4TxCredit)
+{
+	return FALSE;
+}
+#endif
+
+void halProcessTxInterrupt(struct ADAPTER *prAdapter)
 {
 #if CFG_USB_TX_HANDLE_IN_HIF_THREAD
 	struct USB_REQ *prUsbReq;
@@ -1374,19 +1801,57 @@ void halProcessTxInterrupt(IN struct ADAPTER *prAdapter)
 #endif
 }
 
-bool halHifSwInfoInit(IN struct ADAPTER *prAdapter)
+bool halHifSwInfoInit(struct ADAPTER *prAdapter)
 {
+	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
+
+	prChipInfo = prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
+
+	if (prBusInfo->DmaShdlInit)
+		prBusInfo->DmaShdlInit(prAdapter);
+
+	if (prChipInfo->asicUsbInit)
+		prChipInfo->asicUsbInit(prAdapter, prChipInfo);
+
+	if (prBusInfo->asicUdmaRxFlush)
+		prBusInfo->asicUdmaRxFlush(prAdapter, FALSE);
+
+	/* set USB EP_RST_OPT as reset scope excludes toggle
+	 * bit,sequence number, etc.
+	 */
+	if (prBusInfo->asicUsbEpctlRstOpt)
+		prBusInfo->asicUsbEpctlRstOpt(prAdapter,
+					      FALSE);
+
 	return true;
 }
 
-void halRxProcessMsduReport(IN struct ADAPTER *prAdapter, IN OUT struct SW_RFB *prSwRfb)
+void halHifSwInfoUnInit(struct GLUE_INFO *prGlueInfo)
+{
+}
+
+void halRxProcessMsduReport(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
 {
 
 }
 
-uint32_t halTxGetPageCount(IN struct ADAPTER *prAdapter, IN uint32_t u4FrameLength, IN u_int8_t fgIncludeDesc)
+u_int8_t halProcessToken(struct ADAPTER *prAdapter,
+	uint32_t u4Token,
+	struct QUE *prFreeQueue)
 {
-#if CFG_USB_TX_AGG
+	return 0;
+}
+
+void halMsduReportStats(struct ADAPTER *prAdapter, uint32_t u4Token,
+	uint32_t u4MacLatency, uint32_t u4AirLatency, uint32_t u4Stat)
+{
+}
+
+static uint32_t halTxGetPageCount(struct ADAPTER *prAdapter,
+	uint32_t u4FrameLength, u_int8_t fgIncludeDesc)
+{
 	struct mt66xx_chip_info *prChipInfo = prAdapter->chip_info;
 	uint32_t u4RequiredBufferSize;
 	uint32_t u4PageCount;
@@ -1410,17 +1875,26 @@ uint32_t halTxGetPageCount(IN struct ADAPTER *prAdapter, IN uint32_t u4FrameLeng
 		u4PageCount = (u4RequiredBufferSize + (NIC_TX_PAGE_SIZE - 1)) / NIC_TX_PAGE_SIZE;
 
 	return u4PageCount;
-#else
-	return 1;
-#endif
 }
 
-uint32_t halTxPollingResource(IN struct ADAPTER *prAdapter, IN uint8_t ucTC)
+uint32_t halTxGetDataPageCount(struct ADAPTER *prAdapter,
+	uint32_t u4FrameLength, u_int8_t fgIncludeDesc)
+{
+	return halTxGetPageCount(prAdapter, u4FrameLength, fgIncludeDesc);
+}
+
+uint32_t halTxGetCmdPageCount(struct ADAPTER *prAdapter,
+	uint32_t u4FrameLength, u_int8_t fgIncludeDesc)
+{
+	return halTxGetPageCount(prAdapter, u4FrameLength, fgIncludeDesc);
+}
+
+uint32_t halTxPollingResource(struct ADAPTER *prAdapter, uint8_t ucTC)
 {
 	return WLAN_STATUS_SUCCESS;
 }
 
-void halSerHifReset(IN struct ADAPTER *prAdapter)
+void halSerHifReset(struct ADAPTER *prAdapter)
 {
 	uint32_t i;
 
@@ -1450,9 +1924,13 @@ void halSerHifReset(IN struct ADAPTER *prAdapter)
 					i | USB_DIR_IN);
 }
 
-void halProcessRxInterrupt(IN struct ADAPTER *prAdapter)
+void halProcessRxInterrupt(struct ADAPTER *prAdapter)
 {
-	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+	struct GL_HIF_INFO *prHifInfo;
+
+	if (prAdapter == NULL || prAdapter->prGlueInfo == NULL)
+		return;
+	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
 
 	/* Process complete data */
 	halRxUSBProcessEventDataComplete(prAdapter, &prHifInfo->rRxDataCompleteQ,
@@ -1465,9 +1943,22 @@ void halProcessRxInterrupt(IN struct ADAPTER *prAdapter)
 			&prHifInfo->rRxEventFreeQ, USB_RX_EVENT_RFB_RSV_CNT);
 		halRxUSBReceiveEvent(prAdapter, FALSE);
 	}
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prAdapter->chip_info->fgIsSupportL0p5Reset &&
+	    prAdapter->chip_info->bus_info->fgIsSupportWdtEp) {
+		halRxUSBProcessWdtComplete(prAdapter,
+					   &prHifInfo->rRxWdtCompleteQ,
+					   &prHifInfo->rRxWdtFreeQ,
+					   USB_RX_WDT_RFB_RSV_CNT);
+
+		halRxUSBReceiveWdt(prAdapter);
+	}
+#endif
 }
 
-uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter, IN uint8_t *pucBuf, IN uint32_t u4Max)
+uint32_t halDumpHifStatus(struct ADAPTER *prAdapter, uint8_t *pucBuf,
+		uint32_t u4Max)
 {
 	uint32_t u4CpuIdx, u4DmaIdx, u4Int, u4GloCfg, u4Reg;
 	uint32_t u4Len = 0;
@@ -1510,7 +2001,7 @@ uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter, IN uint8_t *pucBuf, IN u
 	return u4Len;
 }
 
-void halGetCompleteStatus(IN struct ADAPTER *prAdapter, OUT uint32_t *pu4IntStatus)
+void halGetCompleteStatus(struct ADAPTER *prAdapter, uint32_t *pu4IntStatus)
 {
 #if CFG_USB_RX_HANDLE_IN_HIF_THREAD || CFG_USB_TX_HANDLE_IN_HIF_THREAD
 	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
@@ -1529,7 +2020,7 @@ void halGetCompleteStatus(IN struct ADAPTER *prAdapter, OUT uint32_t *pu4IntStat
 #endif
 }
 
-u_int8_t halIsPendingRx(IN struct ADAPTER *prAdapter)
+u_int8_t halIsPendingRx(struct ADAPTER *prAdapter)
 {
 #if CFG_USB_RX_HANDLE_IN_HIF_THREAD
 	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
@@ -1553,15 +2044,19 @@ u_int8_t halIsPendingRx(IN struct ADAPTER *prAdapter)
 * @return (void)
 */
 /*----------------------------------------------------------------------------*/
-void halUSBPreSuspendCmd(IN struct ADAPTER *prAdapter)
+void halUSBPreSuspendCmd(struct ADAPTER *prAdapter)
 {
 	struct CMD_HIF_CTRL rCmdHifCtrl;
 	uint32_t rStatus;
+
+	kalMemSet(&rCmdHifCtrl, 0, sizeof(struct CMD_HIF_CTRL));
 
 	rCmdHifCtrl.ucHifType = ENUM_HIF_TYPE_USB;
 	rCmdHifCtrl.ucHifDirection = ENUM_HIF_TX;
 	rCmdHifCtrl.ucHifStop = 1;
 	rCmdHifCtrl.ucHifSuspend = 1;
+	rCmdHifCtrl.u4WakeupHifType = ENUM_CMD_HIF_WAKEUP_TYPE_USB;
+
 	rStatus = wlanSendSetQueryCmd(prAdapter,	/* prAdapter */
 				      CMD_ID_HIF_CTRL,	/* ucCID */
 				      TRUE,	/* fgSetQuery */
@@ -1588,15 +2083,18 @@ void halUSBPreSuspendCmd(IN struct ADAPTER *prAdapter)
 * @return (void)
 */
 /*----------------------------------------------------------------------------*/
-void halUSBPreResumeCmd(IN struct ADAPTER *prAdapter)
+void halUSBPreResumeCmd(struct ADAPTER *prAdapter)
 {
 	struct CMD_HIF_CTRL rCmdHifCtrl;
 	uint32_t rStatus;
+
+	kalMemSet(&rCmdHifCtrl, 0, sizeof(struct CMD_HIF_CTRL));
 
 	rCmdHifCtrl.ucHifType = ENUM_HIF_TYPE_USB;
 	rCmdHifCtrl.ucHifDirection = ENUM_HIF_TX;
 	rCmdHifCtrl.ucHifStop = 0;
 	rCmdHifCtrl.ucHifSuspend = 0;
+	rCmdHifCtrl.u4WakeupHifType = ENUM_CMD_HIF_WAKEUP_TYPE_USB;
 
 	rStatus = wlanSendSetQueryCmd(prAdapter, /* prAdapter */
 				CMD_ID_HIF_CTRL,	/* ucCID */
@@ -1614,7 +2112,8 @@ void halUSBPreResumeCmd(IN struct ADAPTER *prAdapter)
 	ASSERT(rStatus == WLAN_STATUS_PENDING);
 }
 
-void halUSBPreSuspendDone(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void halUSBPreSuspendDone(struct ADAPTER *prAdapter, struct CMD_INFO *prCmdInfo,
+		uint8_t *pucEventBuf)
 {
 	unsigned long flags;
 	struct GL_HIF_INFO *prHifInfo;
@@ -1625,8 +2124,8 @@ void halUSBPreSuspendDone(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCm
 	spin_lock_irqsave(&prHifInfo->rStateLock, flags);
 
 	if (prHifInfo->state == USB_STATE_LINK_UP
-		|| prHifInfo->state == USB_STATE_PRE_SUSPEND_START)
-		prHifInfo->state = USB_STATE_PRE_SUSPEND_DONE;
+		|| prHifInfo->state == USB_STATE_PRE_SUSPEND)
+		prHifInfo->state = USB_STATE_SUSPEND;
 	else
 		DBGLOG(HAL, ERROR, "Previous USB state (%d)!\n",
 			prHifInfo->state);
@@ -1634,7 +2133,8 @@ void halUSBPreSuspendDone(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCm
 	spin_unlock_irqrestore(&prHifInfo->rStateLock, flags);
 }
 
-void halUSBPreSuspendTimeout(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo)
+void halUSBPreSuspendTimeout(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo)
 {
 	unsigned long flags;
 	struct GL_HIF_INFO *prHifInfo;
@@ -1645,7 +2145,7 @@ void halUSBPreSuspendTimeout(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *p
 	spin_lock_irqsave(&prHifInfo->rStateLock, flags);
 
 	if (prHifInfo->state == USB_STATE_LINK_UP
-		|| prHifInfo->state == USB_STATE_PRE_SUSPEND_START)
+		|| prHifInfo->state == USB_STATE_PRE_SUSPEND)
 		prHifInfo->state = USB_STATE_PRE_SUSPEND_FAIL;
 	else
 		DBGLOG(HAL, ERROR, "Previous USB state (%d)!\n",
@@ -1654,7 +2154,7 @@ void halUSBPreSuspendTimeout(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *p
 	spin_unlock_irqrestore(&prHifInfo->rStateLock, flags);
 }
 
-uint32_t halGetValidCoalescingBufSize(IN struct ADAPTER *prAdapter)
+uint32_t halGetValidCoalescingBufSize(struct ADAPTER *prAdapter)
 {
 	uint32_t u4BufSize;
 
@@ -1666,31 +2166,31 @@ uint32_t halGetValidCoalescingBufSize(IN struct ADAPTER *prAdapter)
 	return u4BufSize;
 }
 
-uint32_t halAllocateIOBuffer(IN struct ADAPTER *prAdapter)
+uint32_t halAllocateIOBuffer(struct ADAPTER *prAdapter)
 {
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t halReleaseIOBuffer(IN struct ADAPTER *prAdapter)
+uint32_t halReleaseIOBuffer(struct ADAPTER *prAdapter)
 {
 	return WLAN_STATUS_SUCCESS;
 }
 
-void halProcessAbnormalInterrupt(IN struct ADAPTER *prAdapter)
+void halProcessAbnormalInterrupt(struct ADAPTER *prAdapter)
 {
 
 }
 
-void halProcessSoftwareInterrupt(IN struct ADAPTER *prAdapter)
+void halProcessSoftwareInterrupt(struct ADAPTER *prAdapter)
 {
 
 }
 
 void halDeAggRxPktWorker(struct work_struct *work)
 {
-	struct GLUE_INFO *prGlueInfo = ENTRY_OF(work, struct GLUE_INFO, rRxPktDeAggWork);
+	struct GLUE_INFO *prGlueInfo = CONTAINER_OF(work, struct GLUE_INFO,
+						    rRxPktDeAggWork.work);
 
-	/*tasklet_hi_schedule(&prGlueInfo->rRxTask);*/
 	tasklet_schedule(&prGlueInfo->rRxTask);
 }
 
@@ -1716,11 +2216,11 @@ void halTxCompleteTasklet(unsigned long data)
 }
 
 /* Hif power off wifi */
-uint32_t halHifPowerOffWifi(IN struct ADAPTER *prAdapter)
+uint32_t halHifPowerOffWifi(struct ADAPTER *prAdapter)
 {
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
-	DBGLOG(INIT, INFO, "Power off Wi-Fi!\n");
+	DBGLOG(INIT, DEBUG, "Power off Wi-Fi!\n");
 
 	/* Power off Wi-Fi */
 	wlanSendNicPowerCtrlCmd(prAdapter, TRUE);
@@ -1738,47 +2238,132 @@ uint32_t halHifPowerOffWifi(IN struct ADAPTER *prAdapter)
 	return rStatus;
 }
 
-void halPrintHifDbgInfo(IN struct ADAPTER *prAdapter)
+void halPrintHifDbgInfo(struct ADAPTER *prAdapter)
 {
+	struct CHIP_DBG_OPS *prDbgOps;
 
+	if (!prAdapter) {
+		DBGLOG(HAL, ERROR, "prAdapter is NULL\n");
+		return;
+	}
+
+	prDbgOps = prAdapter->chip_info->prDebugOps;
+
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_PLE))
+		if (prDbgOps && prDbgOps->showPleInfo)
+			prDbgOps->showPleInfo(prAdapter, FALSE);
+
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_PSE))
+		if (prDbgOps && prDbgOps->showPseInfo)
+			prDbgOps->showPseInfo(prAdapter);
+
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_PDMA))
+		if (prDbgOps && prDbgOps->showPdmaInfo)
+			prDbgOps->showPdmaInfo(prAdapter);
+
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_DMASCH))
+		if (prDbgOps && prDbgOps->showDmaschInfo)
+			prDbgOps->showDmaschInfo(prAdapter);
+
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_MAC))
+		if (prDbgOps && prDbgOps->dumpMacInfo)
+			prDbgOps->dumpMacInfo(prAdapter);
+
+#if (CFG_SUPPORT_DEBUG_SOP == 1)
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_PLATFORM_DBG)) {
+		if (prDbgOps && prDbgOps->show_debug_sop_info)
+			prDbgOps->show_debug_sop_info(prAdapter,
+				SLAVENORESP);
+	}
+#endif
+	prAdapter->u4HifDbgFlag = 0;
 }
 
-u_int8_t halIsTxResourceControlEn(IN struct ADAPTER *prAdapter)
+u_int8_t halIsTxResourceControlEn(struct ADAPTER *prAdapter)
 {
 	return FALSE;
 }
 
-void halTxResourceResetHwTQCounter(IN struct ADAPTER *prAdapter)
+void halTxResourceResetHwTQCounter(struct ADAPTER *prAdapter)
 {
 }
 
-uint32_t halGetHifTxPageSize(IN struct ADAPTER *prAdapter)
+static uint32_t halGetHifTxPageSize(struct ADAPTER *prAdapter)
 {
 	return HIF_TX_PAGE_SIZE;
 }
 
-void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter)
+uint32_t halGetHifTxCmdPageSize(struct ADAPTER *prAdapter)
+{
+	return halGetHifTxPageSize(prAdapter);
+}
+
+uint32_t halGetHifTxDataPageSize(struct ADAPTER *prAdapter)
+{
+	return halGetHifTxPageSize(prAdapter);
+}
+
+uint32_t halSerGetMcuEvent(struct ADAPTER *prAdapter, u_int8_t fgClear)
+{
+	struct GLUE_INFO *prGlueInfo;
+	struct mt66xx_chip_info *prChipInfo;
+	uint32_t u4SerAction;
+
+	prGlueInfo = prAdapter->prGlueInfo;
+	prChipInfo = prAdapter->chip_info;
+
+	/* get MCU SER event */
+	if (!kalDevRegRead(prGlueInfo,
+			   prChipInfo->u4SerUsbMcuEventAddr,
+			   &u4SerAction)) {
+		DBGLOG(NIC, WARN, "get MCU SER event fail\n");
+
+		u4SerAction = 0;
+
+		goto out;
+	}
+
+	if (u4SerAction && fgClear) {
+		DBGLOG(NIC, DEBUG, "u4SerAction=0x%08X\n", u4SerAction);
+
+		/* clear MCU SER event */
+		kalDevRegWrite(prGlueInfo,
+			       prChipInfo->u4SerUsbMcuEventAddr, 0);
+	}
+
+out:
+	return u4SerAction;
+}
+
+void halSerSyncTimerHandler(struct ADAPTER *prAdapter)
 {
 	static u_int8_t ucSerState = ERR_RECOV_STOP_IDLE;
 	uint32_t u4SerAction;
 	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
 
 	if (prAdapter->prGlueInfo->rHifInfo.state == USB_STATE_SUSPEND)
 		return;
 
 	prChipInfo = prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
 
 	/* get MCU SER event */
-	kalDevRegRead(prAdapter->prGlueInfo, prChipInfo->u4SerUsbMcuEventAddr,
-			 &u4SerAction);
+	u4SerAction = halSerGetMcuEvent(prAdapter, TRUE);
+	if (u4SerAction == 0)
+		return;
 
-	if (u4SerAction) {
-		DBGLOG(NIC, INFO, "%s u4SerAction=0x%08X\n", __func__,
-			 u4SerAction);
+	if (prAdapter->rWifiVar.eEnableSerL1 !=
+	     FEATURE_OPT_SER_ENABLE) {
+		if (prChipInfo->asicDumpSerDummyCR)
+			prChipInfo->asicDumpSerDummyCR(prAdapter);
 
-		/* clear MCU SER event */
-		kalDevRegWrite(prAdapter->prGlueInfo,
-				prChipInfo->u4SerUsbMcuEventAddr, 0);
+		DBGLOG(HAL, WARN,
+		       "[SER][L1] Bypass L1 reset due to wifi.cfg\n");
+
+		GL_DEFAULT_RESET_TRIGGER(prAdapter, RST_SER_L1_FAIL);
+
+		return;
 	}
 
 	switch (ucSerState) {
@@ -1787,7 +2372,7 @@ void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter)
 			if (prChipInfo->asicDumpSerDummyCR)
 				prChipInfo->asicDumpSerDummyCR(prAdapter);
 
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"SER(E) Host stop HIF tx/rx operation\n");
 
 			/* change SER FSM to SER_STOP_HOST_TX_RX */
@@ -1797,7 +2382,7 @@ void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter)
 			/* stop RX BULK IN URB */
 			halDisableInterrupt(prAdapter);
 
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 			"SER(F) Host ACK HIF tx/rx stop operation done\n");
 
 			/* Send Host stops TX/RX done response to mcu */
@@ -1812,12 +2397,13 @@ void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter)
 
 	case ERR_RECOV_STOP_PDMA0:
 		if (u4SerAction == ERROR_DETECT_RESET_DONE) {
-			DBGLOG(HAL, INFO, "SER(L) Host re-initialize WFDMA\n");
-			DBGLOG(HAL, INFO, "SER(M) Host enable WFDMA\n");
+			DBGLOG(HAL, DEBUG, "SER(L) Host re-initialize WFDMA\n");
+			DBGLOG(HAL, DEBUG, "SER(M) Host enable WFDMA\n");
+
 			if (prChipInfo->asicUsbInit)
 				prChipInfo->asicUsbInit(prAdapter, prChipInfo);
 
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"SER(N) Host ACK WFDMA init done\n");
 			/* Send Host stops TX/RX done response to mcu */
 			kalDevRegWrite(prAdapter->prGlueInfo,
@@ -1831,7 +2417,10 @@ void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter)
 		break;
 	case ERR_RECOV_RESET_PDMA0:
 		if (u4SerAction == ERROR_DETECT_RECOVERY_DONE) {
-			DBGLOG(HAL, INFO,
+			if (prBusInfo->DmaShdlInit)
+				prBusInfo->DmaShdlInit(prAdapter);
+
+			DBGLOG(HAL, DEBUG,
 				"SER(Q) Host ACK MCU SER handle done\n");
 			/* Send Host stops TX/RX done response to mcu */
 			kalDevRegWrite(prAdapter->prGlueInfo,
@@ -1845,54 +2434,37 @@ void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter)
 
 	case ERR_RECOV_WAIT_MCU_NORMAL:
 		if (u4SerAction == ERROR_DETECT_MCU_NORMAL_STATE) {
-
+#if (CFG_ENABLE_WIFI_DIRECT)
 			/* update Beacon frame if operating in AP mode. */
-			DBGLOG(HAL, INFO, "SER(T) Host re-initialize BCN\n");
+			DBGLOG(HAL, DEBUG, "SER(T) Host re-initialize BCN\n");
 			nicSerReInitBeaconFrame(prAdapter);
-
-			DBGLOG(HAL, INFO,
+#endif
+			DBGLOG(HAL, DEBUG,
 				"SER(U) Host reset TX/RX endpoint\n");
 
-			halSerHifReset(prAdapter);
-			halEnableInterrupt(prAdapter);
+			/* It's surprising that the toggle bit or sequence
+			 * number of USB endpoints in some USB hosts cannot be
+			 * reset by kernel API usb_reset_endpoint(). In order to
+			 * prevent this IOT, we tend to do not reset toggle bit
+			 * and sequence number on both device and host in some
+			 * project like MT7961. In MT7961, we can choose that
+			 * endpoints reset excludes toggle bit and sequence
+			 * number through asicUsbEpctlRstOpt().
+			 */
+			if (!prBusInfo->asicUsbEpctlRstOpt)
+				halSerHifReset(prAdapter);
 
 			/* resume TX/RX */
 			nicSerStartTxRx(prAdapter);
+
+			halEnableInterrupt(prAdapter);
+
 			ucSerState = ERR_RECOV_STOP_IDLE;
 		} else {
 			/* do nothing */
 		}
 		break;
 	}
-}
-
-/*----------------------------------------------------------------------------*/
-/*!
-* @brief Check if HIF state is READY for upper layer cfg80211
-*
-* @param prAdapter      Pointer to the Adapter structure.
-*
-* @return (TRUE: ready, FALSE: not ready)
-*/
-/*----------------------------------------------------------------------------*/
-bool halIsHifStateReady(IN struct ADAPTER *prAdapter, uint8_t *pucState)
-{
-	if (!prAdapter)
-		return FALSE;
-
-	if (!prAdapter->prGlueInfo)
-		return FALSE;
-
-	if (prAdapter->prGlueInfo->u4ReadyFlag == 0)
-		return FALSE;
-
-	if (pucState)
-		*pucState = prAdapter->prGlueInfo->rHifInfo.state;
-
-	if (prAdapter->prGlueInfo->rHifInfo.state != USB_STATE_READY)
-		return FALSE;
-
-	return TRUE;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1904,7 +2476,7 @@ bool halIsHifStateReady(IN struct ADAPTER *prAdapter, uint8_t *pucState)
 * @return (TRUE: ready, FALSE: not ready)
 */
 /*----------------------------------------------------------------------------*/
-bool halIsHifStateLinkup(IN struct ADAPTER *prAdapter)
+bool halIsHifStateLinkup(struct ADAPTER *prAdapter)
 {
 	if (!prAdapter)
 		return FALSE;
@@ -1912,8 +2484,34 @@ bool halIsHifStateLinkup(IN struct ADAPTER *prAdapter)
 	if (!prAdapter->prGlueInfo)
 		return FALSE;
 
-	if ((prAdapter->prGlueInfo->rHifInfo.state != USB_STATE_LINK_UP) &&
-		(prAdapter->prGlueInfo->rHifInfo.state != USB_STATE_READY))
+	if (prAdapter->prGlueInfo->rHifInfo.state != USB_STATE_LINK_UP)
+		return FALSE;
+
+	return TRUE;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+* @brief Check if HIF state is READY for upper layer cfg80211
+*
+* @param prGlueInfo      Pointer to the GlueInfo structure.
+*
+* @return (TRUE: ready, FALSE: not ready)
+*/
+/*----------------------------------------------------------------------------*/
+u_int8_t halIsHifStateReady(struct GLUE_INFO *prGlueInfo, uint8_t *pucState)
+{
+
+	if (!prGlueInfo)
+		return FALSE;
+
+	if (prGlueInfo->u4ReadyFlag == 0)
+		return FALSE;
+
+	if (pucState)
+		*pucState = prGlueInfo->rHifInfo.state;
+
+	if (prGlueInfo->rHifInfo.state != USB_STATE_LINK_UP)
 		return FALSE;
 
 	return TRUE;
@@ -1928,7 +2526,7 @@ bool halIsHifStateLinkup(IN struct ADAPTER *prAdapter)
 * @return (TRUE: suspend, reject the caller action. FALSE: not suspend)
 */
 /*----------------------------------------------------------------------------*/
-bool halIsHifStateSuspend(IN struct ADAPTER *prAdapter)
+bool halIsHifStateSuspend(struct ADAPTER *prAdapter)
 {
 	enum usb_state state;
 
@@ -1944,5 +2542,19 @@ bool halIsHifStateSuspend(IN struct ADAPTER *prAdapter)
 		return TRUE;
 
 	return FALSE;
+}
+
+void halUpdateHifConfig(struct ADAPTER *prAdapter)
+{
+}
+
+void halDumpHifStats(struct ADAPTER *prAdapter)
+{
+}
+
+uint32_t halSetSuspendFlagToFw(struct ADAPTER *prAdapter,
+	u_int8_t fgSuspend)
+{
+	return WLAN_STATUS_SUCCESS;
 }
 

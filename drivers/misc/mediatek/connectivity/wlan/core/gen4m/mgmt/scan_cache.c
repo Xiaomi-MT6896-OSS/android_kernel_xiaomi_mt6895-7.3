@@ -1,12 +1,6 @@
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*******************************************************************************
@@ -93,7 +87,8 @@ static OS_SYSTIME getCurrentScanTime(void)
 {
 	OS_SYSTIME rCurrentTime = 0;
 
-	GET_CURRENT_SYSTIME(&rCurrentTime);
+	GET_BOOT_SYSTIME(&rCurrentTime);
+
 	return rCurrentTime;
 }
 
@@ -271,7 +266,7 @@ u_int8_t isScanCacheDone(struct GL_SCAN_CACHE_INFO *prScanCache)
 	}
 
 	if (matchLastScanTimeUpdate(prScanCache, rCurrentTime) == TRUE) {
-		log_dbg(REQ, INFO, "SCAN_CACHE: set scan cache time (%u)->(%u)\n",
+		log_dbg(REQ, DEBUG, "SCAN_CACHE: set scan cache time (%u)->(%u)\n",
 			getLastScanTime(prScanCache),
 			rCurrentTime);
 

@@ -1,10 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
-/*
- * Id: @(#) sw_wfdma.c@@
- */
+
 /*  \file   sw_wfdma.c
  *  \brief  The program provides SW WIFIDMA HIF APIs
  *
@@ -73,9 +71,6 @@ void halSwWfdmaInit(struct GLUE_INFO *prGlueInfo)
 	struct BUS_INFO *prBusInfo;
 	struct SW_WFDMA_INFO *prSwWfdmaInfo;
 	uint32_t u4Value = 0;
-#if CFG_MTK_ANDROID_EMI
-	void __iomem *pucEmiBaseAddr = NULL;
-#endif
 
 	prChipInfo = prGlueInfo->prAdapter->chip_info;
 	prBusInfo = prChipInfo->bus_info;
@@ -84,22 +79,18 @@ void halSwWfdmaInit(struct GLUE_INFO *prGlueInfo)
 	if (!prSwWfdmaInfo->fgIsEnSwWfdma)
 		return;
 
-#if CFG_TRI_TX_RING
-	prSwWfdmaInfo->u4PortIdx = TX_RING_CMD_IDX_4;
-#else
-	prSwWfdmaInfo->u4PortIdx = TX_RING_CMD_IDX_3;
-#endif
+	prSwWfdmaInfo->u4PortIdx = TX_RING_CMD;
 
 	/* update sw wfdma emi offset */
 	if (prSwWfdmaInfo->u4EmiOffsetAddr) {
-		kalDevRegRead(prGlueInfo,
-			      prSwWfdmaInfo->u4EmiOffsetAddr,
-			      &u4Value);
+		HAL_RMCR_RD(HIF_READ, prGlueInfo->prAdapter,
+			   prSwWfdmaInfo->u4EmiOffsetAddr,
+			   &u4Value);
 		u4Value = (u4Value & prSwWfdmaInfo->u4EmiOffsetMask) |
 			prSwWfdmaInfo->u4EmiOffsetBase;
 		if (u4Value)
 			prSwWfdmaInfo->u4EmiOffset = u4Value;
-		DBGLOG(INIT, INFO, "EMI offset[0x%x]\n", u4Value);
+		DBGLOG(INIT, DEBUG, "EMI offset[0x%x]\n", u4Value);
 	}
 
 	if (!prSwWfdmaInfo->fgIsEnSwWfdma)
@@ -108,40 +99,14 @@ void halSwWfdmaInit(struct GLUE_INFO *prGlueInfo)
 #if CFG_MTK_ANDROID_EMI
 	if (prSwWfdmaInfo->pucIoremapAddr) {
 		DBGLOG(INIT, ERROR, "prDmad already remap\n");
-		prSwWfdmaInfo->prDmad =
-			(struct SW_WFDMAD *)(prSwWfdmaInfo->pucIoremapAddr);
-		halSwWfdmaReset(prSwWfdmaInfo);
 		return;
 	}
 
-	if (!gConEmiPhyBaseFinal) {
-		DBGLOG(INIT, ERROR,
-		       "Consys emi memory address gConEmiPhyBaseFinal invalid\n");
-		return;
-	}
-
-	request_mem_region(
-		gConEmiPhyBaseFinal + prSwWfdmaInfo->u4EmiOffset,
-		SW_WFDMA_EMI_SIZE,
-		"WIFI-SW-WFDMA");
-	pucEmiBaseAddr = ioremap(
-		gConEmiPhyBaseFinal + prSwWfdmaInfo->u4EmiOffset,
-		SW_WFDMA_EMI_SIZE);
-
-	DBGLOG_LIMITED(INIT, INFO,
-		       "EmiPhyBase:0x%llx offset:0x%x, ioremap region 0x%lX @ 0x%p\n",
-		       (uint64_t)gConEmiPhyBaseFinal,
-		       prSwWfdmaInfo->u4EmiOffset,
-		       gConEmiSizeFinal, pucEmiBaseAddr);
-
-	if (!pucEmiBaseAddr) {
-		DBGLOG(INIT, ERROR, "ioremap_nocache failed\n");
-		return;
-	}
-
-	prSwWfdmaInfo->pucIoremapAddr = pucEmiBaseAddr;
+	prSwWfdmaInfo->pucIoremapAddr =
+		emi_mem_get_vir_base(prGlueInfo->prAdapter->chip_info) +
+		emi_mem_offset_convert(prSwWfdmaInfo->u4EmiOffset);
 	prSwWfdmaInfo->prDmad =
-		(struct SW_WFDMAD *)(pucEmiBaseAddr);
+		(struct SW_WFDMAD *)prSwWfdmaInfo->pucIoremapAddr;
 	halSwWfdmaReset(prSwWfdmaInfo);
 #endif /* CFG_MTK_ANDROID_EMI */
 }
@@ -156,19 +121,6 @@ void halSwWfdmaUninit(struct GLUE_INFO *prGlueInfo)
 	prBusInfo = prChipInfo->bus_info;
 	prSwWfdmaInfo = &prBusInfo->rSwWfdmaInfo;
 
-#if CFG_MTK_ANDROID_EMI
-	if (!prSwWfdmaInfo->pucIoremapAddr) {
-		DBGLOG(INIT, ERROR, "prDmad not remap\n");
-		return;
-	}
-
-	DBGLOG_LIMITED(INIT, INFO, "iounmap 0x%p\n",
-		       prSwWfdmaInfo->pucIoremapAddr);
-	iounmap(prSwWfdmaInfo->pucIoremapAddr);
-	release_mem_region(
-		gConEmiPhyBase + prSwWfdmaInfo->u4EmiOffset,
-		SW_WFDMA_EMI_SIZE);
-#endif /* CFG_MTK_ANDROID_EMI */
 	prSwWfdmaInfo->pucIoremapAddr = NULL;
 	prSwWfdmaInfo->prDmad = NULL;
 }
@@ -195,10 +147,8 @@ void halSwWfdmaEn(struct GLUE_INFO *prGlueInfo, bool fgEn)
 
 void halSwWfdmaReset(struct SW_WFDMA_INFO *prSwWfdmaInfo)
 {
-	if (!prSwWfdmaInfo->prDmad) {
-		DBGLOG(INIT, ERROR, "prSwWfdmaInfo->prDmad is NULL\n");
+	if (!prSwWfdmaInfo->prDmad)
 		return;
-	}
 
 	prSwWfdmaInfo->u4CpuIdx = 0;
 	prSwWfdmaInfo->u4DmaIdx = 0;
@@ -206,8 +156,6 @@ void halSwWfdmaReset(struct SW_WFDMA_INFO *prSwWfdmaInfo)
 	prSwWfdmaInfo->prDmad->u4FwIdx = 0;
 	memset_io(prSwWfdmaInfo->prDmad->aucBuf, 0,
 		   SW_WFDMA_CMD_NUM * SW_WFDMA_CMD_PKT_SIZE);
-
-	DBGLOG(INIT, TRACE, "Reset SW WFDMA\n");
 }
 
 void halSwWfdmaBackup(struct GLUE_INFO *prGlueInfo)
@@ -262,7 +210,7 @@ void halSwWfdmaRestore(struct GLUE_INFO *prGlueInfo)
 			(prSwWfDmad->u4DrvIdx + 1) % SW_WFDMA_CMD_NUM;
 		prBackup->u4FwIdx = (prBackup->u4FwIdx + 1) % SW_WFDMA_CMD_NUM;
 
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 		       "Restore CMD DRV[%u] FW[%u] BDRV[%u] BFW[%u] CID[%u]\n",
 		       prSwWfDmad->u4DrvIdx,
 		       prSwWfDmad->u4FwIdx,
@@ -342,9 +290,6 @@ bool halSwWfdmaIsFull(struct GLUE_INFO *prGlueInfo)
 
 bool halSwWfdmaWriteCmd(struct GLUE_INFO *prGlueInfo)
 {
-#define WAIT_FW_TOTAL_DELAY_MS 2048
-#define WAIT_FW_LOOP_DELAY_MIN_US 900
-#define WAIT_FW_LOOP_DELAY_MAX_US 1000
 	struct mt66xx_chip_info *prChipInfo;
 	struct BUS_INFO *prBusInfo;
 	struct GL_HIF_INFO *prHifInfo;
@@ -356,8 +301,6 @@ bool halSwWfdmaWriteCmd(struct GLUE_INFO *prGlueInfo)
 	struct CMD_INFO *prCmdInfo;
 	uint32_t u4Size;
 	void *prBuf;
-	uint32_t u4CurrTick = 0;
-	u_int8_t fgTimeout = FALSE;
 
 	prChipInfo = prGlueInfo->prAdapter->chip_info;
 	prBusInfo = prChipInfo->bus_info;
@@ -365,38 +308,17 @@ bool halSwWfdmaWriteCmd(struct GLUE_INFO *prGlueInfo)
 	prSwWfdmaInfo = &prBusInfo->rSwWfdmaInfo;
 	prSwWfDmad = prSwWfdmaInfo->prDmad;
 
-#if CFG_TRI_TX_RING
-	prTxRing = &prHifInfo->TxRing[TX_RING_CMD_IDX_4];
-#else
-	prTxRing = &prHifInfo->TxRing[TX_RING_CMD_IDX_3];
-#endif
+	prTxRing = &prHifInfo->TxRing[TX_RING_CMD];
 
-	if (!prSwWfdmaInfo->fgIsEnSwWfdma || !prSwWfDmad) {
-		DBGLOG(HAL, TRACE, "SW WFDMA is not supported\n");
+	if (!prSwWfdmaInfo->fgIsEnSwWfdma || !prSwWfDmad)
 		return false;
-	}
 
-	if (prSwWfdmaInfo->u4DmaIdx == prSwWfdmaInfo->u4CpuIdx) {
-		DBGLOG(HAL, TRACE, "SW WFDMA is empty\n");
+	if (prSwWfdmaInfo->u4DmaIdx == prSwWfdmaInfo->u4CpuIdx)
 		return false;
-	}
-
-	u4CurrTick = kalGetTimeTick();
 
 	while (prSwWfdmaInfo->u4DmaIdx != prSwWfdmaInfo->u4CpuIdx) {
-		while (halSwWfdmaIsFull(prGlueInfo)) {
-			if (prGlueInfo->u4ReadyFlag == TRUE)
-				return true;
-
-			fgTimeout = ((kalGetTimeTick() - u4CurrTick) >
-				WAIT_FW_TOTAL_DELAY_MS) ? TRUE : FALSE;
-			if (fgTimeout) {
-				DBGLOG(HAL, TRACE, "Timeout, break\n");
-				return false;
-			}
-			kalUsleep_range(WAIT_FW_LOOP_DELAY_MIN_US,
-				WAIT_FW_LOOP_DELAY_MAX_US);
-		}
+		if (halSwWfdmaIsFull(prGlueInfo))
+			break;
 
 		prBuf = (void *)prSwWfDmad->aucBuf[prSwWfDmad->u4DrvIdx];
 		pTxCell = &prTxRing->Cell[prSwWfdmaInfo->u4DmaIdx];
@@ -426,7 +348,7 @@ bool halSwWfdmaWriteCmd(struct GLUE_INFO *prGlueInfo)
 			(prSwWfDmad->u4DrvIdx + 1) % SW_WFDMA_CMD_NUM;
 
 		DBGLOG_LIMITED(
-			HAL, INFO,
+			HAL, DEBUG,
 			"Write CMD DRV[%u] FW[%u] CID[0x%02X]\n",
 			prSwWfDmad->u4DrvIdx,
 			prSwWfDmad->u4FwIdx,
@@ -456,11 +378,7 @@ bool halSwWfdmaProcessDmaDone(struct GLUE_INFO *prGlueInfo)
 	if (!prSwWfdmaInfo->fgIsEnSwWfdma)
 		return false;
 
-#if CFG_TRI_TX_RING
-	halWpdmaProcessCmdDmaDone(prGlueInfo, TX_RING_CMD_IDX_4);
-#else
-	halWpdmaProcessCmdDmaDone(prGlueInfo, TX_RING_CMD_IDX_3);
-#endif
+	halWpdmaProcessCmdDmaDone(prGlueInfo, TX_RING_CMD);
 	return halSwWfdmaWriteCmd(prGlueInfo);
 }
 
@@ -477,13 +395,13 @@ void halSwWfdmaDumpDebugLog(struct GLUE_INFO *prGlueInfo)
 	prSwWfdmaInfo = &prBusInfo->rSwWfdmaInfo;
 	prSwWfDmad = prSwWfdmaInfo->prDmad;
 
-	DBGLOG(HAL, INFO,
-	       "EN[%u], CIDX[%u] DIDX[%u] MCNT[%u] ADDR[0x%lX] OFFSET[0x%X]\n",
+	DBGLOG(HAL, DEBUG,
+	       "EN[%u], CIDX[%u] DIDX[%u] MCNT[%u] ADDR[0x%llX] OFFSET[0x%X]\n",
 	       prSwWfdmaInfo->fgIsEnSwWfdma,
 	       prSwWfdmaInfo->u4CpuIdx,
 	       prSwWfdmaInfo->u4DmaIdx,
 	       prSwWfdmaInfo->u4MaxCnt,
-	       prSwWfdmaInfo->pucIoremapAddr,
+	       (uint64_t)prSwWfdmaInfo->pucIoremapAddr,
 	       prSwWfdmaInfo->u4EmiOffset);
 
 	if (!prSwWfDmad)
@@ -491,10 +409,10 @@ void halSwWfdmaDumpDebugLog(struct GLUE_INFO *prGlueInfo)
 
 	if (prSwWfdmaInfo->rOps.getIntSta)
 		prSwWfdmaInfo->rOps.getIntSta(prGlueInfo, &u4Val);
-	DBGLOG(HAL, INFO, "DRV[%u] FW[%u] STA[0x%X]\n",
+	DBGLOG(HAL, DEBUG, "DRV[%u] FW[%u] STA[0x%X]\n",
 	       prSwWfDmad->u4DrvIdx, prSwWfDmad->u4FwIdx, u4Val);
 	for (u4Idx = 0; u4Idx < SW_WFDMA_CMD_NUM; u4Idx++) {
-		DBGLOG(HAL, INFO, "IDX[%u] CID[0x%02X]\n",
+		DBGLOG(HAL, DEBUG, "IDX[%u] CID[0x%02X]\n",
 		       u4Idx, prSwWfdmaInfo->aucCID[u4Idx]);
 	}
 }

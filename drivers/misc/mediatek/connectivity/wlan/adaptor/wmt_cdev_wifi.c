@@ -28,12 +28,9 @@
 #include <linux/netdevice.h>
 #include <linux/inetdevice.h>
 #include <linux/string.h>
+#include <linux/version.h>
 
-#include "fw_log_wifi.h"
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-#include "fw_log_ics.h"
-#endif
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
 #include "wifi_pwr_on.h"
 #else
 #include "wmt_exp.h"
@@ -79,6 +76,8 @@ uint32_t gDbgLevel = WIFI_LOG_DBG;
 
 #define VERSION "2.0"
 
+#define ISPRINT(a)   (((a) >= 32) && ((a) <= 126))
+
 static int32_t WIFI_devs = 1;
 static int32_t WIFI_major = WIFI_DEV_MAJOR;
 static dev_t wifi_devno;
@@ -89,7 +88,7 @@ static struct class *wmtwifi_class;
 static struct device *wmtwifi_dev;
 #endif
 
-static struct semaphore wr_mtx;
+static struct mutex wr_mtx;
 
 #define WLAN_IFACE_NAME "wlan0"
 
@@ -109,10 +108,19 @@ static char *ifname = WLAN_IFACE_NAME;
 static uint32_t driver_loaded;
 static int32_t low_latency_mode;
 static int32_t wifi_standalone_log_mode;
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+enum {
+	WRITE_PROCESSING_DONE,
+	WRITE_PROCESSING_START,
+	WRITE_PROCESSING_ON,
+	WRITE_PROCESSING_OFF,
+	WRITE_PROCESSING_MAX
+};
+
 static uint8_t  driver_resetting;
 static uint8_t  write_processing;
 static uint8_t  pre_cal_ongoing;
+static uint8_t  whole_chip_rst_ongoing;
 #endif
 /*******************************************************************
  */
@@ -139,6 +147,21 @@ void register_set_p2p_mode_handler(set_p2p_mode handler)
 	pf_set_p2p_mode = handler;
 }
 EXPORT_SYMBOL(register_set_p2p_mode_handler);
+
+static void (*pf_set_wifi_test_mode_fwdl)(const int);
+void register_set_wifi_test_mode_fwdl_handler(void (*handler)(const int))
+{
+	pf_set_wifi_test_mode_fwdl = handler;
+}
+EXPORT_SYMBOL(register_set_wifi_test_mode_fwdl_handler);
+
+typedef uint8_t (*is_wifi_in_test_mode) (struct net_device *netdev);
+static is_wifi_in_test_mode pf_is_wifi_in_test_mode;
+void register_is_wifi_in_test_mode_handler(is_wifi_in_test_mode handler)
+{
+	pf_is_wifi_in_test_mode = handler;
+}
+EXPORT_SYMBOL(register_is_wifi_in_test_mode_handler);
 
 void update_driver_loaded_status(uint8_t loaded)
 {
@@ -192,7 +215,7 @@ uint32_t get_wifi_standalone_log_mode(void)
 }
 EXPORT_SYMBOL(get_wifi_standalone_log_mode);
 
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
 void update_driver_reset_status(uint8_t fgIsResetting)
 {
 	WIFI_INFO_FUNC("update_driver_reset_status: %d\n", fgIsResetting);
@@ -211,6 +234,16 @@ int32_t get_wifi_process_status(void)
 	return write_processing;
 }
 EXPORT_SYMBOL(get_wifi_process_status);
+u_int8_t is_wifi_process_idle(void)
+{
+	return get_wifi_process_status() == WRITE_PROCESSING_DONE;
+}
+EXPORT_SYMBOL(is_wifi_process_idle);
+u_int8_t is_wifi_process_off_ongoing(void)
+{
+	return get_wifi_process_status() == WRITE_PROCESSING_OFF;
+}
+EXPORT_SYMBOL(is_wifi_process_off_ongoing);
 void update_pre_cal_status(uint8_t fgIsPreCal)
 {
 	WIFI_INFO_FUNC("update_pre_cal_status: %d\n", fgIsPreCal);
@@ -223,19 +256,31 @@ uint8_t get_pre_cal_status(void)
 	return pre_cal_ongoing;
 }
 EXPORT_SYMBOL(get_pre_cal_status);
+void update_whole_chip_rst_status(uint8_t fgIsWholeChipRst)
+{
+	WIFI_INFO_FUNC("update_whole_chip_rst_status: %d\n", fgIsWholeChipRst);
+	whole_chip_rst_ongoing = fgIsWholeChipRst;
+}
+EXPORT_SYMBOL(update_whole_chip_rst_status);
+uint8_t get_whole_chip_rst_status(void)
+{
+	WIFI_INFO_FUNC("whole_chip_rst status: %d\n", whole_chip_rst_ongoing);
+	return whole_chip_rst_ongoing;
+}
+EXPORT_SYMBOL(get_whole_chip_rst_status);
 #endif
 
 int32_t update_wr_mtx_down_up_status(uint8_t ucDownUp, uint8_t ucIsBlocking)
 {
 	if (ucDownUp == 0) {
-		WIFI_INFO_FUNC("Try to down wr_mtx\n");
+		WIFI_INFO_FUNC("Try to lock wr_mtx\n");
 		if (ucIsBlocking == 1)
-			down(&wr_mtx);
+			mutex_lock(&wr_mtx);
 		else if (ucIsBlocking == 0)
-			return down_trylock(&wr_mtx);
+			return mutex_trylock(&wr_mtx);
 	} else if (ucDownUp == 1) {
-		up(&wr_mtx);
-		WIFI_INFO_FUNC("Up wr_mtx\n");
+		mutex_unlock(&wr_mtx);
+		WIFI_INFO_FUNC("Unlock wr_mtx\n");
 	}
 
 	return 0;
@@ -246,6 +291,7 @@ enum ENUM_WLAN_DRV_BUF_TYPE_T {
 	BUF_TYPE_NVRAM,
 	BUF_TYPE_DRV_CFG,
 	BUF_TYPE_FW_CFG,
+	BUF_TYPE_XONV,
 	BUF_TYPE_NUM
 };
 
@@ -280,7 +326,7 @@ int32_t wifi_reset_start(void)
 	struct net_device *netdev = NULL;
 	struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode;
 
-	down(&wr_mtx);
+	mutex_lock(&wr_mtx);
 
 	if (powered == 1) {
 		netdev = dev_get_by_name(&init_net, ifname);
@@ -322,19 +368,21 @@ int32_t wifi_reset_end(enum ENUM_RESET_STATUS status)
 	if (status == RESET_FAIL) {
 		/* whole chip reset fail, donot recover WIFI */
 		ret = 0;
-		up(&wr_mtx);
+		if (mutex_is_locked(&wr_mtx))
+			mutex_unlock(&wr_mtx);
 	} else if (status == RESET_SUCCESS) {
 		WIFI_WARN_FUNC("WIFI state recovering...\n");
 
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+		/*
+		 * driver should already off when reset start
+		 */
+		g_fgIsWiFiOn = MTK_WCN_BOOL_FALSE;
+#endif
+
 		if (powered == 1) {
 			/* WIFI is on before whole chip reset, reopen it now */
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-			/*
-			 * mtk_wland_thread_main will check this flag for current state.
-			 * if this flag is TRUE, mtk_wland_thread_main will not do power on again.
-			 * Set this flag to FALSE to finish the reset procedure
-			 */
-			g_fgIsWiFiOn = MTK_WCN_BOOL_FALSE;
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
 			if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_ON) == MTK_WCN_BOOL_FALSE) {
 #else
 			if (mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
@@ -389,9 +437,11 @@ done:
 				dev_put(netdev);
 		} else {
 			/* WIFI is off before whole chip reset, do nothing */
+			WIFI_WARN_FUNC("WIFI is already off.\n");
 			ret = 0;
 		}
-		up(&wr_mtx);
+		if (mutex_is_locked(&wr_mtx))
+			mutex_unlock(&wr_mtx);
 	}
 
 	return ret;
@@ -412,6 +462,208 @@ static int WIFI_close(struct inode *inode, struct file *file)
 	return 0;
 }
 
+static bool write_value_sanity_check(int8_t *local, size_t count)
+{
+	if ((local[0] == '0' || local[0] == '1' || local[0] == '2') &&
+	    (count > 2 || (local[1] != '\0' && local[1] != '\n')))
+		return false;
+	return true;
+}
+
+static void WIFI_write_off(int32_t *retval, struct net_device *netdev, size_t count)
+{
+	struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode;
+
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	write_processing = WRITE_PROCESSING_OFF;
+#endif
+
+	if (powered == 0) {
+		WIFI_INFO_FUNC("WIFI is already power off!\n");
+		*retval = count;
+		wlan_mode = WLAN_MODE_HALT;
+		/*goto done;*/
+		return;
+	}
+
+	netdev = dev_get_by_name(&init_net, ifname);
+	if (netdev == NULL)
+		WIFI_ERR_FUNC("Fail to get %s net device\n", ifname);
+	else {
+		p2pmode.u4Enable = 0;
+		p2pmode.u4Mode = 0;
+
+		if (pf_set_p2p_mode) {
+			if (pf_set_p2p_mode(netdev, p2pmode) != 0)
+				WIFI_ERR_FUNC("Turn off p2p/ap mode fail");
+			else {
+				WIFI_INFO_FUNC("Turn off p2p/ap mode");
+				wlan_mode = WLAN_MODE_HALT;
+			}
+		}
+		dev_put(netdev);
+		netdev = NULL;
+	}
+
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_OFF) == MTK_WCN_BOOL_FALSE) {
+#else
+	if (mtk_wcn_wmt_func_off(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
+#endif
+		WIFI_ERR_FUNC("WMT turn off WIFI fail!\n");
+	} else {
+		WIFI_INFO_FUNC("WMT turn off WIFI success!\n");
+		*retval = count;
+		wlan_mode = WLAN_MODE_HALT;
+	}
+	powered = 0;
+}
+
+static void WIFI_write_on(int32_t *retval, size_t count)
+{
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	write_processing = WRITE_PROCESSING_ON;
+#endif
+	if (powered == 1) {
+		WIFI_INFO_FUNC("WIFI is already power on!\n");
+		*retval = count;
+		return;
+	}
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_ON) == MTK_WCN_BOOL_FALSE) {
+#else
+	if (mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
+#endif
+		WIFI_ERR_FUNC("WMT turn on WIFI fail!\n");
+	} else {
+		powered = 1;
+		*retval = count;
+		WIFI_INFO_FUNC("WMT turn on WIFI success!\n");
+		wlan_mode = WLAN_MODE_HALT;
+	}
+}
+
+static void WIFI_write_test_mode_on(int32_t *retval, struct net_device *netdev, size_t count)
+{
+	struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode;
+
+	/* wifi off -> wifi on by test mode */
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	write_processing = WRITE_PROCESSING_ON;
+#endif
+
+	if (pf_set_wifi_test_mode_fwdl == NULL) {
+		WIFI_INFO_FUNC("Error set_wifi_test_mode_fwdl is not register\n");
+		return;
+	}
+
+	if (powered == 1) {
+		/* below is same as wifi write 0, may combine to one function. */
+		netdev = dev_get_by_name(&init_net, ifname);
+		if (netdev == NULL)
+			WIFI_ERR_FUNC("Fail to get %s net device\n", ifname);
+		else {
+			if (pf_is_wifi_in_test_mode &&
+				pf_is_wifi_in_test_mode(netdev) == true) {
+				WIFI_INFO_FUNC("Skip: already in test mode\n");
+				return;
+			}
+			WIFI_INFO_FUNC("do wifi off for test mode on!\n");
+
+			p2pmode.u4Enable = 0;
+			p2pmode.u4Mode = 0;
+
+			if (pf_set_p2p_mode) {
+				if (pf_set_p2p_mode(netdev, p2pmode) != 0)
+					WIFI_ERR_FUNC("Turn off p2p/ap mode fail");
+				else {
+					WIFI_INFO_FUNC("Turn off p2p/ap mode");
+					wlan_mode = WLAN_MODE_HALT;
+				}
+			}
+			dev_put(netdev);
+			netdev = NULL;
+		}
+
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+		if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_OFF) == MTK_WCN_BOOL_FALSE) {
+#else
+		if (mtk_wcn_wmt_func_off(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
+#endif
+			WIFI_ERR_FUNC("WMT turn off WIFI fail!\n");
+		} else {
+			WIFI_INFO_FUNC("WMT turn off WIFI success!\n");
+			powered = 0;
+			*retval = count;
+			wlan_mode = WLAN_MODE_HALT;
+		}
+
+		/* wifi write 0 action done */
+	} else
+		WIFI_INFO_FUNC("WIFI is already power off, skip off action.\n");
+
+	WIFI_INFO_FUNC("Test Mode WIFI On\n");
+	pf_set_wifi_test_mode_fwdl(1);
+
+	/* below is same as wifi write 1, may combine to one function. */
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_ON) == MTK_WCN_BOOL_FALSE) {
+#else
+	if (mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
+#endif
+		WIFI_ERR_FUNC("WMT turn on WIFI fail!\n");
+	} else {
+		powered = 1;
+		*retval = count;
+		WIFI_INFO_FUNC("WMT turn on WIFI success!\n");
+		wlan_mode = WLAN_MODE_HALT;
+	}
+	pf_set_wifi_test_mode_fwdl(0);
+}
+
+static int32_t wifi_conv_to_printable_str(uint32_t size, int8_t *src, int8_t *des)
+{
+	int32_t i = 0;
+	uint32_t write_byte = 0;
+	int32_t ret = 0;
+
+	if (size == 0) {
+		/* sanity check */
+		return 0;
+	}
+
+	for (i = 0; i < size; i++) {
+
+		if ((i == (size - 1)) && src[i] == '\0') {
+			/* null terminate */
+			break;
+		}
+
+		if (write_byte >= size) {
+			/* Buffer overflow protection */
+			break;
+		}
+
+		if (ISPRINT(src[i])) {
+			/* Print directly */
+			ret = snprintf((char *)(des + write_byte),
+					size - write_byte, "%c", src[i]);
+		} else {
+			/* Transfer to HEX */
+			ret = snprintf((char *)(des + write_byte),
+					size - write_byte, " %02X", (uint8_t)src[i]);
+		}
+
+		if (ret < 0) {
+			/* check return value */
+			break;
+		}
+		write_byte += ret;
+	}
+
+	return write_byte;
+}
+
 ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff_t *f_pos)
 {
 	int32_t retval = -EIO;
@@ -420,89 +672,42 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 	struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode;
 	int32_t wait_cnt = 0;
 	uint32_t copy_size = 0;
+	int8_t print_str[(sizeof(local) - 1) * 3 + 1] = { 0 };
+	uint32_t total_len = 0;
 
-	down(&wr_mtx);
+	mutex_lock(&wr_mtx);
 	if (count <= 0) {
 		WIFI_ERR_FUNC("WIFI_write invalid param\n");
 		goto done;
 	}
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-	if (driver_resetting == 1) {
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	write_processing = WRITE_PROCESSING_START;
+	if (driver_resetting == 1 ||
+	    whole_chip_rst_ongoing) {
 		WIFI_ERR_FUNC("Wi-Fi is resetting\n");
 		goto done;
 	}
 #endif
 	copy_size = (sizeof(local) - 1) < (uint32_t) count ?
 		(sizeof(local) - 1) : (uint32_t) count;
-
 	if (copy_from_user(local, buf, copy_size) == 0) {
 		local[copy_size] = '\0';
+
+		total_len = wifi_conv_to_printable_str(copy_size, local, print_str);
+		print_str[total_len] = '\0';
+
 		WIFI_INFO_FUNC("WIFI_write %s, length %zu, copy_size %u\n",
-			local, count, copy_size);
+			print_str, count, copy_size);
+
+		if (!write_value_sanity_check(local, count))
+			goto done;
 
 		if (local[0] == '0') {
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-			write_processing = 1;
-#endif
-			if (powered == 0) {
-				WIFI_INFO_FUNC("WIFI is already power off!\n");
-				retval = count;
-				wlan_mode = WLAN_MODE_HALT;
-				goto done;
-			}
-
-			netdev = dev_get_by_name(&init_net, ifname);
-			if (netdev == NULL) {
-				WIFI_ERR_FUNC("Fail to get %s net device\n", ifname);
-			} else {
-				p2pmode.u4Enable = 0;
-				p2pmode.u4Mode = 0;
-
-				if (pf_set_p2p_mode) {
-					if (pf_set_p2p_mode(netdev, p2pmode) != 0) {
-						WIFI_ERR_FUNC("Turn off p2p/ap mode fail");
-					} else {
-						WIFI_INFO_FUNC("Turn off p2p/ap mode");
-						wlan_mode = WLAN_MODE_HALT;
-					}
-				}
-				dev_put(netdev);
-				netdev = NULL;
-			}
-
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-			if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_OFF) == MTK_WCN_BOOL_FALSE) {
-#else
-			if (mtk_wcn_wmt_func_off(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
-#endif
-				WIFI_ERR_FUNC("WMT turn off WIFI fail!\n");
-			} else {
-				WIFI_INFO_FUNC("WMT turn off WIFI success!\n");
-				powered = 0;
-				retval = count;
-				wlan_mode = WLAN_MODE_HALT;
-			}
+			WIFI_write_off(&retval, netdev, count);
 		} else if (local[0] == '1') {
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-			write_processing = 1;
-#endif
-			if (powered == 1) {
-				WIFI_INFO_FUNC("WIFI is already power on!\n");
-				retval = count;
-				goto done;
-			}
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-			if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_ON) == MTK_WCN_BOOL_FALSE) {
-#else
-			if (mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
-#endif
-				WIFI_ERR_FUNC("WMT turn on WIFI fail!\n");
-			} else {
-				powered = 1;
-				retval = count;
-				WIFI_INFO_FUNC("WMT turn on WIFI success!\n");
-				wlan_mode = WLAN_MODE_HALT;
-			}
+			WIFI_write_on(&retval, count);
+		} else if (local[0] == '2') {
+			WIFI_write_test_mode_on(&retval, netdev, count);
 		} else if (!strncmp(local, "WR-BUF:", 7)) {
 			file_buf_handler handler = NULL;
 			void *ctx = NULL;
@@ -536,6 +741,26 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 				buf += 12;
 				handler = buf_handler[BUF_TYPE_FW_CFG];
 				ctx = buf_handler_ctx[BUF_TYPE_FW_CFG];
+			} else if (!strncmp(&local[7], "XONV", 4)) {
+				copy_size = count - 11;
+				buf += 11;
+
+				wait_cnt = 0;
+				while (wait_cnt < 2000) {
+					handler = buf_handler[BUF_TYPE_XONV];
+					ctx = buf_handler_ctx[BUF_TYPE_XONV];
+					if (handler)
+						break;
+					if (wait_cnt % 20 == 0)
+						WIFI_ERR_FUNC("Wi-Fi driver is not ready for 2s\n");
+					msleep(100);
+					wait_cnt++;
+				}
+
+				if (!handler)
+					WIFI_ERR_FUNC("Wi-Fi driver is not ready for write XO NVRAM\n");
+				else
+					WIFI_INFO_FUNC("Wi-Fi XO NVRAM handler = %p\n", handler);
 			}
 			if (handler && !handler(ctx, buf, (uint16_t)copy_size))
 				retval = count;
@@ -566,7 +791,8 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 
 			if (powered == 0) {
 				/* If WIFI is off, turn on WIFI first */
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+				write_processing = WRITE_PROCESSING_ON;
 				if (mtk_wcn_wlan_func_ctrl(WLAN_OPID_FUNC_ON) == MTK_WCN_BOOL_FALSE) {
 #else
 				if (mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI) == MTK_WCN_BOOL_FALSE) {
@@ -609,7 +835,7 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 				p2pmode.u4Mode = 3;
 				if (pf_set_p2p_mode(netdev, p2pmode) != 0) {
 					WIFI_ERR_FUNC("Set wlan mode fail\n");
-					/* Goto Non-concurrent mode */
+					goto done;
 				} else {
 					WIFI_INFO_FUNC("Set wlan mode %d --> %d\n", wlan_mode, WLAN_MODE_STA_AP_P2P);
 					wlan_mode = WLAN_MODE_STA_AP_P2P;
@@ -776,10 +1002,10 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 done:
 	if (netdev != NULL)
 		dev_put(netdev);
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
-	write_processing = 0;
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
+	write_processing = WRITE_PROCESSING_DONE;
 #endif
-	up(&wr_mtx);
+	mutex_unlock(&wr_mtx);
 	return retval;
 }
 
@@ -797,9 +1023,9 @@ static int WIFI_init(void)
 	low_latency_mode = 0;
 	wifi_standalone_log_mode = 0;
 
-	sema_init(&wr_mtx, 1);
+	mutex_init(&wr_mtx);
 
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
 	wifi_pwr_on_init();
 #endif
 
@@ -825,7 +1051,11 @@ static int WIFI_init(void)
 		goto error;
 
 #if CREATE_NODE_DYNAMIC	/* mknod replace */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
 	wmtwifi_class = class_create("wmtWifi");
+#else
+	wmtwifi_class = class_create(THIS_MODULE, "wmtWifi");
+#endif
 	if (IS_ERR(wmtwifi_class))
 		goto error;
 	wmtwifi_dev = device_create(wmtwifi_class, NULL, wifi_devno, NULL,
@@ -837,16 +1067,6 @@ static int WIFI_init(void)
 	WIFI_INFO_FUNC("%s driver(major %d %d) installed.\n", WIFI_DRIVER_NAME,
 			WIFI_major, MAJOR(wifi_devno));
 
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-	if (fw_log_wifi_init() < 0) {
-		WIFI_INFO_FUNC("connsys debug node init failed!!\n");
-		goto error;
-	}
-	if (fw_log_ics_init() < 0) {
-		WIFI_INFO_FUNC("ics log node init failed!!\n");
-		goto error;
-	}
-#endif
 	return 0;
 
 error:
@@ -887,11 +1107,7 @@ static void WIFI_exit(void)
 
 	WIFI_INFO_FUNC("%s driver removed\n", WIFI_DRIVER_NAME);
 
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-	fw_log_wifi_deinit();
-	fw_log_ics_deinit();
-#endif
-#if (CFG_ANDORID_CONNINFRA_SUPPORT == 1)
+#if !IS_ENABLED(CFG_SUPPORT_CONNAC1X)
 	wifi_pwr_on_deinit();
 #endif
 }

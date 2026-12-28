@@ -128,7 +128,11 @@ int btmtk_fops_initfwlog(void)
 	if (cdevErr)
 		goto cdv_error;
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0))
 	g_fwlog->pBTClass = class_create(BT_FWLOG_DEV_NODE);
+#else
+	g_fwlog->pBTClass = class_create(THIS_MODULE, BT_FWLOG_DEV_NODE);
+#endif
 	if (IS_ERR(g_fwlog->pBTClass)) {
 		BTMTK_ERR("%s: class create fail, error code(%ld)\n", __func__, PTR_ERR(g_fwlog->pBTClass));
 		goto create_node_error;
@@ -235,7 +239,7 @@ ssize_t btmtk_fops_readfwlog(struct file *filp, char __user *buf, size_t count, 
 }
 ssize_t btmtk_fops_writefwlog(struct file *filp, const char __user *buf, size_t count, loff_t *f_pos)
 {
-#if (BUILD_QA_DBG == 0)
+#if 1
 	return -ENODEV;
 #else
 	int i = 0, len = 0, ret = -1;
@@ -466,7 +470,7 @@ exit:
 	kfree(o_fwlog_buf);
 
 	return ret;	/* If input is correct should return the same length */
-#endif // BUILD_QA_DBG == 0
+#endif // CFG_ENABLE_DEBUG_WRITE == 0
 }
 
 int btmtk_fops_openfwlog(struct inode *inode, struct file *file)

@@ -1,54 +1,8 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*
  * Log: gl_vendor.h
  *
@@ -89,6 +43,7 @@
 #define OUI_QCA 0x001374
 #define OUI_MTK 0x000CE7
 
+/* QCA-OUI subcmds */
 #define NL80211_VENDOR_SUBCMD_GET_PREFER_FREQ_LIST 103
 #define NL80211_VENDOR_SUBCMD_ACS 54
 #define NL80211_VENDOR_SUBCMD_DFS_OFFLOAD_CAC_STARTED 56
@@ -101,19 +56,32 @@
 #define QCA_NL80211_VENDOR_SUBCMD_ROAMING 9
 #define QCA_NL80211_VENDOR_SUBCMD_ROAM 64
 #define QCA_NL80211_VENDOR_SUBCMD_SETBAND 105
-#define NL80211_VENDOR_SUBCMD_NAN 12
+#define QCA_NL80211_VENDOR_SUBCMD_P2P_LISTEN_OFFLOAD_START 122
+#define QCA_NL80211_VENDOR_SUBCMD_P2P_LISTEN_OFFLOAD_STOP 123
+#define QCA_NL80211_VENDOR_SUBCMD_PASN 215
+#define QCA_NL80211_VENDOR_SUBCMD_SECURE_RANGING_CONTEXT 216
+#define QCA_NL80211_VENDOR_SUBCMD_CONNECT_EXT 250
+/* End of QCA-OUI subcmds */
+
 #define NL80211_VENDOR_SUBCMD_GET_APF_CAPABILITIES 14
 #define NL80211_VENDOR_SUBCMD_SET_PACKET_FILTER 15
 #define NL80211_VENDOR_SUBCMD_READ_PACKET_FILTER 16
-#define NL80211_VENDOR_SUBCMD_NDP 81
 #define NL80211_VENDOR_SUBCMD_GET_TRX_STATS 48
 #define MTK_NL80211_OP_MODE_CHANGE 14
 #define MTK_NL80211_TRIGGER_RESET 15
+#define COMB_MATRIX_LEN 6
+
+#define NL80211_VENDOR_SUBCMD_SET_TX_LAT_MONTR_PARAM 49
+
+#define NL80211_VENDOR_SUBCMD_GET_WFD_PRED_TX_BR 50
+#define NL80211_VENDOR_SUBCMD_SET_WFD_TX_BR_MONTR 51
 
 #define WIFI_VENDOR_ATTR_FEATURE_FLAGS 7
 #define WIFI_VENDOR_DATA_OP_MODE_CHANGE(bssIdx, channelBw, TxNss, RxNss) \
 	(uint32_t)((((bssIdx) << 24) + ((channelBw) << 16) + \
 		((TxNss) << 8) + (RxNss)) & 0xffff)
+
+#define LLS_RADIO_STAT_MAX_TX_LEVELS 256
 
 enum NL80211_VENDOR_FEATURES {
 	VENDOR_FEATURE_KEY_MGMT_OFFLOAD        = 0,
@@ -123,7 +91,35 @@ enum NL80211_VENDOR_FEATURES {
 	VENDOR_FEATURE_OCE_STA                 = 4,
 	VENDOR_FEATURE_OCE_AP                  = 5,
 	VENDOR_FEATURE_OCE_STA_CFON            = 6,
+	VENDOR_FEATURE_SELF_MANAGED_REGULATORY = 7,
+	VENDOR_FEATURE_TWT			= 8,
+	VENDOR_FEATURE_11AX			= 9,
+	VENDOR_FEATURE_6GHZ_SUPPORT		= 10,
+	VENDOR_FEATURE_THERMAL_CONFIG		= 11,
+	VENDOR_FEATURE_ADAPTIVE_11R		= 12,
+	VENDOR_FEATURE_CONCURRENT_BAND_SESSIONS = 13,
+	VENDOR_FEATURE_TWT_ASYNC_SUPPORT	= 14,
+	VENDOR_FEATURE_USE_ADD_DEL_VIRTUAL_INTF_FOR_NDI = 15,
+	VENDOR_FEATURE_SECURE_LTF_STA		= 16,
+	VENDOR_FEATURE_SECURE_LTF_AP		= 17,
+	VENDOR_FEATURE_SECURE_RTT_STA		= 18,
+	VENDOR_FEATURE_SECURE_RTT_AP		= 19,
+	VENDOR_FEATURE_PROT_RANGE_NEGO_AND_MEASURE_STA = 20,
+	VENDOR_FEATURE_PROT_RANGE_NEGO_AND_MEASURE_AP = 21,
+	VENDOR_FEATURE_AP_ALLOWED_FREQ_LIST = 22,
+	VENDOR_FEATURE_ENHANCED_AUDIO_EXPERIENCE_OVER_WLAN = 23,
+	VENDOR_FEATURE_HT_VHT_TWT_RESPONDER = 24,
+	VENDOR_FEATURE_RSN_OVERRIDE_STA = 25,
+	VENDOR_FEATURE_NAN_USD_OFFLOAD = 26,
 	NUM_VENDOR_FEATURES /* keep last */
+};
+
+enum NL80211_VENDOR_CHIP_CAPABILITIES {
+	MAX_MLO_ASSOCIATION_LINK_COUNT         = 1,
+	MAX_MLO_STR_LINK_COUNT                 = 2,
+	MAX_CONCURRENT_TDLS_SESSION_COUNT      = 3,
+
+	NUM_CHIP_CAPABILITIES /* keep last */
 };
 
 enum ANDROID_VENDOR_SUB_COMMAND {
@@ -176,6 +172,8 @@ enum WIFI_SUB_COMMAND {
 	WIFI_SUBCMD_SET_MULTISTA_PRIMARY_CONNECTION,		/* 0x000d */
 	WIFI_SUBCMD_SET_MULTISTA_USE_CASE,			/* 0x000e */
 	WIFI_SUBCMD_SET_SCAN_PARAM,				/* 0x000f */
+	WIFI_SUBCMD_CHANNEL_POLICY,				/* 0x0010 */
+	WIFI_SUBCMD_SET_LATENCY_MODE = 0x0011,	/* 0x0011 */
 };
 
 enum RTT_SUB_COMMAND {
@@ -193,6 +191,12 @@ enum DEBUG_SUB_COMMAND {
 	LOGGER_START_LOGGING = ANDROID_NL80211_SUBCMD_DEBUG_RANGE_START,
 	LOGGER_GET_VER,
 	LOGGER_DRIVER_MEM_DUMP,
+#if CFG_SUPPORT_LOGGER
+	LOGGER_GET_RING_STATUS,
+	LOGGER_GET_RING_DATA,
+	LOGGER_GET_FEATURE,
+	LOGGER_RESET_LOGGING,
+#endif
 };
 
 enum WIFI_OFFLOAD_SUB_COMMAND {
@@ -201,32 +205,57 @@ enum WIFI_OFFLOAD_SUB_COMMAND {
 	WIFI_OFFLOAD_STOP_MKEEP_ALIVE,
 };
 
+/* MTK subcmds should be here */
 enum MTK_WIFI_VENDOR_SUB_COMMAND {
-	WIFI_SUBCMD_TRIGGER_RESET = 1,
+	MTK_SUBCMD_TRIGGER_RESET = 1,
+	MTK_SUBCMD_GET_RADIO_COMBO_MATRIX = 2,
+	MTK_SUBCMD_NAN = 12,
+	MTK_SUBCMD_CSI = 17,
+	MTK_SUBCMD_NDP = 81,
+	MTK_SUBCMD_GET_USABLE_CHANNEL = 82,
+	MTK_SUBCMD_GET_CHIP_CAPABILITIES = 83,
+	MTK_SUBCMD_GET_CHIP_CONCURRENCY_MATRIX = 84,
+#if CFG_SUPPORT_WIFI_ADJUST_DTIM
+	MTK_SUBCMD_SET_CHIP_DTIM_PERIOD = 85,
+#endif
+	MTK_SUBCMD_SET_MLO_MODE = 86,
+	MTK_SUBCMD_NAN_EXT = 92,
+
+	MTK_SUBCMD_STRING_CMD = 0x2454,
+	MTK_SUBCMD_IW_CMD = 0x2455,
+	MTK_SUBCMD_IW_CMD_DRIVER = 0x2456,
 };
 
 enum WIFI_VENDOR_EVENT {
-	GSCAN_EVENT_SIGNIFICANT_CHANGE_RESULTS,
-	GSCAN_EVENT_HOTLIST_RESULTS_FOUND,
-	GSCAN_EVENT_SCAN_RESULTS_AVAILABLE,
-	GSCAN_EVENT_FULL_SCAN_RESULTS,
-	RTT_EVENT_COMPLETE,
-	GSCAN_EVENT_COMPLETE_SCAN,
-	GSCAN_EVENT_HOTLIST_RESULTS_LOST,
-	WIFI_EVENT_RSSI_MONITOR,
-	WIFI_EVENT_DRIVER_ERROR,
-	WIFI_EVENT_ACS,
-	WIFI_EVENT_GENERIC_RESPONSE,
-	WIFI_EVENT_BIGDATA_PIP,
-	WIFI_EVENT_OP_MODE_CHANGE,
-	WIFI_EVENT_DFS_OFFLOAD_CAC_STARTED,
-	WIFI_EVENT_DFS_OFFLOAD_CAC_FINISHED,
-	WIFI_EVENT_DFS_OFFLOAD_CAC_ABORTED,
-	WIFI_EVENT_DFS_OFFLOAD_CAC_NOP_FINISHED,
-	WIFI_EVENT_DFS_OFFLOAD_RADAR_DETECTED,
-	WIFI_EVENT_RESET_TRIGGERED,
-	WIFI_EVENT_SUBCMD_NAN,
-	WIFI_EVENT_SUBCMD_NDP,
+	GSCAN_EVENT_SIGNIFICANT_CHANGE_RESULTS = 0,
+	GSCAN_EVENT_HOTLIST_RESULTS_FOUND = 1,
+	GSCAN_EVENT_SCAN_RESULTS_AVAILABLE = 2,
+	GSCAN_EVENT_FULL_SCAN_RESULTS = 3,
+	RTT_EVENT_COMPLETE = 4,
+	GSCAN_EVENT_COMPLETE_SCAN = 5,
+	GSCAN_EVENT_HOTLIST_RESULTS_LOST = 6,
+	WIFI_EVENT_RSSI_MONITOR = 7,
+	WIFI_EVENT_DRIVER_ERROR = 8,
+	WIFI_EVENT_ACS = 9,
+	WIFI_EVENT_GENERIC_RESPONSE = 10,
+	WIFI_EVENT_BIGDATA_PIP = 11,
+	WIFI_EVENT_OP_MODE_CHANGE = 12,
+	WIFI_EVENT_DFS_OFFLOAD_CAC_STARTED = 13,
+	WIFI_EVENT_DFS_OFFLOAD_CAC_FINISHED = 14,
+	WIFI_EVENT_DFS_OFFLOAD_CAC_ABORTED = 15,
+	WIFI_EVENT_DFS_OFFLOAD_CAC_NOP_FINISHED = 16,
+	WIFI_EVENT_DFS_OFFLOAD_RADAR_DETECTED = 17,
+	WIFI_EVENT_RESET_TRIGGERED = 18,
+	WIFI_EVENT_SUBCMD_NAN = 19,
+	WIFI_EVENT_SUBCMD_NDP = 20,
+	WIFI_EVENT_SUBCMD_CSI = 21,
+	WIFI_EVENT_P2P_LISTEN_OFFLOAD = 22,
+	WIFI_EVENT_SUBCMD_GET_CHIP_CAPABILITIES = 23,
+	WIFI_EVENT_PASN = 24,
+	WIFI_EVENT_SUBCMD_NAN_EXT = 25,
+#if CFG_SUPPORT_LOGGER
+	WIFI_EVENT_RING_EVENT = 26,
+#endif
 	/* Always add at the end.*/
 };
 
@@ -242,12 +271,14 @@ enum WIFI_ATTRIBUTE {
 	WIFI_ATTRIBUTE_COUNTRY_CODE,
 
 	WIFI_ATTRIBUTE_ROAMING_CAPABILITIES,
-	WIFI_ATTRIBUTE_ROAMING_BLACKLIST_NUM,
-	WIFI_ATTRIBUTE_ROAMING_BLACKLIST_BSSID,
-	WIFI_ATTRIBUTE_ROAMING_WHITELIST_NUM,
-	WIFI_ATTRIBUTE_ROAMING_WHITELIST_SSID,
+	WIFI_ATTRIBUTE_ROAMING_BLOCKLIST_NUM,
+	WIFI_ATTRIBUTE_ROAMING_BLOCKLIST_BSSID,
+	WIFI_ATTRIBUTE_ROAMING_ALLOWLIST_NUM,
+	WIFI_ATTRIBUTE_ROAMING_ALLOWLIST_SSID,
 	WIFI_ATTRIBUTE_ROAMING_STATE,
 	WIFI_ATTRIBUTE_TX_POWER_SCENARIO,
+	WIFI_ATTRIBUTE_CONCURRENCY_MATRIX,
+	WIFI_ATTRIBUTE_LATENCY_MODE,
 	WIFI_ATTRIBUTE_MAX,
 };
 
@@ -255,7 +286,53 @@ enum WIFI_STATS_ATTRIBUTE {
 	WIFI_ATTRIBUTE_STATS_TX  = 0,
 	WIFI_ATTRIBUTE_STATS_RX,
 	WIFI_ATTRIBUTE_STATS_CGS,
+	WIFI_ATTRIBUTE_STATS_TX_NUM,
+	WIFI_ATTRIBUTE_STATS_TX_TAG_LIST,
+	WIFI_ATTRIBUTE_STATS_RX_NUM,
+	WIFI_ATTRIBUTE_STATS_RX_TAG_LIST,
+	WIFI_ATTRIBUTE_STATS_CGS_NUM,
+	WIFI_ATTRIBUTE_STATS_CGS_TAG_LIST,
+	WIFI_ATTRIBUTE_STATS_VERSION,
 	WIFI_ATTRIBUTE_STATS_MAX,
+};
+
+enum WIFI_STA_CHANNEL_FOR_P2P_ATTRIBUTE {
+	WIFI_ATTRIBUTE_STA_CHANNEL_FOR_P2P_INVALID,
+	WIFI_ATTRIBUTE_ENABLE_STA_CHANNEL_FOR_P2P_ENABLE_FLAG,
+	/* Add more attributes here */
+	WIFI_ATTRIBUTE_ENABLE_STA_CHANNEL_FOR_P2P_MAX
+};
+
+enum CHANNEL_CATEROGY_MASK {
+	INDOOR_CHANNEL = 1 << 0,
+	DFS_CHANNEL = 1 << 1
+};
+
+#define TX_LAT_MONTR_INTVL_MIN		10
+#define TX_LAT_MONTR_INTVL_MAX		5000
+#define TX_LAT_MONTR_CRIT_MIN		1
+#define TX_LAT_MONTR_CRIT_MAX		1000
+
+enum WIFI_TX_LAT_MONTR_PARAMS_ATTRIBUTE {
+	WIFI_ATTR_TX_LAT_MONTR_INVALID = 0,
+	WIFI_ATTR_TX_LAT_MONTR_EN,
+	WIFI_ATTR_TX_LAT_MONTR_INTVL,
+	WIFI_ATTR_TX_LAT_MONTR_DRIVER_CRIT,
+	WIFI_ATTR_TX_LAT_MONTR_MAC_CRIT,
+	WIFI_ATTR_TX_LAT_MONTR_IS_AVG,
+	WIFI_ATTR_TX_LAT_MONTR_MAX,
+};
+
+enum WIFI_WFD_TX_BR_MONTR_ATTRIBUTE {
+	WIFI_ATTR_WFD_TX_BR_MONTR_INVALID = 0,
+	WIFI_ATTR_WFD_TX_BR_MONTR_EN,
+	WIFI_ATTR_WFD_TX_BR_MONTR_MAX,
+};
+
+enum WIFI_WFD_ATTRIBUTE {
+	WIFI_ATTR_WFD_CUR_TX_BR    = 0,
+	WIFI_ATTR_WFD_PRED_TX_BR   = 1,
+	WIFI_ATTR_WFD_MAX
 };
 
 enum WIFI_RSSI_MONITOR_ATTRIBUTE {
@@ -278,13 +355,29 @@ enum LOGGER_ATTRIBUTE {
 	LOGGER_ATTRIBUTE_INVALID    = 0,
 	LOGGER_ATTRIBUTE_DRIVER_VER = 1,
 	LOGGER_ATTRIBUTE_FW_VER     = 2,
-	LOGGER_ATTRIBUTE_MAX	    = 3
+#if CFG_SUPPORT_LOGGER
+	LOGGER_ATTRIBUTE_RING_ID		= 3,
+	LOGGER_ATTRIBUTE_RING_NAME		= 4,
+	LOGGER_ATTRIBUTE_RING_FLAGS		= 5,
+	LOGGER_ATTRIBUTE_LOG_LEVEL		= 6,
+	LOGGER_ATTRIBUTE_LOG_TIME_INTVAL	= 7,
+	LOGGER_ATTRIBUTE_LOG_MIN_DATA_SIZE	= 8,
+	LOGGER_ATTRIBUTE_RING_DATA		= 12,
+	LOGGER_ATTRIBUTE_RING_STATUS		= 13,
+	LOGGER_ATTRIBUTE_RING_NUM		= 14,
+#endif
+	/* Add new attributes just above this */
+	LOGGER_ATTRIBUTE_MAX
+};
+
+enum STRING_ATTRIBUTE {
+	STRING_ATTRIBUTE_INVALID = 0,
+	STRING_ATTRIBUTE_DATA    = 1,
+	STRING_ATTRIBUTE_MAX     = 2
 };
 
 enum RTT_ATTRIBUTE {
-	RTT_ATTRIBUTE_CAPABILITIES = 1,
-
-	RTT_ATTRIBUTE_TARGET_CNT = 10,
+	RTT_ATTRIBUTE_TARGET_CNT = 1,
 	RTT_ATTRIBUTE_TARGET_INFO,
 	RTT_ATTRIBUTE_TARGET_MAC,
 	RTT_ATTRIBUTE_TARGET_TYPE,
@@ -300,10 +393,13 @@ enum RTT_ATTRIBUTE {
 	RTT_ATTRIBUTE_TARGET_BURST_DURATION,
 	RTT_ATTRIBUTE_TARGET_PREAMBLE,
 	RTT_ATTRIBUTE_TARGET_BW,
-	RTT_ATTRIBUTE_RESULTS_COMPLETE = 30,
-	RTT_ATTRIBUTE_RESULTS_PER_TARGET,
-	RTT_ATTRIBUTE_RESULT_CNT,
-	RTT_ATTRIBUTE_RESULT
+	RTT_ATTRIBUTE_RESULTS_COMPLETE			= 30,
+	RTT_ATTRIBUTE_RESULTS_PER_TARGET		= 31,
+	RTT_ATTRIBUTE_RESULT_CNT				= 32,
+	RTT_ATTRIBUTE_RESULT					= 33,
+	RTT_ATTRIBUTE_RESUTL_DETAIL				= 34,
+	/* Add any new RTT_ATTRIBUTE prior to RTT_ATTRIBUTE_MAX */
+	RTT_ATTRIBUTE_MAX
 };
 
 enum LSTATS_ATTRIBUTE {
@@ -321,9 +417,12 @@ enum WIFI_MKEEP_ALIVE_ATTRIBUTE {
 	MKEEP_ALIVE_ATTRIBUTE_MAX
 };
 
-#if (CFG_SUPPORT_APF == 1)
-#define APF_VERSION		4
-#define APF_MAX_PROGRAM_LEN	2048
+#if (CFG_SUPPORT_APFV6 == 1)
+#define APF_VERSION		6000
+#define APF_MAX_PROGRAM_LEN	(CFG_APF_BUFF_LEN)
+#elif (CFG_SUPPORT_APF == 1)
+#define APF_VERSION             4
+#define APF_MAX_PROGRAM_LEN     2048
 #else
 #define APF_VERSION		0
 #define APF_MAX_PROGRAM_LEN	0
@@ -348,7 +447,7 @@ enum QCA_SET_BAND {
 
 enum QCA_ATTR_ROAM_SUBCMD {
 	QCA_ATTR_ROAM_SUBCMD_INVALID = 0,
-	QCA_ATTR_ROAM_SUBCMD_SET_BLACKLIST_BSSID = 6,
+	QCA_ATTR_ROAM_SUBCMD_SET_BLOCKLIST_BSSID = 6,
 
 	/* keep last */
 	QCA_ATTR_ROAM_SUBCMD_AFTER_LAST,
@@ -362,7 +461,7 @@ enum QCA_ATTR_ROAMING_PARAMS {
 	QCA_ATTR_ROAMING_SUBCMD = 1,
 	QCA_ATTR_ROAMING_REQ_ID = 2,
 
-	/* Attribute for set_blacklist bssid params */
+	/* Attribute for set_blocklist bssid params */
 	QCA_ATTR_ROAMING_PARAM_SET_BSSID_PARAMS = 18,
 	QCA_ATTR_ROAMING_PARAM_SET_BSSID_PARAMS_NUM_BSSID = 19,
 	QCA_ATTR_ROAMING_PARAM_SET_BSSID_PARAMS_BSSID = 20,
@@ -410,6 +509,92 @@ enum WIFI_VENDOR_ATTR_PREFERRED_FREQ_LIST {
 		WIFI_VENDOR_ATTR_PREFERRED_FREQ_LIST_LAST - 1
 };
 
+enum QCA_WLAN_VENDOR_ATTR_P2P_LISTEN_OFFLOAD {
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_INVALID = 0,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_CHANNEL,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_PERIOD,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_INTERVAL,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_COUNT,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_DEVICE_TYPES,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_VENDOR_IE,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_CTRL_FLAG,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_STOP_REASON,
+	/* keep last */
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_AFTER_LAST,
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_MAX =
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_AFTER_LAST - 1
+};
+
+/* PASN */
+enum QCA_WLAN_VENDOR_PASN_ACTION {
+	QCA_WLAN_VENDOR_PASN_ACTION_AUTH,
+	QCA_WLAN_VENDOR_PASN_ACTION_DELETE_SECURE_RANGING_CONTEXT,
+};
+
+enum QCA_WLAN_VENDOR_ATTR_PASN_PEER {
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_INVALID = 0,
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_SRC_ADDR = 1,
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_MAC_ADDR = 2,
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_LTF_KEYSEED_REQUIRED = 3,
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_STATUS_SUCCESS = 4,
+
+	/* keep last */
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_AFTER_LAST,
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_MAX =
+	QCA_WLAN_VENDOR_ATTR_PASN_PEER_AFTER_LAST - 1,
+};
+
+enum QCA_WLAN_VENDOR_ATTR_PASN {
+	QCA_WLAN_VENDOR_ATTR_PASN_INVALID = 0,
+	QCA_WLAN_VENDOR_ATTR_PASN_ACTION = 1,
+	QCA_WLAN_VENDOR_ATTR_PASN_PEERS = 2,
+
+	/* keep last */
+	QCA_WLAN_VENDOR_ATTR_PASN_AFTER_LAST,
+	QCA_WLAN_VENDOR_ATTR_PASN_MAX =
+	QCA_WLAN_VENDOR_ATTR_PASN_AFTER_LAST - 1,
+};
+
+enum QCA_WLAN_VENDOR_SECURE_RANGING_CTX_ACTION {
+	QCA_WLAN_VENDOR_SECURE_RANGING_CTX_ACTION_ADD,
+	QCA_WLAN_VENDOR_SECURE_RANGING_CTX_ACTION_DELETE,
+};
+
+enum QCA_WLAN_VENDOR_SHA_TYPE {
+	QCA_WLAN_VENDOR_SHA_256,
+	QCA_WLAN_VENDOR_SHA_384,
+};
+
+enum QCA_WLAN_VENDOR_ATTR_SECYRE_RANGING_CTX {
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_INVALID = 0,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_ACTION = 1,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_SRC_ADDR = 2,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_PEER_MAC_ADDR = 3,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_SHA_TYPE = 4,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_TK = 5,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_CIPHER = 6,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_LTF_KEYSEED = 7,
+
+	/* keep last */
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_AFTER_LAST,
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_MAX =
+	QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_AFTER_LAST - 1,
+};
+
+enum QCA_WLAN_CONNECT_EXT_FEATURES {
+	QCA_CONNECT_EXT_FEATURE_RSNO	= 0,
+	NUM_QCA_CONNECT_EXT_FEATURES /* keep last */
+};
+
+enum QCA_WLAN_VENDOR_ATTR_CONNECT_EXT {
+	QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_INVALID = 0,
+	QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_FEATURES = 1,
+
+	QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_AFTER_LAST,
+	QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_MAX =
+	QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_AFTER_LAST - 1,
+};
+
 enum WIFI_VENDOR_ATTR_ACS {
 	WIFI_VENDOR_ATTR_ACS_CHANNEL_INVALID = 0,
 	WIFI_VENDOR_ATTR_ACS_PRIMARY_CHANNEL = 1,
@@ -427,8 +612,12 @@ enum WIFI_VENDOR_ATTR_ACS {
 	WIFI_VENDOR_ATTR_ACS_SECONDARY_FREQUENCY = 13,
 	WIFI_VENDOR_ATTR_ACS_VHT_SEG0_CENTER_FREQUENCY = 14,
 	WIFI_VENDOR_ATTR_ACS_VHT_SEG1_CENTER_FREQUENCY = 15,
-	WIFI_VENDOR_ATTR_ACS_ACS_EDMG_ENABLED = 16,
-	WIFI_VENDOR_ATTR_ACS_ACS_EDMG_CHANNEL = 17,
+	WIFI_VENDOR_ATTR_ACS_EDMG_ENABLED = 16,
+	WIFI_VENDOR_ATTR_ACS_EDMG_CHANNEL = 17,
+	WIFI_VENDOR_ATTR_ACS_PUNCTURE_BITMAP = 18,
+	WIFI_VENDOR_ATTR_ACS_EHT_ENABLED = 19,
+	WIFI_VENDOR_ATTR_ACS_LAST_SCAN_AGEOUT_TIME = 20,
+	WIFI_VENDOR_ATTR_ACS_LINK_ID = 21,
 
 	/* keep last */
 	WIFI_VENDOR_ATTR_ACS_AFTER_LAST,
@@ -441,8 +630,13 @@ enum WIFI_VENDOR_NAN {
 };
 #endif
 
-#define MAX_FW_ROAMING_BLACKLIST_SIZE	16
-#define MAX_FW_ROAMING_WHITELIST_SIZE	8
+#if (CFG_EXT_FEATURE == 1)
+#define MAX_FW_ROAMING_BLOCKLIST_SIZE	0
+#define MAX_FW_ROAMING_ALLOWLIST_SIZE	0
+#else /* CFG_EXT_FEATURE == 1 */
+#define MAX_FW_ROAMING_BLOCKLIST_SIZE	16
+#define MAX_FW_ROAMING_ALLOWLIST_SIZE	8
+#endif /* CFG_EXT_FEATURE == 1 */
 
 #if CFG_SUPPORT_DATA_STALL
 enum WIFI_DATA_STALL_ATTRIBUTE {
@@ -469,6 +663,13 @@ enum WIFI_SCAN_PARAMS_ATTRIBUTE {
 	WIFI_ATTR_SCAN_MAX
 };
 
+#if CFG_SUPPORT_WIFI_ADJUST_DTIM
+enum WIFI_SET_DTIM_PARAMS_ATTRIBUTE {
+	WIFI_ATTR_SET_DTIM_PARAMS = 1,
+	WIFI_ATTR_SET_DTIM_MAX
+};
+#endif
+
 #if CFG_SUPPORT_DBDC
 enum WIFI_OP_MODE_CHANGE_ATTRIBUTE {
 	WIFI_ATTRIBUTE_OP_MODE_CHANGE = 0,
@@ -477,6 +678,61 @@ enum WIFI_OP_MODE_CHANGE_ATTRIBUTE {
 
 enum WIFI_RESET_TRIGGERED_ATTRIBUTE {
 	WIFI_ATTRIBUTE_RESET_REASON = 1,
+};
+
+#if CFG_SUPPORT_CSI
+enum WIFI_VENDOR_CSI {
+	MTK_WLAN_VENDOR_ATTR_CSI = 5,
+};
+
+enum WIFI_CSI_ATTRIBUTE {
+	WIFI_ATTRIBUTE_CSI_INVALID,
+	WIFI_ATTRIBUTE_CSI_CONTROL_MODE,
+	WIFI_ATTRIBUTE_CSI_CONFIG_ITEM,
+	WIFI_ATTRIBUTE_CSI_VALUE_1,
+	WIFI_ATTRIBUTE_CSI_VALUE_2,
+
+	/* keep last */
+	WIFI_ATTRIBUTE_CSI_AFTER_LAST,
+	WIFI_ATTRIBUTE_CSI_MAX =
+		WIFI_ATTRIBUTE_CSI_AFTER_LAST - 1
+};
+#endif
+
+enum wifi_radio_combinations_matrix_attributes {
+	WIFI_ATTRIBUTE_RADIO_COMBINATIONS_MATRIX_INVALID    = 0,
+	WIFI_ATTRIBUTE_RADIO_COMBINATIONS_MATRIX_MATRIX     = 1,
+		/* Add more attribute here */
+	WIFI_ATTRIBUTE_RADIO_COMBINATIONS_MATRIX_MAX
+};
+
+enum WIFI_USABLE_CHANNEL_RESP_ATTRIBUTE {
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_RESP_INVALID,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_ARRAY,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_RESP_MAX
+};
+
+
+enum WIFI_USABLE_CHANNEL_REQ_ATTRIBUTE {
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_INVALID,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_BAND,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_IFACE,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_FILTER,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_MAX_SIZE,
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_MAX
+};
+
+enum WIFI_MLO_MODE_ATTRIBUTE {
+	MTK_MLO_MODE_ATTRIBUTE_INVALID,
+	MTK_MLO_MODE_ATTRIBUTE_MLO_MODE,
+	MTK_MLO_MODE_ATTRIBUTE_MAX
+};
+
+enum WIFI_LATENCY_MODE {
+	WIFI_LATENCY_MODE_NORMAL = 0,
+	WIFI_LATENCY_MODE_LOW = 1,
+	WIFI_LATENCY_MODE_ROAM = 2,
+	WIFI_LATENCY_MODE_SCAN = 3,
 };
 
 /*******************************************************************************
@@ -490,6 +746,10 @@ enum WIFI_RESET_TRIGGERED_ATTRIBUTE {
  */
 extern const struct nla_policy mtk_scan_param_policy[
 		WIFI_ATTR_SCAN_MAX + 1];
+#if CFG_SUPPORT_WIFI_ADJUST_DTIM
+extern const struct nla_policy mtk_set_dtim_param_policy[
+		WIFI_ATTR_SET_DTIM_MAX + 1];
+#endif
 extern const struct nla_policy nla_parse_wifi_multista[
 		MULTISTA_ATTRIBUTE_MAX + 1];
 extern const struct nla_policy nla_parse_wifi_rssi_monitor[
@@ -507,13 +767,101 @@ extern const struct nla_policy nla_get_preferred_freq_list_policy[
 extern const struct nla_policy nla_get_acs_policy[
 		WIFI_VENDOR_ATTR_ACS_MAX + 1];
 
+extern const struct nla_policy nla_string_cmd_policy[
+		STRING_ATTRIBUTE_MAX + 1];
+
 #if CFG_SUPPORT_MBO
 extern const struct nla_policy qca_roaming_param_policy[
 	QCA_ATTR_ROAMING_PARAM_MAX + 1];
 #endif
 
+extern const struct nla_policy nla_p2p_listen_offload_policy[
+	QCA_WLAN_VENDOR_ATTR_P2P_LO_MAX + 1];
+
 extern const struct nla_policy nla_get_apf_policy[
 		APF_ATTRIBUTE_MAX + 1];
+
+extern const struct nla_policy nla_set_rtt_config_policy[
+		RTT_ATTRIBUTE_TARGET_BW + 1];
+extern const  struct nla_policy nla_pasn_policy[
+		QCA_WLAN_VENDOR_ATTR_PASN_MAX + 1];
+extern const struct nla_policy nla_pasn_peer_policy[
+		QCA_WLAN_VENDOR_ATTR_PASN_PEER_MAX + 1];
+extern const struct nla_policy nla_secure_ranging_ctx_policy[
+		QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_MAX + 1];
+
+#if CFG_SUPPORT_CSI
+extern const struct nla_policy nla_get_csi_policy[
+		WIFI_ATTRIBUTE_CSI_MAX + 1];
+#endif
+
+extern const struct nla_policy mtk_tx_lat_montr_param_policy[
+		WIFI_ATTR_TX_LAT_MONTR_MAX + 1];
+
+extern const struct nla_policy mtk_wfd_tx_br_montr_policy[
+		WIFI_ATTR_WFD_TX_BR_MONTR_MAX + 1];
+
+extern const struct nla_policy nla_trx_stats_policy[
+	WIFI_ATTRIBUTE_STATS_MAX + 1];
+
+extern const struct nla_policy mtk_usable_channel_policy[
+	WIFI_ATTRIBUTE_USABLE_CHANNEL_MAX + 1];
+
+extern const struct nla_policy mtk_enable_sta_channel_for_peer_network_policy[
+	WIFI_ATTRIBUTE_ENABLE_STA_CHANNEL_FOR_P2P_MAX + 1];
+
+extern const struct nla_policy nla_connect_ext_policy[
+	QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_MAX + 1];
+
+extern const struct nla_policy nla_parse_wifi_mlo_mode_policy[
+	MTK_MLO_MODE_ATTRIBUTE_MAX + 1];
+
+enum WIFIBAND {
+	WIFIBAND_BAND_24GHZ = 1 << 0,
+	WIFIBAND_BAND_5GHZ  = 1 << 1,
+	WIFIBAND_BAND_6GHZ  = 1 << 2,
+};
+
+enum WIFIIFACE {
+	/**
+	 * Interface operation mode is client.
+	 */
+	IFACE_MODE_STA = 1 << 0,
+	/**
+	 * Interface operation mode is Hotspot.
+	 */
+	IFACE_MODE_SOFTAP = 1 << 1,
+	/**
+	 * Interface operation mode is Ad-Hoc network.
+	 */
+	IFACE_MODE_IBSS = 1 << 2,
+	/**
+	 * Interface operation mode is Wifi Direct Client.
+	 */
+	IFACE_MODE_P2P_CLIENT = 1 << 3,
+	/**
+	 * Interface operation mode is Wifi Direct Group Owner.
+	 */
+	IFACE_MODE_P2P_GO = 1 << 4,
+	/**
+	 * Interface operation mode is Aware.
+	 */
+	IFACE_MODE_NAN = 1 << 5,
+	/**
+	 * Interface operation mode is Mesh network.
+	 */
+	IFACE_MODE_MESH = 1 << 6,
+	/**
+	 * Interface operation mode is Tunneled Direct Link Setup.
+	 */
+	IFACE_MODE_TDLS = 1 << 7,
+};
+
+enum UsableChannelFilter {
+	CELLULAR_COEXISTENCE = (1 << 0) /* 1 */,
+	CONCURRENCY = (1 << 1) /* 2 */,
+	NAN_INSTANT_MODE = (1 << 2) /* 4 */,
+};
 
 /*******************************************************************************
  *                           MACROS
@@ -585,6 +933,13 @@ struct PARAM_AP_THRESHOLD {
 	uint32_t channel;	/* channel hint */
 };
 
+enum WIFI_MULTI_STA_USE_CASE {
+	WIFI_DUAL_STA_TRANSIENT_PREFER_PRIMARY = 0,
+	WIFI_DUAL_STA_NON_TRANSIENT_UNBIASED = 1,
+	WIFI_DUAL_STA_MTK_LEGACY = 15,
+};
+
+#if CFG_SUPPORT_LLS
 #define STATS_LLS_MAX_NSS_NUM    2
 
 #define STATS_LLS_CCK_NUM        4   /* 1M/2M/5.5M/11M */
@@ -592,12 +947,14 @@ struct PARAM_AP_THRESHOLD {
 #define STATS_LLS_HT_NUM         16  /* MCS0~15 */
 #define STATS_LLS_VHT_NUM        10  /* MCS0~9 */
 #define STATS_LLS_HE_NUM         12  /* MCS0~11 */
+#define STATS_LLS_EHT_NUM        16  /* MCS0~15 */
 
 #define STATS_LLS_MAX_CCK_BW_NUM  1  /* BW20 */
 #define STATS_LLS_MAX_OFDM_BW_NUM 1  /* BW20 */
 #define STATS_LLS_MAX_HT_BW_NUM   2  /* BW20/40 */
 #define STATS_LLS_MAX_VHT_BW_NUM  3  /* BW20/40/80 */
 #define STATS_LLS_MAX_HE_BW_NUM   4  /* BW20/40/80/160 */
+#define STATS_LLS_MAX_EHT_BW_NUM  5  /* BW20/40/80/160/320 */
 
 #define STATS_LLS_MAX_CCK_NUM  (STATS_LLS_CCK_NUM)
 #define STATS_LLS_MAX_OFDM_NUM (STATS_LLS_OFDM_NUM)
@@ -607,7 +964,14 @@ struct PARAM_AP_THRESHOLD {
 	(STATS_LLS_VHT_NUM * STATS_LLS_MAX_VHT_BW_NUM * STATS_LLS_MAX_NSS_NUM)
 #define STATS_LLS_MAX_HE_NUM   \
 	(STATS_LLS_HE_NUM * STATS_LLS_MAX_HE_BW_NUM * STATS_LLS_MAX_NSS_NUM)
+#if (CFG_SUPPORT_802_11BE == 1)
+#define STATS_LLS_MAX_EHT_NUM   \
+	(STATS_LLS_EHT_NUM * STATS_LLS_MAX_EHT_BW_NUM * STATS_LLS_MAX_NSS_NUM)
+#else
+#define STATS_LLS_MAX_EHT_NUM   0
+#endif
 
+#define TX_POWER_LEVELS 256
 
 #define STATS_LLS_CH_NUM_2G4 14
 #define STATS_LLS_CH_NUM_5G 32
@@ -625,7 +989,8 @@ struct PARAM_AP_THRESHOLD {
 			    STATS_LLS_MAX_OFDM_NUM +	\
 			    STATS_LLS_MAX_HT_NUM +	\
 			    STATS_LLS_MAX_VHT_NUM +	\
-			    STATS_LLS_MAX_HE_NUM)
+			    STATS_LLS_MAX_HE_NUM +	\
+			    STATS_LLS_MAX_EHT_NUM)
 
 /**
  * channel operating width
@@ -698,7 +1063,7 @@ struct STATS_LLS_WIFI_RADIO_STAT {
 	int32_t radio;
 	uint32_t on_time;
 	uint32_t tx_time;
-	uint32_t num_tx_levels; /* 0 */
+	uint32_t num_tx_levels; /* TX_POWER_LEVELS */
 	uint32_t *tx_time_per_levels; /* NULL */
 	uint32_t rx_time;
 	uint32_t on_time_scan;
@@ -718,6 +1083,7 @@ enum STATS_LLS_WIFI_RATE_PREAMBLE {
 	LLS_MODE_HT,
 	LLS_MODE_VHT,
 	LLS_MODE_HE,
+	LLS_MODE_EHT,
 	LLS_MODE_RESERVED,
 };
 
@@ -764,12 +1130,6 @@ struct STATS_LLS_RATE_STAT {
 	uint32_t retries_long;
 };
 
-enum WIFI_MULTI_STA_USE_CASE {
-	WIFI_DUAL_STA_TRANSIENT_PREFER_PRIMARY = 0,
-	WIFI_DUAL_STA_NON_TRANSIENT_UNBIASED = 1,
-	WIFI_DUAL_STA_MTK_LEGACY = 15,
-};
-
 enum ENUM_WIFI_CONNECTION_STATE {
 	WIFI_DISCONNECTED = 0,
 	WIFI_AUTHENTICATING = 1,
@@ -797,7 +1157,7 @@ enum ENUM_WIFI_INTERFACE_MODE {
 };
 
 /**
- *
+ * Link layer statistics interface information
  * @mode: interface mode
  * @mac_addr[6]: interface mac address (self)
  * @state: connection state (valid for STA, CLI only)
@@ -811,6 +1171,11 @@ enum ENUM_WIFI_INTERFACE_MODE {
  *                     slicing on a radio with one or more ifaces (i.e MCC),
  *                     then the duty cycle assigned to this iface in %.
  *                     If not using time slicing (i.e SCC or DBS), set to 100.
+ *
+ * This structure is common part of legacy STATS_LLS_WIFI_IFACE_STAT and
+ * multi-link STATS_LLS_WIFI_IFACE_ML_STAT.
+ *
+ * Total size = 4 + 6 (+2) + 4 + 4 + 4 + 33 + 6 + 3 + 3 + 1 = 70 bytes
  */
 struct WIFI_INTERFACE_LINK_LAYER_INFO {
 	enum ENUM_WIFI_INTERFACE_MODE mode;
@@ -834,15 +1199,6 @@ enum ENUM_STATS_LLS_AC {
 	STATS_LLS_WIFI_AC_BE  = 2,
 	STATS_LLS_WIFI_AC_BK  = 3,
 	STATS_LLS_WIFI_AC_MAX = 4,
-};
-
-/* access categories */
-enum WIFI_TRAFFIC_AC {
-	WIFI_AC_VO = 0,
-	WIFI_AC_VI = 1,
-	WIFI_AC_BE = 2,
-	WIFI_AC_BK = 3,
-	WIFI_AC_MAX = 4,
 };
 
 /* wifi peer type */
@@ -930,7 +1286,87 @@ struct STATS_LLS_WMM_AC_STAT {
 };
 
 /**
- * interface statistics
+ * Varioud sttes for the link
+ * @WIFI_LINK_STATE_UNKNOWN: Chip does not support reporting the state of the
+ *	link
+ * @WIFI_LINK_STATE_NOT_IN_USE: Link has not been in use since laste report.
+ *	It is placed in power save.
+ *	All management, control and data frames for the MLO connection are
+ *	carried over links. In this state the link will not listen to beacons
+ *	even in DTIM period and does not perform any GTK/IGTK/BIGTK updates but
+ *	remains associated.
+ * @WIFI_LINK_STATE_IN_USE: Link is in use. In presence of traffic,it is set to
+ *	be power active.
+ *	When the traffic stops, the link will go into power save mode and will
+ *	listen for beacons every DTIM period.
+ */
+enum wifi_link_state {
+	WIFI_LINK_STATE_UNKNOWN = 0,
+	WIFI_LINK_STATE_NOT_IN_USE = 1,
+	WIFI_LINK_STATE_IN_USE = 2,
+};
+
+/**
+ * Link statistics
+ * @link_id: (NEW) Identifier for the link.
+ * @state: (NEW) state for the link
+ * @radio: (NEW) Radio on which link stats are sampled.
+ * @frequency: (NEW) Frequency on which link is operating.
+ *
+ * @beacon_rx: access point beacon received count from connected AP
+ * @average_tsf_offset: average beacon offset encountered (beacon_TSF - TBTT)
+ *               The average_tsf_offset field is used so as to calculate the
+ *               typical beacon contention time on the channel as well may be
+ *               used to debug beacon synchronization and related power
+ *               consumption issue
+ * @leaky_ap_detected: indicate that this AP typically leaks packets
+ *                     beyond the driver guard time.
+ * @leaky_ap_avg_num_frames_leaked: average number of frame leaked by AP
+ *                                  after frame with PM bit set was ACK'ed by AP
+ * @leaky_ap_guard_time: guard time currently in force
+ *                       (when implementing IEEE power management based on
+ *                       frame control PM bit), How long driver waits before
+ *                       shutting down the radio and after receiving an ACK
+ *                       for a data frame with PM bit set)
+ * @mgmt_rx: access point mgmt frames received count from connected AP
+ *           (including Beacon)
+ * @mgmt_action_rx: action frames received count
+ * @mgmt_action_tx: action frames transmit count
+ * @rssi_mgmt: access Point Beacon and Management frames RSSI (averaged)
+ * @rssi_data: access Point Data Frames RSSI (averaged) from connected AP
+ * @rssi_ack: access Point ACK RSSI (averaged) from connected AP
+ * @ac[WIFI_AC_MAX]: per ac data packet statistics
+ * @time_slicing_duty_cycle_percent: (NEW) If this link is being served using
+ *	time slicing on a radio with one or more links, then the duty cycle
+ *	assigned to this link in %.
+ * @num_peers: number of peers
+ * @peer_info[]: per peer statistics
+ */
+struct STATS_LLS_WIFI_LINK_STAT {
+	uint8_t link_id; /* NEW, 1 byte (+ 3 bytes) */
+	enum wifi_link_state state; /* NEW, 4 bytes, 2023/03/29 */
+	int32_t radio; /* NEW, 4 bytes */
+	uint32_t frequency; /* NEW, 4 bytes */
+	uint32_t beacon_rx; /* 4 bytes */
+	/* 4 bytes padding */
+	uint64_t average_tsf_offset; /* 8 bytes */
+	uint32_t leaky_ap_detected;
+	uint32_t leaky_ap_avg_num_frames_leaked;
+	uint32_t leaky_ap_guard_time;
+	uint32_t mgmt_rx;
+	uint32_t mgmt_action_rx;
+	uint32_t mgmt_action_tx;
+	int32_t rssi_mgmt;
+	int32_t rssi_data;
+	int32_t rssi_ack;
+	struct STATS_LLS_WMM_AC_STAT ac[STATS_LLS_WIFI_AC_MAX];
+	uint8_t time_slicing_duty_cycle_precent; /* NEW */
+	uint32_t num_peers;
+	struct STATS_LLS_PEER_INFO peer_info[];
+};
+
+/**
+ * interface statistics, used by single link (Android T)
  *
  * @iface: wifi interface
  * @info: current state of the interface
@@ -959,12 +1395,15 @@ struct STATS_LLS_WMM_AC_STAT {
  * @ac[WIFI_AC_MAX]: per ac data packet statistics
  * @num_peers: number of peers
  * @peer_info[]: per peer statistics
+ *
+ * The bottom part from beacon_rx have been moved to STATS_LLS_WIFI_LINK_STAT
+ * in the new multi-link netdev level structure STATS_LLS_WIFI_IFACE_ML_STAT.
  */
 struct STATS_LLS_WIFI_IFACE_STAT {
 	void *iface;
-	struct WIFI_INTERFACE_LINK_LAYER_INFO info;
-	uint32_t beacon_rx;
-	uint64_t average_tsf_offset;
+	struct WIFI_INTERFACE_LINK_LAYER_INFO info; /* 70 bytes + 2 bytes */
+	uint32_t beacon_rx; /* + a hole of 4 bytes */
+	uint64_t average_tsf_offset; /* 8-byte aligned */
 	uint32_t leaky_ap_detected;
 	uint32_t leaky_ap_avg_num_frames_leaked;
 	uint32_t leaky_ap_guard_time;
@@ -979,6 +1418,21 @@ struct STATS_LLS_WIFI_IFACE_STAT {
 	struct STATS_LLS_PEER_INFO peer_info[];
 };
 
+/* Multi link stats for interface, used by Android U
+ *
+ * @iface: wifi interface
+ * @info: current state of the interface
+ * @num_links: Number of links
+ * @links: Stats per link
+ */
+struct STATS_LLS_WIFI_IFACE_ML_STAT {
+	void *iface;
+	struct WIFI_INTERFACE_LINK_LAYER_INFO info; /* 70 bytes + 2 bytes */
+	int32_t num_links;
+	struct STATS_LLS_WIFI_LINK_STAT links[MLD_LINK_MAX];
+};
+
+
 /* Shared EMI Memory layout */
 struct PEER_INFO_RATE_STAT {
 	struct STATS_LLS_PEER_INFO peer;
@@ -990,16 +1444,61 @@ struct WIFI_RADIO_CHANNEL_STAT {
 	struct STATS_LLS_CHANNEL_STAT channel[STATS_LLS_CH_NUM];
 };
 
+/* Buffer to hold collected data from FW reported EMI address */
 struct HAL_LLS_FULL_REPORT {
 	struct STATS_LLS_WIFI_IFACE_STAT iface;
 	struct PEER_INFO_RATE_STAT peer_info[CFG_STA_REC_NUM];
 	struct WIFI_RADIO_CHANNEL_STAT radio[ENUM_BAND_NUM];
+	uint32_t tx_levels[ENUM_BAND_NUM][LLS_RADIO_STAT_MAX_TX_LEVELS];
+};
+
+/* Buffer to hold collected data from FW reported EMI address */
+struct HAL_LLS_FULL_REPORT_V2 {
+	struct STATS_LLS_WIFI_IFACE_ML_STAT iface;
+	struct PEER_INFO_RATE_STAT peer_info[CFG_STA_REC_NUM];
+	struct WIFI_RADIO_CHANNEL_STAT radio[ENUM_BAND_NUM];
+	uint32_t tx_levels[ENUM_BAND_NUM][LLS_RADIO_STAT_MAX_TX_LEVELS];
 };
 
 struct STATS_LLS_PEER_AP_REC {
 	uint16_t sta_count;
 	uint16_t chan_util;
 	uint8_t mac_addr[ETH_ALEN];
+};
+#endif /* CFG_SUPPORT_LLS */
+
+struct ANDROID_T_COMB_UNIT {
+	uint8_t band_0;
+	uint8_t ant_0;
+	uint8_t band_1;
+	uint8_t ant_1;
+};
+
+struct ANDROID_T_COMB_MATRIX {
+	struct ANDROID_T_COMB_UNIT comb_mtx[COMB_MATRIX_LEN];
+};
+
+enum ANDROID_USABLE_CHANNEL_WIDTH {
+	ANDROID_WIFI_CHAN_WIDTH_20    = 0,
+	ANDROID_WIFI_CHAN_WIDTH_40    = 1,
+	ANDROID_WIFI_CHAN_WIDTH_80    = 2,
+	ANDROID_WIFI_CHAN_WIDTH_160   = 3,
+	ANDROID_WIFI_CHAN_WIDTH_80P80 = 4,
+	ANDROID_WIFI_CHAN_WIDTH_5     = 5,
+	ANDROID_WIFI_CHAN_WIDTH_10    = 6,
+	ANDROID_WIFI_CHAN_WIDTH_320   = 7,
+	ANDROID_WIFI_CHAN_WIDTH_INVALID = -1
+};
+
+struct ANDROID_USABLE_CHANNEL_UNIT {
+	uint16_t channel_freq;
+	enum ANDROID_USABLE_CHANNEL_WIDTH channel_width;
+	uint32_t iface_mode_mask;
+};
+
+struct ANDROID_USABLE_CHANNEL_ARRAY {
+	uint16_t array_size;
+	struct ANDROID_USABLE_CHANNEL_UNIT channel_array[];
 };
 
 /* RTT Capabilities */
@@ -1042,9 +1541,9 @@ struct PARAM_RSSI_MONITOR_EVENT {
 
 /* Packet Keep Alive */
 struct PARAM_PACKET_KEEPALIVE_T {
-	bool enable;	/* 1=Start, 0=Stop*/
+	uint8_t enable;	/* 1=Start, 0=Stop*/
 	uint8_t index;
-	int16_t u2IpPktLen;
+	uint16_t u2IpPktLen;
 	uint8_t pIpPkt[256];
 	uint8_t ucSrcMacAddr[PARAM_MAC_ADDR_LEN];
 	uint8_t ucDstMacAddr[PARAM_MAC_ADDR_LEN];
@@ -1057,6 +1556,84 @@ struct PARAM_BSS_MAC_OUI {
 	uint8_t ucMacOui[MAC_OUI_LEN];
 };
 
+enum PARAM_GENERIC_RESPONSE_ID {
+	GRID_MANAGE_CHANNEL_LIST = 0,
+	GRID_HANG_INFO = 1,
+	GRID_SWPIS_BCN_INFO = 2,
+	GRID_SWPIS_BCN_INFO_ABORT = 3,
+	GRID_EXTERNAL_AUTH = 4,
+	GRID_SWPIS_CONNECTIVITY_LOG = 5,
+	GRID_MANAGE_FREQ_LIST = 6,
+	GRID_RESET_FT_PROCESS = 7,
+	GRID_ROAMING_REPORT = 8,
+	GRID_TWT_NEGOTIATION = 9,
+	GRID_TWT_TEARDOWN = 10,
+	GRID_TWT_NOTIFICATION = 11,
+	GRID_SCHED_TEARDOWN = 12,
+	GRID_SCHED_LEAKYAP = 13,
+	GRID_ML_CHNL_COND_REPORT = 14,
+	GRID_DELAYED_WAKEUP = 15,
+};
+
+struct PARAM_RESET_FT {
+	uint8_t id;
+	uint8_t len;
+};
+
+struct PARAM_EXTERNAL_AUTH_INFO {
+	uint8_t id;
+	uint8_t len;
+	uint8_t ssid[ELEM_MAX_LEN_SSID + 1];
+	uint8_t ssid_len;
+	uint8_t bssid[PARAM_MAC_ADDR_LEN];
+	uint32_t key_mgmt_suite;
+	uint32_t action;
+	uint8_t dot11MultiLinkActivated;
+	uint8_t own_ml_addr[PARAM_MAC_ADDR_LEN];
+	uint8_t peer_ml_addr[PARAM_MAC_ADDR_LEN];
+} __KAL_ATTRIB_PACKED__;
+
+struct PARAM_ROAMING_REPORT {
+	uint8_t id;
+	uint8_t len;
+	uint8_t name[IFNAMSIZ];
+	uint8_t status;
+	OS_SYSTIME rRoamingTime;
+	uint8_t roamingReason;
+	uint8_t aucPreBSSID[MAC_ADDR_LEN];
+	uint8_t aucCandBSSID[MAC_ADDR_LEN];
+	uint8_t ucPreChannel;
+	uint8_t ucCandChannel;
+	int8_t cPreRssi;
+	int8_t cCandRssi;
+	uint8_t failReason;
+	uint8_t disconnect;
+} __KAL_ATTRIB_PACKED__;
+
+#if (CFG_SUPPORT_ML_CHNL_CONDITION == 1)
+struct ML_CHNL_COND_INFO {
+	uint8_t ucLinkId;
+	uint8_t ucP20Cnt;
+	int8_t cRssi;
+	uint8_t ucReserved;
+	uint32_t au4ccaRatio[ML_CHNL_COND_MAX_P20_NUM];
+} __KAL_ATTRIB_PACKED__;
+
+struct PARAM_ML_CHNL_COND_REPORT {
+	uint8_t id;
+	uint8_t len;
+	uint8_t link_num;
+	struct ML_CHNL_COND_INFO mlChnlInfo[MLD_LINK_MAX];
+} __KAL_ATTRIB_PACKED__;
+#endif /* CFG_SUPPORT_ML_CHNL_CONDITION */
+
+enum PARAM_MLO_MODE {
+	PARAM_MLO_MODE_DEFAULT = 0,
+	PARAM_MLO_MODE_LOW_LATENCY,
+	PARAM_MLO_MODE_HIGH_THROUGHPUT,
+	PARAM_MLO_MODE_LOW_POWER,
+	PARAM_MLO_MODE_MAX,
+};
 /*******************************************************************************
  *                                 M A C R O S
  *******************************************************************************
@@ -1119,7 +1696,31 @@ int mtk_cfg80211_vendor_get_rtt_capabilities(
 	struct wiphy *wiphy, struct wireless_dev *wdev,
 	const void *data, int data_len);
 
+int mtk_cfg80211_vendor_set_rtt_config(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
+int mtk_cfg80211_vendor_cancel_rtt_config(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
+#if CFG_SUPPORT_LLS
+uint8_t isValidRate(struct STATS_LLS_RATE_STAT *rate_stats,
+	uint32_t ofdm_idx, uint32_t cck_idx);
+
+uint32_t receivedMpduCount(struct STA_RECORD *sta_rec,
+		struct STATS_LLS_RATE_STAT *rate_stats,
+		uint32_t ofdm_idx, uint32_t cck_idx);
+
+struct STA_RECORD *find_peer_starec(struct ADAPTER *prAdapter,
+		struct STATS_LLS_PEER_INFO *peer_info);
+#endif
+
 int mtk_cfg80211_vendor_llstats_get_info(struct wiphy
+		*wiphy, struct wireless_dev *wdev,
+		const void *data, int data_len);
+
+int mtk_cfg80211_vendor_set_tx_lat_montr_param(struct wiphy
 		*wiphy, struct wireless_dev *wdev,
 		const void *data, int data_len);
 
@@ -1180,10 +1781,14 @@ int mtk_cfg80211_vendor_get_supported_feature_set(
 	const void *data, int data_len);
 
 int mtk_cfg80211_vendor_event_rssi_beyond_range(
-	struct wiphy *wiphy,
-	struct wireless_dev *wdev, int rssi);
+	struct GLUE_INFO *prGlueInfo,
+	uint8_t ucBssIdx, int rssi);
 
 int mtk_cfg80211_vendor_set_tx_power_scenario(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
+int mtk_cfg80211_vendor_set_mlo_mode(
 	struct wiphy *wiphy, struct wireless_dev *wdev,
 	const void *data, int data_len);
 
@@ -1195,17 +1800,40 @@ int mtk_cfg80211_vendor_set_multista_use_case(
 		struct wiphy *wiphy, struct wireless_dev *wdev,
 		const void *data, int data_len);
 
+#if CFG_SUPPORT_P2P_PREFERRED_FREQ_LIST
 int mtk_cfg80211_vendor_get_preferred_freq_list(struct wiphy
 		*wiphy, struct wireless_dev *wdev, const void *data,
 		int data_len);
+#endif
 
+#if CFG_AUTO_CHANNEL_SEL_SUPPORT
 int mtk_cfg80211_vendor_acs(struct wiphy *wiphy,
 		struct wireless_dev *wdev, const void *data, int data_len);
+#endif
+
+int mtk_cfg80211_vendor_p2p_listen_offload_start(
+		struct wiphy *wiphy, struct wireless_dev *wdev,
+		const void *data, int data_len);
+
+int mtk_cfg80211_vendor_p2p_listen_offload_stop(
+		struct wiphy *wiphy, struct wireless_dev *wdev,
+		const void *data, int data_len);
 
 int mtk_cfg80211_vendor_dfs_capability(struct wiphy *wiphy,
 		struct wireless_dev *wdev, const void *data, int data_len);
 
 int mtk_cfg80211_vendor_get_features(struct wiphy *wiphy,
+		struct wireless_dev *wdev, const void *data, int data_len);
+
+int mtk_cfg80211_vendor_get_chip_capabilities(struct wiphy *wiphy,
+		struct wireless_dev *wdev, const void *data, int data_len);
+
+#if CFG_SUPPORT_LLW_SCAN
+int mtk_cfg80211_vendor_set_latency_mode(struct wiphy *wiphy,
+		struct wireless_dev *wdev, const void *data, int data_len);
+#endif
+
+int mtk_cfg80211_vendor_get_chip_concurrency_matrix(struct wiphy *wiphy,
 		struct wireless_dev *wdev, const void *data, int data_len);
 
 int mtk_cfg80211_vendor_get_apf_capabilities(struct wiphy *wiphy,
@@ -1229,7 +1857,30 @@ int mtk_cfg80211_vendor_driver_memory_dump(struct wiphy *wiphy,
 int mtk_cfg80211_vendor_set_scan_param(struct wiphy *wiphy,
 		struct wireless_dev *wdev, const void *data, int data_len);
 
+#if CFG_SUPPORT_WIFI_ADJUST_DTIM
+int mtk_cfg80211_vendor_set_dtim_param(struct wiphy *wiphy,
+		struct wireless_dev *wdev, const void *data, int data_len);
+#endif
+
+int mtk_cfg80211_vendor_string_cmd(struct wiphy *wiphy,
+	struct wireless_dev *wdev, const void *data, int data_len);
+
+int mtk_cfg80211_vendor_iw_cmd(struct wiphy *wiphy,
+	struct wireless_dev *wdev, const void *data, int data_len);
+
+int mtk_cfg80211_vendor_iw_cmd_driver(struct wiphy *wiphy,
+	struct wireless_dev *wdev, const void *data, int data_len);
+
 int mtk_cfg80211_vendor_get_trx_stats(struct wiphy *wiphy,
+					   struct wireless_dev *wdev,
+					   const void *data,
+					   int data_len);
+
+int mtk_cfg80211_vendor_set_wfd_tx_br_montr(struct wiphy *wiphy,
+					   struct wireless_dev *wdev,
+					   const void *data,
+					   int data_len);
+int mtk_cfg80211_vendor_get_wfd_pred_tx_br(struct wiphy *wiphy,
 					   struct wireless_dev *wdev,
 					   const void *data,
 					   int data_len);
@@ -1238,6 +1889,46 @@ int mtk_cfg80211_vendor_trigger_reset(
 	struct wiphy *wiphy, struct wireless_dev *wdev,
 	const void *data, int data_len);
 
+int mtk_cfg80211_vendor_enable_sta_channel_for_peer_network(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
+int mtk_cfg80211_vendor_comb_matrix(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
 int mtk_cfg80211_vendor_event_reset_triggered(
-	uint32_t data);
+	struct GLUE_INFO *prGlueInfo, uint32_t data);
+
+#if CFG_SUPPORT_CSI
+int mtk_cfg80211_vendor_csi_control(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
+int mtk_cfg80211_vendor_event_csi_raw_data(
+	struct ADAPTER *prAdapter);
+#endif
+
+#if CFG_SUPPORT_PASN
+int mtk_cfg80211_vendor_pasn(
+	struct wiphy *wiphy,
+	struct wireless_dev *wdev,
+	const void *data,
+	int data_len);
+
+int mtk_cfg80211_vendor_secure_ranging_ctx(
+	struct wiphy *wiphy,
+	struct wireless_dev *wdev,
+	const void *data,
+	int data_len);
+#endif
+
+int mtk_cfg80211_vendor_get_usable_channel(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
+int mtk_cfg80211_vendor_connect_ext(
+	struct wiphy *wiphy, struct wireless_dev *wdev,
+	const void *data, int data_len);
+
 #endif /* _GL_VENDOR_H */

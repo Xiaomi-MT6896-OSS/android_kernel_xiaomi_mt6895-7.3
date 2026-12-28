@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
-
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: include/dvt_common.c
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file dvt_common.c
@@ -80,6 +29,104 @@
  */
 struct AUTOMATION_DVT automation_dvt;
 struct TXS_FREE_LIST_POOL TxsFreeEntrylist;
+
+#if CFG_SUPPORT_WIFI_SYSDVT
+
+const struct _MDVT_MODULE_T arMdvtModuleTable[] = {
+	{MDVT_MODULE_WFARB,                     "arb"},
+	{MDVT_MODULE_AGG,                       "agg"},
+	{MDVT_MODULE_DMA,                       "dma"},
+	{MDVT_MODULE_WFMIMO,                    "mimo"},
+	{MDVT_MODULE_WFCTRL,                    "ctrl"},
+	{MDVT_MODULE_WFETXBF,                   "etxbf"},
+	{MDVT_MODULE_WFCFG,                     "cfg"},
+	{MDVT_MODULE_WFHIF,                     "hif"},
+	{MDVT_MODULE_WFOFF,                     "off"},
+	{MDVT_MODULE_WFON,                      "on"},
+	{MDVT_MODULE_WFPF,                      "pf"},
+	{MDVT_MODULE_WFRMAC,                    "rmac"},
+	{MDVT_MODULE_WFUMAC_PLE,                "ple"},
+	{MDVT_MODULE_WFUMAC_PSE,                "pse"},
+	{MDVT_MODULE_WFUMAC_PP,                 "pp"},
+	{MDVT_MODULE_WFUMAC_AMSDU,              "amsdu"},
+	{MDVT_MODULE_WFSEC,                     "sec"},
+	{MDVT_MODULE_WFTMAC,                    "tmac"},
+	{MDVT_MODULE_WFTMAC_TXPWR,              "txpwr"},
+	{MDVT_MODULE_WFTXCR,                    "txcr"},
+	{MDVT_MODULE_WFMIB,                     "mib"},
+	{MDVT_MODULE_WFSYSON,                   "syson"},
+	{MDVT_MODULE_WFLPON,                    "lpon"},
+	{MDVT_MODULE_WFINT,                     "int"},
+	{MDVT_MODULE_CONNCFG,                   "conncfg"},
+	{MDVT_MODULE_MUCOP,                     "mucop"},
+	{MDVT_MODULE_WFMDP,                     "mdp"},
+	{MDVT_MODULE_WFRDM_PHYRX,               "rdm_phyrx"},
+	{MDVT_MODULE_WFRDM_PHYDFS,              "rdm_phydfs"},
+	{MDVT_MODULE_WFRDM_PHYRX_COMM,          "rdm_phyrx_comm"},
+	{MDVT_MODULE_WFRDM_WTBLOFF,             "rdm_wtbloff"},
+	{MDVT_MODULE_PHYDFE_CTRL_WF_TSSI,       "phydfe_ctrl_wf_tssi"},
+	{MDVT_MODULE_PHYDFE_RFINTF_WF_CMM,      "phydfe_rfintf_wf_cmm"},
+	{MDVT_MODULE_PHYRX_CTRL_WF_COMM_RDD,    "phyrx_ctrl_wf_comm_rdd"},
+	{MDVT_MODULE_PHYRX_CTRL_WF_COMM_CSI,    "phyrx_ctrl_wf_comm_csi"},
+	{MDVT_MODULE_PHYRX_CTRL_WF_COMM_CMM,    "phyrx_ctrl_wf_comm_cmm"},
+	{MDVT_MODULE_PHYRX_CTRL_WF_COMM_TOAE,   "phyrx_ctrl_wf_comm_toae"},
+	{MDVT_MODULE_PHYRX_CSD_WF_COMM_CMM,     "phyrx_csd_wf_comm_cmm"},
+	{MDVT_MODULE_PHYRX_POST_CMM,            "phyrx_post_cmm"},
+	{MDVT_MODULE_PHYDFS_WF_COMM_RDD,        "phydfs_wf_comm_rdd"},
+	{MDVT_MODULE_PHYRX_CTRL_TOAE,           "phyrx_ctrl_toae"},
+	{MDVT_MODULE_PHYRX_CTRL_MURU,           "phyrx_ctrl_muru"},
+	{MDVT_MODULE_PHYRX_CTRL_RDD,            "phyrx_ctrl_rdd"},
+	{MDVT_MODULE_PHYRX_CTRL_MULQ,           "phyrx_ctrl_mulq"},
+	{MDVT_MODULE_PHYRX_CTRL_CMM,            "phyrx_ctrl_cmm"},
+	{MDVT_MODULE_PHYRX_CTRL_CSI,            "phyrx_ctrl_csi"},
+	{MDVT_MODULE_PHYDFE_CTRL_PWR_REGU,      "phydfe_ctrl_pwr_regu"},
+	{MDVT_MODULE_PHYRX_CTRL_BF,             "phyrx_ctrl_bf"},
+	{MDVT_MODULE_PHYDFE_CTRL_CMM,           "phydfe_ctrl_cmm"},
+	{MDVT_MODULE_WFRBIST,                   "rbist"},
+	{MDVT_MODULE_WTBL,                      "wtbl"},
+	{MDVT_MODULE_RX,                        "rx"},
+	{MDVT_MODULE_LPON,                      "lpon"},
+	{MDVT_MODULE_MDP_RX,                    "mdprx"},
+	{MDVT_MODULE_TXCMD,                     "txcmd"},
+	{MDVT_MODULE_SEC_ECC,                   "sec_ecc"},
+	{MDVT_MODULE_MIB,                       "mib"},
+	{MDVT_MODULE_WFTWT,                     "twt"},
+	{MDVT_MODULE_DRR,                       "drr"},
+	{MDVT_MODULE_RUOFDMA,                   "ruofdma"},
+	{MDVT_MODULE_WFCMDRPTTX,                "cmdrpttx"},
+	{MDVT_MODULE_WFCMDRPT_TRIG,             "cmdrpttrig"},
+	{MDVT_MODULE_MLO,                       "mlo"},
+	{MDVT_MODULE_TXD,                       "txd"},
+	{MDVT_MODULE_PH_TPUT,                   "tput"},
+	{MDVT_MODULE_SER,                       "ser"},
+	{MDVT_MODULE_LIT_WTBL,                  "lit_wtbl"},
+	{MDVT_MODULE_LITMIB,                    "lit_mib"},
+	{MDVT_MODULE_LIT_WFRMAC,                "lit_rmac"},
+	{MDVT_MODULE_PTA_IDC_COEX,              "pta_idc_coex"},
+	{MDVT_MODULE_MUMIMO,                    "mumimo"},
+	{MDVT_MODULE_PRMBPUNC,                  "prmbpunc"},
+	{MDVT_MODULE_CERT,                      "cert"},
+	{MDVT_MODULE_SR,                        "sr"},
+	{MDVT_MODULE_ARB_COEX,                  "arb_coex"},
+	{MDVT_MODULE_BF,                        "bf"},
+	{MDVT_MODULE_CMD_DECODER,               "cmd_decoder"},
+	{MDVT_MODULE_COSIM,                     "cosim"},
+	{MDVT_MODULE_RLM_CMM,                   "rlm_cmm"},
+	{MDVT_MODULE_WFDMA,                     "wfdma"},
+	{MDVT_MODULE_SDO,                       "sdo"},
+	{MDVT_MODULE_RRO,                       "rro"},
+	{MDVT_MODULE_AIRTIME,                   "airtime"},
+	{MDVT_MODULE_BFTXD,                     "bftxd"},
+	{MDVT_MODULE_PRMBPUNC_TXD,              "prmbpunc_txd"},
+	{MDVT_MODULE_UMAC_CFG,                  "umac_cfg"},
+	{MDVT_MODULE_FDD_COEX,                  "fdd_coex"},
+	{MDVT_MODULE_MAX,                       "all"}
+};
+
+uint32_t u4MdvtTableSize = ARRAY_SIZE(arMdvtModuleTable);
+
+
+#endif /*CFG_SUPPORT_WIFI_SYSDVT*/
 
 /*******************************************************************************
  *                    F U N C T I O N S
@@ -362,7 +409,7 @@ int SendRTS(
 
 	/* Enqueue the frame to send this control frame */
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
-	DBGLOG(REQ, INFO, "RTS - Send RTS\n");
+	DBGLOG(REQ, DEBUG, "RTS - Send RTS\n");
 	return WLAN_STATUS_SUCCESS;
 }
 
@@ -426,7 +473,7 @@ int SendBA(
 
 	/* Enqueue the frame to send this control frame */
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
-	DBGLOG(REQ, INFO, "BA - Send BA\n");
+	DBGLOG(REQ, DEBUG, "BA - Send BA\n");
 	return WLAN_STATUS_SUCCESS;
 }
 
@@ -514,237 +561,6 @@ bool receive_del_txs_queue(
 }
 
 /*
-* This routine is used to test TXS function.
-* Send specific type of packet and check if TXS is back
-*/
-int priv_driver_txs_test(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	struct STA_RECORD *prStaRec = NULL;
-	uint32_t u4WCID;
-	uint8_t ucStaIdx;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int32_t i4Recv = 0;
-	int32_t txs_test_type;
-	int32_t txs_test_format;
-	int8_t *this_char = NULL;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	this_char = kalStrStr(*apcArgv, "=");
-	if (!this_char)
-		return -1;
-	this_char++;
-
-	DBGLOG(REQ, LOUD, "string = %s\n", this_char);
-
-	i4Recv = sscanf(this_char, "%d-%d-%d",
-		&(txs_test_type), &(txs_test_format), &(u4WCID));
-
-	DBGLOG(REQ, LOUD, "txs_test_type=%d, txs_test_format=%d, u4WCID=%d\n",
-		txs_test_type, txs_test_format, u4WCID);
-
-	if (!AutomationInit(prAdapter, TXS)) {
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"AutomationInit Fail!\n");
-		return i4BytesWritten;
-	}
-
-	automation_dvt.txs.duplicate_txs = FALSE;
-
-	switch (txs_test_type) {
-	case TXS_INIT:
-		TxsExit();
-		break;
-
-	case TXS_COUNT_TEST:
-		automation_dvt.txs.stop_send_test = FALSE;
-		automation_dvt.txs.test_type = TXS_COUNT_TEST;
-		automation_dvt.txs.format = txs_test_format;
-		break;
-
-	case TXS_BAR_TEST:
-		automation_dvt.txs.stop_send_test = FALSE;
-		automation_dvt.txs.test_type = TXS_BAR_TEST;
-		automation_dvt.txs.format = txs_test_format;
-		/* SendRefreshBAR(pAd, pEntry); */
-		break;
-
-	case TXS_DEAUTH_TEST:
-		automation_dvt.txs.stop_send_test = FALSE;
-		automation_dvt.txs.test_type = TXS_DEAUTH_TEST;
-		automation_dvt.txs.format = txs_test_format;
-		/* aisFsmSteps(prAdapter, AIS_STATE_DISCONNECTING); */
-		authSendDeauthFrame(prAdapter,
-			prAdapter->prAisBssInfo,
-			prAdapter->prAisBssInfo->prStaRecOfAP,
-			(struct SW_RFB *) NULL,
-			REASON_CODE_DEAUTH_LEAVING_BSS,
-			aisDeauthXmitComplete);
-		break;
-
-	case TXS_RTS_TEST:
-		automation_dvt.txs.stop_send_test = FALSE;
-		automation_dvt.txs.test_type = TXS_RTS_TEST;
-		automation_dvt.txs.format = txs_test_format;
-		if (wlanGetStaIdxByWlanIdx(prAdapter, u4WCID, &ucStaIdx) ==
-		WLAN_STATUS_SUCCESS) {
-		prStaRec = &prAdapter->arStaRec[ucStaIdx];
-		} else {
-			DBGLOG(REQ, LOUD,
-				"automation wlanGetStaIdxByWlanIdx failed\n");
-		}
-		SendRTS(prAdapter, prStaRec, AutomationTxDone);
-		break;
-
-	case TXS_BA_TEST:
-		automation_dvt.txs.stop_send_test = FALSE;
-		automation_dvt.txs.test_type = TXS_BA_TEST;
-		automation_dvt.txs.format = txs_test_format;
-
-		if (wlanGetStaIdxByWlanIdx(prAdapter, u4WCID, &ucStaIdx) ==
-		WLAN_STATUS_SUCCESS) {
-		prStaRec = &prAdapter->arStaRec[ucStaIdx];
-		} else {
-			DBGLOG(REQ, LOUD,
-				"Automation wlanGetStaIdxByWlanIdx failed\n");
-		}
-
-		SendBA(prAdapter, prStaRec, AutomationTxDone);
-		break;
-
-	case TXS_DUMP_DATA:
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"automation_dvt.txs.test_type=%u\n",
-			automation_dvt.txs.test_type);
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"automation_dvt.txs.format=%u\n",
-			automation_dvt.txs.format);
-		break;
-	}
-
-	return i4BytesWritten;
-}
-
-/*
-* This routine is used to test TXS function.
-* Check TXS test result
-*/
-int priv_driver_txs_test_result(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	uint32_t txs_test_result = 0, wait_cnt = 0;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int32_t i4Recv = 0;
-	int8_t *this_char = NULL;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-	struct TXS_LIST *list = NULL;
-
-
-	list = &automation_dvt.txs.txs_list;
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	this_char = kalStrStr(*apcArgv, "=");
-	if (!this_char)
-		return -1;
-	this_char++;
-
-	DBGLOG(REQ, LOUD, "string = %s\n", this_char);
-
-	i4Recv = kalkStrtos32(this_char, 0, &(txs_test_result));
-	DBGLOG(REQ, LOUD, "txs_test_result = %d\n", txs_test_result);
-
-	if (!AutomationInit(prAdapter, TXS)) {
-		DBGLOG(REQ, LOUD, "AutomationInit Fail!\n");
-		return FALSE;
-	}
-
-	automation_dvt.txs.stop_send_test = TRUE;
-	DBGLOG(REQ, LOUD, "wait entry to be deleted txs.total_req/rsp=%d %d\n",
-		automation_dvt.txs.total_req, automation_dvt.txs.total_rsp);
-
-	if (txs_test_result == 1) {
-		while (automation_dvt.txs.total_req !=
-			automation_dvt.txs.total_rsp) {
-			kalMsleep(100);/* OS_WAIT(10); */
-			wait_cnt++;
-			if (wait_cnt > 100)
-				break;
-		}
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"txs.total_req %u\n", automation_dvt.txs.total_req);
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"txs.total_rsp %u\n", automation_dvt.txs.total_rsp);
-
-		if (automation_dvt.txs.total_req == automation_dvt.txs.total_rsp
-			 && (automation_dvt.txs.total_req != 0)) {
-			LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-				"TXS_COUNT_TEST------> PASS\n");
-		} else {
-			LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-				"TXS_COUNT_TEST------> ERROR\n");
-		}
-	} else if (txs_test_result == 2) {
-		while (list->Num > 0) {
-			DBGLOG(REQ, LOUD, "wait entry to be deleted\n");
-			kalMsleep(100);/* OS_WAIT(10);*/
-			wait_cnt++;
-			if (wait_cnt > 100)
-				break;
-		}
-
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"txs.total_req %u\n", automation_dvt.txs.total_req);
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"txs.total_rsp %u\n", automation_dvt.txs.total_rsp);
-
-		if (list->Num == 0) {
-			if ((automation_dvt.txs.duplicate_txs == FALSE) &&
-				(automation_dvt.txs.total_req != 0)) {
-				LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-					"Correct Frame Test------> PASS\n");
-			} else {
-				LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-					"Correct Frame Test------> FAIL duplicate txs");
-			}
-		} else {
-			LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-				"Correct Frame Test------> FAIL  txs_q->Num = (%d)\n",
-				list->Num);
-		}
-	}
-	return i4BytesWritten;
-}
-
-/*
 * return 0 : No Need Test
 * 1: Check Data frame
 * 2: Check management and control frame
@@ -771,9 +587,9 @@ int is_frame_test(struct ADAPTER *pAd, uint8_t send_received)
 	}
 }
 
-uint32_t AutomationTxDone(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo,
-	IN enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+uint32_t AutomationTxDone(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo,
+	enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
 	DBGLOG(REQ, LOUD, "AutomationTxDone!\n");
 	if (rTxDoneStatus)
@@ -784,152 +600,6 @@ uint32_t AutomationTxDone(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }
 
-
-/*
-* This routine is used to test RXV function.
-* step1. AP fixed rate and ping to STA
-* step2. STA iwpriv cmd with RXV_TEST=enable-TxMode-BW-MCS-SGI-STBC-LDPC
-* step3. STA RXV_RESULT=1, check whether RX packets received from AP
-*        matched with specific rate
-*/
-int priv_driver_rxv_test(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int32_t i4Recv = 0;
-	uint32_t u4Enable = 0;
-	int8_t *this_char = NULL;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-	uint32_t u4Mode = 0, u4Bw = 0, u4Mcs = 0;
-	uint32_t u4SGI = 0, u4STBC = 0, u4LDPC = 0;
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	this_char = kalStrStr(*apcArgv, "=");
-	if (!this_char)
-		return -1;
-	this_char++;
-
-	DBGLOG(REQ, LOUD, "string = %s\n", this_char);
-
-	i4Recv = sscanf(this_char, "%d-%d-%d-%d-%d-%d-%d", &(u4Enable),
-				&(u4Mode), &(u4Bw), &(u4Mcs),
-				&(u4SGI), &(u4STBC), &(u4LDPC));
-	DBGLOG(RX, LOUD,
-		"%s():Enable = %d, Mode = %d, BW = %d, MCS = %d\n"
-		"\t\t\t\tSGI = %d, STBC = %d, LDPC = %d\n",
-		__func__, u4Enable, u4Mode, u4Bw, u4Mcs,
-		u4SGI, u4STBC, u4LDPC);
-
-	if (!AutomationInit(prAdapter, RXV)) {
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"AutomationInit Fail!\n");
-		return i4BytesWritten;
-	}
-
-	if (u4Mode == TX_RATE_MODE_OFDM) {
-		switch (u4Mcs) {
-		case 0:
-			u4Mcs = 11;
-			break;
-		case 1:
-			u4Mcs = 15;
-			break;
-		case 2:
-			u4Mcs = 10;
-			break;
-		case 3:
-			u4Mcs = 14;
-			break;
-		case 4:
-			u4Mcs = 9;
-			break;
-		case 5:
-			u4Mcs = 13;
-			break;
-		case 6:
-			u4Mcs = 8;
-			break;
-		case 7:
-			u4Mcs = 12;
-			break;
-		default:
-			DBGLOG(RX, ERROR,
-				"[%s]OFDM mode but wrong MCS!\n", __func__);
-			break;
-		}
-	}
-
-	automation_dvt.rxv.rxv_test_result = TRUE;
-	automation_dvt.rxv.enable = u4Enable;
-	automation_dvt.rxv.rx_count = 0;
-
-	/* expected packets */
-	automation_dvt.rxv.rx_mode = u4Mode;
-	automation_dvt.rxv.rx_bw = u4Bw;
-	automation_dvt.rxv.rx_rate = u4Mcs;
-	automation_dvt.rxv.rx_sgi = u4SGI;
-	automation_dvt.rxv.rx_stbc = u4STBC;
-	automation_dvt.rxv.rx_ldpc = u4LDPC;
-
-	return i4BytesWritten;
-}
-
-/*
-* This routine is used to judge result of RXV DVT.
-*/
-int priv_driver_rxv_test_result(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"RXV Test------> rx_count(%d)\n",
-			automation_dvt.rxv.rx_count);
-
-	if (automation_dvt.rxv.rxv_test_result == TRUE &&
-		automation_dvt.rxv.rx_count != 0) {
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"RXV Test------> PASS\n");
-	} else {
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"RXV Test------> FAIL\n");
-	}
-
-	automation_dvt.rxv.enable = 0;
-
-	return i4BytesWritten;
-}
-
 #if (CFG_SUPPORT_CONNAC2X == 1)
 /*
 * This routine is used to test RXV function.
@@ -937,8 +607,8 @@ int priv_driver_rxv_test_result(
 * Note. This is FALCON RXV format
 */
 void connac2x_rxv_correct_test(
-	IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb)
+	struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb)
 {
 	uint32_t prxv1, crxv1;
 	uint32_t txmode, rate, frmode, sgi, nsts, ldpc, stbc;
@@ -995,202 +665,9 @@ void connac2x_rxv_correct_test(
 		__func__, ldpc, automation_dvt.rxv.rx_ldpc);
 	}
 
-	DBGLOG(RX, INFO,
+	DBGLOG(RX, DEBUG,
 	"\n================ RXV Automation end ================\n");
 }
 #endif
-
-#if CFG_TCP_IP_CHKSUM_OFFLOAD
-/*
-* This routine is used to test CSO function.
-* Set 0xffff at checksum filed when cso_ctrl is enabled(15 for all TX case)
-* Checksum should be recalculated by HW CSO function.
-* step1. iwpriv cmd with CSO_TEST=15 (set CRC of tx packet to 0xffff)
-* step2. run TX traffic
-* step3. Passed if throughput is normal
-*/
-int priv_driver_cso_test(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int32_t i4Recv = 0;
-	uint8_t ucCsoCtrl = 0;
-	int8_t *this_char = NULL;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	this_char = kalStrStr(*apcArgv, "=");
-	if (!this_char)
-		return -1;
-	this_char++;
-
-	DBGLOG(REQ, LOUD, "string = %s\n", this_char);
-
-	i4Recv = kalkStrtou8(this_char, 0, &(ucCsoCtrl));
-	DBGLOG(RX, LOUD, "cso_ctrl = %u\n", ucCsoCtrl);
-
-	if (!AutomationInit(prAdapter, CSO)) {
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"AutomationInit Fail!\n");
-		return i4BytesWritten;
-	}
-
-	/* CSO_TEST=15 for all TX test case                  */
-	/* CSO_TX_IPV4 = BIT(0),                             */
-	/* CSO_TX_IPV6 = BIT(1),                             */
-	/* CSO_TX_TCP = BIT(2),                              */
-	/* CSO_TX_UDP = BIT(3),                              */
-	automation_dvt.cso_ctrl = ucCsoCtrl;
-
-	return i4BytesWritten;
-}
-#endif /* CFG_TCP_IP_CHKSUM_OFFLOAD */
-
-/*
-* This routine is used to test HW feature
-* Set a value to allow how many packets be transmitting
-*/
-int priv_driver_set_tx_test(
-			IN struct net_device *prNetDev, IN char *pcCommand,
-			IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-	uint32_t u4Ret, u4Parse;
-	struct ADAPTER *prAdapter = NULL;
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	if (i4Argc == 2) {
-		u4Ret = kalkStrtou32(apcArgv[1], 0, &u4Parse);
-		if (u4Ret)
-			DBGLOG(REQ, LOUD, "parse apcArgv error u4Ret=%d\n",
-			       u4Ret);
-
-		prAdapter->u2TxTest = (uint16_t) u4Parse;
-		DBGLOG(REQ, LOUD, "prAdapter->u2TxTest = %d\n",
-			prAdapter->u2TxTest);
-	} else {
-		DBGLOG(REQ, ERROR, "iwpriv wlanXX driver TX_TEST xxxx\n");
-	}
-
-	prAdapter->u2TxTestCount = 0;
-	return i4BytesWritten;
-}
-
-/*
-* This routine is used to test HE Trigger Data
-* Assign specific AC of Data to verify HW behavior when receive Trigger frame
-*/
-int priv_driver_set_tx_test_ac(
-			IN struct net_device *prNetDev, IN char *pcCommand,
-			IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-	uint32_t u4Ret, u4Parse;
-	struct ADAPTER *prAdapter = NULL;
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	if (i4Argc == 2) {
-		u4Ret = kalkStrtou32(apcArgv[1], 0, &u4Parse);
-		if (u4Ret)
-			DBGLOG(REQ, LOUD, "parse apcArgv error u4Ret=%d\n",
-			       u4Ret);
-
-		prAdapter->ucTxTestUP = (uint8_t) u4Parse;
-		DBGLOG(REQ, LOUD, "prAdapter->ucTxTestUP = %d\n",
-			prAdapter->ucTxTestUP);
-	} else {
-		DBGLOG(REQ, ERROR, "iwpriv wlanXX driver TX_TEST_AC xx\n");
-	}
-
-	return i4BytesWritten;
-}
-
-/*
-* This routine is used to skip legal channel sanity check.
-* During FPGA stage, could get wrong frequency information
-* from RXD. Ignore this error
-*/
-int priv_driver_skip_legal_ch_check(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	int32_t i4BytesWritten = 0;
-	int32_t i4Argc = 0;
-	int32_t i4Recv = 0;
-	uint32_t u4Enable = 0;
-	int8_t *this_char = NULL;
-	int8_t *apcArgv[WLAN_CFG_ARGV_MAX];
-
-	ASSERT(prNetDev);
-	if (GLUE_CHK_PR2(prNetDev, pcCommand) == FALSE)
-		return -1;
-	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prNetDev));
-	prAdapter = prGlueInfo->prAdapter;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	this_char = kalStrStr(*apcArgv, "=");
-	if (!this_char)
-		return -1;
-	this_char++;
-
-	DBGLOG(REQ, LOUD, "string = %s\n", this_char);
-
-	i4Recv = kalkStrtos32(this_char, 0, &(u4Enable));
-	DBGLOG(RX, LOUD, "skip_legal_ch_enable = %d\n", u4Enable);
-
-	if (!AutomationInit(prAdapter, SKIP_CH)) {
-		LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-			"AutomationInit Fail!\n");
-		return i4BytesWritten;
-	}
-
-	automation_dvt.skip_legal_ch_enable = u4Enable;
-	LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
-				"skip_legal_ch_enable = %d\n", u4Enable);
-	return i4BytesWritten;
-}
-
 #endif /* CFG_SUPPORT_WIFI_SYSDVT */
 

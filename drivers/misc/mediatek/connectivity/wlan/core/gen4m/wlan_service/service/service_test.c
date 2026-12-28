@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #include "service_test.h"
 
 u_char template_frame[32] = { 0x88, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -34,6 +35,9 @@ static s_int32 mt_serv_init_op(struct test_operation *ops)
 	ops->op_set_antswap = mt_op_set_antswap;
 	ops->op_set_rx_filter_pkt_len = mt_op_set_rx_filter_pkt_len;
 	ops->op_set_freq_offset = mt_op_set_freq_offset;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	ops->op_set_freq_offset_C2 = mt_op_set_freq_offset_C2;
+#endif
 	ops->op_set_phy_counter = mt_op_set_phy_counter;
 	ops->op_set_rxv_index = mt_op_set_rxv_index;
 	ops->op_set_fagc_path = mt_op_set_fagc_path;
@@ -47,6 +51,7 @@ static s_int32 mt_serv_init_op(struct test_operation *ops)
 	ops->op_stop_rx = mt_op_stop_rx;
 	ops->op_set_channel = mt_op_set_channel;
 	ops->op_set_tx_content = mt_op_set_tx_content;
+	ops->op_set_tmr = mt_op_set_tmr;
 	ops->op_set_preamble = mt_op_set_preamble;
 	ops->op_set_rate = mt_op_set_rate;
 	ops->op_set_system_bw = mt_op_set_system_bw;
@@ -73,8 +78,13 @@ static s_int32 mt_serv_init_op(struct test_operation *ops)
 	ops->op_mps_set_power_gain = mt_op_mps_set_power_gain;
 	ops->op_mps_set_seq_data = mt_op_mps_set_seq_data;
 	ops->op_get_tx_pwr = mt_op_get_tx_pwr;
+	ops->op_get_tx_default_pwr = mt_op_get_tx_default_pwr;
+	ops->op_set_get_pwr_type = mt_op_set_get_pwr_type;
 	ops->op_set_tx_pwr = mt_op_set_tx_pwr;
 	ops->op_get_freq_offset = mt_op_get_freq_offset;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	ops->op_get_freq_offset_C2 = mt_op_get_freq_offset_C2;
+#endif
 	ops->op_get_cfg_on_off = mt_op_get_cfg_on_off;
 	ops->op_get_tx_tone_pwr = mt_op_get_tx_tone_pwr;
 	ops->op_get_recal_cnt = mt_op_get_recal_cnt;
@@ -84,6 +94,9 @@ static s_int32 mt_serv_init_op(struct test_operation *ops)
 	ops->op_get_thermal_val = mt_op_get_thermal_val;
 	ops->op_set_cal_bypass = mt_op_set_cal_bypass;
 	ops->op_set_dpd = mt_op_set_dpd;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	ops->op_set_max_pac_ext = mt_op_set_max_pac_ext;
+#endif
 	ops->op_set_tssi = mt_op_set_tssi;
 	ops->op_set_rdd_test = mt_op_set_rdd_test;
 	ops->op_get_wf_path_comb = mt_op_get_wf_path_comb;
@@ -110,7 +123,14 @@ static s_int32 mt_serv_init_op(struct test_operation *ops)
 	ops->op_read_bulk_rf_reg = mt_op_read_bulk_rf_reg;
 	ops->op_write_bulk_rf_reg = mt_op_write_bulk_rf_reg;
 	ops->op_read_bulk_eeprom = mt_op_read_bulk_eeprom;
+	ops->op_write_bulk_eeprom = mt_op_write_bulk_eeprom;
+	ops->op_get_free_efuse_block = mt_op_get_free_efuse_block;
 	ops->op_listmode_cmd = mt_op_listmode_cmd;
+	ops->op_set_efem_mode = mt_op_set_efem_mode;
+	ops->op_set_tx_gain = mt_op_set_tx_gain;
+	ops->op_set_etssi_gain = mt_op_set_etssi_gain;
+	ops->op_get_tssi_meas_dbv = mt_op_get_tssi_meas_dbv;
+	ops->op_get_sleep_check = mt_op_get_sleep_check;
 
 	return SERV_STATUS_SUCCESS;
 }
@@ -366,7 +386,13 @@ s_int32 mt_serv_init_test(struct service_test *serv_test)
 		sys_ad_zero_mem(&serv_test->test_bstat,
 			sizeof(struct test_band_state));
 	} else {
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+		serv_test->test_winfo->dbdc_mode = TEST_DBDC_ENABLE;
+#else
 		serv_test->test_winfo->dbdc_mode = TEST_DBDC_DISABLE;
+#endif /* (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1) */
+
 		serv_test->test_winfo->hw_tx_enable = TEST_HWTX_DISABLE;
 	}
 	ret = mt_serv_init_op(serv_test->test_op);
@@ -464,22 +490,21 @@ s_int32 mt_serv_stop(struct service_test *serv_test)
 s_int32 mt_serv_set_channel(struct service_test *serv_test)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
-	u_char ctrl_band_idx = serv_test->ctrl_band_idx;
+	u_int8 ctrl_band_idx = serv_test->ctrl_band_idx;
 	struct test_configuration *configs;
 	struct test_wlan_info *winfos = serv_test->test_winfo;
 	struct test_operation *ops = serv_test->test_op;
 	struct serv_chip_cap *cap = &winfos->chip_cap;
-	s_int32 ant_loop;
-	u_char ant_mask = 0;
-	u_int32 tx_stream_num = 0, max_stream_num = 0;
+	u_int8 ant_loop;
+	u_int8 ant_mask = 0;
+	u_int8 tx_stream_num = 0, max_stream_num = 0;
 	s_int8 ch_offset = 0;
-#if 0
-	u_char tmp = 0;
-#endif
-	u_char pri_sel = 0, channel = 0, channel_2nd = 0;
+
+	u_int8 pri_sel = 0, channel = 0, channel_2nd = 0;
 	const s_int8 bw40_sel[] = { -2, 2};
 	const s_int8 bw80_sel[] = { -6, -2, 2, 6};
 	const s_int8 bw160_sel[] = { -14, -10, -6, -2, 2, 6, 10, 14};
+    const s_int8 bw320_sel[] = { -30, -26, -22, -18, -14, -10, -6, -2, 2, 6, 10, 14, 18, 22, 26, 30};
 
 	configs = &serv_test->test_config[ctrl_band_idx];
 
@@ -562,6 +587,12 @@ s_int32 mt_serv_set_channel(struct service_test *serv_test)
 
 				ch_offset = bw160_sel[pri_sel];
 				break;
+            case TEST_BW_320:
+  				if (pri_sel >= 16)
+  					goto error;
+
+  				ch_offset = bw320_sel[pri_sel];
+  				break;
 			default: /* BW_40 */
 				if (pri_sel > 1)
 					goto error;
@@ -587,14 +618,6 @@ s_int32 mt_serv_set_channel(struct service_test *serv_test)
 		if (!channel_2nd)
 			goto error2;
 
-#if 0
-		/* swap control channel to be in order */
-		if (channel_2nd < channel) {
-			tmp = channel;
-			channel = channel_2nd;
-			channel_2nd = tmp;
-		}
-#endif
 		/* TODO: bw80+80 primary select definition */
 		if (pri_sel < 4) {
 			configs->ctrl_ch = channel + bw80_sel[pri_sel];
@@ -623,6 +646,14 @@ s_int32 mt_serv_set_channel(struct service_test *serv_test)
 		ch_offset = bw160_sel[pri_sel];
 
 		break;
+    case TEST_BW_320:
+  		if (pri_sel >= 16)
+  			goto error;
+
+  		configs->ctrl_ch = channel + bw320_sel[pri_sel];
+  		ch_offset = bw320_sel[pri_sel];
+
+  		break;
 
 	default:
 		goto error3;
@@ -935,7 +966,7 @@ s_int32 mt_serv_stop_rx(struct service_test *serv_test)
 	return ret;
 }
 
-s_int32 mt_serv_set_freq_offset(struct service_test *serv_test)
+s_int32 mt_serv_set_freq_offset(struct service_test *serv_test, u_int32 type)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_char ctrl_band_idx = serv_test->ctrl_band_idx;
@@ -947,10 +978,19 @@ s_int32 mt_serv_set_freq_offset(struct service_test *serv_test)
 
 	rf_freq_offset = configs->rf_freq_offset;
 
-	ret = ops->op_set_freq_offset(
+	if (type == SERV_FREQ_C1) {
+		ret = ops->op_set_freq_offset(
 			serv_test->test_winfo,
 			rf_freq_offset,
 			ctrl_band_idx);
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	} else if (type == SERV_FREQ_C2) {
+		ret = ops->op_set_freq_offset_C2(
+			serv_test->test_winfo,
+			rf_freq_offset,
+			ctrl_band_idx);
+#endif
+	}
 
 	if (ret)
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
@@ -1002,6 +1042,17 @@ s_int32 mt_serv_tx_power_operation(
 		/* TODO: */
 		break;
 
+	case SERV_TEST_TXPWR_GET_DEFAULT_PWR:
+		ret = ops->op_get_tx_default_pwr(
+				winfos, configs, ctrl_band_idx,
+				configs->channel, (u_char)pwr_param->ant_idx,
+				&(pwr_param->power));
+		break;
+
+	case SERV_TEST_TXPWR_SET_GET_PWR_TYPE:
+		ret = ops->op_set_get_pwr_type(winfos, pwr_param->powertype);
+		break;
+
 	default:
 		return SERV_STATUS_SERV_TEST_INVALID_PARAM;
 	}
@@ -1020,17 +1071,27 @@ error:
 }
 
 s_int32 mt_serv_get_freq_offset(
-	struct service_test *serv_test, u_int32 *freq_offset)
+	struct service_test *serv_test, u_int32 type, u_int32 *freq_offset)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_char ctrl_band_idx = serv_test->ctrl_band_idx;
 	struct test_operation *ops;
 
 	ops = serv_test->test_op;
-	ret = ops->op_get_freq_offset(
+
+	if (type == SERV_FREQ_C1) {
+		ret = ops->op_get_freq_offset(
 			serv_test->test_winfo,
 			ctrl_band_idx,
 			freq_offset);
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	} else if (type == SERV_FREQ_C2) {
+		ret = ops->op_get_freq_offset_C2(
+			serv_test->test_winfo,
+			ctrl_band_idx,
+			freq_offset);
+#endif
+	}
 
 	if (ret)
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
@@ -1042,17 +1103,19 @@ s_int32 mt_serv_get_freq_offset(
 s_int32 mt_serv_get_cfg_on_off(
 	struct service_test *serv_test,
 	u_int32 type,
+	u_int32 band_idx,
+	u_int32 ch_band,
 	u_int32 *result)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
-	u_char ctrl_band_idx = serv_test->ctrl_band_idx;
 	struct test_operation *ops;
 
 	ops = serv_test->test_op;
 	ret = ops->op_get_cfg_on_off(
 			serv_test->test_winfo,
-			ctrl_band_idx,
 			type,
+			band_idx,
+			ch_band,
 			result);
 
 	if (ret)
@@ -1155,6 +1218,27 @@ s_int32 mt_serv_set_dpd(
 
 	return ret;
 }
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+s_int32 mt_serv_set_max_pac_ext(
+	struct service_test *serv_test,
+	u_int32 max_pac_ext)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct test_operation *ops;
+
+	ops = serv_test->test_op;
+	ret = ops->op_set_max_pac_ext(
+			serv_test->test_winfo,
+			max_pac_ext);
+
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%08x\n", __func__, ret));
+
+	return ret;
+}
+#endif
 
 s_int32 mt_serv_set_tssi(
 	struct service_test *serv_test,
@@ -1553,9 +1637,10 @@ s_int32 mt_serv_get_rx_stat(
 	u_int8 band_idx,
 	u_int8 blk_idx,
 	u_int8 test_rx_stat_cat,
-	struct test_rx_stat_u *st)
+	struct test_rx_stat_u *st,
+	u_int32 precise_rssi)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret = SERV_STATUS_SERV_TEST_FAIL;
 	struct test_operation *ops;
 	struct test_wlan_info *winfos;
 	struct test_rx_stat *stat;
@@ -1568,22 +1653,28 @@ s_int32 mt_serv_get_rx_stat(
 	/* check dbdc mode condition */
 	dbdc_mode = IS_TEST_DBDC(serv_test->test_winfo);
 
-	/* sanity check for band index param */
-	if ((!dbdc_mode) && (band_idx != TEST_DBDC_BAND0))
-		goto error1;
-
 	switch (test_rx_stat_cat) {
 	case TEST_RX_STAT_BAND:
+		if (blk_idx >= TEST_DBDC_BAND_NUM)
+			break;
+
 		ret = ops->op_get_rx_stat_band(
 		serv_test->test_winfo,
 		band_idx,
 		blk_idx,
-		stat->rx_st_band + blk_idx);
+		stat->rx_st_band + blk_idx,
+		precise_rssi);
 
 		sys_ad_move_mem(st, stat->rx_st_band + blk_idx,
 				sizeof(struct test_rx_stat_band_info));
 		break;
 	case TEST_RX_STAT_PATH:
+		if (blk_idx >= TEST_ANT_NUM)
+			break;
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
+		if ((dbdc_mode == 1) && (band_idx == 1))
+			blk_idx = ANT_WF1;
+#endif
 		ret = ops->op_get_rx_stat_path(
 		serv_test->test_winfo,
 		band_idx,
@@ -1594,6 +1685,9 @@ s_int32 mt_serv_get_rx_stat(
 				sizeof(struct test_rx_stat_path_info));
 		break;
 	case TEST_RX_STAT_USER:
+		if (blk_idx >= TEST_USER_NUM)
+			break;
+
 		ret = ops->op_get_rx_stat_user(
 		serv_test->test_winfo,
 		band_idx,
@@ -1621,12 +1715,6 @@ s_int32 mt_serv_get_rx_stat(
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
 			("%s: err=0x%08x\n", __func__, ret));
 
-	return ret;
-
-error1:
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-		("%s: invalid band index for non-dbdc mode.\n",
-		__func__));
 	return ret;
 }
 
@@ -1710,58 +1798,74 @@ s_int32 mt_serv_get_band_mode(
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_char ctrl_band_idx = serv_test->ctrl_band_idx;
-	u_int32 band_type;
-	struct test_operation *ops;
+	u_int32 band_type = TEST_BAND_TYPE_UNUSE;
+	struct test_capability capability;
+	u_int32 band_mode = BSTATE_GET_PARAM(serv_test, band_mode);
 
-	ops = serv_test->test_op;
+#if (CFG_SUPPORT_CONNAC2X == 1)
+	/* set FW to sync status */
+	mt_op_set_band_mode(
+		serv_test->test_winfo,
+		&serv_test->test_bstat);
+#endif
 
-	if (!serv_test->engine_offload) {
-		/*
-		 * DLL will query two times per band0/band1 if DBDC chip set.
-		 * 0: no this band
-		 * 1: 2.4G
-		 * 2: 5G
-		 * 3. 2.4G+5G
-		 */
-		if (IS_TEST_DBDC(serv_test->test_winfo))
-			band_type = (ctrl_band_idx == TEST_DBDC_BAND0)
-				? TEST_BAND_TYPE_2_4G : TEST_BAND_TYPE_5G;
-		else {
-			/* Always report 2.4+5G */
-			band_type = TEST_BAND_TYPE_2_4G_5G;
+	/* get content */
+	ret = mt_serv_get_capability(serv_test, &capability);
 
-			/*
-			 * If IS_TEST_DBDC=0,
-			 * band_idx should not be 1 so return band_mode=0
-			 */
-			if (ctrl_band_idx == TEST_DBDC_BAND1)
+	if (ret == SERV_STATUS_SUCCESS) {
+		switch (ctrl_band_idx) {
+		case TEST_DBDC_BAND0:
+			band_type =
+				(capability.ph_cap.channel_band_dbdc & 0xFF);
+
+			/* check if single band */
+			if ((band_mode == TEST_BAND_MODE_SINGLE_BAND0) ||
+				(band_mode == TEST_BAND_MODE_SINGLE))
+				band_type |=
+				((capability.ph_cap.channel_band_dbdc >> 16) &
+				0xFF);
+			else if (band_mode == TEST_BAND_MODE_SINGLE_BAND1)
 				band_type = TEST_BAND_TYPE_UNUSE;
-		}
-	} else {
-		ret = ops->op_set_band_mode(
-			serv_test->test_winfo,
-			&serv_test->test_bstat);
+			break;
 
-		if (ctrl_band_idx == TEST_DBDC_BAND0)
-			band_type = TEST_BAND_TYPE_2_4G_5G;
-		else {
-			if (serv_test->test_bstat.band_mode ==
-				TEST_BAND_MODE_DUAL)
-				band_type = TEST_BAND_TYPE_2_4G_5G;
-			else
+		case TEST_DBDC_BAND1:
+			band_type =
+			((capability.ph_cap.channel_band_dbdc >> 16) &
+			0xFF);
+
+			/* check if single band */
+			if ((band_mode == TEST_BAND_MODE_SINGLE_BAND0) ||
+				(band_mode == TEST_BAND_MODE_SINGLE))
 				band_type = TEST_BAND_TYPE_UNUSE;
+			else if (band_mode == TEST_BAND_MODE_SINGLE_BAND1)
+				band_type |=
+				(capability.ph_cap.channel_band_dbdc & 0xFF);
+			break;
+
+		case TEST_DBDC_BAND2:
+			band_type =
+			(capability.ph_cap.channel_band_dbdc_ext & 0xFF);
+			break;
+
+		case TEST_DBDC_BAND3:
+			band_type =
+			((capability.ph_cap.channel_band_dbdc_ext >> 16) &
+			0xFF);
+			break;
+
+		default:
+			band_type = TEST_BAND_TYPE_UNUSE;
+			break;
 		}
 	}
 
-	if ((band_type != TEST_BAND_TYPE_UNUSE) &&
-		serv_test->test_winfo->chip_cap.support_6g)
-		band_type |= TEST_BAND_TYPE_6G;
-
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-		("%s: band_type=%u\n", __func__, band_type));
+		("%s: band_idx=%d, band_type=%u\n",
+			__func__,
+			ctrl_band_idx,
+			band_type));
 
 	BSTATE_SET_PARAM(serv_test, band_type, band_type);
-
 	return ret;
 }
 
@@ -1787,23 +1891,23 @@ s_int32 mt_serv_log_on_off(
 	return ret;
 }
 
-
 s_int32 mt_serv_set_cfg_on_off(
-	struct service_test *serv_test)
+	struct service_test *serv_test,
+	u_int32 type,
+	u_int32 enable,
+	u_int32 band_idx,
+	u_int32 ch_band)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
-	struct test_configuration *configs;
-	u_char ctrl_band_idx = serv_test->ctrl_band_idx;
 	struct test_operation *ops;
-
-	configs = &serv_test->test_config[ctrl_band_idx];
 
 	ops = serv_test->test_op;
 	ret = ops->op_set_cfg_on_off(
 			serv_test->test_winfo,
-			(u_int8)configs->log_type,
-			(u_int8)configs->log_enable,
-			ctrl_band_idx);
+			type,
+			enable,
+			band_idx,
+			ch_band);
 
 	if (ret)
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
@@ -1858,6 +1962,9 @@ s_int32 mt_serv_get_antswap_capability(
 
 	ret = ops->op_get_antswap_capability(
 			serv_test->test_winfo,
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+			serv_test->ctrl_band_idx,
+#endif /* (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1) */
 			antswap_support);
 
 	return ret;
@@ -1883,32 +1990,30 @@ s_int32 mt_serv_reg_eprm_operation(
 	struct service_test *serv_test, u_int32 item)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
-	struct test_operation *ops;
-
-	ops = serv_test->test_op;
+	struct test_operation *ops = serv_test->test_op;
 
 	switch (item) {
 	case SERV_TEST_REG_MAC_READ:
 		if (!serv_test->engine_offload) {
-		ret = net_ad_read_mac_bbp_reg(serv_test->test_winfo,
-						&serv_test->test_reg);
+			ret = net_ad_read_mac_bbp_reg(
+					serv_test->test_winfo,
+					&serv_test->test_reg);
 		} else {
-			ops = serv_test->test_op;
 			ret = ops->op_read_bulk_mac_bbp_reg(
-				serv_test->test_winfo,
-				&serv_test->test_reg);
+						serv_test->test_winfo,
+						&serv_test->test_reg);
 		}
 		break;
 
 	case SERV_TEST_REG_MAC_WRITE:
 		if (!serv_test->engine_offload) {
-
-		ret = net_ad_write_mac_bbp_reg(serv_test->test_winfo,
-						&serv_test->test_reg);
+			ret = net_ad_write_mac_bbp_reg(
+					serv_test->test_winfo,
+					&serv_test->test_reg);
 		} else {
-			ops = serv_test->test_op;
-			ret = ops->op_write_mac_bbp_reg(serv_test->test_winfo,
-				&serv_test->test_reg);
+			ret = ops->op_write_mac_bbp_reg(
+						serv_test->test_winfo,
+						&serv_test->test_reg);
 		}
 		break;
 
@@ -1919,32 +2024,33 @@ s_int32 mt_serv_reg_eprm_operation(
 				&serv_test->test_config[TEST_DBDC_BAND0],
 				&serv_test->test_reg);
 		} else {
-			ops = serv_test->test_op;
 			ret = ops->op_read_bulk_mac_bbp_reg(
-				serv_test->test_winfo,
-				&serv_test->test_reg);
+						serv_test->test_winfo,
+						&serv_test->test_reg);
 		}
 		break;
 
 	case SERV_TEST_REG_RF_READ_BULK:
 		if (!serv_test->engine_offload) {
-		ret = net_ad_read_bulk_rf_reg(serv_test->test_winfo,
-			&serv_test->test_reg);
+			ret = net_ad_read_bulk_rf_reg(
+					serv_test->test_winfo,
+					&serv_test->test_reg);
 		} else {
-			ops = serv_test->test_op;
-			ret = ops->op_read_bulk_rf_reg(serv_test->test_winfo,
-				&serv_test->test_reg);
+			ret = ops->op_read_bulk_rf_reg(
+						serv_test->test_winfo,
+						&serv_test->test_reg);
 		}
 		break;
 
 	case SERV_TEST_REG_RF_WRITE_BULK:
 		if (!serv_test->engine_offload) {
-		ret = net_ad_write_bulk_rf_reg(serv_test->test_winfo,
-			&serv_test->test_reg);
+			ret = net_ad_write_bulk_rf_reg(
+					serv_test->test_winfo,
+					&serv_test->test_reg);
 		} else {
-			ops = serv_test->test_op;
-			ret = ops->op_write_bulk_rf_reg(serv_test->test_winfo,
-				&serv_test->test_reg);
+			ret = ops->op_write_bulk_rf_reg(
+						serv_test->test_winfo,
+						&serv_test->test_reg);
 		}
 		break;
 
@@ -1957,38 +2063,71 @@ s_int32 mt_serv_reg_eprm_operation(
 		break;
 
 	case SERV_TEST_EEPROM_READ:
-		ret = net_ad_read_write_eeprom(serv_test->test_winfo,
-			&serv_test->test_eprm,
-			TRUE);
+		if (!serv_test->engine_offload) {
+			ret = net_ad_read_write_eeprom(
+					serv_test->test_winfo,
+					&serv_test->test_eprm,
+					TRUE);
+		} else {
+			ret = ops->op_read_bulk_eeprom(
+						serv_test->test_winfo,
+						&serv_test->test_eprm);
+		}
 		break;
 
 	case SERV_TEST_EEPROM_WRITE:
-		ret = net_ad_read_write_eeprom(serv_test->test_winfo,
-			&serv_test->test_eprm,
-			FALSE);
+		if (!serv_test->engine_offload) {
+			ret = net_ad_read_write_eeprom(
+					serv_test->test_winfo,
+					&serv_test->test_eprm,
+					FALSE);
+		} else {
+			ret = ops->op_write_bulk_eeprom(
+						serv_test->test_winfo,
+						&serv_test->test_eprm);
+		}
 		break;
 
 	case SERV_TEST_EEPROM_READ_BULK:
 		if (!serv_test->engine_offload) {
-		ret = net_ad_read_write_bulk_eeprom(serv_test->test_winfo,
-			&serv_test->test_eprm,
-			TRUE);
+			ret = net_ad_read_write_bulk_eeprom(
+					serv_test->test_winfo,
+					&serv_test->test_eprm,
+					TRUE);
 		} else {
-			ops = serv_test->test_op;
-			ret = ops->op_read_bulk_eeprom(serv_test->test_winfo,
-				&serv_test->test_eprm);
+			ret = ops->op_read_bulk_eeprom(
+						serv_test->test_winfo,
+						&serv_test->test_eprm);
 		}
 		break;
 
 	case SERV_TEST_EEPROM_WRITE_BULK:
-		ret = net_ad_read_write_bulk_eeprom(serv_test->test_winfo,
-			&serv_test->test_eprm,
-			FALSE);
+		if (!serv_test->engine_offload) {
+			ret = net_ad_read_write_bulk_eeprom(
+					serv_test->test_winfo,
+					&serv_test->test_eprm,
+					FALSE);
+		} else {
+			ret = ops->op_write_bulk_eeprom(
+						serv_test->test_winfo,
+						&serv_test->test_eprm);
+		}
 		break;
 
 	case SERV_TEST_EEPROM_GET_FREE_EFUSE_BLOCK:
-		ret = net_ad_get_free_efuse_block(serv_test->test_winfo,
-			&serv_test->test_eprm);
+
+		if (!serv_test->engine_offload) {
+			ret = net_ad_get_free_efuse_block(
+					serv_test->test_winfo,
+					&serv_test->test_eprm);
+		} else {
+			ret = ops->op_get_free_efuse_block(
+						serv_test->test_winfo,
+						&serv_test->test_eprm);
+		}
+		break;
+
+	case SERV_TEST_EEPROM_WRITE_WRITE_BUFFER_DONE:
 		break;
 
 	default:
@@ -2234,7 +2373,15 @@ s_int32 mt_serv_set_tmr(struct service_test *serv_test)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 
-	ret = net_ad_set_tmr(serv_test->test_winfo, &serv_test->test_tmr);
+	if (!serv_test->engine_offload) {
+		ret = net_ad_set_tmr(
+			serv_test->test_winfo,
+			&serv_test->test_tmr);
+	} else {
+		ret = serv_test->test_op->op_set_tmr(
+			serv_test->test_winfo,
+			&serv_test->test_tmr);
+	}
 
 	if (ret)
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
@@ -2392,14 +2539,17 @@ s_int32 mt_serv_get_tx_info(struct service_test *serv_test)
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	struct test_configuration *test_configs_band0;
 	struct test_configuration *test_configs_band1;
+	struct test_configuration *test_configs_band2;
 
 	test_configs_band0 = &serv_test->test_config[TEST_DBDC_BAND0];
 	test_configs_band1 = &serv_test->test_config[TEST_DBDC_BAND1];
+	test_configs_band2 = &serv_test->test_config[TEST_DBDC_BAND2];
 
 	ret = serv_test->test_op->op_get_tx_info(
 		serv_test->test_winfo,
 		test_configs_band0,
-		test_configs_band1);
+		test_configs_band1,
+		test_configs_band2);
 
 	if (ret)
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
@@ -2498,3 +2648,131 @@ s_int32 mt_serv_listmode_cmd(struct service_test *serv_test,
 	return ret;
 }
 
+s_int32 mt_serv_set_efem_mode(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 mode,
+	u_int32 level)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct test_operation *ops;
+
+	ops = serv_test->test_op;
+	ret = ops->op_set_efem_mode(
+		serv_test->test_winfo,
+		band_idx,
+		ch_band,
+		wf_path,
+		enable,
+		mode,
+		level);
+
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%08x\n", __func__, ret));
+
+	return ret;
+}
+
+s_int32 mt_serv_set_tx_gain(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 gain_type,
+	u_int32 value)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct test_operation *ops;
+
+	ops = serv_test->test_op;
+	ret = ops->op_set_tx_gain(
+		serv_test->test_winfo,
+		band_idx,
+		ch_band,
+		wf_path,
+		enable,
+		gain_type,
+		value);
+
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%08x\n", __func__, ret));
+
+	return ret;
+}
+
+s_int32 mt_serv_set_etssi_gain(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 gain_value)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct test_operation *ops;
+
+	ops = serv_test->test_op;
+	ret = ops->op_set_etssi_gain(
+		serv_test->test_winfo,
+		band_idx,
+		ch_band,
+		wf_path,
+		enable,
+		gain_value);
+
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%08x\n", __func__, ret));
+
+	return ret;
+}
+
+s_int32 mt_serv_get_tssi_meas_dbv(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 wf_path,
+	u_int32 *dbv_value)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct test_operation *ops;
+
+	ops = serv_test->test_op;
+	ret = ops->op_get_tssi_meas_dbv(
+		serv_test->test_winfo,
+		band_idx,
+		wf_path,
+		dbv_value);
+
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%08x\n", __func__, ret));
+
+	return ret;
+}
+
+s_int32 mt_serv_get_sleep_check(
+	struct service_test *serv_test,
+	u_int32 action,
+	u_int32 *sleep_result)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct test_operation *ops;
+
+	ops = serv_test->test_op;
+	ret = ops->op_get_sleep_check(
+		serv_test->test_winfo,
+		action,
+		sleep_result);
+
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%08x\n", __func__, ret));
+
+	return ret;
+}

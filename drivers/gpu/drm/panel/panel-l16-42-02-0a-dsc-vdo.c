@@ -1029,7 +1029,7 @@ int panel_trigger_get_wpinfo(struct drm_panel *panel, char *buf, size_t size)
 	cmd_msg->type[0] = ARRAY_SIZE(select_page_cmd1) > 2 ? 0x39 : 0x15;
 	cmd_msg->tx_buf[0] = select_page_cmd1;
 	cmd_msg->tx_len[0] = ARRAY_SIZE(select_page_cmd1);
-	ret = mtk_ddic_dsi_send_cmd(cmd_msg, true, false);
+	ret = mtk_ddic_dsi_send_cmd(cmd_msg, true);
 	if (ret != 0) {
 		pr_err("%s error\n", __func__);
 		goto DONE2;
@@ -1071,7 +1071,7 @@ int panel_trigger_get_wpinfo(struct drm_panel *panel, char *buf, size_t size)
 	cmd_msg->type[0] = ARRAY_SIZE(select_page_cmd2) > 2 ? 0x39 : 0x15;
 	cmd_msg->tx_buf[0] = select_page_cmd2;
 	cmd_msg->tx_len[0] = ARRAY_SIZE(select_page_cmd2);
-	mtk_ddic_dsi_send_cmd(cmd_msg, true, false);
+	mtk_ddic_dsi_send_cmd(cmd_msg, true);
 DONE1:
 	kfree(cmd_msg->rx_buf[0]);
 DONE2:
@@ -1226,7 +1226,6 @@ static struct mtk_panel_funcs ext_funcs = {
 	.led_i2c_reg_op = lcm_led_i2c_reg_op,
 	.get_panel_dynamic_fps =  panel_get_dynamic_fps,
 	.get_panel_max_brightness_clone = panel_get_max_brightness_clone,
-	.trigger_get_wpinfo = panel_trigger_get_wpinfo,
 	.get_wp_info = panel_get_wp_info,
 	.setbacklight_control = lcm_setbacklight_control,
 	.get_panel_initialized = get_lcm_initialized,

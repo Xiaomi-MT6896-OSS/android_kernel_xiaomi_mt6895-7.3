@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Id: //Department/DaVinci/TRUNK/MT6620_WiFi_Firmware/
- *						mcu/wifi/mgmt/tkip_mic.c#7
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file tkip_sw.c
@@ -214,7 +163,7 @@ const uint16_t tkipSBOX2[256] = {
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void tkipMicB(IN OUT uint32_t *pu4L, IN OUT uint32_t *pu4R)
+void tkipMicB(uint32_t *pu4L, uint32_t *pu4R)
 {
 	*pu4R = *pu4R ^ ROTL32(*pu4L, 17);	/* r <- r ^ (l<<<17)    */
 	*pu4L = (*pu4L + *pu4R);	/* l <- (l+r) mod 2^32  */
@@ -242,10 +191,10 @@ void tkipMicB(IN OUT uint32_t *pu4L, IN OUT uint32_t *pu4R)
  */
 /*----------------------------------------------------------------------------*/
 void
-tkipMicGen(IN uint8_t *pucMickey,
-	   IN uint8_t *pucData,
-	   IN uint32_t u4DataLen, IN uint8_t *pucSa, IN uint8_t *pucDa,
-	   IN uint8_t ucPriority, OUT uint8_t *pucMic)
+tkipMicGen(uint8_t *pucMickey,
+	   uint8_t *pucData,
+	   uint32_t u4DataLen, uint8_t *pucSa, uint8_t *pucDa,
+	   uint8_t ucPriority, uint8_t *pucMic)
 {
 
 	uint32_t i;
@@ -334,15 +283,14 @@ tkipMicGen(IN uint8_t *pucMickey,
  */
 /*----------------------------------------------------------------------------*/
 void
-tkipMicEncapsulate(IN uint8_t *pucDa,
-		   IN uint8_t *pucSa,
-		   IN uint8_t ucPriority,
-		   IN uint16_t u2PayloadLen, IN uint8_t *pucPayload,
-		   IN uint8_t *pucMic, IN uint8_t *pucMicKey)
+tkipMicEncapsulate(uint8_t *pucDa,
+		   uint8_t *pucSa,
+		   uint8_t ucPriority,
+		   uint16_t u2PayloadLen, uint8_t *pucPayload,
+		   uint8_t *pucMic, uint8_t *pucMicKey)
 {
 	uint8_t aucMic[8];	/* MIC' */
 
-	DEBUGFUNC("tkipSwMsduEncapsulate");
 	DBGLOG(RSN, LOUD,
 	       "MIC key %02x-%02x-%02x-%02x %02x-%02x-%02x-%02x\n",
 	       pucMicKey[0], pucMicKey[1], pucMicKey[2], pucMicKey[3],
@@ -362,8 +310,8 @@ tkipMicEncapsulate(IN uint8_t *pucDa,
 }				/* tkipSwMsduEncapsulate */
 
 /*----------------------------------------------------------------------------*/
-u_int8_t tkipMicDecapsulate(IN struct SW_RFB *prSwRfb,
-			    IN uint8_t *pucMicKey)
+u_int8_t tkipMicDecapsulate(struct SW_RFB *prSwRfb,
+			    uint8_t *pucMicKey)
 {
 	uint8_t *pucMic1;		/* MIC  */
 	uint8_t aucMic2[8];	/* MIC' */
@@ -374,8 +322,6 @@ u_int8_t tkipMicDecapsulate(IN struct SW_RFB *prSwRfb,
 	uint8_t *pucFrameBody;
 	uint16_t u2FrameBodyLen;
 	struct WLAN_MAC_HEADER *prMacHeader;
-
-	DEBUGFUNC("tkipMicDecapsulate");
 
 	/* prRxStatus = prSwRfb->prRxStatus; */
 	pucFrameBody = prSwRfb->pucPayload;
@@ -449,8 +395,10 @@ u_int8_t tkipMicDecapsulate(IN struct SW_RFB *prSwRfb,
 
 
 /*----------------------------------------------------------------------------*/
+
 u_int8_t tkipMicDecapsulateInRxHdrTransMode(
-	IN struct SW_RFB *prSwRfb, IN uint8_t *pucMicKey)
+	struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb, uint8_t *pucMicKey)
 {
 	uint8_t *pucMic1;		/* MIC  */
 	uint8_t aucMic2[8];	/* MIC' */
@@ -458,7 +406,9 @@ u_int8_t tkipMicDecapsulateInRxHdrTransMode(
 	/* PUCHAR              pucMickey; */
 	uint8_t *pucFrameBody;
 	uint16_t u2FrameBodyLen;
-	struct sk_buff *prSkb = NULL;
+	void *pvPacket;
+	uint8_t *pucBuff = NULL;
+
 #if 0
 	struct WLAN_MAC_HEADER *prMacHeader;
 	uint8_t *pucSa, *pucDa;
@@ -467,8 +417,6 @@ u_int8_t tkipMicDecapsulateInRxHdrTransMode(
 	uint8_t aucSA[6];
 	uint8_t aucType[2];
 #endif
-
-	DEBUGFUNC("tkipMicDecapsulateInRxHdrTransMode");
 
 	/* prRxStatus = prSwRfb->prRxStatus; */
 	pucFrameBody = prSwRfb->pucPayload;
@@ -482,31 +430,32 @@ u_int8_t tkipMicDecapsulateInRxHdrTransMode(
 	DBGLOG(RSN, LOUD, "Before TKIP MSDU Decapsulate:\n");
 	DBGLOG(RSN, LOUD, "MIC key:\n");
 	/* DBGLOG_MEM8(RSN, LOUD, pucMicKey, 8); */
-
-	prSkb = dev_alloc_skb(u2FrameBodyLen + ETHERNET_HEADER_SZ *
-			      4);
-	if (prSkb) {
+	pvPacket = kalPacketAlloc(prAdapter->prGlueInfo,
+					u2FrameBodyLen + ETHERNET_HEADER_SZ * 4,
+					FALSE, &pucBuff);
+	if (pvPacket) {
 		/* copy to etherhdr + payload to skb data */
-		kalMemCopy(prSkb->data, prSwRfb->pvHeader,
+		kalMemCopy(pucBuff, prSwRfb->pvHeader,
 			   u2FrameBodyLen + ETHERNET_HEADER_SZ);
-		*(prSkb->data + 6) = ETH_LLC_DSAP_SNAP;
-		*(prSkb->data + 7) = ETH_LLC_SSAP_SNAP;
-		*(prSkb->data + 8) = ETH_LLC_CONTROL_UNNUMBERED_INFORMATION;
-		*(prSkb->data + 9) = 0x00;
-		*(prSkb->data + 10) = 0x00;
-		*(prSkb->data + 11) = 0x00;
-		*(prSkb->data + 12) = *(uint8_t *)(prSwRfb->pvHeader + 12);
-		*(prSkb->data + 13) = *(uint8_t *)(prSwRfb->pvHeader + 13);
+		*(pucBuff + 6) = ETH_LLC_DSAP_SNAP;
+		*(pucBuff + 7) = ETH_LLC_SSAP_SNAP;
+		*(pucBuff + 8) = ETH_LLC_CONTROL_UNNUMBERED_INFORMATION;
+		*(pucBuff + 9) = 0x00;
+		*(pucBuff + 10) = 0x00;
+		*(pucBuff + 11) = 0x00;
+		*(pucBuff + 12) = *(uint8_t *)
+			((uintptr_t)prSwRfb->pvHeader + 12);
+		*(pucBuff + 13) = *(uint8_t *)
+			((uintptr_t)prSwRfb->pvHeader + 13);
 
 		tkipMicGen(pucMicKey,
-			   prSkb->data + 6,
+			   pucBuff + 6,
 			   u2FrameBodyLen - WLAN_MAC_MIC_LEN + 8,
-			   prSwRfb->pvHeader + 6,
+			   (uint8_t *)((uintptr_t)prSwRfb->pvHeader + 6),
 			   prSwRfb->pvHeader,
 			   prSwRfb->ucTid, aucMic2);
 
-		if (prSkb)
-			kfree_skb((struct sk_buff *)prSkb);
+		kalKfreeSkb(pvPacket, TRUE);
 	} else {
 		DBGLOG(RX, ERROR, "MIC SW DEC1\n");
 		return fgStatus;

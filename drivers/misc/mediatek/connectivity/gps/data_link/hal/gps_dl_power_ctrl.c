@@ -10,6 +10,7 @@
 #include "gps_dl_hw_api.h"
 #include "gps_dl_hw_semaphore.h"
 #include "gps_dl_hal.h"
+#include "gps_dl_time_tick.h"
 #if GPS_DL_MOCK_HAL
 #include "gps_mock_hal.h"
 #endif
@@ -21,11 +22,17 @@
 #endif
 #endif
 
+#if GPS_DL_ON_LINUX
 #if GPS_DL_HAS_PLAT_DRV
 #include "gps_dl_linux_plat_drv.h"
 #endif
+#endif
+
 #if GPS_DL_ON_CTP
 #include "gps_dl_ctp.h"
+#endif
+#ifdef GPS_DL_HAS_MCUDL_HAL_STAT
+#include "gps_mcudl_hal_stat.h"
 #endif
 
 /* TODO: move them into a single structure */
@@ -41,6 +48,7 @@ bool g_gps_need_clk_ext[GPS_DATA_LINK_NUM];
 int g_gps_conn_clock_flag = GPSDL_CLOCK_FLAG_COTMS;
 unsigned int g_conn_user;
 bool g_gps_need_revert_for_mvcd[GPS_DATA_LINK_NUM];
+unsigned char g_gps_common_dpstop_state[GPS_DATA_LINK_NUM];
 
 enum gps_blanking_setting_enum {
 	USE_PTA_DEFAULT,
@@ -119,6 +127,11 @@ void gps_dl_hal_set_need_clk_ext_flag(enum gps_dl_link_id_enum link_id, bool nee
 	gps_each_link_spin_lock_take(link_id, GPS_DL_SPINLOCK_FOR_LINK_STATE);
 	g_gps_need_clk_ext[link_id] = need;
 	gps_each_link_spin_lock_give(link_id, GPS_DL_SPINLOCK_FOR_LINK_STATE);
+}
+
+void gps_dl_hal_may_set_link_power_flag(enum gps_dl_link_id_enum link_id, bool power_ctrl)
+{
+	gps_dl_hw_may_set_link_power_flag(link_id, power_ctrl);
 }
 
 int gps_dl_hal_link_power_ctrl(enum gps_dl_link_id_enum link_id,
@@ -209,6 +222,8 @@ int gps_dl_hal_link_power_ctrl_inner(enum gps_dl_link_id_enum link_id,
 		gps_dl_mock_open(link_id);
 #endif
 
+		gps_dl_set_res_enable(link_id, GPS_DUAL_COMMON_LEAVE_DPSTOP_DPSLEEP, true, true);
+
 		if (GPS_DATA_LINK_ID0 == link_id)
 			dsp_ctrl_ret = gps_dl_hw_gps_dsp_ctrl(GPS_L1_DSP_ON);
 		else if (GPS_DATA_LINK_ID1 == link_id)
@@ -217,6 +232,8 @@ int gps_dl_hal_link_power_ctrl_inner(enum gps_dl_link_id_enum link_id,
 			dsp_ctrl_ret = -1;
 		return dsp_ctrl_ret;
 	} else if (3 == op || 5 == op) {
+		/*set dpstop mode bitmask when l1/l5 exit dpstop mode*/
+		gps_dl_set_res_enable(link_id, GPS_DUAL_COMMON_LEAVE_DPSTOP_DPSLEEP, true, false);
 		gps_dl_lna_pin_ctrl(link_id, true, false);
 		if (GPS_DATA_LINK_ID0 == link_id) {
 			if (3 == op) {
@@ -235,8 +252,21 @@ int gps_dl_hal_link_power_ctrl_inner(enum gps_dl_link_id_enum link_id,
 				g_gps_dsp_off_ret_array[link_id] = 0;
 			}
 		}
+		/* clear wakeup src when l1/l5 both exit dpstop mode.
+		 *      op          |  bitmask     |     if_setting
+		 * l1 enter dpstop  | l1:1 l5:0    |    TRUE no_opt
+		 * l5 enter dpstop  | l1:1 l5:1    |        N
+		 * l1 exit  dpstop  | l1:0 l5:1    |        N
+		 * l5 exit  dpstop  | l1:0 l5:0    |    FLASE clear_hw_wakeup_src
+		 */
+		gps_dl_set_res_enable(link_id, GPS_DUAL_SET_HW_WAKEUP_SRC, true, false);
+		gps_dl_set_res_enable(link_id, GPS_DUAL_SET_HW_WAKEUP_SRC, false, false);
+		/* l1/l5 both exit dpstop mode, exec gps_dl_hw_common_dump_after_exit_dpstop_dpsleep */
+		gps_dl_set_res_enable(link_id, GPS_DUAL_DUMP_BGF_CR_BEFORE_ENTER_DPSTOP_DPSLEEP, false, false);
 		return 0;
 	} else if (2 == op || 4 == op) {
+		/* before entering dpstop mode for 1st time, exec gps_dl_hw_common_dump_before_enter_dpstop_dpsleep */
+		gps_dl_set_res_enable(link_id, GPS_DUAL_DUMP_BGF_CR_BEFORE_ENTER_DPSTOP_DPSLEEP, true, false);
 		if (GPS_DATA_LINK_ID0 == link_id) {
 			if (2 == op)
 				g_gps_dsp_off_ret_array[link_id] = gps_dl_hw_gps_dsp_ctrl(GPS_L1_DSP_ENTER_DSLEEP);
@@ -260,6 +290,8 @@ int gps_dl_hal_link_power_ctrl_inner(enum gps_dl_link_id_enum link_id,
 		}
 
 		gps_dl_lna_pin_ctrl(link_id, false, false);
+		gps_dl_set_res_enable(link_id, GPS_DUAL_COMMON_LEAVE_DPSTOP_DPSLEEP, false, false);
+		gps_dl_set_res_enable(link_id, GPS_DUAL_SET_HW_WAKEUP_SRC, true, false);
 		return 0;
 	} else if (0 == op) {
 		if (g_gps_dsp_on_array[link_id]) {
@@ -697,6 +729,9 @@ void gps_dl_hal_load_clock_flag(void)
 	GDL_LOGW("clk: no conninfra drv, default flag = 0x%x", gps_clock_flag);
 #endif
 	g_gps_conn_clock_flag = gps_clock_flag;
+#ifdef GPS_DL_HAS_MCUDL_HAL_STAT
+	gps_mcudl_stat_set_clock_type(gps_clock_flag);
+#endif
 }
 
 bool gps_dl_hal_get_deep_stop_mode_revert_for_mvcd(enum gps_dl_link_id_enum link_id)
@@ -713,4 +748,109 @@ void gps_dl_hal_set_deep_stop_mode_revert_for_mvcd(enum gps_dl_link_id_enum link
 	ASSERT_LINK_ID(link_id, GDL_VOIDF());
 	g_gps_need_revert_for_mvcd[link_id] = revert_for_mvcd;
 }
+
+void gps_dl_hal_gps_wait_wakeup_done_or_timeout(enum gps_dl_link_id_enum link_id)
+{
+	enum gps_dsp_state_t dsp_state = GPS_DSP_ST_MAX;
+	unsigned int t0;
+	unsigned int dt_wait = 0;
+	int i = 0;
+
+	t0 = gps_dl_tick_get_ms();
+	while (1) {
+		if (!gps_dl_hal_mcub_flag_handler(link_id))
+			break;
+
+		dsp_state = gps_dsp_state_get(link_id);
+		dt_wait = gps_dl_tick_get_ms() - t0;
+
+		/* 1st one to wait should be longer */
+		if (link_id == GPS_DATA_LINK_ID0) {
+			/* 150ms timeout */
+			if (dt_wait > 150)
+				break;
+		} else {
+			/* 50ms timeout */
+			if (dt_wait > 50)
+				break;
+		}
+
+		if (dsp_state == GPS_DSP_ST_RESET_DONE)
+			break;
+
+		i++;
+		/*print log  per 30ms*/
+		if ((i % 15) == 0)
+			GDL_LOGXW(link_id, "still wait wakeup done, dsp_st=%d", dsp_state);
+
+		gps_dl_sleep_us(1999, 2001);
+	}
+
+	GDL_LOGXW(link_id, "dsp_st=%d, dt_wait=%d", dsp_state, dt_wait);
+}
+
+unsigned int gps_dl_hal_get_open_flag(void)
+{
+	return g_conn_user;
+}
+
+void gps_dl_set_res_enable(enum gps_dl_link_id_enum link_id, enum gps_dl_hal_power_ctrl_res_enum res,
+	int enable, bool bypass_op)
+{
+	unsigned char old_dpstop_bitmask;
+	unsigned char new_dpstop_bitmask;
+	unsigned char enable_old, enable_new;
+
+	old_dpstop_bitmask =
+		g_gps_common_dpstop_state[GPS_DATA_LINK_ID0] |
+		g_gps_common_dpstop_state[GPS_DATA_LINK_ID1];
+	enable_old = !!(old_dpstop_bitmask & (1UL << res));
+
+	if (enable)
+		g_gps_common_dpstop_state[link_id] |= (1UL << res);
+	else
+		g_gps_common_dpstop_state[link_id] &= ~(1UL << res);
+
+	new_dpstop_bitmask =
+		g_gps_common_dpstop_state[GPS_DATA_LINK_ID0] |
+		g_gps_common_dpstop_state[GPS_DATA_LINK_ID1];
+	enable_new = !!(new_dpstop_bitmask & (1UL << res));
+
+	if (enable_new == enable_old || bypass_op)
+		return;
+
+	switch (res) {
+	case GPS_DUAL_COMMON_LEAVE_DPSTOP_DPSLEEP:
+		if (enable_new)
+			gps_dl_hw_common_leave_dpstop_dpsleep();
+		else
+			gps_dl_hw_common_enter_dpstop_dpsleep();
+		break;
+
+	case GPS_DUAL_SET_HW_WAKEUP_SRC:
+		if (enable_new) {
+			/* do noting, just keep the sw flag*/
+		} else {
+			/* clear when both clear*/
+			gps_dl_hw_common_clear_wakeup_source();
+		}
+		break;
+
+	case GPS_DUAL_DUMP_BGF_CR_BEFORE_ENTER_DPSTOP_DPSLEEP:
+		if (enable_new) {
+			/* dump before exting dpstop mode*/
+			gps_dl_hw_common_dump_before_enter_dpstop_dpsleep();
+		} else {
+			/* dump after entering dpstop mode*/
+			gps_dl_hw_common_dump_after_exit_dpstop_dpsleep();
+		}
+		break;
+
+	default:
+		break;
+	}
+
+
+}
+
 

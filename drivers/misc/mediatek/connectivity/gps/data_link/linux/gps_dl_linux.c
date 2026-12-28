@@ -6,6 +6,8 @@
 #include "gps_dl_linux.h"
 #include "gps_dl_hal.h"
 #include "gps_dl_log.h"
+#include "gps_dl_hw_common.h"
+#include "gps_dl_hw_ver.h"
 
 void gps_dl_irq_mask(int irq_id, enum gps_dl_irq_ctrl_from from)
 {
@@ -66,12 +68,18 @@ int gps_dl_linux_irqs_register(struct gps_each_irq *p_irqs, int irq_num)
 			(irq_handler_t)p_irqs[i].cfg.isr, /* gps_dl_linux_irq_dispatcher */
 			sys_irq_flags, p_irqs[i].cfg.name, &p_irqs[i]);
 #endif
-		GDL_LOGW_INI("i = %d, irq_id = %d, name = %s, flags = 0x%lx, ret = %d",
+		GDL_LOGD_INI("i = %d, irq_id = %d, name = %s, flags = 0x%lx, ret = %d",
 			i, irq_id, p_irqs[i].cfg.name, sys_irq_flags, i_ret);
 		if (i_ret) {
 			/* show error log */
 			/* return i_ret; */
 			continue; /* not stop even fail */
+		}
+
+		i_ret = enable_irq_wake(irq_id);
+		if (i_ret) {
+			GDL_LOGW_INI("i = %d, irq_id = %d, name = %s, flags = 0x%lx, enable_irq_wake failed",
+				i, irq_id, p_irqs[i].cfg.name, sys_irq_flags);
 		}
 
 		/* The init status is unmask, mask them here */
@@ -104,8 +112,22 @@ int gps_dl_linux_irqs_unregister(struct gps_each_irq *p_irqs, int irq_num)
 irqreturn_t gps_dl_linux_irq_dispatcher(int irq, void *data)
 {
 	struct gps_each_irq *p_irq;
+#if GPS_DL_CONNAC3
+	bool irq_is_triggerd = false;
+#endif
 
 	p_irq = (struct gps_each_irq *)data;
+
+#if GPS_DL_CONNAC3
+	/*irq_latency is exists from mt6989, do irq_check from mt6989*/
+	if (GDL_HW_CONN_INFRA_VER_MT6989 == gps_dl_hal_get_conn_infra_ver() ||
+		GDL_HW_CONN_INFRA_VER_MT6991 == gps_dl_hal_get_conn_infra_ver()) {
+		irq_is_triggerd = gps_dl_hw_is_gps_irq_triggerd(p_irq->cfg.index);
+
+		if (!irq_is_triggerd)
+			return IRQ_HANDLED;
+	}
+#endif
 
 	switch (p_irq->cfg.index) {
 	case GPS_DL_IRQ_LINK0_DATA:
@@ -132,6 +154,20 @@ irqreturn_t gps_dl_linux_irq_dispatcher(int irq, void *data)
 		gps_dl_isr_dma_done();
 		break;
 
+#if GPS_DL_HAS_MCUDL
+	case GPS_DL_IRQ_CCIF:
+		gps_dl_isr_ccif();
+		break;
+	case GPS_DL_IRQ_CONN2AP:
+		gps_dl_isr_conn2ap();
+		break;
+	case GPS_DL_IRQ_WDT:
+		gps_dl_isr_wdt();
+		break;
+	case GPS_DL_IRQ_HIF_ON:
+		gps_dl_isr_hif_on();
+		break;
+#endif
 	default:
 		break;
 	}

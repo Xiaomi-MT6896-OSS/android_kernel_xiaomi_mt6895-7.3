@@ -1,70 +1,28 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 #include "precomp.h"
 
+#if CFG_ENABLE_WIFI_DIRECT
+
 void
-p2pRoleStateInit_IDLE(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN struct BSS_INFO *prP2pBssInfo)
+p2pRoleStateInit_IDLE(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		struct BSS_INFO *prP2pBssInfo)
 {
 	cnmTimerStartTimer(prAdapter,
 		&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer),
-		prAdapter->rWifiVar.u4ApChnlHoldTime);
+		IS_BSS_AP(prAdapter, prP2pBssInfo)
+		? prAdapter->rWifiVar.u4ApChnlHoldTime
+		: prAdapter->rWifiVar.u4P2pChnlHoldTime);
 }				/* p2pRoleStateInit_IDLE */
 
 void
-p2pRoleStateAbort_IDLE(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN struct P2P_CHNL_REQ_INFO *prP2pChnlReqInfo)
+p2pRoleStateAbort_IDLE(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		struct P2P_CHNL_REQ_INFO *prP2pChnlReqInfo)
 {
 
 	/* AP mode channel hold time. */
@@ -78,9 +36,9 @@ p2pRoleStateAbort_IDLE(IN struct ADAPTER *prAdapter,
 		&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer));
 }				/* p2pRoleStateAbort_IDLE */
 
-void p2pRoleStateInit_SCAN(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex,
-		IN struct P2P_SCAN_REQ_INFO *prScanReqInfo)
+void p2pRoleStateInit_SCAN(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex,
+		struct P2P_SCAN_REQ_INFO *prScanReqInfo)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -118,8 +76,8 @@ void p2pRoleStateInit_SCAN(IN struct ADAPTER *prAdapter,
 	} while (FALSE);
 }				/* p2pRoleStateInit_SCAN */
 
-void p2pRoleStateAbort_SCAN(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo)
+void p2pRoleStateAbort_SCAN(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo)
 {
 	struct P2P_SCAN_REQ_INFO *prScanInfo =
 		(struct P2P_SCAN_REQ_INFO *) NULL;
@@ -140,91 +98,77 @@ void p2pRoleStateAbort_SCAN(IN struct ADAPTER *prAdapter,
 }				/* p2pRoleStateAbort_SCAN */
 
 void
-p2pRoleStateInit_REQING_CHANNEL(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pRoleStateInit_REQING_CHANNEL(struct ADAPTER *prAdapter,
+		uint8_t ucBssIdx,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
-
 	do {
 		ASSERT_BREAK((prAdapter != NULL) && (prChnlReqInfo != NULL));
 
-		p2pFuncAcquireCh(prAdapter, ucBssIdx, prChnlReqInfo);
+		if (prChnlReqInfo->eChnlReqType == CH_REQ_TYPE_JOIN) {
+			struct P2P_JOIN_INFO *prJoinInfo;
+
+			prJoinInfo = &prP2pRoleFsmInfo->rJoinInfo;
+			p2pLinkAcquireChJoin(prAdapter, prP2pRoleFsmInfo,
+					     prChnlReqInfo, prJoinInfo);
+		} else {
+			p2pFuncAcquireCh(prAdapter, ucBssIdx, prChnlReqInfo);
+		}
 
 	} while (FALSE);
 }				/* p2pRoleStateInit_REQING_CHANNEL */
 
 void
-p2pRoleStateAbort_REQING_CHANNEL(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prP2pRoleBssInfo,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState)
+p2pRoleStateAbort_REQING_CHANNEL(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prP2pRoleBssInfo,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		enum ENUM_P2P_ROLE_STATE eNextState)
 {
 	u_int8_t fgIsStartGO = FALSE;
+	uint8_t ucRoleIdx;
+	uint8_t ucBssIdx;
+	struct P2P_CHNL_REQ_INFO *prP2pChnlReqInfo;
 
-	do {
-		ASSERT_BREAK((prAdapter != NULL)
-			&& (prP2pRoleBssInfo != NULL)
-			&& (prP2pRoleFsmInfo != NULL));
-
-		if (eNextState == P2P_ROLE_STATE_IDLE) {
-			if (prP2pRoleBssInfo->eIntendOPMode
-				== OP_MODE_ACCESS_POINT) {
-				struct P2P_CHNL_REQ_INFO *prP2pChnlReqInfo =
-					&(prP2pRoleFsmInfo->rChnlReqInfo);
-
-				if (IS_NET_PWR_STATE_ACTIVE(prAdapter,
-					prP2pRoleFsmInfo->ucBssIndex)) {
-					p2pFuncStartGO(prAdapter,
-						prP2pRoleBssInfo,
-					&(prP2pRoleFsmInfo->rConnReqInfo),
-					&(prP2pRoleFsmInfo->rChnlReqInfo));
-					fgIsStartGO = TRUE;
-				} else if (prP2pChnlReqInfo->
-						fgIsChannelRequested)
-					p2pFuncReleaseCh(prAdapter,
-						prP2pRoleFsmInfo->ucBssIndex,
-						prP2pChnlReqInfo);
-			} else {
-				p2pFuncReleaseCh(prAdapter,
-					prP2pRoleFsmInfo->ucBssIndex,
-					&(prP2pRoleFsmInfo->rChnlReqInfo));
-			}
-		} else if (eNextState == P2P_ROLE_STATE_SCAN) {
-			/* Abort channel anyway */
-			p2pFuncReleaseCh(prAdapter,
-				prP2pRoleFsmInfo->ucBssIndex,
-				&(prP2pRoleFsmInfo->rChnlReqInfo));
-		}
-	} while (FALSE);
-
-#if CFG_HOTSPOT_SUPPORT_ADJUST_SCC
-	if (fgIsStartGO && p2pFuncIsAPMode(prAdapter->rWifiVar.
-			prP2PConnSettings[prP2pRoleFsmInfo->ucRoleIndex])) {
-		struct GL_P2P_INFO *prP2PInfo =	prAdapter->prGlueInfo
-			->prP2PInfo[prP2pRoleFsmInfo->ucRoleIndex];
-		struct P2P_CHNL_REQ_INFO *prP2pChnlReqInfo =
-			&(prP2pRoleFsmInfo->rChnlReqInfo);
-
-		prP2PInfo->eChnlSwitchPolicy = CHNL_SWITCH_POLICY_NONE;
-		p2pFuncSwitchSapChannel(prAdapter);
-		if (prP2PInfo->eChnlSwitchPolicy != CHNL_SWITCH_POLICY_NONE) {
-			if (prP2pChnlReqInfo->fgIsChannelRequested) {
-				p2pFuncReleaseCh(prAdapter,
-					prP2pRoleFsmInfo->ucBssIndex,
-					prP2pChnlReqInfo);
-			}
-			cnmTimerStopTimer(prAdapter,
-				&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer));
-		}
+	if (!prAdapter || !prP2pRoleBssInfo || !prP2pRoleFsmInfo) {
+		DBGLOG(P2P, ERROR, "Null ptr\n");
+		return;
 	}
-#endif
+
+	ucRoleIdx = prP2pRoleFsmInfo->ucRoleIndex;
+	ucBssIdx = prP2pRoleFsmInfo->ucBssIndex;
+	prP2pChnlReqInfo = &prP2pRoleFsmInfo->rChnlReqInfo;
+
+	if (eNextState == P2P_ROLE_STATE_IDLE) {
+		if (prP2pRoleBssInfo->eIntendOPMode == OP_MODE_ACCESS_POINT) {
+			if (IS_NET_PWR_STATE_ACTIVE(prAdapter, ucBssIdx)) {
+				p2pFuncStartGO(prAdapter, prP2pRoleBssInfo,
+					       &prP2pRoleFsmInfo->rConnReqInfo,
+					       prP2pChnlReqInfo);
+				fgIsStartGO = TRUE;
+			} else if (prP2pChnlReqInfo->fgIsChannelRequested) {
+				p2pFuncReleaseCh(prAdapter, ucBssIdx,
+						 prP2pChnlReqInfo);
+			}
+		} else {
+			p2pFuncReleaseCh(prAdapter, ucBssIdx, prP2pChnlReqInfo);
+		}
+	} else if (eNextState == P2P_ROLE_STATE_SCAN) {
+		/* Abort channel anyway */
+		p2pFuncReleaseCh(prAdapter, ucBssIdx, prP2pChnlReqInfo);
+	}
+
+#ifndef CFG_AP_GO_DELAY_CARRIER_ON
+	if (fgIsStartGO && IS_BSS_AP(prAdapter, prP2pRoleBssInfo))
+		p2pFuncNotifySapStarted(prAdapter, ucBssIdx);
+#endif /* CFG_AP_GO_DELAY_CARRIER_ON */
 }				/* p2pRoleStateAbort_REQING_CHANNEL */
 
 void
-p2pRoleStateInit_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex,
-		IN struct P2P_SCAN_REQ_INFO *prScanReqInfo,
-		IN struct P2P_CONNECTION_REQ_INFO *prConnReqInfo)
+p2pRoleStateInit_AP_CHNL_DETECTION(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex,
+		struct P2P_SCAN_REQ_INFO *prScanReqInfo,
+		struct P2P_CONNECTION_REQ_INFO *prConnReqInfo)
 {
 	struct P2P_SPECIFIC_BSS_INFO *prP2pSpecificBssInfo =
 		(struct P2P_SPECIFIC_BSS_INFO *) NULL;
@@ -237,10 +181,13 @@ p2pRoleStateInit_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
 		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
 		ASSERT_BREAK((prAdapter != NULL) && (prScanReqInfo != NULL)
 			     && (prConnReqInfo != NULL) && (prBssInfo != NULL));
-
+		if (!prBssInfo)
+			return;
 		prP2pSpecificBssInfo =
 			prAdapter->rWifiVar
 				.prP2pSpecificBssInfo[prBssInfo->u4PrivateData];
+		if (!prP2pSpecificBssInfo)
+			return;
 
 		if ((cnmPreferredChannel(prAdapter,
 					 &eBand,
@@ -295,12 +242,12 @@ p2pRoleStateInit_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
 }				/* p2pRoleStateInit_AP_CHNL_DETECTION */
 
 void
-p2pRoleStateAbort_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex,
-		IN struct P2P_CONNECTION_REQ_INFO *prP2pConnReqInfo,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo,
-		IN struct P2P_SCAN_REQ_INFO *prP2pScanReqInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState)
+p2pRoleStateAbort_AP_CHNL_DETECTION(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex,
+		struct P2P_CONNECTION_REQ_INFO *prP2pConnReqInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo,
+		struct P2P_SCAN_REQ_INFO *prP2pScanReqInfo,
+		enum ENUM_P2P_ROLE_STATE eNextState)
 {
 	struct P2P_SPECIFIC_BSS_INFO *prP2pSpecificBssInfo =
 		(struct P2P_SPECIFIC_BSS_INFO *) NULL;
@@ -310,6 +257,8 @@ p2pRoleStateAbort_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
 		if (eNextState == P2P_ROLE_STATE_REQING_CHANNEL) {
 			prBssInfo =
 				GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+			if (!prBssInfo)
+				break;
 			prP2pSpecificBssInfo =
 				prAdapter->rWifiVar
 				.prP2pSpecificBssInfo[prBssInfo->u4PrivateData];
@@ -340,7 +289,14 @@ p2pRoleStateAbort_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
 				prP2pSpecificBssInfo->ucPreferredChannel;
 			prChnlReqInfo->eBand = prP2pSpecificBssInfo->eRfBand;
 			prChnlReqInfo->eChnlSco = prP2pSpecificBssInfo->eRfSco;
-			prChnlReqInfo->u4MaxInterval = P2P_AP_CHNL_HOLD_TIME_MS;
+
+			if (IS_BSS_AP(prAdapter, prBssInfo))
+				prChnlReqInfo->u4MaxInterval =
+					prAdapter->rWifiVar.u4ApChnlHoldTime;
+			else
+				prChnlReqInfo->u4MaxInterval =
+					prAdapter->rWifiVar.u4P2pChnlHoldTime;
+
 			prChnlReqInfo->eChnlReqType = CH_REQ_TYPE_GO_START_BSS;
 
 			prChnlReqInfo->eChannelWidth = CW_20_40MHZ;
@@ -356,99 +312,92 @@ p2pRoleStateAbort_AP_CHNL_DETECTION(IN struct ADAPTER *prAdapter,
 }
 
 void
-p2pRoleStateInit_GC_JOIN(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pRoleStateInit_GC_JOIN(struct ADAPTER *prAdapter,
+			 struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+			 struct P2P_JOIN_INFO *prJoinInfo)
 {
-	/* P_MSG_JOIN_REQ_T prJoinReqMsg = (P_MSG_JOIN_REQ_T)NULL; */
-	struct BSS_INFO *prP2pBssInfo = (struct BSS_INFO *) NULL;
-
 	do {
 		ASSERT_BREAK((prAdapter != NULL)
 			&& (prP2pRoleFsmInfo != NULL)
-			&& (prChnlReqInfo != NULL));
-
-		prP2pBssInfo =
-			GET_BSS_INFO_BY_INDEX(prAdapter,
-				prP2pRoleFsmInfo->ucBssIndex);
+			&& (prJoinInfo != NULL));
 
 		/* Setup a join timer. */
 		DBGLOG(P2P, TRACE, "Start a join init timer\n");
 		cnmTimerStartTimer(prAdapter,
 			&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer),
-			(prChnlReqInfo->u4MaxInterval
-				- AIS_JOIN_CH_GRANT_THRESHOLD));
+			(P2P_GC_JOIN_CH_REQUEST_INTERVAL
+				- P2P_GC_JOIN_CH_GRANT_THRESHOLD));
 
-		p2pFuncGCJoin(prAdapter,
-			prP2pBssInfo,
-			&(prP2pRoleFsmInfo->rJoinInfo));
-
+		p2pFuncGCJoin(prAdapter, prP2pRoleFsmInfo, prJoinInfo);
 	} while (FALSE);
 }				/* p2pRoleStateInit_GC_JOIN */
 
 void
-p2pRoleStateAbort_GC_JOIN(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN struct P2P_JOIN_INFO *prJoinInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState)
+p2pRoleStateAbort_GC_JOIN(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		struct P2P_JOIN_INFO *prJoinInfo,
+		enum ENUM_P2P_ROLE_STATE eNextState)
 {
-	do {
+	struct BSS_INFO *prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+					    prP2pRoleFsmInfo->ucBssIndex);
+	struct P2P_SPECIFIC_BSS_INFO *prP2pSpecificBssInfo;
 
-		if (prJoinInfo->fgIsJoinComplete == FALSE) {
-			struct MSG_SAA_FSM_ABORT *prJoinAbortMsg =
-				(struct MSG_SAA_FSM_ABORT *) NULL;
-			struct BSS_DESC *prBssDesc =
-				(struct BSS_DESC *) NULL;
+	if (!prBssInfo) {
+		DBGLOG(P2P, ERROR, "No BssInfo found");
+		return;
+	}
 
-			prJoinAbortMsg =
-				(struct MSG_SAA_FSM_ABORT *) cnmMemAlloc(
-					prAdapter,
-					RAM_TYPE_MSG,
-					sizeof(struct MSG_SAA_FSM_ABORT));
-			if (!prJoinAbortMsg) {
-				DBGLOG(P2P, TRACE,
-					"Fail to allocate join abort message buffer\n");
-				ASSERT(FALSE);
-				return;
-			}
+	prP2pSpecificBssInfo = prAdapter->rWifiVar.prP2pSpecificBssInfo[
+					prBssInfo->u4PrivateData];
 
-			prJoinAbortMsg->rMsgHdr.eMsgId = MID_P2P_SAA_FSM_ABORT;
-			prJoinAbortMsg->ucSeqNum = prJoinInfo->ucSeqNumOfReqMsg;
-			prJoinAbortMsg->prStaRec = prJoinInfo->prTargetStaRec;
+	if (prJoinInfo->fgIsJoinSuccess != TRUE) {
+		uint8_t i;
 
-			/* Reset the flag to clear target BSS state */
-			prBssDesc = prJoinInfo->prTargetBssDesc;
-			if (prBssDesc != NULL) {
-				prBssDesc->fgIsConnecting &=
-					~BIT(prP2pRoleFsmInfo->ucBssIndex);
-			}
+		/* Reset the flag to clear target BSS state */
+		p2pTargetBssDescResetConnecting(prAdapter,
+			prP2pRoleFsmInfo);
 
-			mboxSendMsg(prAdapter,
-				MBOX_ID_0,
-				(struct MSG_HDR *) prJoinAbortMsg,
-				MSG_SEND_METHOD_BUF);
+		for (i = 0; i < MLD_LINK_MAX; i++) {
+			struct BSS_INFO *bss;
+			struct STA_RECORD *sta;
 
+			sta = p2pGetLinkStaRec(prP2pRoleFsmInfo, i);
+			if (!sta)
+				continue;
+
+			bss = GET_BSS_INFO_BY_INDEX(prAdapter,
+						    sta->ucBssIndex);
+			if (!bss)
+				continue;
+
+			p2pLinkStaRecFree(prAdapter, sta, bss);
+			p2pSetLinkStaRec(prP2pRoleFsmInfo, NULL, i);
 		}
+	}
 
-		/* Stop Join Timer. */
-		cnmTimerStopTimer(prAdapter,
-			&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer));
+	/* Stop Join Timer. */
+	cnmTimerStopTimer(prAdapter,
+		&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer));
 
-		/* Release channel requested. */
-		p2pFuncReleaseCh(prAdapter,
-			prP2pRoleFsmInfo->ucBssIndex,
-			&(prP2pRoleFsmInfo->rChnlReqInfo));
+	/* Release channel requested. */
+	p2pFuncReleaseCh(prAdapter,
+		prP2pRoleFsmInfo->ucBssIndex,
+		&(prP2pRoleFsmInfo->rChnlReqInfo));
 
-		prP2pRoleFsmInfo->rJoinInfo.prTargetStaRec = NULL;
+	prP2pRoleFsmInfo->rJoinInfo.prTargetStaRec = NULL;
 
-	} while (FALSE);
+#if CFG_SUPPORT_CCM
+	if (prJoinInfo->fgIsJoinSuccess == TRUE &&
+	    prP2pSpecificBssInfo->fgIsGcEapolDone)
+		ccmChannelSwitchProducer(prAdapter, prBssInfo, __func__);
+#endif /* CFG_SUPPORT_CCM */
 }
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 void
-p2pRoleStateInit_DFS_CAC(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pRoleStateInit_DFS_CAC(struct ADAPTER *prAdapter,
+		uint8_t ucBssIdx,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
 
 	do {
@@ -459,10 +408,10 @@ p2pRoleStateInit_DFS_CAC(IN struct ADAPTER *prAdapter,
 }				/* p2pRoleStateInit_DFS_CAC */
 
 void
-p2pRoleStateAbort_DFS_CAC(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prP2pRoleBssInfo,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState)
+p2pRoleStateAbort_DFS_CAC(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prP2pRoleBssInfo,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		enum ENUM_P2P_ROLE_STATE eNextState)
 {
 	do {
 		cnmTimerStopTimer(prAdapter,
@@ -476,41 +425,40 @@ p2pRoleStateAbort_DFS_CAC(IN struct ADAPTER *prAdapter,
 }				/* p2pRoleStateAbort_DFS_CAC */
 
 void
-p2pRoleStateInit_SWITCH_CHANNEL(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pRoleStateInit_SWITCH_CHANNEL(struct ADAPTER *prAdapter,
+				struct P2P_CSA_REQ_INFO *prCsaReqInfo,
+				struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
 	struct BSS_INFO *prBssInfo = (struct BSS_INFO *) NULL;
-
-	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
 
 	do {
 		ASSERT_BREAK((prAdapter != NULL) && (prChnlReqInfo != NULL));
 
+		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+						  prCsaReqInfo->ucBssIdx);
+		if (!prBssInfo)
+			break;
+
 		prBssInfo->fgIsSwitchingChnl = TRUE;
-		p2pFuncAcquireCh(prAdapter, ucBssIdx, prChnlReqInfo);
+		p2pFuncAcquireCh(prAdapter, prCsaReqInfo->ucBssIdx,
+				 prChnlReqInfo);
 	} while (FALSE);
 }				/* p2pRoleStateInit_SWITCH_CHANNEL */
 
 void
-p2pRoleStateAbort_SWITCH_CHANNEL(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prP2pRoleBssInfo,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState)
+p2pRoleStateAbort_SWITCH_CHANNEL(struct ADAPTER *prAdapter,
+				 struct P2P_CSA_REQ_INFO *prCsaReqInfo,
+				 struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
-	do {
-		p2pFuncReleaseCh(prAdapter,
-			prP2pRoleFsmInfo->ucBssIndex,
-			&(prP2pRoleFsmInfo->rChnlReqInfo));
-	} while (FALSE);
+	p2pFuncReleaseCh(prAdapter, prCsaReqInfo->ucBssIdx, prChnlReqInfo);
 }				/* p2pRoleStateAbort_SWITCH_CHANNEL */
 #endif
 
 void
-p2pRoleStatePrepare_To_REQING_CHANNEL_STATE(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prBssInfo,
-		IN struct P2P_CONNECTION_REQ_INFO *prConnReqInfo,
-		OUT struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pRoleStatePrepare_To_REQING_CHANNEL_STATE(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo,
+		struct P2P_CONNECTION_REQ_INFO *prConnReqInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
 	enum ENUM_BAND eBandBackup;
 	uint8_t ucChannelBackup;
@@ -550,7 +498,14 @@ p2pRoleStatePrepare_To_REQING_CHANNEL_STATE(IN struct ADAPTER *prAdapter,
 			prConnReqInfo->rChannelInfo.ucChannelNum;
 		prChnlReqInfo->eBand = prConnReqInfo->rChannelInfo.eBand;
 		prChnlReqInfo->eChnlSco = prBssInfo->eBssSCO;
-		prChnlReqInfo->u4MaxInterval = P2P_AP_CHNL_HOLD_TIME_MS;
+
+		if (IS_BSS_AP(prAdapter, prBssInfo))
+			prChnlReqInfo->u4MaxInterval =
+			prAdapter->rWifiVar.u4ApChnlHoldTime;
+		else
+			prChnlReqInfo->u4MaxInterval =
+			prAdapter->rWifiVar.u4P2pChnlHoldTime;
+
 		prChnlReqInfo->eChnlReqType = CH_REQ_TYPE_GO_START_BSS;
 
 		if (prBssInfo->eBand == BAND_5G
@@ -559,8 +514,8 @@ p2pRoleStatePrepare_To_REQING_CHANNEL_STATE(IN struct ADAPTER *prAdapter,
 #endif
 		) {
 			/* Decide RF BW by own OP BW */
-			ucRfBw = cnmGetDbdcBwCapability(prAdapter,
-				prBssInfo->ucBssIndex);
+			ucRfBw = cnmOpModeGetMaxBw(prAdapter,
+				prBssInfo);
 			/* Revise to VHT OP BW */
 			ucRfBw = rlmGetVhtOpBwByBssOpBw(ucRfBw);
 			prChnlReqInfo->eChannelWidth = ucRfBw;
@@ -571,7 +526,9 @@ p2pRoleStatePrepare_To_REQING_CHANNEL_STATE(IN struct ADAPTER *prAdapter,
 		prChnlReqInfo->ucCenterFreqS1 = nicGetS1(
 			prBssInfo->eBand,
 			prBssInfo->ucPrimaryChannel,
-			prChnlReqInfo->eChannelWidth);
+			prChnlReqInfo->eChnlSco,
+			rlmGetBssOpBwByChannelWidth(prChnlReqInfo->eChnlSco,
+				prChnlReqInfo->eChannelWidth));
 		prChnlReqInfo->ucCenterFreqS2 = 0;
 
 		/* If the S1 is invalid, force to change bandwidth */
@@ -595,11 +552,11 @@ p2pRoleStatePrepare_To_REQING_CHANNEL_STATE(IN struct ADAPTER *prAdapter,
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 void
-p2pRoleStatePrepare_To_DFS_CAC_STATE(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prBssInfo,
-		IN enum ENUM_CHANNEL_WIDTH rChannelWidth,
-		IN struct P2P_CONNECTION_REQ_INFO *prConnReqInfo,
-		OUT struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pRoleStatePrepare_To_DFS_CAC_STATE(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo,
+		enum ENUM_CHANNEL_WIDTH rChannelWidth,
+		struct P2P_CONNECTION_REQ_INFO *prConnReqInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
 	enum ENUM_BAND eBandBackup;
 	uint8_t ucChannelBackup;
@@ -607,6 +564,7 @@ p2pRoleStatePrepare_To_DFS_CAC_STATE(IN struct ADAPTER *prAdapter,
 	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo =
 		(struct P2P_ROLE_FSM_INFO *) NULL;
 	uint8_t ucRfBw;
+	uint32_t u4CacTimeMs;
 
 	do {
 
@@ -633,10 +591,6 @@ p2pRoleStatePrepare_To_DFS_CAC_STATE(IN struct ADAPTER *prAdapter,
 			prConnReqInfo->rChannelInfo.ucChannelNum;
 		prChnlReqInfo->eBand = prConnReqInfo->rChannelInfo.eBand;
 		prChnlReqInfo->eChnlSco = prBssInfo->eBssSCO;
-		prChnlReqInfo->u4MaxInterval =
-			prAdapter->prGlueInfo
-				->prP2PInfo[prP2pRoleFsmInfo->ucRoleIndex]
-				->cac_time_ms;
 		prChnlReqInfo->eChnlReqType = CH_REQ_TYPE_DFS_CAC;
 
 		prBssInfo->ucVhtChannelWidth =
@@ -644,9 +598,12 @@ p2pRoleStatePrepare_To_DFS_CAC_STATE(IN struct ADAPTER *prAdapter,
 				prBssInfo->ucBssIndex);
 		prChnlReqInfo->eChannelWidth = prBssInfo->ucVhtChannelWidth;
 
-		/* Decide RF BW by own OP BW */
-		ucRfBw = cnmGetDbdcBwCapability(prAdapter,
-			prBssInfo->ucBssIndex);
+		if (p2pFuncGetRadarDetectMode() != DFS_DETECT_MODE_NORMAL)
+			ucRfBw = prP2pRoleFsmInfo->eDfsChnlBw;
+		else
+			/* Decide RF BW by own OP BW */
+			ucRfBw = cnmGetDbdcBwCapability(prAdapter,
+				prBssInfo->ucBssIndex);
 
 		if (p2pFuncIsDualAPMode(prAdapter) &&
 			(ucRfBw >= MAX_BW_160MHZ))
@@ -657,17 +614,34 @@ p2pRoleStatePrepare_To_DFS_CAC_STATE(IN struct ADAPTER *prAdapter,
 		prChnlReqInfo->eChannelWidth =
 			(enum ENUM_CHANNEL_WIDTH) ucRfBw;
 
-		/* TODO: BW80+80 support */
+			/* TODO: BW80+80 support */
 		prChnlReqInfo->ucCenterFreqS1 = nicGetS1(
 			prBssInfo->eBand,
 			prBssInfo->ucPrimaryChannel,
-			prChnlReqInfo->eChannelWidth);
+			prChnlReqInfo->eChnlSco,
+			rlmGetBssOpBwByChannelWidth(prChnlReqInfo->eChnlSco,
+				prChnlReqInfo->eChannelWidth));
 		prChnlReqInfo->ucCenterFreqS2 = 0;
 
 		/* If the S1 is invalid, force to change bandwidth */
 		if (prChnlReqInfo->ucCenterFreqS1 == 0)
 			prChnlReqInfo->eChannelWidth =
 				VHT_OP_CHANNEL_WIDTH_20_40;
+
+		/* Update CAC time */
+		u4CacTimeMs = prAdapter->prGlueInfo
+				->prP2PInfo[prP2pRoleFsmInfo->ucRoleIndex]
+				->cac_time_ms;
+
+		if (p2pFuncCheckWeatherRadarBand(prAdapter, prChnlReqInfo))
+			u4CacTimeMs = P2P_AP_CAC_WEATHER_CHNL_HOLD_TIME_MS;
+
+		if (p2pFuncIsManualCac())
+			u4CacTimeMs = p2pFuncGetDriverCacTime() * 1000;
+		else
+			p2pFuncSetDriverCacTime(u4CacTimeMs/1000);
+
+		prChnlReqInfo->u4MaxInterval = u4CacTimeMs;
 
 		DBGLOG(P2P, TRACE,
 			"p2pRoleStatePrepare_To_DFS_CAC_STATE\n");
@@ -681,11 +655,11 @@ p2pRoleStatePrepare_To_DFS_CAC_STATE(IN struct ADAPTER *prAdapter,
 #endif
 
 u_int8_t
-p2pRoleStateInit_OFF_CHNL_TX(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo,
-		IN struct P2P_MGMT_TX_REQ_INFO *prP2pMgmtTxInfo,
-		OUT enum ENUM_P2P_ROLE_STATE *peNextState)
+p2pRoleStateInit_OFF_CHNL_TX(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo,
+		struct P2P_MGMT_TX_REQ_INFO *prP2pMgmtTxInfo,
+		enum ENUM_P2P_ROLE_STATE *peNextState)
 {
 	struct P2P_OFF_CHNL_TX_REQ_INFO *prOffChnlTxPkt =
 			(struct P2P_OFF_CHNL_TX_REQ_INFO *) NULL;
@@ -757,11 +731,11 @@ p2pRoleStateInit_OFF_CHNL_TX(IN struct ADAPTER *prAdapter,
 }
 
 void
-p2pRoleStateAbort_OFF_CHNL_TX(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN struct P2P_MGMT_TX_REQ_INFO *prP2pMgmtTxInfo,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState)
+p2pRoleStateAbort_OFF_CHNL_TX(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		struct P2P_MGMT_TX_REQ_INFO *prP2pMgmtTxInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo,
+		enum ENUM_P2P_ROLE_STATE eNextState)
 {
 	cnmTimerStopTimer(prAdapter,
 			&(prP2pRoleFsmInfo->rP2pRoleFsmTimeoutTimer));
@@ -774,3 +748,4 @@ p2pRoleStateAbort_OFF_CHNL_TX(IN struct ADAPTER *prAdapter,
 		prP2pRoleFsmInfo->ucBssIndex,
 		prChnlReqInfo);
 }
+#endif /* CFG_ENABLE_WIFI_DIRECT */

@@ -10,12 +10,15 @@
 #include "conn_infra/conn_infra_cfg_on.h"
 #include "conn_infra/conn_host_csr_top.h"
 #include "conn_infra/conn_wt_slp_ctl_reg.h"
+#include "conn_infra/inst2_conn_wt_slp_ctl_reg.h"
+#include "conn_infra/conn_rf_spi_mst_reg.h"
 #include "conn_infra/conn_infra_bus_cr.h"
 #include "conn_infra/conn_infra_rgu_on.h"
 #include "conn_infra/conn_semaphore.h"
 #include "gps/bgf_gps_rgu_on.h"
 #include "gps/bgf_gps_cfg.h"
 #include "gps/bgf_gps_cfg_on.h"
+#include "gps/bgf_gps_dma.h"
 
 #define GDL_HW_SUPPORT_LIST "SUPPORT:MT6983"
 
@@ -24,7 +27,22 @@
 	GDL_HW_POLL_ENTRY_VERBOSE(GPS_DL_CONN_INFRA_BUS,                 \
 		CONN_INFRA_CFG_IP_VERSION_IP_VERSION,                    \
 		p_poll_okay, p_poll_ver, POLL_DEFAULT, (                 \
-			(*p_poll_ver == GDL_HW_CONN_INFRA_VER_MT6983))   \
+			(*p_poll_ver == GDL_HW_CONN_INFRA_VER_MT6983)   ||    \
+			(*p_poll_ver == GDL_HW_CONN_INFRA_VER_MT6897)   ||    \
+			(*p_poll_ver == GDL_HW_CONN_INFRA_VER_MT6878)   ||    \
+			(*p_poll_ver == GDL_HW_CONN_INFRA_VER_MT6899)   ||    \
+			(*p_poll_ver == GDL_HW_CONN_INFRA_VER_MT6858))        \
+	)
+
+#define GDL_HW_CHECK_BGF_IP_VER(p_poll_okay, p_poll_ver)             \
+	GDL_HW_POLL_ENTRY_VERBOSE(GPS_DL_GPS_BUS,                 \
+		BGF_GPS_CFG_BGF_IP_VERSION_BGFSYS_VERSION,                    \
+		p_poll_okay, p_poll_ver, (10 * POLL_DEFAULT2), (                 \
+			(*p_poll_ver == GDL_HW_BGF_VER_MT6893)  ||    \
+			(*p_poll_ver == GDL_HW_BGF_VER_MT6897)  ||    \
+			(*p_poll_ver == GDL_HW_BGF_VER_MT6878)  ||    \
+			(*p_poll_ver == GDL_HW_BGF_VER_MT6899)  ||    \
+			(*p_poll_ver == GDL_HW_BGF_VER_MT6858))       \
 	)
 
 #define GDL_HW_SET_EMI_REMAP_FIELD \
@@ -102,6 +120,30 @@
 	GDL_HW_GET_CONN_INFRA_ENTRY( \
 		CONN_INFRA_CFG_ON_GALS_GPS2CONN_SLP_STATUS_GPS2CONN_GALS_CTRL_PROT_TX_RDY)
 
+/* For MT6983, related register of SPI*/
+#define GDL_HW_WR_CONN_RF_SPI_MST_SPI_FM_ADDR(val) \
+		GDL_HW_WR_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_ADDR_ADDR, val)
+
+#define GDL_HW_WR_CONN_RF_SPI_MST_SPI_FM_WDAT(val) \
+		GDL_HW_WR_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_WDAT_ADDR, val)
+
+#define GDL_HW_RD_CONN_RF_SPI_MST_SPI_FM_RDAT() \
+		GDL_HW_RD_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_RDAT_ADDR)
+
+/* For MT6983, DMA related CR*/
+#define GDL_HW_GET_GPS_DMA_START_STR_STATUS(val) \
+	GDL_HW_EXTRACT_ENTRY(BGF_GPS_DMA_DMA1_START_STR, val)
+
+#define GDL_HW_GET_GPS_DMA_INTSTA_STATUS(val) \
+	GDL_HW_EXTRACT_ENTRY(BGF_GPS_DMA_DMA1_INTSTA_INT, val)
+
+#define GDL_HW_MAY_GET_DMA_STATE_STATUS(val)  \
+	(GDL_HW_EXTRACT_ENTRY(BGF_GPS_DMA_DMA1_STATE_STATE, val) == 0x01)
+
+/* For MT6983, gps common on */
+#define GDL_HW_SET_GPS_EMI_REQ(val) \
+	GDL_HW_SET_CONN_INFRA_ENTRY(CONN_INFRA_CFG_EMI_CTL_GPS_EMI_REQ_GPS, val)
+
 /* For MT6893, no need to wait */
 #define GDL_HW_MAY_WAIT_CONN_INFRA_SLP_PROT_DISABLE_ACK(p_poll_okay) { \
 	*p_poll_okay = true; \
@@ -121,6 +163,10 @@
 	gps_dl_bus_rd_opt(GPS_DL_CONN_INFRA_BUS, \
 		CONN_INFRA_CFG_ON_GALS_GPS2CONN_SLP_STATUS_ADDR, \
 		BMASK_RW_FORCE_PRINT); \
+} while (0)
+
+/* NO need dump address list in V050*/
+#define GDL_HW_DUMP_GPS_ACTIVE_STATUS() do { \
 } while (0)
 
 /* For MT6983, the address for GPS is 0x18000028 */
@@ -169,6 +215,16 @@
 #define GPS_CFG_ON_GPS_CLKGEN1_CTL_CR_GPS_DIGCK_DIV_EN \
 	BGF_GPS_CFG_GPS_CLKGEN1_CTL_CR_GPS_DIGCK_DIV_EN
 
+/*mt6878 6686*/
+#define GDL_HW_ADIE_TOP_CLK2_EN_6686(val) do { \
+			GDL_HW_SET_CONN_INFRA_ENTRY( \
+				INST2_CONN_WT_SLP_CTL_REG_WB_SLP_TOP_CK_5_WB_SLP_TOP_CK_5, val); \
+			if (val) { \
+				GDL_HW_SET_CONN_INFRA_ENTRY( \
+					INST2_CONN_WT_SLP_CTL_REG_WB_GPS_CTL_GPS_HW_MODE_EN, 1); \
+			} \
+		} while (0)
+
 /* For MT6893:
  * 8: HW TICK H/L, BG tick H/L, TX_END/TX_RD, RX_END/RX_WR
  * 3: PC, GALMAN CNT, WRHOST CNT
@@ -199,6 +255,16 @@
 /* For for COS_SEMA index definition, see:
  * conninfra/platform/mt6983/include/mt6983.h
  */
+
+#if GPS_DL_USE_BGF_SEL_SEMA
+/* COS_SEMA_BGF_SEL_INDEX = 0, GPS use M5 */
+#define COS_SEMA_BGF_SEL_STA_ENTRY_FOR_GPS \
+	CONN_SEMAPHORE_CONN_SEMA00_M5_OWN_STA_CONN_SEMA00_M5_OWN_STA
+
+#define COS_SEMA_BGF_SEL_REL_ENTRY_FOR_GPS \
+	CONN_SEMAPHORE_CONN_SEMA00_M5_OWN_REL_CONN_SEMA00_M5_OWN_REL
+#endif
+
 #if GPS_DL_HAS_PTA
 /* COS_SEMA_COEX_INDEX = 5, GPS use M3 */
 #define COS_SEMA_COEX_STA_ENTRY_FOR_GPS \

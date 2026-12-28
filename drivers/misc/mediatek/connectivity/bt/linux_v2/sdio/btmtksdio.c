@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: GPL-2.0
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2018 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #include <linux/version.h>
@@ -9,6 +9,7 @@
 #else
 #include <uapi/linux/sched/types.h>
 #endif
+#include <asm/barrier.h>
 
 #include "btmtk_sdio.h"
 
@@ -28,7 +29,7 @@ static DEFINE_MUTEX(btmtk_sdio_ops_mutex);
 static DEFINE_MUTEX(btmtk_sdio_debug_mutex);
 #define SDIO_DEBUG_MUTEX_LOCK()	mutex_lock(&btmtk_sdio_debug_mutex)
 #define SDIO_DEBUG_MUTEX_UNLOCK()	mutex_unlock(&btmtk_sdio_debug_mutex)
-
+static atomic_t b_suspending = ATOMIC_INIT(0);
 static int btmtk_sdio_readl(u32 offset,  u32 *val, struct sdio_func *func);
 static int btmtk_sdio_writel(u32 offset, u32 val, struct sdio_func *func);
 
@@ -134,9 +135,36 @@ void rx_debug_save(int type, u32 value, u8 *buf)
 }
 #endif
 
+static inline void btmtk_sdio_wake_lock(struct wakeup_source *ws, unsigned int msec)
+{
+	if (ws) {
+		if ((ws == g_sdio_dev.main_ws) || (ws == g_sdio_dev.irq_ws)) {
+			/*If BT cmd is sent during suspend, main_ws or irq_ws will abort suspend.
+			It will results to suspend <--> abort dead loop.
+			Since cmd&event is syncly completed if cmd is sent in suspend() function.
+			There is no need to hold irq/trx wakelock in suspend procedure*/
+			if (atomic_read(&b_suspending) == 1) {
+				BTMTK_ERR("%s no lock in suspending", __func__);
+				return;
+			}
+		}
+		if (msec > 0)
+			__pm_wakeup_event(ws, msec);
+		else
+			__pm_stay_awake(ws);
+	}
+}
+
+static inline void btmtk_sdio_wake_unlock(struct wakeup_source *ws)
+{
+	if (ws)
+		__pm_relax(ws);
+}
+
 static void btmtk_sdio_dump_debug_register(struct btmtk_dev *bdev,
 		struct debug_reg_struct debug_reg)
 {
+	int ret = 0;
 	struct btmtk_sdio_dev *cif_dev = NULL;
 	u32 value = 0, i = 0, count = 0;
 	static u32 reg_page[] = {0, 0};
@@ -151,18 +179,26 @@ static void btmtk_sdio_dump_debug_register(struct btmtk_dev *bdev,
 		switch (debug_reg.reg[i].length) {
 		case 1:
 			/* reg read address */
-			btmtk_sdio_readl(debug_reg.reg[i].content[0],
+			ret = btmtk_sdio_readl(debug_reg.reg[i].content[0],
 				&value,
 				cif_dev->func);
+			if (ret == -ETIMEDOUT) {
+				BTMTK_ERR("%s L %d error abort", __func__, __LINE__);
+				break;
+			}
 			BTMTK_INFO("%s R(0x%08X) = 0x%08X",
 				__func__,
 				debug_reg.reg[i].content[0], value);
 			break;
 		case 2:
 			/* write reg address and value */
-			btmtk_sdio_writel(debug_reg.reg[i].content[0],
+			ret = btmtk_sdio_writel(debug_reg.reg[i].content[0],
 				debug_reg.reg[i].content[1],
 				cif_dev->func);
+			if (ret == -ETIMEDOUT) {
+				BTMTK_ERR("%s L %d error abort", __func__, __LINE__);
+				break;
+			}
 			reg_page[0] = debug_reg.reg[i].content[0];
 			reg_page[1] = debug_reg.reg[i].content[1];
 			BTMTK_INFO("%s W(0x%08X) = 0x%08X",
@@ -171,12 +207,20 @@ static void btmtk_sdio_dump_debug_register(struct btmtk_dev *bdev,
 			break;
 		case 3:
 			/* write reg and read reg */
-			btmtk_sdio_writel(debug_reg.reg[i].content[0],
+			ret = btmtk_sdio_writel(debug_reg.reg[i].content[0],
 				debug_reg.reg[i].content[1],
 				cif_dev->func);
-			btmtk_sdio_readl(debug_reg.reg[i].content[2],
+			if (ret == -ETIMEDOUT) {
+				BTMTK_ERR("%s L %d error abort", __func__, __LINE__);
+				break;
+			}
+			ret = btmtk_sdio_readl(debug_reg.reg[i].content[2],
 				&value,
 				cif_dev->func);
+			if (ret == -ETIMEDOUT) {
+				BTMTK_ERR("%s L %d error abort", __func__, __LINE__);
+				break;
+			}
 			BTMTK_INFO("%s W(0x%08X) = 0x%08X, W(0x%08X) = 0x%08X, R(0x%08X) = 0x%08X",
 				__func__,
 				reg_page[0], reg_page[1],
@@ -201,7 +245,7 @@ static void btmtk_sdio_dump_debug_sop(struct btmtk_dev *bdev)
 	}
 
 	BTMTK_INFO("%s -debug sop dump start", __func__);
-	btmtk_sdio_dump_debug_register(bdev, bdev->debug_sop_reg_dump);
+	btmtk_sdio_dump_debug_register(bdev, bdev->debug_sop.debug_sop_reg_dump);
 	BTMTK_INFO("%s -debug sop dump end", __func__);
 }
 
@@ -248,10 +292,18 @@ static int btmtk_sdio_set_fw_own(struct btmtk_sdio_dev *cif_dev, int retry)
 	 * 1: COM driver has ownership
 	 */
 	ret = btmtk_sdio_readl(CHLPCR, &u32CHLPCRValue, cif_dev->func);
+	if (ret) {
+		BTMTK_ERR("%s read CHLPCR fail ret: %d", __func__, ret);
+		goto done;
+	}
 	chlpcr_driver_own = ((u32CHLPCRValue & 0x100) == 0x100) ? 1 : 0;
 
 	if (cif_dev->patched == 1) {
 		ret = btmtk_sdio_readl(PD2HRM0R, &u32PD2HRM0RValue, cif_dev->func);
+		if (ret) {
+			BTMTK_ERR("%s read PD2HRM0R fail ret: %d", __func__, ret);
+			goto done;
+		}
 		pd2hrm0r_driver_own =
 			((u32PD2HRM0RValue & PD2HRM0R_DRIVER_OWN)
 				== PD2HRM0R_DRIVER_OWN) ? 1 : 0;
@@ -273,12 +325,14 @@ retry_own:
 		/* write CSICR to notify FW to set PD2HRM0R to 0 */
 		ret = btmtk_sdio_writel(CSICR, 1, cif_dev->func);
 		if (ret) {
+			BTMTK_ERR("%s write CSICR 1 fail ret: %d", __func__, ret);
 			ret = -EINVAL;
 			goto done;
 		}
 
 		ret = btmtk_sdio_writel(CSICR, 0xC0, cif_dev->func);
 		if (ret) {
+			BTMTK_ERR("%s write CSICR 0xC0 fail ret: %d", __func__, ret);
 			ret = -EINVAL;
 			goto done;
 		}
@@ -290,6 +344,10 @@ retry_own:
 			u32LoopCount--;
 			u32PollNum++;
 			ret = btmtk_sdio_readl(PD2HRM0R, &u32PD2HRM0RValue, cif_dev->func);
+			if (ret) {
+				BTMTK_ERR("%s read CHLPCR fail ret: %d", __func__, ret);
+				goto done;
+			}
 			BTMTK_DBG("%s set driver own PD2HRM0R = 0x%0x", __func__, u32PD2HRM0RValue);
 			pd2hrm0r_driver_own =
 				((u32PD2HRM0RValue & PD2HRM0R_DRIVER_OWN)
@@ -302,6 +360,9 @@ retry_own:
 					__func__, u32PollNum, u32PD2HRM0RValue);
 				for (i = 0; i < 3; i++)
 					DUMP_FW_PC(cif_dev);
+
+				if (u32PollNum == 30)
+					goto unlock;
 
 				retry--;
 				usleep_range(5*1000, 10*1000);
@@ -316,6 +377,7 @@ retry_own:
 	if (ret == 0) {
 		ret = btmtk_sdio_writel(CHLPCR, ownValue, cif_dev->func);
 		if (ret) {
+			BTMTK_ERR("%s write CHLPCR fail ret: %d", __func__, ret);
 			ret = -EINVAL;
 			goto done;
 		}
@@ -325,8 +387,9 @@ done:
 	fw_own_cnt++;
 #endif
 	if (ret) {
-		BTMTK_ERR("%s set FW own fail", __func__);
-		btmtk_sdio_dump_debug_sop(cif_dev->bdev);
+		BTMTK_ERR("%s set FW own fail, ret: %d", __func__, ret);
+		if (ret != -ETIMEDOUT)
+			btmtk_sdio_dump_debug_sop(cif_dev->bdev);
 	} else
 		BTMTK_DBG("%s set FW own success", __func__);
 
@@ -402,10 +465,18 @@ static int btmtk_sdio_set_driver_own(struct btmtk_sdio_dev *cif_dev, int retry)
 	 * 1: COM driver has ownership
 	 */
 	ret = btmtk_sdio_readl(CHLPCR, &u32CHLPCRValue, cif_dev->func);
+	if (ret) {
+		BTMTK_ERR("%s read CHLPCR fail ret: %d", __func__, ret);
+		goto done;
+	}
 	chlpcr_driver_own = ((u32CHLPCRValue & 0x100) == 0x100) ? 1 : 0;
 
 	if (cif_dev->patched == 1) {
 		ret = btmtk_sdio_readl(PD2HRM0R, &u32PD2HRM0RValue, cif_dev->func);
+		if (ret) {
+			BTMTK_ERR("%s read PD2HRM0R fail ret: %d", __func__, ret);
+			goto done;
+		}
 		pd2hrm0r_driver_own =
 			((u32PD2HRM0RValue & PD2HRM0R_DRIVER_OWN)
 				== PD2HRM0R_DRIVER_OWN) ? 1 : 0;
@@ -426,6 +497,7 @@ retry_own:
 	/* Write CR for Driver or FW own */
 	ret = btmtk_sdio_writel(CHLPCR, ownValue, cif_dev->func);
 	if (ret) {
+		BTMTK_ERR("%s write CHLPCR fail ret: %d", __func__, ret);
 		ret = -EINVAL;
 		goto done;
 	}
@@ -436,10 +508,18 @@ retry_own:
 		u32LoopCount--;
 		u32PollNum++;
 		ret = btmtk_sdio_readl(CHLPCR, &u32CHLPCRValue, cif_dev->func);
+		if (ret) {
+			BTMTK_ERR("%s read CHLPCR fail ret: %d", __func__, ret);
+			goto done;
+		}
 		BTMTK_DBG("%s set driver own CHLPCR = 0x%0x", __func__, u32CHLPCRValue);
 		chlpcr_driver_own = ((u32CHLPCRValue & 0x100) == 0x100) ? 1 : 0;
 		if (cif_dev->patched == 1) {
 			ret = btmtk_sdio_readl(PD2HRM0R, &u32PD2HRM0RValue, cif_dev->func);
+			if (ret) {
+				BTMTK_ERR("%s read CHLPCR fail ret: %d", __func__, ret);
+				goto done;
+			}
 			BTMTK_DBG("%s set driver own PD2HRM0R = 0x%0x", __func__, u32PD2HRM0RValue);
 			pd2hrm0r_driver_own =
 				((u32PD2HRM0RValue & PD2HRM0R_DRIVER_OWN)
@@ -469,12 +549,14 @@ done:
 	driver_own_cnt++;
 #endif
 	if (ret) {
-		BTMTK_ERR("%s set driver own fail", __func__);
-		for (i = 0; i < 8; i++) {
-			DUMP_FW_PC(cif_dev);
-			msleep(200);
+		BTMTK_ERR("%s set driver own fail, ret: %d", __func__, ret);
+		if (ret != -ETIMEDOUT) {
+			for (i = 0; i < 8; i++) {
+				DUMP_FW_PC(cif_dev);
+				msleep(200);
+			}
+			btmtk_sdio_dump_debug_sop(cif_dev->bdev);
 		}
-		btmtk_sdio_dump_debug_sop(cif_dev->bdev);
 	} else
 		BTMTK_DBG("%s set driver own success", __func__);
 unlock:
@@ -500,15 +582,7 @@ static int btmtk_sdio_keep_driver_own(struct btmtk_sdio_dev *cif_dev, int enable
 static int btmtk_sdio_read_register(struct btmtk_dev *bdev, u32 reg, u32 *val)
 {
 	int ret = 0;
-	u8 cmd[READ_REGISTER_CMD_LEN] = {0x01, 0x6F, 0xFC, 0x0C,
-				0x01, 0x08, 0x08, 0x00,
-				0x02, 0x01, 0x00, 0x01,
-				0x00, 0x00, 0x00, 0x00};
-
-	u8 event[READ_REGISTER_EVT_HDR_LEN] = {0x04, 0xE4, 0x10, 0x02,
-			0x08, 0x0C, 0x00, 0x00,
-			0x00, 0x00, 0x01};
-
+	struct data_struct cmd, event;
 	/* To-do using structure for sdio header
 	 * struct btmtk_sdio_hdr *sdio_hdr;
 	 * sdio_hdr = (void *) cmd;
@@ -516,16 +590,19 @@ static int btmtk_sdio_read_register(struct btmtk_dev *bdev, u32 reg, u32 *val)
 	 * sdio_hdr->reserved = cpu_to_le16(0);
 	 * sdio_hdr->bt_type = hci_skb_pkt_type(skb);
 	 */
+	btmtk_get_cmd_or_event(bdev, READ_REGISTER_CMD, &cmd);
+	btmtk_get_cmd_or_event(bdev, READ_REGISTER_EVT, &event);
 
 	BTMTK_INFO("%s: read cr %x", __func__, reg);
 
-	memcpy(&cmd[MCU_ADDRESS_OFFSET_CMD], &reg, sizeof(reg));
-
-	ret = btmtk_main_send_cmd(bdev, cmd, READ_REGISTER_CMD_LEN, event, READ_REGISTER_EVT_HDR_LEN, DELAY_TIMES,
-			RETRY_TIMES, BTMTK_TX_CMD_FROM_DRV);
+	memcpy(&cmd.content[MCU_ADDRESS_OFFSET_CMD], &reg, sizeof(reg));
+	ret = btmtk_main_send_cmd(bdev, cmd.content, cmd.len, event.content, event.len, DELAY_TIMES,
+			RETRY_TIMES, BTMTK_TX_CMD_FROM_DRV, CMD_NO_NEED_FILTER);
 
 	memcpy(val, bdev->io_buf + MCU_ADDRESS_OFFSET_EVT - HCI_TYPE_SIZE, sizeof(u32));
 	*val = le32_to_cpu(*val);
+	/* make sure memcpy done before we use the register */
+	smp_wmb();
 
 	BTMTK_INFO("%s: reg=%x, value=0x%08x", __func__, reg, *val);
 
@@ -582,7 +659,7 @@ int btmtk_sdio_read_wifi_mcu_pc(u8 PcLogSel, u32 *val)
 {
 	int ret = 0;
 	unsigned int value = 0;
-	int state = BTMTK_STATE_INIT;
+	int state = BTMTK_STATE_UNKNOWN;
 
 	if (!g_sdio_dev.func) {
 		BTMTK_ERR("%s g_sdio_dev.func is NULL!", __func__);
@@ -664,7 +741,7 @@ typedef bool (*wifi_driver_own)(uint8_t enable);
 static wifi_driver_own wifi_driver_own_ptr = NULL;
 static void btmtk_sdio_set_wifi_driver_own(uint8_t enable)
 {
-#ifdef CFG_CHIP_RESET_KO_SUPPORT
+#ifdef CFG_SUPPORT_CHIP_RESET_KO
 	struct WIFI_NOTIFY_DESC *wifi_notify_desc = NULL;
 
 	wifi_notify_desc = get_wifi_notify_callback();
@@ -728,20 +805,12 @@ static int btmtk_sdio_close(struct hci_dev *hdev)
 
 static void btmtk_sdio_open_done(struct btmtk_dev *bdev)
 {
-	struct btmtk_sdio_dev *cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
-
 	BTMTK_INFO("%s enter!", __func__);
-#if CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT
-	/* We don't need to enable buffer mode during bring-up stage. */
-	BTMTK_INFO("SKIP buffer mode");
-#else
-	(void)btmtk_buffer_mode_send(cif_dev->buffer_mode);
-#endif /* CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT */
 }
 
 static int btmtk_sdio_writesb(u32 offset, u8 *val, int len, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 retry_count = 0;
 
 	if (func == NULL) {
@@ -753,6 +822,13 @@ static int btmtk_sdio_writesb(u32 offset, u8 *val, int len, struct sdio_func *fu
 		sdio_claim_host(func);
 		ret = sdio_writesb(func, offset, val, len);
 		sdio_release_host(func);
+		if (ret) {
+			BTMTK_ERR(" %s, ret:%d", __func__, ret);
+			if (ret == -ETIMEDOUT)
+				return ret;
+			else
+				usleep_range(5*1000, 10*1000);
+		}
 		retry_count++;
 		if (retry_count > SDIO_RW_RETRY_COUNT) {
 			BTMTK_ERR(" %s, ret:%d", __func__, ret);
@@ -765,7 +841,7 @@ static int btmtk_sdio_writesb(u32 offset, u8 *val, int len, struct sdio_func *fu
 
 static int btmtk_sdio_readsb(u32 offset, u8 *val, int len, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 retry_count = 0;
 
 	if (func == NULL) {
@@ -777,6 +853,13 @@ static int btmtk_sdio_readsb(u32 offset, u8 *val, int len, struct sdio_func *fun
 		sdio_claim_host(func);
 		ret = sdio_readsb(func, val, offset, len);
 		sdio_release_host(func);
+		if (ret) {
+			BTMTK_ERR(" %s, ret:%d", __func__, ret);
+			if (ret == -ETIMEDOUT)
+				return ret;
+			else
+				usleep_range(5*1000, 10*1000);
+		}
 		retry_count++;
 		if (retry_count > SDIO_RW_RETRY_COUNT) {
 			BTMTK_ERR(" %s, ret:%d", __func__, ret);
@@ -789,7 +872,7 @@ static int btmtk_sdio_readsb(u32 offset, u8 *val, int len, struct sdio_func *fun
 
 int btmtk_sdio_writeb(u32 offset, u8 val, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 retry_count = 0;
 
 	if (func == NULL) {
@@ -801,6 +884,13 @@ int btmtk_sdio_writeb(u32 offset, u8 val, struct sdio_func *func)
 		sdio_claim_host(func);
 		sdio_writeb(func, val, offset, &ret);
 		sdio_release_host(func);
+		if (ret) {
+			BTMTK_ERR(" %s, ret:%d", __func__, ret);
+			if (ret == -ETIMEDOUT)
+				return ret;
+			else
+				usleep_range(5*1000, 10*1000);
+		}
 		retry_count++;
 		if (retry_count > SDIO_RW_RETRY_COUNT) {
 			BTMTK_ERR(" %s, ret:%d", __func__, ret);
@@ -813,7 +903,7 @@ int btmtk_sdio_writeb(u32 offset, u8 val, struct sdio_func *func)
 
 static int btmtk_sdio_writel(u32 offset, u32 val, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 retry_count = 0;
 
 	if (func == NULL) {
@@ -825,6 +915,13 @@ static int btmtk_sdio_writel(u32 offset, u32 val, struct sdio_func *func)
 		sdio_claim_host(func);
 		sdio_writel(func, val, offset, &ret);
 		sdio_release_host(func);
+		if (ret) {
+			BTMTK_ERR(" %s, ret:%d", __func__, ret);
+			if (ret == -ETIMEDOUT)
+				return ret;
+			else
+				usleep_range(5*1000, 10*1000);
+		}
 		retry_count++;
 		if (retry_count > SDIO_RW_RETRY_COUNT) {
 			BTMTK_ERR(" %s, ret:%d", __func__, ret);
@@ -837,7 +934,7 @@ static int btmtk_sdio_writel(u32 offset, u32 val, struct sdio_func *func)
 
 static int btmtk_sdio_readl(u32 offset,  u32 *val, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 retry_count = 0;
 
 	if (func == NULL) {
@@ -849,6 +946,13 @@ static int btmtk_sdio_readl(u32 offset,  u32 *val, struct sdio_func *func)
 		sdio_claim_host(func);
 		*val = sdio_readl(func, offset, &ret);
 		sdio_release_host(func);
+		if (ret) {
+			BTMTK_ERR(" %s, ret:%d", __func__, ret);
+			if (ret == -ETIMEDOUT)
+				return ret;
+			else
+				usleep_range(5*1000, 10*1000);
+		}
 		retry_count++;
 		if (retry_count > SDIO_RW_RETRY_COUNT) {
 			BTMTK_ERR(" %s, ret:%d", __func__, ret);
@@ -861,7 +965,7 @@ static int btmtk_sdio_readl(u32 offset,  u32 *val, struct sdio_func *func)
 
 static int btmtk_sdio_readb(u32 offset, u8 *val, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 retry_count = 0;
 
 	if (func == NULL) {
@@ -873,6 +977,13 @@ static int btmtk_sdio_readb(u32 offset, u8 *val, struct sdio_func *func)
 		sdio_claim_host(func);
 		*val = sdio_readb(func, offset, &ret);
 		sdio_release_host(func);
+		if (ret) {
+			BTMTK_ERR(" %s, ret:%d", __func__, ret);
+			if (ret == -ETIMEDOUT)
+				return ret;
+			else
+				usleep_range(5*1000, 10*1000);
+		}
 		retry_count++;
 		if (retry_count > SDIO_RW_RETRY_COUNT) {
 			BTMTK_ERR(" %s, ret:%d", __func__, ret);
@@ -885,7 +996,7 @@ static int btmtk_sdio_readb(u32 offset, u8 *val, struct sdio_func *func)
 
 static void btmtk_sdio_print_debug_sr(struct btmtk_sdio_dev *cif_dev)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 CCIR_Value = 0;
 	u32 CHLPCR_Value = 0;
 	u32 CSDIOCSR_Value = 0;
@@ -941,7 +1052,7 @@ static void btmtk_sdio_print_debug_sr(struct btmtk_sdio_dev *cif_dev)
 
 static int btmtk_sdio_enable_interrupt(int enable, struct sdio_func *func)
 {
-	u32 ret = 0;
+	int ret = 0;
 	u32 cr_value = 0;
 
 	BTMTK_DBG("%s enable=%d", __func__, enable);
@@ -956,18 +1067,13 @@ static int btmtk_sdio_enable_interrupt(int enable, struct sdio_func *func)
 }
 
 int btmtk_sdio_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb,
-		int delay, int retry, int pkt_type)
+		int delay, int retry, int pkt_type, bool flag)
 {
 	int ret = 0;
 	u32 crAddr = 0, crValue = 0;
 	ulong flags;
 	struct btmtk_sdio_dev *cif_dev = NULL;
-
-	/* for fw assert */
-	u8 fw_assert_cmd[FW_ASSERT_CMD_LEN] = { 0x01, 0x5B, 0xFD, 0x00 };
-	u8 fw_assert_cmd1[FW_ASSERT_CMD1_LEN] = { 0x01, 0x6F, 0xFC, 0x05, 0x01, 0x02, 0x01, 0x00, 0x08 };
-	/* for read/write CR */
-	u8 notify_alt_evt[NOTIFY_ALT_EVT_LEN] = {0x04, 0x0E, 0x04, 0x01, 0x03, 0x0c, 0x00};
+	struct data_struct fw_assert_cmd, fw_assert_cmd1, notify_alt_evt;
 	struct sk_buff *evt_skb;
 
 	if (bdev == NULL) {
@@ -981,6 +1087,10 @@ int btmtk_sdio_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb,
 		ret = -1;
 		goto exit;
 	}
+
+	btmtk_get_cmd_or_event(bdev, FD5B_ASSERT_CMD, &fw_assert_cmd);
+	btmtk_get_cmd_or_event(bdev, WMT_ASSERT_CMD, &fw_assert_cmd1);
+	btmtk_get_cmd_or_event(bdev, NOTIFY_ALT_EVT, &notify_alt_evt);
 
 	/* For read write CR */
 	if (skb->len > 9) {
@@ -999,13 +1109,15 @@ int btmtk_sdio_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb,
 			btmtk_sdio_writel(crAddr, crValue, cif_dev->func);
 			evt_skb = skb_copy(skb, GFP_KERNEL);
 			if (evt_skb) {
-				bt_cb(evt_skb)->pkt_type = notify_alt_evt[0];
-				notify_alt_evt[3] = (crValue & 0xFF000000) >> 24;
-				notify_alt_evt[4] = (crValue & 0x00FF0000) >> 16;
-				notify_alt_evt[5] = (crValue & 0x0000FF00) >> 8;
-				notify_alt_evt[6] = (crValue & 0x000000FF);
-				memcpy(evt_skb->data, &notify_alt_evt[1], NOTIFY_ALT_EVT_LEN - 1);
-				evt_skb->len = NOTIFY_ALT_EVT_LEN - 1;
+				bt_cb(evt_skb)->pkt_type = notify_alt_evt.content[0];
+				notify_alt_evt.content[3] = (crValue & 0xFF000000) >> 24;
+				notify_alt_evt.content[4] = (crValue & 0x00FF0000) >> 16;
+				notify_alt_evt.content[5] = (crValue & 0x0000FF00) >> 8;
+				notify_alt_evt.content[6] = (crValue & 0x000000FF);
+				memcpy(evt_skb->data, &notify_alt_evt.content[1], notify_alt_evt.len - 1);
+				evt_skb->len = notify_alt_evt.len - 1;
+				/* make sure memcpy done before send to hci layer */
+				smp_wmb();
 				hci_recv_frame(bdev->hdev, evt_skb);
 				kfree_skb(skb);
 				skb = NULL;
@@ -1028,14 +1140,16 @@ int btmtk_sdio_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb,
 					__func__, crAddr, crValue);
 			evt_skb = skb_copy(skb, GFP_KERNEL);
 			if (evt_skb) {
-				bt_cb(evt_skb)->pkt_type = notify_alt_evt[0];
+				bt_cb(evt_skb)->pkt_type = notify_alt_evt.content[0];
 				/* memcpy(&notify_alt_evt[2], &crValue, sizeof(crValue)); */
-				notify_alt_evt[3] = (crValue & 0xFF000000) >> 24;
-				notify_alt_evt[4] = (crValue & 0x00FF0000) >> 16;
-				notify_alt_evt[5] = (crValue & 0x0000FF00) >> 8;
-				notify_alt_evt[6] = (crValue & 0x000000FF);
-				memcpy(evt_skb->data, &notify_alt_evt[1], NOTIFY_ALT_EVT_LEN - 1);
-				evt_skb->len = NOTIFY_ALT_EVT_LEN - 1;
+				notify_alt_evt.content[3] = (crValue & 0xFF000000) >> 24;
+				notify_alt_evt.content[4] = (crValue & 0x00FF0000) >> 16;
+				notify_alt_evt.content[5] = (crValue & 0x0000FF00) >> 8;
+				notify_alt_evt.content[6] = (crValue & 0x000000FF);
+				memcpy(evt_skb->data, &notify_alt_evt.content[1], notify_alt_evt.len - 1);
+				evt_skb->len = notify_alt_evt.len - 1;
+				/* make sure memcpy done before send to hci layer */
+				smp_wmb();
 				hci_recv_frame(bdev->hdev, evt_skb);
 				kfree_skb(skb);
 				skb = NULL;
@@ -1061,11 +1175,11 @@ int btmtk_sdio_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb,
 		skb->data[0] = HCI_ISO_PKT;
 	}
 
-	if ((skb->len == FW_ASSERT_CMD_LEN &&
-		!memcmp(skb->data, fw_assert_cmd, FW_ASSERT_CMD_LEN))
-		|| (skb->len == FW_ASSERT_CMD1_LEN &&
-		!memcmp(skb->data, fw_assert_cmd1, FW_ASSERT_CMD1_LEN))) {
-		BTMTK_INFO_RAW(skb->data, skb->len, "%s: Trigger FW assert, dump CR", __func__);
+	if ((skb->len == fw_assert_cmd.len &&
+			!memcmp(skb->data, fw_assert_cmd.content, fw_assert_cmd.len))
+			|| (skb->len == fw_assert_cmd1.len &&
+			!memcmp(skb->data, fw_assert_cmd1.content, fw_assert_cmd1.len))) {
+		BTMTK_INFO_RAW(bdev, skb->data, skb->len, "%s: Trigger FW assert, dump CR", __func__);
 #if BTMTK_SDIO_DEBUG
 		rx_debug_print();
 #endif
@@ -1135,12 +1249,12 @@ static int btmtk_cif_recv_evt(struct btmtk_dev *bdev)
 	if (sdio_header_length != rx_length) {
 		BTMTK_ERR("%s sdio header length %d, rx_length %d mismatch, trigger assert",
 			__func__, sdio_header_length, rx_length);
-		BTMTK_INFO_RAW(cif_dev->transfer_buf, rx_length, "%s: raw data is :", __func__);
+		BTMTK_INFO_RAW(bdev, cif_dev->transfer_buf, rx_length, "%s: raw data is :", __func__);
 		btmtk_send_assert_cmd(bdev);
 		return -EIO;
 	}
 
-	BTMTK_DBG_RAW(cif_dev->transfer_buf, rx_length, "%s: raw data is :", __func__);
+	BTMTK_DBG_RAW(bdev, cif_dev->transfer_buf, rx_length, "%s: raw data is :", __func__);
 
 	hci_type = cif_dev->transfer_buf[MTK_SDIO_PACKET_HEADER_SIZE];
 	hci_pkt_len = get_pkt_len(hci_type, &cif_dev->transfer_buf[MTK_SDIO_PACKET_HEADER_SIZE + 1]) + 1;
@@ -1156,7 +1270,9 @@ static int btmtk_cif_recv_evt(struct btmtk_dev *bdev)
 		memset(cif_dev->transfer_buf, 0, URB_MAX_BUFFER_SIZE);
 		hci_pkt_len += 5;
 		memcpy(cif_dev->transfer_buf + MTK_SDIO_PACKET_HEADER_SIZE, bdev->io_buf, hci_pkt_len);
-		BTMTK_DBG_RAW(cif_dev->transfer_buf, hci_pkt_len, "%s: raw data is :", __func__);
+		/* make sure memcpy done before send to hci layer */
+		smp_wmb();
+		BTMTK_DBG_RAW(cif_dev->bdev, cif_dev->transfer_buf, hci_pkt_len, "%s: raw data is :", __func__);
 	}
 #if 0
 	switch (hci_type) {
@@ -1189,7 +1305,9 @@ static int btmtk_cif_recv_evt(struct btmtk_dev *bdev)
 		memset(cif_dev->transfer_buf, 0, URB_MAX_BUFFER_SIZE);
 		hci_pkt_len += 5;
 		memcpy(cif_dev->transfer_buf + MTK_SDIO_PACKET_HEADER_SIZE, bdev->io_buf, hci_pkt_len);
-		BTMTK_DBG_RAW(cif_dev->transfer_buf, hci_pkt_len, "%s: raw data is :", __func__);
+		/* make sure memcpy done before send to hci layer */
+		smp_wmb();
+		BTMTK_DBG_RAW(cif_dev->bdev, cif_dev->transfer_buf, hci_pkt_len, "%s: raw data is :", __func__);
 		break;
 	}
 #endif
@@ -1210,25 +1328,28 @@ static int btmtk_cif_recv_evt(struct btmtk_dev *bdev)
 
 int btmtk_sdio_event_filter(struct btmtk_dev *bdev, struct sk_buff *skb)
 {
-	const u8 read_address_event[READ_ADDRESS_EVT_HDR_LEN] = { 0x4, 0x0E, 0x0A, 0x01, 0x09, 0x10, 0x00 };
+	struct data_struct read_address_event;
 	u8 *p = NULL, *pend = NULL;
 	u8 attr_len, attr_type;
 
+	btmtk_get_cmd_or_event(bdev, READ_ADDRESS_EVT, &read_address_event);
+
 	if (event_compare_status == BTMTK_EVENT_COMPARE_STATE_NEED_COMPARE &&
 		skb->len >= event_need_compare_len) {
-		if (memcmp(skb->data, &read_address_event[1], READ_ADDRESS_EVT_HDR_LEN - 1) == 0
-			&& (skb->len == (READ_ADDRESS_EVT_HDR_LEN - 1 + BD_ADDRESS_SIZE))) {
+		if (memcmp(skb->data, &read_address_event.content[1], read_address_event.len - 1) == 0
+				&& (skb->len == (read_address_event.len - 1 + BD_ADDRESS_SIZE))) {
 			memcpy(bdev->bdaddr, &skb->data[READ_ADDRESS_EVT_PAYLOAD_OFFSET - 1], BD_ADDRESS_SIZE);
 			BTMTK_INFO("%s: GET BDADDR = "MACSTR, __func__, MAC2STR(bdev->bdaddr));
 
 			event_compare_status = BTMTK_EVENT_COMPARE_STATE_COMPARE_SUCCESS;
+			wake_up(&bdev->compare_event_wq);
 		} else if (memcmp(skb->data, event_need_compare,
 					event_need_compare_len) == 0) {
 			/* if it is wobx debug event, just print in kernel log, drop it
 			 * by driver, don't send to stack
 			 */
 			if (skb->data[0] == WOBLE_DEBUG_EVT_TYPE) {
-				BTMTK_INFO_RAW(skb->data, skb->len, "%s: wobx debug log:", __func__);
+				BTMTK_INFO_RAW(bdev, skb->data, skb->len, "%s: wobx debug log:", __func__);
 				/* parse WoBX debug log */
 				p = &skb->data[1];
 				pend = p + skb->data[1];
@@ -1236,24 +1357,14 @@ int btmtk_sdio_event_filter(struct btmtk_dev *bdev, struct sk_buff *skb)
 					attr_len = *(p + 1);
 					attr_type = *(p + 2);
 					BTMTK_INFO("attr_len = 0x%x, attr_type = 0x%x", attr_len, attr_type);
-					switch (attr_type) {
-					case WOBX_TRIGGER_INFO_ADDR_TYPE:
-						break;
-					case WOBX_TRIGGER_INFO_ADV_DATA_TYPE:
-						break;
-					case WOBX_TRIGGER_INFO_TRACE_LOG_TYPE:
-						break;
-					case WOBX_TRIGGER_INFO_SCAN_LOG_TYPE:
-						break;
-					case WOBX_TRIGGER_INFO_TRIGGER_CNT_TYPE:
+					if (WOBX_TRIGGER_INFO_TRIGGER_CNT_TYPE == attr_type) {
 						BTMTK_INFO("wakeup times(via BT) = %02X%02X%02X%02X",
-							*(p + 6), *(p + 5), *(p + 4), *(p + 3));
+						*(p + 6), *(p + 5), *(p + 4), *(p + 3));
 						break;
-					default:
-						BTMTK_ERR("%s: unexpected attribute type(0x%x)", __func__, attr_type);
-						return 1;
+					} else {
+						p += 1 + attr_len;	// 1: len
+						continue;
 					}
-					p += 1 + attr_len;	// 1: len
 				}
 			}
 
@@ -1261,29 +1372,40 @@ int btmtk_sdio_event_filter(struct btmtk_dev *bdev, struct sk_buff *skb)
 			/* Such as chip_id, fw_version, etc. */
 			bdev->io_buf[0] = bt_cb(skb)->pkt_type;
 			memcpy(&bdev->io_buf[1], skb->data, skb->len);
+			/* make sure memcpy done before we compare it */
+			smp_wmb();
 			event_compare_status = BTMTK_EVENT_COMPARE_STATE_COMPARE_SUCCESS;
+			wake_up(&bdev->compare_event_wq);
 			BTMTK_DBG("%s, compare success", __func__);
 		} else {
 			if (skb->data[0] != BLE_EVT_TYPE) {
 				/* Don't care BLE event */
 				BTMTK_INFO("%s compare fail", __func__);
-				BTMTK_INFO_RAW(event_need_compare, event_need_compare_len,
+				BTMTK_INFO_RAW(bdev, event_need_compare, event_need_compare_len,
 					"%s: event_need_compare:", __func__);
-				BTMTK_INFO_RAW(skb->data, skb->len, "%s: skb->data:", __func__);
+				BTMTK_INFO_RAW(bdev, skb->data, skb->len, "%s: skb->data:", __func__);
 			}
+
+			if (btmtk_vendor_cmd_filter(bdev, skb))
+				return 1;
+
 			return 0;
 		}
 		return 1;
+	} else {
+		if (btmtk_vendor_cmd_filter(bdev, skb))
+			return 1;
 	}
+
 	return 0;
 }
 
 int btmtk_sdio_send_and_recv(struct btmtk_dev *bdev,
 		struct sk_buff *skb,
 		const uint8_t *event, const int event_len,
-		int delay, int retry, int pkt_type)
+		int delay, int retry, int pkt_type, bool flag)
 {
-	unsigned long comp_event_timo = 0, start_time = 0;
+	unsigned long start_time = 0;
 	int ret = -1;
 	struct btmtk_sdio_dev *cif_dev = NULL;
 
@@ -1304,37 +1426,42 @@ int btmtk_sdio_send_and_recv(struct btmtk_dev *bdev,
 		/* check hci event /wmt event for SDIO/UART interface, check hci
 		 * event for USB interface
 		 */
-		comp_event_timo = jiffies + msecs_to_jiffies(WOBLE_COMP_EVENT_TIMO);
 		BTMTK_DBG("event_need_compare_len %d, event_compare_status %d",
 			event_need_compare_len, event_compare_status);
 	} else {
 		event_compare_status = BTMTK_EVENT_COMPARE_STATE_COMPARE_SUCCESS;
 	}
 
-	BTMTK_DBG_RAW(skb->data, skb->len, "%s, send, len = %d", __func__, skb->len);
+	BTMTK_DBG_RAW(cif_dev->bdev, skb->data, skb->len, "%s, send, len = %d", __func__, skb->len);
 
-	ret = btmtk_sdio_send_cmd(bdev, skb, delay, retry, pkt_type);
+	ret = btmtk_sdio_send_cmd(bdev, skb, delay, retry, pkt_type, flag);
 	if (ret < 0) {
 		BTMTK_ERR("%s btmtk_sdio_send_cmd failed!!", __func__);
 		goto exit;
 	}
 
-	do {
-		/* check if event_compare_success */
+	/* check if event_compare_success */
+	if (event_compare_status == BTMTK_EVENT_COMPARE_STATE_COMPARE_SUCCESS) {
+		/* make sure memcpy done before we compare it */
+		smp_rmb();
+		ret = 0;
+	} else {
+		BTMTK_INFO("%s: begin wait event interruptible", __func__);
+		wait_event_interruptible_timeout(bdev->compare_event_wq, (event_compare_status == BTMTK_EVENT_COMPARE_STATE_COMPARE_SUCCESS),
+			msecs_to_jiffies(WOBLE_COMP_EVENT_TIMO));
 		if (event_compare_status == BTMTK_EVENT_COMPARE_STATE_COMPARE_SUCCESS) {
+			/* make sure memcpy done before we compare it */
+			smp_rmb();
 			ret = 0;
-			break;
 		}
+	}
 
-		/* error handle*/
-		if (!atomic_read(&cif_dev->sdio_thread.thread_status)) {
-			BTMTK_WARN("%s main thread already stopped, don't wait evt anymore!!", __func__);
-			ret = -ERRNUM;
-			goto exit;
-		}
-
-		usleep_range(10, 100);
-	} while (time_before(jiffies, comp_event_timo));
+	/* error handle*/
+	if (!atomic_read(&cif_dev->sdio_thread.thread_status)) {
+		BTMTK_WARN("%s main thread already stopped, don't wait evt anymore!!", __func__);
+		ret = -ERRNUM;
+		goto exit;
+	}
 
 	if (event_compare_status == BTMTK_EVENT_COMPARE_STATE_NEED_COMPARE &&
 		atomic_read(&cif_dev->sdio_thread.thread_status)) {
@@ -1364,6 +1491,10 @@ static void btmtk_sdio_interrupt(struct sdio_func *func)
 	bdev = sdio_get_drvdata(func);
 	if (!bdev)
 		return;
+
+	/*Normally, unlock it in main thread to make sure the RX data is received in milliseconds.
+	Just set timeout in case unexpected error happens*/
+	btmtk_sdio_wake_lock(g_sdio_dev.irq_ws, 1000);
 	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 
 	btmtk_sdio_enable_interrupt(0, cif_dev->func);
@@ -1372,7 +1503,7 @@ static void btmtk_sdio_interrupt(struct sdio_func *func)
 }
 
 static int btmtk_sdio_load_fw_patch_using_dma(struct btmtk_dev *bdev, u8 *image,
-		u8 *fwbuf, int section_dl_size, int section_offset)
+		u8 *fwbuf, int section_dl_size, int section_offset, int patch_flag)
 {
 	int cur_len = 0;
 	int ret = -1;
@@ -1383,15 +1514,13 @@ static int btmtk_sdio_load_fw_patch_using_dma(struct btmtk_dev *bdev, u8 *image,
 	u32 redundant = 0;
 	u32 delay_count = 0;
 	struct btmtk_sdio_dev *cif_dev = NULL;
-	u8 cmd[LD_PATCH_CMD_LEN] = {0x02, 0x6F, 0xFC, 0x05, 0x00, 0x01, 0x01, 0x01, 0x00, PATCH_PHASE3};
-	u8 event[LD_PATCH_EVT_LEN] = {0x04, 0xE4, 0x05, 0x02, 0x01, 0x01, 0x00, 0x00}; /* event[7] is status*/
-
-	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 
 	if (bdev == NULL || image == NULL || fwbuf == NULL) {
 		BTMTK_ERR("%s: invalid parameters!", __func__);
 		return -1;
 	}
+
+	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 
 	BTMTK_INFO("%s: loading rom patch... start", __func__);
 	while (section_dl_size != cur_len) {
@@ -1446,12 +1575,11 @@ static int btmtk_sdio_load_fw_patch_using_dma(struct btmtk_dev *bdev, u8 *image,
 	}
 
 	BTMTK_INFO("%s: send dl cmd", __func__);
-	ret = btmtk_main_send_cmd(bdev,
-			cmd, LD_PATCH_CMD_LEN,
-			event, LD_PATCH_EVT_LEN,
+	ret = btmtk_send_cmd_to_fw(bdev,
+			LD_PATCH_CMD, LD_PATCH_EVT,
 			PATCH_DOWNLOAD_PHASE3_DELAY_TIME,
 			PATCH_DOWNLOAD_PHASE3_RETRY,
-			BTMTK_TX_ACL_FROM_DRV);
+			BTMTK_TX_ACL_FROM_DRV, CMD_NO_NEED_FILTER);
 	if (ret < 0) {
 		BTMTK_ERR("%s: send wmd dl cmd failed, terminate!", __func__);
 		return ret;
@@ -1467,19 +1595,19 @@ failed:
 	return ret;
 }
 
-static int btmtk_sdio_register_dev(struct btmtk_sdio_dev *bdev)
+static int btmtk_sdio_register_dev(struct btmtk_sdio_dev *cif_dev)
 {
 	struct sdio_func *func;
 	u8	u8ReadCRValue = 0;
 	int ret = 0;
 
-	if (!bdev || !bdev->func) {
+	if (!cif_dev || !cif_dev->func) {
 		BTMTK_ERR("Error: card or function is NULL!");
 		ret = -EINVAL;
 		goto failed;
 	}
 
-	func = bdev->func;
+	func = cif_dev->func;
 
 	sdio_claim_host(func);
 	ret = sdio_enable_func(func);
@@ -1512,7 +1640,7 @@ static int btmtk_sdio_register_dev(struct btmtk_sdio_dev *bdev)
 	ret = sdio_set_block_size(func, SDIO_BLOCK_SIZE);
 	sdio_release_host(func);
 	if (ret) {
-		pr_info("cannot set SDIO block size");
+		BTMTK_ERR("cannot set SDIO block size");
 		ret = -EIO;
 		goto release_irq;
 	}
@@ -1527,7 +1655,7 @@ disable_func:
 	sdio_disable_func(func);
 
 failed:
-	pr_info("%s fail", __func__);
+	BTMTK_ERR("%s fail", __func__);
 	return ret;
 }
 
@@ -1566,7 +1694,7 @@ static int btmtk_sdio_unregister_dev(struct btmtk_sdio_dev *cif_dev)
 static int btmtk_sdio_set_write_clear(struct btmtk_sdio_dev *cif_dev)
 {
 	u32 u32ReadCRValue = 0;
-	u32 ret = 0;
+	int ret = 0;
 
 	ret = btmtk_sdio_readl(CHCR, &u32ReadCRValue, cif_dev->func);
 	if (ret) {
@@ -1605,22 +1733,22 @@ static u32 btmtk_thread_wait_for_msg(struct btmtk_sdio_dev *cif_dev)
 
 	if (!skb_queue_empty(&cif_dev->tx_queue) && (atomic_read(&cif_dev->tx_rdy))) {
 		BTMTK_DBG("tx queue is not empty");
-		ret |= BTMTK_SDIO_THREAD_TX;
+		ret |= BTMTK_THREAD_TX;
 	}
 
 	if (atomic_read(&cif_dev->int_count)) {
 		BTMTK_DBG("cif_dev->int_count is %d", atomic_read(&cif_dev->int_count));
-		ret |= BTMTK_SDIO_THREAD_RX;
+		ret |= BTMTK_THREAD_RX;
 	}
 
 	if (kthread_should_stop()) {
 		BTMTK_DBG("kthread_should_stop");
-		ret |= BTMTK_SDIO_THREAD_STOP;
+		ret |= BTMTK_THREAD_STOP;
 	}
 
 	if (atomic_read(&cif_dev->fw_own_timer_flag) == FW_OWN_TIMER_RUNNING) {
 		BTMTK_DBG("fw own");
-		ret |= BTMTK_SDIO_THREAD_FW_OWN;
+		ret |= BTMTK_THREAD_FW_OWN;
 	}
 
 	return ret;
@@ -1641,7 +1769,7 @@ static int btmtk_tx_pkt(struct btmtk_sdio_dev *cif_dev, struct sk_buff *skb)
 	memcpy(cif_dev->sdio_packet + MTK_SDIO_PACKET_HEADER_SIZE, skb->data,
 		skb->len);
 	len = skb->len + MTK_SDIO_PACKET_HEADER_SIZE;
-	BTMTK_DBG_RAW(cif_dev->sdio_packet, len,
+	BTMTK_DBG_RAW(cif_dev->bdev, cif_dev->sdio_packet, len,
 			"%s: sent, len =%d:", __func__, len);
 
 	MultiBluckCount = len / SDIO_BLOCK_SIZE;
@@ -1661,13 +1789,23 @@ static int btmtk_sdio_interrupt_process(struct btmtk_dev *bdev)
 {
 	struct btmtk_sdio_dev *cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 	int ret = 0;
-	u32 u32ReadCRValue = 0;
+	u32 u32ReadCRValue = 0, u32SM1RValue = 0;
 
 	ret = btmtk_sdio_readl(CHISR, &u32ReadCRValue, cif_dev->func);
 #if BTMTK_SDIO_DEBUG
 	rx_debug_save(CHISR_r_1, u32ReadCRValue, NULL);
 #endif
 	BTMTK_DBG("%s CHISR 0x%08x", __func__, u32ReadCRValue);
+
+	if (u32ReadCRValue & FIRMWARE_INT_BIT9) {
+		btmtk_sdio_readl(PH2DSM1R, &u32SM1RValue, cif_dev->func);
+		btmtk_sdio_writel(PH2DSM1R, u32SM1RValue | PH2DSM1R_SDIO_STATUS, cif_dev->func);
+	}
+
+	if (u32ReadCRValue & FIRMWARE_INT_BIT10) {
+		btmtk_sdio_readl(PH2DSM1R, &u32SM1RValue, cif_dev->func);
+		btmtk_sdio_writel(PH2DSM1R, u32SM1RValue & (~PH2DSM1R_SDIO_STATUS), cif_dev->func);
+	}
 
 	if (u32ReadCRValue & FIRMWARE_INT_BIT15) {
 		btmtk_sdio_set_no_fwn_own(cif_dev, 1);
@@ -1740,13 +1878,16 @@ static int btmtk_sdio_main_thread(void *data)
 	for (;;) {
 		wait_event_interruptible(cif_dev->sdio_thread.wait_q,
 			(thread_flag = btmtk_thread_wait_for_msg(cif_dev)));
-		if (thread_flag & BTMTK_SDIO_THREAD_STOP) {
+
+		btmtk_sdio_wake_lock(g_sdio_dev.main_ws, 0);
+
+		if (thread_flag & BTMTK_THREAD_STOP) {
 			BTMTK_WARN("sdio_thread: break from main thread");
 			break;
 		}
 		BTMTK_DBG("btmtk_sdio_main_thread doing...");
 
-		if (thread_flag & BTMTK_SDIO_THREAD_FW_OWN) {
+		if (thread_flag & BTMTK_THREAD_FW_OWN) {
 			ret = btmtk_sdio_set_fw_own(cif_dev, RETRY_TIMES);
 			if (ret) {
 				BTMTK_ERR("set fw own return fail");
@@ -1755,7 +1896,7 @@ static int btmtk_sdio_main_thread(void *data)
 			}
 		}
 
-		if (thread_flag & (BTMTK_SDIO_THREAD_TX | BTMTK_SDIO_THREAD_RX)) {
+		if (thread_flag & (BTMTK_THREAD_TX | BTMTK_THREAD_RX)) {
 			ret = btmtk_sdio_set_driver_own(cif_dev, RETRY_TIMES);
 			if (ret) {
 				BTMTK_ERR("set driver own return fail");
@@ -1765,9 +1906,10 @@ static int btmtk_sdio_main_thread(void *data)
 		}
 
 		/* Do interrupt */
-		if (thread_flag & BTMTK_SDIO_THREAD_RX) {
+		if (thread_flag & BTMTK_THREAD_RX) {
 			BTMTK_DBG("go int");
 			atomic_set(&cif_dev->int_count, 0);
+			btmtk_sdio_wake_unlock(g_sdio_dev.irq_ws);
 			if (btmtk_sdio_interrupt_process(bdev)) {
 				btmtk_reset_trigger(bdev);
 				break;
@@ -1776,7 +1918,7 @@ static int btmtk_sdio_main_thread(void *data)
 			BTMTK_DBG("go tx");
 		}
 
-		if (thread_flag & BTMTK_SDIO_THREAD_TX) {
+		if (thread_flag & BTMTK_THREAD_TX) {
 			spin_lock_irqsave(&bdev->txlock, flags);
 			skb = skb_dequeue(&cif_dev->tx_queue);
 			spin_unlock_irqrestore(&bdev->txlock, flags);
@@ -1789,10 +1931,13 @@ static int btmtk_sdio_main_thread(void *data)
 				}
 			}
 		}
+		btmtk_sdio_wake_unlock(g_sdio_dev.main_ws);	//normal unlock
 	}
 
 	atomic_set(&cif_dev->sdio_thread.thread_status, 0);
-	BTMTK_WARN("end");
+	btmtk_sdio_wake_unlock(g_sdio_dev.main_ws);	//thread stop from break;
+	BTMTK_WARN("%s end", __func__);
+
 	return 0;
 }
 
@@ -1817,20 +1962,60 @@ static void btmtk_sdio_stop_main_thread(struct btmtk_sdio_dev *cif_dev)
 	}
 }
 
+#if ((CFG_SUPPORT_HW_DVT == 0) || CFG_SUPPORT_BLUEZ)
+static int btmtk_probe_retry(struct btmtk_dev *bdev)
+{
+	int ret = 0;
+
+	bdev->main_info.chip_reset_flag = 0;
+	set_bit(BT_PROBE_FAIL_FOR_SUBSYS_RESET, &bdev->flags);
+	btmtk_reset_trigger(bdev);
+
+	ret = wait_event_timeout(bdev->probe_fail_wq, test_bit(BT_PROBE_RESET_DONE, &bdev->flags),
+		msecs_to_jiffies(20000));
+	clear_bit(BT_PROBE_FAIL_FOR_SUBSYS_RESET, &bdev->flags);
+
+	if (ret > 0) {
+		BTMTK_INFO("%s: end", __func__);
+		clear_bit(BT_PROBE_RESET_DONE, &bdev->flags);
+		return 0;
+	} else {
+		BTMTK_ERR("%s: timeout", __func__);
+		if (test_bit(BT_PROBE_RESET_DONE, &bdev->flags)) {
+			clear_bit(BT_PROBE_RESET_DONE,&bdev->flags);
+			return 0;
+		} else {
+			BTMTK_ERR("%s: chip reset timeout", __func__);
+			return -1;
+		}
+	}
+}
+#endif
+
 static int btmtk_sdio_probe(struct sdio_func *func,
 					const struct sdio_device_id *id)
 {
 	int err = -1;
 	struct btmtk_dev *bdev = NULL;
 	struct btmtk_sdio_dev *cif_dev = NULL;
-	struct btmtk_main_info *bmain_info = btmtk_get_main_info();
 	u8 i = 0;
+#if (CFG_SUPPORT_HW_DVT == 0)
+	u8 load_patch_fail = 0;
+#endif
+#if CFG_SUPPORT_BLUEZ
+	u8 send_init_fail = 0;
+#endif
+	u8 cap_init_fail = 0;
+#if ((CFG_SUPPORT_HW_DVT == 0) || CFG_SUPPORT_BLUEZ)
+	int retry = 4;
+#endif
 
 	bdev = sdio_get_drvdata(func);
 	if (!bdev) {
 		BTMTK_ERR("[ERR] bdev is NULL");
 		return -ENOMEM;
 	}
+	bdev->main_info.chip_reset_flag = 0;
 
 	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 
@@ -1859,6 +2044,9 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 
 	/* create tx/rx thread */
 	init_waitqueue_head(&cif_dev->sdio_thread.wait_q);
+	init_waitqueue_head(&bdev->p_woble_fail_q);
+	init_waitqueue_head(&bdev->probe_fail_wq);
+	init_waitqueue_head(&bdev->compare_event_wq);
 	skb_queue_head_init(&cif_dev->tx_queue);
 	atomic_set(&cif_dev->int_count, 0);
 	atomic_set(&cif_dev->tx_rdy, 1);
@@ -1914,8 +2102,8 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 		i++;
 		if (i == RETRY_TIMES - 1) {
 			BTMTK_WARN("wait btmtk_sdio_main_thread start failed, do chip reset!!!");
-			bdev->bt_cfg.support_dongle_reset = 1;
-			atomic_set(&bmain_info->chip_reset, BTMTK_RESET_DONE);
+			bdev->bt_cfg.support_dongle_whole_reset = 1;
+			atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
 			btmtk_reset_trigger(bdev);
 			goto exit;
 		}
@@ -1925,6 +2113,7 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 	if (err < 0) {
 		if (err == -EIO) {
 			BTMTK_ERR("[ERR] btmtk_main_cif_initialize failed, do chip reset!!!");
+			cap_init_fail = 1;
 			goto exit;
 		} else {
 			BTMTK_ERR("[ERR] btmtk_main_cif_initialize failed!");
@@ -1939,27 +2128,37 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 	err = btmtk_load_rom_patch(bdev);
 	if (err < 0) {
 		BTMTK_ERR("btmtk load rom patch failed, do chip reset!!!");
+		if (retry > 2) {
+			load_patch_fail = 1;
+			retry--;
+		}
 		goto exit;
 	}
 #endif /* CFG_SUPPORT_HW_DVT */
 
+#if (CFG_SUPPORT_HW_DVT == 0)
+LOAD_PATCH_RETRY:
+#endif
 	/* It's HW workaround for mt7921 */
-	if (is_mt7961(bdev->chip_id))
-		cif_dev->patched = 1;
+	cif_dev->patched = bdev->main_info.hif_hook_chip.patched;
 
-	err = btmtk_woble_initialize(bdev, &cif_dev->bt_woble);
+	err = btmtk_woble_initialize(bdev);
 	if (err < 0) {
 		BTMTK_ERR("btmtk_main_woble_initialize failed, do chip reset!!!");
 		goto exit;
 	}
 
-	btmtk_buffer_mode_initialize(bdev, &cif_dev->buffer_mode);
-
 #if CFG_SUPPORT_BLUEZ
+SEND_INIT_RETRY:
 	err = btmtk_send_init_cmds(bdev);
 	if (err < 0) {
 		BTMTK_ERR("%s, btmtk_send_init_cmds failed, err = %d", __func__, err);
-		goto free_setting;
+		if (retry > 0) {
+			send_init_fail = 1;
+			retry--;
+			goto exit;
+		} else
+			goto free_setting;
 	}
 #endif /* CFG_SUPPORT_BLUEZ */
 
@@ -1974,7 +2173,7 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 	goto end;
 
 free_setting:
-	btmtk_woble_uninitialize(&cif_dev->bt_woble);
+	btmtk_woble_uninitialize(bdev);
 	btmtk_main_cif_uninitialize(bdev, HCI_SDIO);
 free_mem:
 	btmtk_cif_free_memory(cif_dev);
@@ -1991,9 +2190,50 @@ end:
 	btmtk_sdio_keep_driver_own(cif_dev, 0);
 #endif /* CFG_SUPPORT_HW_DVT */
 	btmtk_woble_wake_unlock(bdev);
+	btmtk_assert_wake_unlock(bdev);
 
 exit:
-	atomic_set(&bmain_info->chip_reset, BTMTK_RESET_DONE);
+	if (cap_init_fail == 1) {
+		bdev->main_info.chip_reset_flag = 1;
+		cap_init_fail = 0;
+		set_bit(BT_PROBE_FAIL_FOR_WHOLE_RESET, &bdev->flags);
+		btmtk_reset_trigger(bdev);
+		atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
+		return err;
+	}
+#if (CFG_SUPPORT_HW_DVT == 0)
+	if (load_patch_fail == 1) {
+		load_patch_fail = 0;
+		err = btmtk_probe_retry(bdev);
+		if (err < 0) {
+			atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
+			return -1;
+		}
+		if (test_bit(BT_PROBE_DO_WHOLE_CHIP_RESET, &bdev->flags)) {
+			clear_bit(BT_PROBE_DO_WHOLE_CHIP_RESET, &bdev->flags);
+			atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
+			return -1;
+		}
+		goto LOAD_PATCH_RETRY;
+	}
+#endif
+#if CFG_SUPPORT_BLUEZ
+	if (send_init_fail == 1) {
+		send_init_fail = 0;
+		err = btmtk_probe_retry(bdev);
+		if (err < 0) {
+			atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
+			return -1;
+		}
+		if (test_bit(BT_PROBE_DO_WHOLE_CHIP_RESET, &bdev->flags)) {
+			clear_bit(BT_PROBE_DO_WHOLE_CHIP_RESET, &bdev->flags);
+			atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
+			return -1;
+		}
+		goto SEND_INIT_RETRY;
+	}
+#endif
+	atomic_set(&bdev->main_info.chip_reset, BTMTK_RESET_DONE);
 	return 0;
 }
 
@@ -2008,270 +2248,30 @@ static void btmtk_sdio_disconnect(struct sdio_func *func)
 	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 	btmtk_sdio_stop_main_thread(cif_dev);
 	btmtk_main_cif_disconnect_notify(bdev, HCI_SDIO);
-	btmtk_woble_uninitialize(&cif_dev->bt_woble);
+	btmtk_woble_uninitialize(bdev);
 	btmtk_cif_free_memory(cif_dev);
 	btmtk_sdio_unregister_dev(cif_dev);
 	skb_queue_purge(&cif_dev->tx_queue);
 
 }
 
-static int btmtk_cif_probe(struct sdio_func *func,
-					const struct sdio_device_id *id)
+
+static void btmtk_sdio_chip_reset_notify(struct btmtk_dev *bdev)
 {
-	int ret = -1;
-	int cif_event = 0;
-	struct btmtk_cif_state *cif_state = NULL;
-	struct btmtk_dev *bdev = NULL;
+	struct btmtk_sdio_dev *cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 
-	/* Mediatek Driver Version */
-	BTMTK_INFO("%s: MTK BT Driver Version: %s", __func__, VERSION);
-
-	BTMTK_DBG("vendor=0x%x, device=0x%x, class=%d, fn=%d",
-			id->vendor, id->device, id->class,
-			func->num);
-	DUMP_TIME_STAMP("probe_start");
-
-#ifdef CFG_CHIP_RESET_KO_SUPPORT
-	/* notify reset ko module BT probe start */
-	rstNotifyWholeChipRstStatus(RST_MODULE_BT, RST_MODULE_STATE_PROBE_START, NULL);
-#endif
-
-	/* sdio interface numbers  */
-	if (func->num != BTMTK_SDIO_FUNC) {
-		BTMTK_INFO("%s: func num is not match, func_num = %d", __func__, func->num);
-		return -ENODEV;
-	}
-
-	/* Retrieve priv data and set to interface structure */
-	bdev = btmtk_get_dev();
-	if (!bdev) {
-		BTMTK_INFO("%s: bdev is NULL", __func__);
-		return -ENODEV;
-	}
-
-	bdev->intf_dev = &func->dev;
-	bdev->cif_dev = &g_sdio_dev;
-	sdio_set_drvdata(func, bdev);
-
-	/* Retrieve current HIF event state */
-	cif_event = HIF_EVENT_PROBE;
-	if (BTMTK_CIF_IS_NULL(bdev, cif_event)) {
-		/* Error */
-		BTMTK_WARN("%s priv setting is NULL", __func__);
-		return -ENODEV;
-	}
-
-	cif_state = &bdev->cif_state[cif_event];
-
-	/* Set Entering state */
-	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
-
-	/* Do HIF events */
-	ret = btmtk_sdio_probe(func, id);
-
-	/* Set End/Error state */
-	if (ret == 0)
-		btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
-	else
-		btmtk_set_chip_state((void *)bdev, cif_state->ops_error);
-
-#ifdef CFG_CHIP_RESET_KO_SUPPORT
-	/* notify reset ko module BT probe done */
-	rstNotifyWholeChipRstStatus(RST_MODULE_BT, RST_MODULE_STATE_PROBE_DONE, NULL);
-#endif
-
-	DUMP_TIME_STAMP("probe_end");
-	return ret;
-}
-
-static void btmtk_cif_disconnect(struct sdio_func *func)
-{
-	int cif_event = 0;
-	struct btmtk_cif_state *cif_state = NULL;
-	struct btmtk_dev *bdev = NULL;
-
-	bdev = sdio_get_drvdata(func);
-
-	/* Retrieve current HIF event state */
-	cif_event = HIF_EVENT_DISCONNECT;
-	if (BTMTK_CIF_IS_NULL(bdev, cif_event)) {
-		/* Error */
-		BTMTK_WARN("%s priv setting is NULL", __func__);
+	if (cif_dev == NULL) {
+		BTMTK_INFO("%s, cif_dev is NULL", __func__);
 		return;
 	}
-
-	cif_state = &bdev->cif_state[cif_event];
-
-	/* Set Entering state */
-	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
-
-	/* Do HIF events */
-	btmtk_sdio_disconnect(func);
-
-	/* Set End/Error state */
-	btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
-}
-
-#ifdef CONFIG_PM
-static int btmtk_cif_suspend(struct device *dev)
-{
-	int ret = 0;
-	int cif_event = 0;
-	struct btmtk_cif_state *cif_state = NULL;
-	int state = BTMTK_STATE_INIT;
-	struct sdio_func *func = NULL;
-	struct btmtk_dev *bdev = NULL;
-	struct btmtk_sdio_dev *cif_dev = NULL;
-	struct btmtk_woble *bt_woble = NULL;
-	mmc_pm_flag_t pm_flags;
-	struct irq_desc *desc;
-
-	BTMTK_INFO("%s, enter", __func__);
-
-	if (!dev)
-		return 0;
-	func = dev_to_sdio_func(dev);
-	bdev = sdio_get_drvdata(func);
-	if (!bdev)
-		return 0;
-
-	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
-	bt_woble = &cif_dev->bt_woble;
-
-	btmtk_sdio_keep_driver_own(cif_dev, 1);
-
-	if (bdev->suspend_count++) {
-		BTMTK_WARN("Has suspended. suspend_count: %d, end", bdev->suspend_count);
-		return 0;
-	}
-
-	state = btmtk_get_chip_state(bdev);
-	/* Retrieve current HIF event state */
-	if (state == BTMTK_STATE_FW_DUMP) {
-		BTMTK_WARN("%s: FW dumping ongoing, don't dos suspend flow!!!", __func__);
-		cif_event = HIF_EVENT_FW_DUMP;
-	} else
-		cif_event = HIF_EVENT_SUSPEND;
-
-	cif_state = &bdev->cif_state[cif_event];
-
-	/* Set Entering state */
-	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
-
-#if CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT
-	BTMTK_INFO("%s: SKIP Driver woble_suspend flow", __func__);
-#else
-	ret = btmtk_woble_suspend(bt_woble);
-	if (ret < 0)
-		BTMTK_ERR("%s: btmtk_woble_suspend return fail %d", __func__, ret);
-#endif /* CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT */
-
-	if (bdev->bt_cfg.support_woble_by_eint) {
-		if (bt_woble->wobt_irq != 0 && atomic_read(&(bt_woble->irq_enable_count)) == 0) {
-			/* clear irq data before enable woble irq to avoid DUT wake up
-			 *  automatically by edge trigger, sync from Jira CONN-50629
-			 */
-			desc = irq_to_desc(bt_woble->wobt_irq);
-			if (desc)
-				desc->irq_data.chip->irq_ack(&desc->irq_data);
-			else
-				BTMTK_INFO("%s:can't get desc\n", __func__);
-
-			BTMTK_INFO("%s, enable BT IRQ:%d", __func__, bt_woble->wobt_irq);
-			irq_set_irq_wake(bt_woble->wobt_irq, 1);
-			enable_irq(bt_woble->wobt_irq);
-			atomic_inc(&(bt_woble->irq_enable_count));
-		} else
-			BTMTK_INFO("%s, irq_enable count:%d", __func__, atomic_read(&(bt_woble->irq_enable_count)));
-	}
-
-	pm_flags = sdio_get_host_pm_caps(func);
-	if (!(pm_flags & MMC_PM_KEEP_POWER)) {
-		BTMTK_ERR("%s, %s cannot remain alive while suspended(0x%x)", __func__,
-			sdio_func_id(func), pm_flags);
-	}
-
-	pm_flags = MMC_PM_KEEP_POWER;
-	ret = sdio_set_host_pm_flags(func, pm_flags);
-	if (ret) {
-		BTMTK_ERR("%s, set flag 0x%x err %d", __func__, pm_flags, (int)ret);
-		ret = -ENOSYS;
-	}
-
-	/* Set End/Error state */
-	if (ret == 0)
-		btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
-	else
-		btmtk_set_chip_state((void *)bdev, cif_state->ops_error);
-
 	btmtk_sdio_keep_driver_own(cif_dev, 0);
-	BTMTK_INFO("%s, end. ret = %d", __func__, ret);
-	return ret;
+	/* It's HW workaround for mt7921 */
+	cif_dev->patched = bdev->main_info.hif_hook_chip.patched;
+	atomic_set(&cif_dev->tx_rdy, 1);
+
+	btmtk_sdio_set_wifi_driver_own(0);
 }
 
-static int btmtk_cif_resume(struct device *dev)
-{
-	u8 ret = 0;
-	struct sdio_func *func = NULL;
-	struct btmtk_dev *bdev = NULL;
-	struct btmtk_sdio_dev *cif_dev = NULL;
-	struct btmtk_cif_state *cif_state = NULL;
-	struct btmtk_woble *bt_woble = NULL;
-
-	BTMTK_INFO("%s, enter", __func__);
-
-#if WAKEUP_BT_IRQ
-	btmtk_sdio_irq_wake_lock_timeout(NULL);
-#endif
-
-	if (!dev)
-		return 0;
-	func = dev_to_sdio_func(dev);
-	bdev = sdio_get_drvdata(func);
-	if (!bdev)
-		return 0;
-
-	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
-	bt_woble = &cif_dev->bt_woble;
-
-	bdev->suspend_count--;
-	if (bdev->suspend_count) {
-		BTMTK_INFO("data->suspend_count %d, return 0", bdev->suspend_count);
-		return 0;
-	}
-
-	if (bdev->bt_cfg.support_woble_by_eint) {
-		if (bt_woble->wobt_irq != 0 && atomic_read(&(bt_woble->irq_enable_count)) == 1) {
-			BTMTK_INFO("disable BT IRQ:%d", bt_woble->wobt_irq);
-			atomic_dec(&(bt_woble->irq_enable_count));
-			disable_irq_nosync(bt_woble->wobt_irq);
-		} else
-			BTMTK_INFO("irq_enable count:%d", atomic_read(&(bt_woble->irq_enable_count)));
-	}
-
-	cif_state = &bdev->cif_state[HIF_EVENT_RESUME];
-
-	/* Set Entering state */
-	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
-
-#if CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT
-	BTMTK_INFO("%s: SKIP Driver woble_resume flow", __func__);
-#else
-	ret = btmtk_woble_resume(bt_woble);
-	if (ret < 0)
-		BTMTK_ERR("%s: btmtk_woble_resume return fail %d", __func__, ret);
-#endif /* CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT */
-
-	/* Set End/Error state */
-	if (ret == 0)
-		btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
-	else
-		btmtk_set_chip_state((void *)bdev, cif_state->ops_error);
-
-	BTMTK_INFO("end");
-	return 0;
-}
-#endif	/* CONFIG_PM */
 
 static int btmtk_sdio_poll_subsys_done(struct btmtk_sdio_dev *cif_dev)
 {
@@ -2304,7 +2304,7 @@ static int btmtk_sdio_subsys_reset(struct btmtk_dev *bdev)
 	struct btmtk_sdio_dev *cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
 	u32 u32ReadCRValue = 0;
 	int retry = RETRY_TIMES;
-	u32 ret = 0;
+	int ret = 0;
 	atomic_t subreset_retry;
 
 	atomic_set(&subreset_retry, 0);
@@ -2321,9 +2321,9 @@ reset_retry:
 		 * 1: Driver own. 0: FW own
 		 */
 		btmtk_sdio_keep_driver_own(cif_dev, 1);
-		if (!is_mt7961(bdev->chip_id))
+		if (!bdev->main_info.hif_hook_chip.patched)
 			break;
-		ret = btmtk_sdio_readl(PD2HRM0R, &u32ReadCRValue, cif_dev->func);
+		(void)btmtk_sdio_readl(PD2HRM0R, &u32ReadCRValue, cif_dev->func);
 		msleep(DELAY_TIMES);
 		retry--;
 	} while (((u32ReadCRValue & PD2HRM0R_DRIVER_OWN) != PD2HRM0R_DRIVER_OWN)
@@ -2341,28 +2341,28 @@ reset_retry:
 
 	/* write CHCR[3] 0 */
 	ret = btmtk_sdio_readl(CHCR, &u32ReadCRValue, cif_dev->func);
-	BTMTK_INFO("%s read CHCR 0x%08X", __func__, u32ReadCRValue);
+	BTMTK_INFO("%s read CHCR 0x%08X, ret = %d", __func__, u32ReadCRValue, ret);
 	u32ReadCRValue &= 0xFFFFFFF7;
 	BTMTK_INFO("%s write CHCR 0x%08X", __func__, u32ReadCRValue);
 	btmtk_sdio_writel(CHCR, u32ReadCRValue, cif_dev->func);
 
 	/* write CHCR[3] to 1 */
 	ret = btmtk_sdio_readl(CHCR, &u32ReadCRValue, cif_dev->func);
-	BTMTK_INFO("%s read CHCR 0x%08X", __func__, u32ReadCRValue);
+	BTMTK_INFO("%s read CHCR 0x%08X, ret = %d", __func__, u32ReadCRValue, ret);
 	u32ReadCRValue |= 0x00000008;
 	BTMTK_INFO("%s write CHCR 0x%08X", __func__, u32ReadCRValue);
 	btmtk_sdio_writel(CHCR, u32ReadCRValue, cif_dev->func);
 
 	/* write CHCR[5] to 0 */
 	ret = btmtk_sdio_readl(CHCR, &u32ReadCRValue, cif_dev->func);
-	BTMTK_INFO("%s read CHCR 0x%08X", __func__, u32ReadCRValue);
+	BTMTK_INFO("%s read CHCR 0x%08X, ret = %d", __func__, u32ReadCRValue, ret);
 	u32ReadCRValue &= 0xFFFFFFDF;
 	BTMTK_INFO("%s write CHCR 0x%08X", __func__, u32ReadCRValue);
 	btmtk_sdio_writel(CHCR, u32ReadCRValue, cif_dev->func);
 
 	/* write CHCR[5] to 1 */
 	ret = btmtk_sdio_readl(CHCR, &u32ReadCRValue, cif_dev->func);
-	BTMTK_INFO("%s read CHCR 0x%08X", __func__, u32ReadCRValue);
+	BTMTK_INFO("%s read CHCR 0x%08X, ret = %d", __func__, u32ReadCRValue, ret);
 	u32ReadCRValue |= 0x00000020;
 	BTMTK_INFO("%s write CHCR 0x%08X", __func__, u32ReadCRValue);
 	btmtk_sdio_writel(CHCR, u32ReadCRValue, cif_dev->func);
@@ -2454,11 +2454,9 @@ exit:
 int btmtk_sdio_whole_reset(struct btmtk_dev *bdev)
 {
 	int ret = -1;
-	int cur = 0;
 	struct btmtk_sdio_dev *cif_dev = NULL;
 	struct mmc_card *card = NULL;
 	struct mmc_host *host = NULL;
-	struct btmtk_main_info *bmain_info = btmtk_get_main_info();
 
 	if (bdev == NULL || bdev->cif_dev == NULL)
 		cif_dev = &g_sdio_dev;
@@ -2476,12 +2474,6 @@ int btmtk_sdio_whole_reset(struct btmtk_dev *bdev)
 		return ret;
 	}
 
-	cur = atomic_cmpxchg(&bmain_info->chip_reset, BTMTK_RESET_DONE, BTMTK_RESET_DOING);
-	if (cur == BTMTK_RESET_DOING) {
-		BTMTK_INFO("%s: reset in progress, return", __func__);
-		return ret;
-	}
-
 	host = card->host;
 	if (host->rescan_entered != 0) {
 		host->rescan_entered = 0;
@@ -2490,10 +2482,6 @@ int btmtk_sdio_whole_reset(struct btmtk_dev *bdev)
 	cif_dev->patched = 0;
 	btmtk_sdio_set_wifi_driver_own(0);
 
-#ifdef CFG_CHIP_RESET_KO_SUPPORT
-	rstNotifyWholeChipRstStatus(RST_MODULE_BT, RST_MODULE_STATE_PRERESET, cif_dev->func);
-	ret = 0;
-#else
 	BTMTK_INFO("%s, mmc_remove_host", __func__);
 	mmc_remove_host(host);
 
@@ -2504,12 +2492,337 @@ int btmtk_sdio_whole_reset(struct btmtk_dev *bdev)
 	 */
 	BTMTK_INFO("%s, mmc_add_host", __func__);
 	ret = mmc_add_host(host);
-#endif
 
 	BTMTK_INFO("%s, mmc_add_host return %d", __func__, ret);
 	return ret;
 }
 EXPORT_SYMBOL(btmtk_sdio_whole_reset);
+
+static void btmtk_cif_hook_register(struct btmtk_dev *bdev)
+{
+	struct hif_hook_ptr hook;
+
+	BTMTK_INFO("%s", __func__);
+
+	memset(&hook, 0, sizeof(hook));
+	hook.open = btmtk_sdio_open;
+	hook.close = btmtk_sdio_close;
+	hook.reg_read = btmtk_sdio_read_register;
+	hook.reg_write = btmtk_sdio_write_register;
+	hook.send_cmd = btmtk_sdio_send_cmd;
+	hook.send_and_recv = btmtk_sdio_send_and_recv;
+	hook.event_filter = btmtk_sdio_event_filter;
+	hook.subsys_reset = btmtk_sdio_subsys_reset;
+	hook.whole_reset = btmtk_sdio_whole_reset;
+	hook.chip_reset_notify = btmtk_sdio_chip_reset_notify;
+	hook.cif_mutex_lock = btmtk_sdio_cif_mutex_lock;
+	hook.cif_mutex_unlock = btmtk_sdio_cif_mutex_unlock;
+	hook.open_done = btmtk_sdio_open_done;
+	hook.dl_dma = btmtk_sdio_load_fw_patch_using_dma;
+	hook.dump_debug_sop = btmtk_sdio_dump_debug_sop;
+	btmtk_reg_hif_hook(bdev, &hook);
+
+#if defined(CONFIG_MP_WAKEUP_SOURCE_SYSFS_STAT)
+	g_sdio_dev.main_ws = wakeup_source_register(NULL, "btmtksdio_main_ws");
+	g_sdio_dev.irq_ws = wakeup_source_register(NULL, "btmtksdio_irq_ws");
+	g_sdio_dev.device_ws = wakeup_source_register(NULL, "btmtksdio_device_ws");
+#elif (defined(LINUX_OS) && (KERNEL_VERSION(5, 4, 0) > LINUX_VERSION_CODE)) ||	\
+		(defined(ANDROID_OS) && (KERNEL_VERSION(4, 19, 0) > LINUX_VERSION_CODE))
+	g_sdio_dev.main_ws = wakeup_source_register("btmtksdio_main_ws");
+	g_sdio_dev.irq_ws = wakeup_source_register("btmtksdio_irq_ws");
+	g_sdio_dev.device_ws = wakeup_source_register("btmtksdio_device_ws");
+#else
+	g_sdio_dev.main_ws = wakeup_source_register(NULL, "btmtksdio_main_ws");
+	g_sdio_dev.irq_ws = wakeup_source_register(NULL, "btmtksdio_irq_ws");
+	g_sdio_dev.device_ws = wakeup_source_register(NULL, "btmtksdio_device_ws");
+#endif
+
+	btmtk_sdio_create_fw_own_timer(&g_sdio_dev);
+}
+
+static int btmtk_cif_probe(struct sdio_func *func,
+					const struct sdio_device_id *id)
+{
+	int ret = -1;
+	int cif_event = 0;
+	struct btmtk_cif_state *cif_state = NULL;
+	struct btmtk_dev *bdev = NULL;
+
+	/* Mediatek Driver Version */
+	BTMTK_INFO("%s: MTK BT Driver Version: %s", __func__, VERSION);
+
+	BTMTK_DBG("vendor=0x%x, device=0x%x, class=%d, fn=%d",
+			id->vendor, id->device, id->class,
+			func->num);
+	DUMP_TIME_STAMP("probe_start");
+
+#ifdef CFG_SUPPORT_CHIP_RESET_KO
+	send_reset_event(RESET_MODULE_TYPE_BT, RFSM_EVENT_PROBE_START);
+#endif
+
+	/* sdio interface numbers  */
+	if (func->num != BTMTK_SDIO_FUNC) {
+		BTMTK_INFO("%s: func num is not match, func_num = %d", __func__, func->num);
+		return -ENODEV;
+	}
+
+	/* Retrieve priv data and set to interface structure */
+	bdev = btmtk_get_dev();
+	if (!bdev) {
+		BTMTK_INFO("%s: bdev is NULL", __func__);
+		return -ENODEV;
+	}
+
+	bdev->intf_dev = &func->dev;
+	bdev->cif_dev = &g_sdio_dev;
+	sdio_set_drvdata(func, bdev);
+
+	/* Retrieve current HIF event state */
+	cif_event = HIF_EVENT_PROBE;
+	if (BTMTK_CIF_IS_NULL(bdev, cif_event)) {
+		/* Error */
+		BTMTK_WARN("%s priv setting is NULL", __func__);
+		return -ENODEV;
+	}
+
+	btmtk_sdio_wake_lock(g_sdio_dev.device_ws, 0);
+
+	cif_state = &bdev->cif_state[cif_event];
+
+	/* Set Entering state */
+	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
+
+	/* Do HIF events */
+	btmtk_cif_hook_register(bdev);
+	ret = btmtk_sdio_probe(func, id);
+
+	/* Set End/Error state */
+	if (ret == 0)
+		btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
+	else
+		btmtk_set_chip_state((void *)bdev, cif_state->ops_error);
+
+	btmtk_sdio_wake_unlock(g_sdio_dev.device_ws);
+
+#ifdef CFG_SUPPORT_CHIP_RESET_KO
+	send_reset_event(RESET_MODULE_TYPE_BT, RFSM_EVENT_PROBE_SUCCESS);
+#endif
+
+	BTMTK_INFO("%s end", __func__);
+	DUMP_TIME_STAMP("probe_end");
+	return ret;
+}
+
+static void btmtk_cif_disconnect(struct sdio_func *func)
+{
+	int cif_event = 0;
+	struct btmtk_cif_state *cif_state = NULL;
+	struct btmtk_dev *bdev = NULL;
+
+	BTMTK_INFO("%s, start", __func__);
+
+	bdev = sdio_get_drvdata(func);
+
+	/* Retrieve current HIF event state */
+	cif_event = HIF_EVENT_DISCONNECT;
+	if (BTMTK_CIF_IS_NULL(bdev, cif_event)) {
+		/* Error */
+		BTMTK_WARN("%s priv setting is NULL", __func__);
+		return;
+	}
+	btmtk_handle_mutex_lock(bdev);
+
+	btmtk_sdio_wake_lock(g_sdio_dev.device_ws, 0);
+	cif_state = &bdev->cif_state[cif_event];
+
+	/* Set Entering state */
+	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
+
+	/* Do HIF events */
+	btmtk_sdio_disconnect(func);
+
+#ifdef CFG_SUPPORT_CHIP_RESET_KO
+	send_reset_event(RESET_MODULE_TYPE_BT, RFSM_EVENT_REMOVE);
+#endif
+
+	/* Set End/Error state */
+	btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
+	btmtk_sdio_wake_unlock(g_sdio_dev.device_ws);
+	btmtk_handle_mutex_unlock(bdev);
+	BTMTK_INFO("%s, end", __func__);
+}
+
+#ifdef CONFIG_PM
+static int btmtk_cif_suspend(struct device *dev)
+{
+	int ret = 0;
+	int cif_event = 0;
+	struct btmtk_cif_state *cif_state = NULL;
+	int state = BTMTK_STATE_UNKNOWN;
+	struct sdio_func *func = NULL;
+	struct btmtk_dev *bdev = NULL;
+	struct btmtk_sdio_dev *cif_dev = NULL;
+	struct st_woble *bt_woble = NULL;
+	mmc_pm_flag_t pm_flags;
+
+	BTMTK_INFO("%s, enter", __func__);
+
+	if (!dev) {
+		BTMTK_ERR("%s: dev is null", __func__);
+		return 0;
+	}
+	func = dev_to_sdio_func(dev);
+	bdev = sdio_get_drvdata(func);
+	if (!bdev) {
+		BTMTK_ERR("%s: bdev is null", __func__);
+		return 0;
+	}
+	btmtk_handle_mutex_lock(bdev);
+
+	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
+	bt_woble = &cif_dev->bt_woble;
+
+	if (bdev->suspend_count++) {
+		BTMTK_WARN("Has suspended. suspend_count: %d, end", bdev->suspend_count);
+		btmtk_handle_mutex_unlock(bdev);
+		return 0;
+	}
+
+	state = btmtk_get_chip_state(bdev);
+	/* Retrieve current HIF event state */
+	if (state == BTMTK_STATE_FW_DUMP) {
+		BTMTK_WARN("%s: FW dumping ongoing, don't dos suspend flow!!!", __func__);
+		cif_event = HIF_EVENT_FW_DUMP;
+	} else
+		cif_event = HIF_EVENT_SUSPEND;
+
+	cif_state = &bdev->cif_state[cif_event];
+
+	atomic_set(&b_suspending, 1);
+	ret = btmtk_sdio_keep_driver_own(cif_dev, 1);
+	if (ret == -ETIMEDOUT) {
+		BTMTK_ERR("%s set driver own timeout", __func__);
+		goto suspend_end;
+	}
+
+	/* Set Entering state */
+	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
+
+#if CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT
+	BTMTK_INFO("%s: SKIP Driver woble_suspend flow", __func__);
+#else
+	ret = btmtk_woble_suspend(bt_woble);
+	if (ret < 0)
+		BTMTK_ERR("%s: btmtk_woble_suspend return fail %d", __func__, ret);
+#endif /* CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT */
+
+	pm_flags = sdio_get_host_pm_caps(func);
+	if (!(pm_flags & MMC_PM_KEEP_POWER)) {
+		BTMTK_ERR("%s, %s cannot remain alive while suspended(0x%x)", __func__,
+			sdio_func_id(func), pm_flags);
+	}
+
+	pm_flags = MMC_PM_KEEP_POWER;
+	ret = sdio_set_host_pm_flags(func, pm_flags);
+	if (ret)
+		BTMTK_ERR("%s, set flag 0x%x err %d", __func__, pm_flags, (int)ret);
+
+	ret = btmtk_sdio_keep_driver_own(cif_dev, 0);
+	if (ret == -ETIMEDOUT) {
+		BTMTK_ERR("%s set fw own timeout", __func__);
+		goto suspend_end;
+	}
+suspend_end:
+	btmtk_sdio_delete_fw_own_timer(cif_dev);
+	/* Set End/Error state */
+	if (ret == 0)
+		btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
+	else {
+		/* When return failure, suspend will abort without calling the resume callback.
+		 * should decrease the count.
+		 */
+		bdev->suspend_count--;
+		btmtk_set_chip_state((void *)bdev, cif_state->ops_error);
+		BTMTK_ERR("%s suspend fail ret=%d, trigger reset", __func__, ret);
+		if (ret == -ETIMEDOUT)
+			bdev->main_info.chip_reset_flag = 1;
+		btmtk_handle_mutex_unlock(bdev);
+		btmtk_reset_trigger(bdev);
+		btmtk_handle_mutex_lock(bdev);
+	}
+	atomic_set(&b_suspending, 0);
+	BTMTK_INFO("%s, end. ret = %d", __func__, ret);
+	btmtk_handle_mutex_unlock(bdev);
+	return ret;
+}
+
+static int btmtk_cif_resume(struct device *dev)
+{
+	int ret = 0;
+	struct sdio_func *func = NULL;
+	struct btmtk_dev *bdev = NULL;
+	struct btmtk_sdio_dev *cif_dev = NULL;
+	struct btmtk_cif_state *cif_state = NULL;
+	struct st_woble *bt_woble = NULL;
+
+	BTMTK_INFO("%s, enter", __func__);
+
+#if WAKEUP_BT_IRQ
+	btmtk_sdio_irq_wake_lock_timeout(NULL);
+#endif
+
+	if (!dev)
+		return 0;
+	func = dev_to_sdio_func(dev);
+	bdev = sdio_get_drvdata(func);
+	if (!bdev)
+		return 0;
+
+	btmtk_handle_mutex_lock(bdev);
+
+	cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
+	bt_woble = &cif_dev->bt_woble;
+
+	bdev->suspend_count--;
+	if (bdev->suspend_count) {
+		BTMTK_INFO("data->suspend_count %d, return 0", bdev->suspend_count);
+		btmtk_handle_mutex_unlock(bdev);
+		return 0;
+	}
+
+	if (bdev->bt_cfg.support_woble_by_eint) {
+		if (bt_woble->wobt_irq != 0 && atomic_read(&(bt_woble->irq_enable_count)) == 1) {
+			BTMTK_INFO("disable BT IRQ:%d", bt_woble->wobt_irq);
+			atomic_dec(&(bt_woble->irq_enable_count));
+			disable_irq_nosync(bt_woble->wobt_irq);
+		} else
+			BTMTK_INFO("irq_enable count:%d", atomic_read(&(bt_woble->irq_enable_count)));
+	}
+
+	cif_state = &bdev->cif_state[HIF_EVENT_RESUME];
+
+	/* Set Entering state */
+	btmtk_set_chip_state((void *)bdev, cif_state->ops_enter);
+
+#if CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT
+	BTMTK_INFO("%s: SKIP Driver woble_resume flow", __func__);
+#else
+	ret = btmtk_woble_resume(bt_woble);
+	if (ret < 0)
+		BTMTK_ERR("%s: btmtk_woble_resume return fail %d", __func__, ret);
+#endif /* CFG_SUPPORT_DVT || CFG_SUPPORT_HW_DVT */
+
+	/* Set End/Error state */
+	if (ret == 0)
+		btmtk_set_chip_state((void *)bdev, cif_state->ops_end);
+	else
+		btmtk_set_chip_state((void *)bdev, cif_state->ops_error);
+
+	BTMTK_INFO("end");
+	btmtk_handle_mutex_unlock(bdev);
+	return 0;
+}
+#endif	/* CONFIG_PM */
 
 #ifdef CONFIG_PM
 static const struct dev_pm_ops btmtk_sdio_pm_ops = {
@@ -2548,55 +2861,16 @@ static int sdio_deregister(void)
 	return 0;
 }
 
-static void btmtk_sdio_chip_reset_notify(struct btmtk_dev *bdev)
-{
-	struct btmtk_sdio_dev *cif_dev = (struct btmtk_sdio_dev *)bdev->cif_dev;
-
-	if (cif_dev == NULL) {
-		BTMTK_INFO("%s, cif_dev is NULL", __func__);
-		return;
-	}
-	btmtk_sdio_keep_driver_own(cif_dev, 0);
-	/* It's HW workaround for mt7921 */
-	if (is_mt7961(bdev->chip_id))
-		cif_dev->patched = 1;
-	atomic_set(&cif_dev->tx_rdy, 1);
-
-	btmtk_sdio_set_wifi_driver_own(0);
-}
-
 int btmtk_cif_register(void)
 {
-	int retval = 0;
-	struct hif_hook_ptr hook;
+	int ret = 0;
 
-	BTMTK_INFO("%s", __func__);
-
-	memset(&hook, 0, sizeof(hook));
-	hook.open = btmtk_sdio_open;
-	hook.close = btmtk_sdio_close;
-	hook.reg_read = btmtk_sdio_read_register;
-	hook.reg_write = btmtk_sdio_write_register;
-	hook.send_cmd = btmtk_sdio_send_cmd;
-	hook.send_and_recv = btmtk_sdio_send_and_recv;
-	hook.event_filter = btmtk_sdio_event_filter;
-	hook.subsys_reset = btmtk_sdio_subsys_reset;
-	hook.whole_reset = btmtk_sdio_whole_reset;
-	hook.chip_reset_notify = btmtk_sdio_chip_reset_notify;
-	hook.cif_mutex_lock = btmtk_sdio_cif_mutex_lock;
-	hook.cif_mutex_unlock = btmtk_sdio_cif_mutex_unlock;
-	hook.open_done = btmtk_sdio_open_done;
-	hook.dl_dma = btmtk_sdio_load_fw_patch_using_dma;
-	hook.dump_debug_sop = btmtk_sdio_dump_debug_sop;
-	btmtk_reg_hif_hook(&hook);
-
-	btmtk_sdio_create_fw_own_timer(&g_sdio_dev);
-	retval = sdio_register();
-	if (retval)
-		BTMTK_ERR("*** SDIO registration fail(%d)! ***", retval);
+	ret = sdio_register();
+	if (ret)
+		BTMTK_ERR("%s, *** SDIO registration fail(%d)! ***", __func__, ret);
 	else
 		BTMTK_INFO("%s, SDIO registration success!", __func__);
-	return retval;
+	return ret;
 }
 
 int btmtk_cif_deregister(void)
@@ -2605,7 +2879,10 @@ int btmtk_cif_deregister(void)
 
 	sdio_deregister();
 	btmtk_sdio_delete_fw_own_timer(&g_sdio_dev);
+
+	wakeup_source_unregister(g_sdio_dev.main_ws);
+	wakeup_source_unregister(g_sdio_dev.irq_ws);
+	wakeup_source_unregister(g_sdio_dev.device_ws);
 	BTMTK_INFO("%s: Done", __func__);
 	return 0;
 }
-

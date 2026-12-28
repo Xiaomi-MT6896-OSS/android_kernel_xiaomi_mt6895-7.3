@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */  
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2018 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #ifndef __BTMTK_CHIP_RESET_H__
 #define __BTMTK_CHIP_RESET_H__
 
@@ -17,6 +18,7 @@
 void btmtk_reset_timer_add(struct btmtk_dev *bdev);
 void btmtk_reset_timer_update(struct btmtk_dev *bdev);
 void btmtk_reset_timer_del(struct btmtk_dev *bdev);
+bool btmtk_reset_timer_check(struct btmtk_dev *bdev);
 void btmtk_reset_trigger(struct btmtk_dev *bdev);
 void btmtk_reset_waker(struct work_struct *work);
 

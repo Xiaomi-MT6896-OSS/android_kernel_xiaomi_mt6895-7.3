@@ -268,10 +268,7 @@ static void mutex_addon_config(struct mtk_ddp_comp *ddp_comp,
 		return;
 	}
 
-	if (cfg->config_type.module == MML_RSZ_v2)
-		pipe = 1;
-	else
-		pipe = 0;
+	pipe = cfg->pipe;
 	path = cfg->task->config->path[pipe];
 
 	if (cfg->config_type.type == ADDON_DISCONNECT)

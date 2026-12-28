@@ -1,55 +1,8 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
 /*! \file   gl_os.h
  *    \brief  List the external reference to OS for GLUE Layer.
  *
@@ -139,6 +92,13 @@ typedef uint8_t u8;
  * should we just but it in wlan_lib.h
  */
 extern u_int8_t fgIsBusAccessFailed;
+#if CFG_MTK_WIFI_PCIE_SUPPORT
+extern u_int8_t fgIsPcieDataTransDisabled;
+#endif /* CFG_MTK_WIFI_PCIE_SUPPORT */
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+extern u_int8_t fgTriggerDebugSop;
+#endif
+extern u_int32_t u4SdesDetectTime;
 
 /*******************************************************************************
  *                         C O M P I L E R   F L A G S
@@ -174,22 +134,19 @@ extern u_int8_t fgIsBusAccessFailed;
 
 #define DRV_NAME "["CHIP_NAME"]: "
 
-/* Define if target platform is Android.
- * It should already be defined in Android kernel source
- */
-#ifndef CONFIG_ANDROID
-/* #define CONFIG_ANDROID      0 */
-#endif
-
 /* for CFG80211 IE buffering mechanism */
 #define	CFG_CFG80211_IE_BUF_LEN		(512)
 #define	GLUE_INFO_WSCIE_LENGTH		(500)
 /* for non-wfa vendor specific IE buffer */
 #define NON_WFA_VENDOR_IE_MAX_LEN	(128)
 
+#define STR_HELPER(x) #x
+#define STR(x) STR_HELPER(x)
+
 #define FW_LOG_CMD_ON_OFF		0
 #define FW_LOG_CMD_SET_LEVEL		1
 
+#define CONTROL_BUFFER_SIZE		(1025)
 /*******************************************************************************
  *                    E X T E R N A L   R E F E R E N C E S
  *******************************************************************************
@@ -205,7 +162,6 @@ extern u_int8_t fgIsBusAccessFailed;
 #define GLUE_FLAG_OID                   BIT(2)
 #define GLUE_FLAG_TIMEOUT               BIT(3)
 #define GLUE_FLAG_TXREQ                 BIT(4)
-#define GLUE_FLAG_SUB_MOD_MULTICAST     BIT(7)
 #define GLUE_FLAG_FRAME_FILTER          BIT(8)
 #define GLUE_FLAG_FRAME_FILTER_AIS      BIT(9)
 
@@ -214,7 +170,6 @@ extern u_int8_t fgIsBusAccessFailed;
 #define GLUE_FLAG_OID_BIT               (2)
 #define GLUE_FLAG_TIMEOUT_BIT           (3)
 #define GLUE_FLAG_TXREQ_BIT             (4)
-#define GLUE_FLAG_SUB_MOD_MULTICAST_BIT (7)
 #define GLUE_FLAG_FRAME_FILTER_BIT      (8)
 #define GLUE_FLAG_FRAME_FILTER_AIS_BIT  (9)
 
@@ -251,18 +206,18 @@ extern u_int8_t fgIsBusAccessFailed;
 #define GLUE_FLAG_CNS_PWR_TEMP			BIT(22)
 #endif
 
-#if CFG_ENABLE_BT_OVER_WIFI
-#define GLUE_BOW_KFIFO_DEPTH        (1024)
-/* #define GLUE_BOW_DEVICE_NAME        "MT6620 802.11 AMP" */
-#define GLUE_BOW_DEVICE_NAME        "ampc0"
-#endif
+#define HIF_FLAG_AER_RESET		BIT(0)
+#define HIF_FLAG_AER_RESET_BIT	(0)
+
+#define HIF_FLAG_MSI_RECOVERY		BIT(1)
+#define HIF_FLAG_MSI_RECOVERY_BIT	(1)
+
+#define HIF_FLAG_DUMP_PCIE_MSI		BIT(4)
+#define HIF_FLAG_DUMP_PCIE_MSI_BIT	(4)
 
 /* wake lock for suspend/resume */
 #define WAKE_LOCK_RX_TIMEOUT                            300	/* ms */
 #define WAKE_LOCK_THREAD_WAKEUP_TIMEOUT                 50	/* ms */
-
-#define STR_HELPER(x) #x
-#define STR(x) STR_HELPER(x)
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -275,6 +230,7 @@ struct GL_WPA_INFO {
 	uint32_t u4KeyMgmt;
 	uint32_t u4CipherGroup;
 	uint32_t u4CipherPairwise;
+	uint32_t u4CipherGroupMgmt;
 	uint32_t u4AuthAlg;
 	u_int8_t fgPrivacyInvoke;
 #if CFG_SUPPORT_802_11W
@@ -282,6 +238,9 @@ struct GL_WPA_INFO {
 	uint8_t ucRSNMfpCap;
 #endif
 	uint16_t u2RSNXCap;
+	uint8_t aucKek[NL80211_KEK_LEN];
+	uint8_t aucKck[NL80211_KCK_LEN];
+	uint8_t aucReplayCtr[NL80211_REPLAY_CTR_LEN];
 };
 
 #if CFG_SUPPORT_REPLAY_DETECTION
@@ -312,7 +271,6 @@ enum ENUM_RSSI_TRIGGER_TYPE {
 	ENUM_RSSI_TRIGGER_NUM
 };
 
-#if CFG_ENABLE_WIFI_DIRECT
 enum ENUM_NET_REG_STATE {
 	ENUM_NET_REG_STATE_UNREGISTERED,
 	ENUM_NET_REG_STATE_REGISTERING,
@@ -321,6 +279,7 @@ enum ENUM_NET_REG_STATE {
 	ENUM_NET_REG_STATE_NUM
 };
 
+#if CFG_ENABLE_WIFI_DIRECT
 enum ENUM_P2P_REG_STATE {
 	ENUM_P2P_REG_STATE_UNREGISTERED,
 	ENUM_P2P_REG_STATE_REGISTERING,
@@ -334,7 +293,6 @@ enum ENUM_PKT_FLAG {
 	ENUM_PKT_802_11,	/* 802.11 or non-802.11 */
 	ENUM_PKT_802_3,		/* 802.3 or ethernetII */
 	ENUM_PKT_1X,		/* 1x frame or not */
-	ENUM_PKT_PROTECTED_1X,	/* protected 1x frame */
 	ENUM_PKT_NON_PROTECTED_1X,	/* Non protected 1x frame */
 	ENUM_PKT_VLAN_EXIST,	/* VLAN tag exist */
 	ENUM_PKT_DHCP,		/* DHCP frame */
@@ -342,7 +300,16 @@ enum ENUM_PKT_FLAG {
 	ENUM_PKT_ICMP,		/* ICMP */
 	ENUM_PKT_TDLS,		/* TDLS */
 	ENUM_PKT_DNS,		/* DNS */
-
+#if CFG_SUPPORT_TPENHANCE_MODE
+	ENUM_PKT_TCP_ACK,	/* TCP ACK */
+#endif /* CFG_SUPPORT_TPENHANCE_MODE */
+	ENUM_PKT_ICMPV6,	/* ICMPV6 */
+#if (CFG_IP_FRAG_DISABLE_HW_CHECKSUM == 1)
+	ENUM_PKT_IP_FRAG,	/* fragmented IP packet */
+#endif
+#if CFG_SUPPORT_TX_MGMT_USE_DATAQ
+	ENUM_PKT_802_11_MGMT,
+#endif
 	ENUM_PKT_FLAG_NUM
 };
 
@@ -358,36 +325,8 @@ struct GL_IO_REQ {
 	uint32_t *pu4QryInfoLen;
 	uint32_t rStatus;
 	uint32_t u4Flag;
+	struct CMD_INFO *prCmdInfo;
 };
-
-#if CFG_ENABLE_BT_OVER_WIFI
-struct GL_BOW_INFO {
-/* TODO: os-related */
-#if 0
-	u_int8_t fgIsRegistered;
-	dev_t u4DeviceNumber;	/* dynamic device number */
-	struct kfifo rKfifo;	/* for buffering indicated events */
-	spinlock_t rSpinLock;	/* spin lock for kfifo */
-	struct cdev cdev;
-	uint32_t u4FreqInKHz;	/* frequency */
-
-	uint8_t aucRole[CFG_BOW_PHYSICAL_LINK_NUM];	/* 0: Responder,
-							 * 1: Initiator
-							 */
-	enum ENUM_BOW_DEVICE_STATE
-	aeState[CFG_BOW_PHYSICAL_LINK_NUM];
-	uint8_t arPeerAddr[CFG_BOW_PHYSICAL_LINK_NUM][PARAM_MAC_ADDR_LEN];
-
-	wait_queue_head_t outq;
-
-#if CFG_BOW_SEPARATE_DATA_PATH
-	/* Device handle */
-	struct net_device *prDevHandler;
-	u_int8_t fgIsNetRegistered;
-#endif
-#endif
-};
-#endif
 
 #if CFG_SUPPORT_SCAN_CACHE_RESULT
 struct GL_SCAN_CACHE_INFO {
@@ -405,6 +344,26 @@ struct GL_SCAN_CACHE_INFO {
 #endif
 };
 #endif /* CFG_SUPPORT_SCAN_CACHE_RESULT */
+
+#if CFG_SUPPORT_PERF_IND
+struct GL_PERF_IND_INFO {
+	uint32_t u4CurTxBytes[MAX_BSSID_NUM]; /* Byte */
+	uint32_t u4CurRxBytes[MAX_BSSID_NUM]; /* Byte */
+	uint16_t u2CurRxRate[MAX_BSSID_NUM]; /* Unit 500 Kbps */
+	uint8_t ucCurRxRCPI0[MAX_BSSID_NUM];
+	uint8_t ucCurRxRCPI1[MAX_BSSID_NUM];
+	uint8_t ucCurRxNss[MAX_BSSID_NUM]; /* 1NSS Data Counter */
+	uint8_t ucCurRxNss2[MAX_BSSID_NUM]; /* 2NSS Data Counter */
+};
+#endif /* CFG_SUPPORT_SCAN_CACHE_RESULT */
+
+struct GL_CH_SWITCH_WORK {
+
+};
+
+struct GL_CH_SWITCH_START_WORK {
+
+};
 
 struct FT_IES {
 	uint16_t u2MDID;
@@ -430,33 +389,24 @@ struct GLUE_INFO {
 
 	/* OID related */
 	struct QUE rCmdQueue;
-
-	spinlock_t rSpinLock[SPIN_LOCK_NUM];
-
 	/* Number of pending frames, also used for debuging if any frame is
 	 * missing during the process of unloading Driver.
 	 *
 	 * NOTE(Kevin): In Linux, we also use this variable as the threshold
 	 * for manipulating the netif_stop(wake)_queue() func.
 	 */
+	uint32_t u4TxStopTh[MAX_BSSID_NUM];
+	uint32_t u4TxStartTh[MAX_BSSID_NUM];
 	int32_t ai4TxPendingFrameNumPerQueue[MAX_BSSID_NUM][CFG_MAX_TXQ_NUM];
 	int32_t i4TxPendingFrameNum;
-	int32_t i4TxPendingSecurityFrameNum;
 	int32_t i4TxPendingCmdNum;
-
-	/*! \brief wext wpa related information */
-	struct GL_WPA_INFO rWpaInfo[KAL_AIS_NUM];
-#if CFG_SUPPORT_REPLAY_DETECTION
-	struct GL_DETECT_REPLAY_INFO prDetRplyInfo[KAL_AIS_NUM];
-#endif
 
 	uint32_t u4RoamFailCnt;
 	uint64_t u8RoamFailTime;
 
 	/* 11R */
-	struct FT_IES rFtIeForTx;
-	struct cfg80211_ft_event_params rFtEventParam;
-
+	struct FT_IES rFtIeR0;
+	struct FT_IES rFtIeR1;
 	uint32_t IsrAbnormalCnt;
 	uint32_t IsrSoftWareCnt;
 
@@ -502,6 +452,9 @@ struct GLUE_INFO {
 
 	u_int8_t fgIsInSuspendMode;
 
+	/* current IO request for kalIoctl */
+	struct GL_IO_REQ OidEntry;
+
 	/* registry info */
 	struct REG_INFO rRegInfo;
 
@@ -510,16 +463,6 @@ struct GLUE_INFO {
 	 * common/cmm_asic_connac.c
 	 */
 	uint32_t u4InfType;
-
-	/*
-	 * needed by
-	 * mgmt/tdls.c
-	 */
-	/* Device handle */
-	struct net_device *prDevHandler;
-
-	/* Device */
-	struct device *prDev;
 	/* not necessary for built */
 	/* TODO: os-related */
 	uint32_t u4ReadyFlag;	/* check if card is ready */
@@ -532,288 +475,38 @@ struct GLUE_INFO {
 	uint8_t ucBand;
 	uint8_t ucChannelWidth;
 	uint8_t ucSco;
+	uint8_t ucBandIdx;
+	uint8_t fgDropFcsErrorFrame;
+	uint8_t aucBandIdxEn[CFG_MONITOR_BAND_NUM];
+	uint16_t u2Aid;
+	uint32_t u4AmpduRefNum[CFG_MONITOR_BAND_NUM];
+#endif
+#if (CFG_SUPPORT_PERF_IND == 1)
+	struct GL_PERF_IND_INFO PerfIndCache;
 #endif
 
-#if 0
-
-	/* Device */
-	struct device *prDev;
-
-	/* Device Index(index of arWlanDevInfo[]) */
-	int32_t i4DevIdx;
-
-	/* Device statistics */
-	/* struct net_device_stats rNetDevStats; */
-
-	/* Wireless statistics struct net_device */
-	struct iw_statistics rIwStats;
-
-	/* spinlock to sync power save mechanism */
-	spinlock_t rSpinLock[SPIN_LOCK_NUM];
-
-	/* Mutex to protect interruptible section */
-	struct mutex arMutex[MUTEX_NUM];
-
-	/* semaphore for ioctl */
-	struct semaphore ioctl_sem;
-
-	uint64_t u8Cookie;
+#if CFG_SUPPORT_SCHED_SCAN
+	struct PARAM_SCHED_SCAN_REQUEST *prSchedScanRequest;
+#endif
+	kal_completion rPendComp;	/* indicate main thread halt complete */
 
 	unsigned long ulFlag;		/* GLUE_FLAG_XXX */
-	uint32_t u4PendFlag;
-	/* UINT_32 u4TimeoutFlag; */
-	uint32_t u4OidCompleteFlag;
-	uint32_t u4ReadyFlag;	/* check if card is ready */
-
-	uint32_t u4OsMgmtFrameFilter;
-
-	/* Number of pending frames, also used for debuging if any frame is
-	 * missing during the process of unloading Driver.
-	 *
-	 * NOTE(Kevin): In Linux, we also use this variable as the threshold
-	 * for manipulating the netif_stop(wake)_queue() func.
-	 */
-	int32_t ai4TxPendingFrameNumPerQueue[MAX_BSSID_NUM][CFG_MAX_TXQ_NUM];
-	int32_t i4TxPendingFrameNum;
-	int32_t i4TxPendingSecurityFrameNum;
-	int32_t i4TxPendingCmdNum;
-
-	/* Tx: for NetDev to BSS index mapping */
-	struct NET_INTERFACE_INFO arNetInterfaceInfo[MAX_BSSID_NUM];
-
-	/* Rx: for BSS index to NetDev mapping */
-	/* P_NET_INTERFACE_INFO_T  aprBssIdxToNetInterfaceInfo[HW_BSSID_NUM]; */
-
-	/* current IO request for kalIoctl */
-	struct GL_IO_REQ OidEntry;
-
-	/* registry info */
-	struct REG_INFO rRegInfo;
-
-	/* firmware */
-	struct firmware *prFw;
+	unsigned long ulHifFlag;	/* HIF_FLAG_XXX */
 
 	/* Host interface related information */
 	/* defined in related hif header file */
 	struct GL_HIF_INFO rHifInfo;
 
-	/*! \brief wext wpa related information */
-	struct GL_WPA_INFO rWpaInfo;
-#if CFG_SUPPORT_REPLAY_DETECTION
-	struct GL_DETECT_REPLAY_INFO prDetRplyInfo;
+#if (CFG_SUPPORT_RETURN_TASK == 1)
+	uint32_t rRxRfbRetTask;
+#endif
+#if (CFG_SURVEY_DUMP_FULL_CHANNEL == 1)
+	struct CHANNEL_TIMING_T  rChanTimeRecord[CH_MAX_NUM];
+	uint8_t u1NoiseLevel;
 #endif
 
-	/* Pointer to ADAPTER_T - main data structure of internal protocol
-	 * stack
-	 */
-	struct ADAPTER *prAdapter;
-
-#if WLAN_INCLUDE_PROC
-	struct proc_dir_entry *pProcRoot;
-#endif				/* WLAN_INCLUDE_PROC */
-
-	/* Indicated media state */
-	enum ENUM_PARAM_MEDIA_STATE eParamMediaStateIndicated;
-
-	/* Device power state D0~D3 */
-	enum PARAM_DEVICE_POWER_STATE ePowerState;
-
-	struct completion rScanComp;	/* indicate scan complete */
-	struct completion
-		rHaltComp;	/* indicate main thread halt complete */
-	struct completion
-		rPendComp;	/* indicate main thread halt complete */
-#if CFG_SUPPORT_MULTITHREAD
-	struct completion
-		rHifHaltComp;	/* indicate hif_thread halt complete */
-	struct completion
-		rRxHaltComp;	/* indicate hif_thread halt complete */
-
-	uint32_t u4TxThreadPid;
-	uint32_t u4RxThreadPid;
-	uint32_t u4HifThreadPid;
-#endif
-
-#if CFG_SUPPORT_NCHO
-	struct completion
-		rAisChGrntComp;	/* indicate Ais channel grant complete */
-#endif
-
-	uint32_t rPendStatus;
-
-	struct QUE rTxQueue;
-
-	/* OID related */
-	struct QUE rCmdQueue;
-	/* PVOID                   pvInformationBuffer; */
-	/* UINT_32                 u4InformationBufferLength; */
-	/* PVOID                   pvOidEntry; */
-	/* PUINT_8                 pucIOReqBuff; */
-	/* QUE_T                   rIOReqQueue; */
-	/* QUE_T                   rFreeIOReqQueue; */
-
-	wait_queue_head_t waitq;
-	struct task_struct *main_thread;
-
-#if CFG_SUPPORT_MULTITHREAD
-	wait_queue_head_t waitq_hif;
-	struct task_struct *hif_thread;
-
-	wait_queue_head_t waitq_rx;
-	struct task_struct *rx_thread;
-
-#endif
-	struct tasklet_struct rRxTask;
-	struct tasklet_struct rTxCompleteTask;
-
-	struct work_struct rTxMsduFreeWork;
-	struct delayed_work rRxPktDeAggWork;
-
-	struct timer_list tickfn;
-
-#if CFG_SUPPORT_EXT_CONFIG
-	uint16_t au2ExtCfg[256];	/* NVRAM data buffer */
-	uint32_t u4ExtCfgLength;	/* 0 means data is NOT valid */
-#endif
-
-#if 1				/* CFG_SUPPORT_WAPI */
-	/* Should be large than the PARAM_WAPI_ASSOC_INFO_T */
-	uint8_t aucWapiAssocInfoIEs[42];
-	uint16_t u2WapiAssocInfoIESz;
-#endif
-
-#if CFG_ENABLE_BT_OVER_WIFI
-	struct GL_BOW_INFO rBowInfo;
-#endif
-
-#if CFG_ENABLE_WIFI_DIRECT
-	struct GL_P2P_DEV_INFO *prP2PDevInfo;
-	struct GL_P2P_INFO *prP2PInfo[KAL_P2P_NUM];
-#if CFG_SUPPORT_P2P_RSSI_QUERY
-	/* Wireless statistics struct net_device */
-	struct iw_statistics rP2pIwStats;
-#endif
-#endif
-	u_int8_t fgWpsActive;
-	uint8_t aucWSCIE[GLUE_INFO_WSCIE_LENGTH];	/*for probe req */
-	uint16_t u2WSCIELen;
-	uint8_t aucWSCAssocInfoIE[200];	/*for Assoc req */
-	uint16_t u2WSCAssocInfoIELen;
-
-	/* NVRAM availability */
-	u_int8_t fgNvramAvailable;
-
-	u_int8_t fgMcrAccessAllowed;
-
-	/* MAC Address Overridden by IOCTL */
-	u_int8_t fgIsMacAddrOverride;
-	uint8_t rMacAddrOverride[PARAM_MAC_ADDR_LEN];
-
-	struct SET_TXPWR_CTRL rTxPwr;
-
-	/* for cfg80211 scan done indication */
-	struct cfg80211_scan_request *prScanRequest;
-
-	/* for cfg80211 scheduled scan */
-	struct cfg80211_sched_scan_request *prSchedScanRequest;
-
-	/* to indicate registered or not */
-	u_int8_t fgIsRegistered;
-
-	/* for cfg80211 connected indication */
-	uint32_t u4RspIeLength;
-	uint8_t aucRspIe[CFG_CFG80211_IE_BUF_LEN];
-
-	uint32_t u4ReqIeLength;
-	uint8_t aucReqIe[CFG_CFG80211_IE_BUF_LEN];
-
-	/*
-	 * Buffer to hold non-wfa vendor specific IEs set
-	 * from wpa_supplicant. This is used in sending
-	 * Association Request in AIS mode.
-	 */
-	uint16_t non_wfa_vendor_ie_len;
-	uint8_t non_wfa_vendor_ie_buf[NON_WFA_VENDOR_IE_MAX_LEN];
-
-#if CFG_SUPPORT_SDIO_READ_WRITE_PATTERN
-	u_int8_t fgEnSdioTestPattern;
-	u_int8_t fgSdioReadWriteMode;
-	u_int8_t fgIsSdioTestInitialized;
-	uint8_t aucSdioTestBuffer[256];
-#endif
-
-	u_int8_t fgIsInSuspendMode;
-
-#if CFG_SUPPORT_PASSPOINT
-	uint8_t aucHS20AssocInfoIE[200];	/*for Assoc req */
-	uint16_t u2HS20AssocInfoIELen;
-	uint8_t ucHotspotConfig;
-	u_int8_t fgConnectHS20AP;
-
-	u_int8_t fgIsDad;
-	uint8_t aucDADipv4[4];
-	u_int8_t fgIs6Dad;
-	uint8_t aucDADipv6[16];
-#endif				/* CFG_SUPPORT_PASSPOINT */
-
-	KAL_WAKE_LOCK_T rIntrWakeLock;
-	KAL_WAKE_LOCK_T rTimeoutWakeLock;
-
-#if CFG_MET_PACKET_TRACE_SUPPORT
-	u_int8_t fgMetProfilingEn;
-	uint16_t u2MetUdpPort;
-#endif
-
-	int32_t i4RssiCache;
-	uint32_t u4LinkSpeedCache;
-
-
-	uint32_t u4InfType;
-
-	uint32_t IsrCnt;
-	uint32_t IsrPassCnt;
-	uint32_t TaskIsrCnt;
-
-	uint32_t IsrAbnormalCnt;
-	uint32_t IsrSoftWareCnt;
-	uint32_t IsrTxCnt;
-	uint32_t IsrRxCnt;
-	uint64_t u8HifIntTime;
-
-	/* save partial scan channel information */
-	/* PARTIAL_SCAN_INFO rScanChannelInfo; */
-	uint8_t *pucScanChannel;
-
-#if CFG_SUPPORT_SCAN_CACHE_RESULT
-	struct GL_SCAN_CACHE_INFO scanCache;
-#endif /* CFG_SUPPORT_SCAN_CACHE_RESULT */
-
-	/* Full2Partial */
-	OS_SYSTIME u4LastFullScanTime;
-	/* full scan or partial scan */
-	uint8_t ucTrScanType;
-	/* UINT_8 aucChannelNum[FULL_SCAN_MAX_CHANNEL_NUM]; */
-	/* PARTIAL_SCAN_INFO rFullScanApChannel; */
-	uint8_t *pucFullScan2PartialChannel;
-
-	uint32_t u4RoamFailCnt;
-	uint64_t u8RoamFailTime;
-	u_int8_t fgTxDoneDelayIsARP;
-	uint32_t u4ArriveDrvTick;
-	uint32_t u4EnQueTick;
-	uint32_t u4DeQueTick;
-	uint32_t u4LeaveDrvTick;
-	uint32_t u4CurrTick;
-	uint64_t u8CurrTime;
-
-	/* FW Roaming */
-	/* store the FW roaming enable state which FWK determines */
-	/* if it's = 0, ignore the black/whitelists settings from FWK */
-	uint32_t u4FWRoamingEnable;
-
-	/* 11R */
-	struct FT_IES rFtIeForTx;
-	struct cfg80211_ft_event_params rFtEventParam;
+#if CFG_WIFI_TESTMODE_FW_REDOWNLOAD
+	u_int8_t fgTestFwDl;
 #endif
 };
 
@@ -928,9 +621,10 @@ struct wpa_driver_hs20_data_s {
 struct NETDEV_PRIVATE_GLUE_INFO {
 	struct GLUE_INFO *prGlueInfo;
 	uint8_t ucBssIdx;
-#if CFG_ENABLE_UNIFY_WIPHY
 	u_int8_t ucIsP2p;
-#endif
+	u_int8_t ucMddpSupport;
+	uint8_t ucMldBssIdx;
+	uint32_t u4OsMgmtFrameFilter;
 };
 
 struct PACKET_PRIVATE_DATA {
@@ -943,12 +637,13 @@ struct PACKET_PRIVATE_DATA {
 	/* only tx use cb */
 	uint8_t ucTid;		/* 1byte */
 	uint8_t ucHeaderLen;	/* 1byte */
-	uint8_t ucProfilingFlag;	/* 1byte */
+	uint8_t ucFlag;		/* 1byte */
 	uint8_t ucSeqNo;		/* 1byte */
 	uint16_t u2Flag;		/* 2byte total:24 */
 
 	uint16_t u2IpId;		/* 2byte */
 	uint16_t u2FrameLen;	/* 2byte */
+	uint16_t u2Sn;		/* 2byte */
 	OS_SYSTIME rArrivalTime;/* 4byte total:32 */
 
 	uint64_t u8ArriveTime;	/* 8byte total:40 */
@@ -965,6 +660,32 @@ struct CMD_CONNSYS_FW_LOG {
 	u_int8_t fgEarlySet;
 };
 
+enum ENUM_NVRAM_STATE {
+	NVRAM_STATE_INIT = 0,
+	NVRAM_STATE_READY, /*power on or update*/
+	NVRAM_STATE_SEND_TO_FW,
+	NVRAM_STATE_NUM
+};
+
+/* WMM QOS user priority from 802.1D/802.11e */
+enum ENUM_WMM_UP {
+	WMM_UP_BE_INDEX = 0,
+	WMM_UP_BK_INDEX = 1,
+	WMM_UP_RESV_INDEX = 2,
+	WMM_UP_EE_INDEX = 3,
+	WMM_UP_CL_INDEX = 4,
+	WMM_UP_VI_INDEX = 5,
+	WMM_UP_VO_INDEX = 6,
+	WMM_UP_NC_INDEX = 7,
+	WMM_UP_INDEX_NUM
+};
+
+/* add for wlanSuspendRekeyOffload command because not include nl80211 */
+enum nl80211_wpa_versions {
+	NL80211_WPA_VERSION_1 = 1 << 0,
+	NL80211_WPA_VERSION_2 = 1 << 1,
+};
+
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -979,6 +700,9 @@ struct CMD_CONNSYS_FW_LOG {
  *                                 M A C R O S
  *******************************************************************************
  */
+
+#define TYPEOF(__F)
+
 /*----------------------------------------------------------------------------*/
 /* Macros of SPIN LOCK operations for using in Glue Layer                     */
 /*----------------------------------------------------------------------------*/
@@ -1051,10 +775,22 @@ struct CMD_CONNSYS_FW_LOG {
 	    (GLUE_GET_PKT_PRIVATE_DATA(_p)->ucSeqNo)
 
 #define GLUE_SET_PKT_FLAG_PROF_MET(_p) \
-	    (GLUE_GET_PKT_PRIVATE_DATA(_p)->ucProfilingFlag |= BIT(0))
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->ucFlag |= BIT(0))
 
 #define GLUE_GET_PKT_IS_PROF_MET(_p) \
-	    (GLUE_GET_PKT_PRIVATE_DATA(_p)->ucProfilingFlag & BIT(0))
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->ucFlag & BIT(0))
+
+#define GLUE_SET_PKT_CONTROL_PORT_TX(_p) \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->ucFlag |= BIT(1))
+
+#define GLUE_GET_PKT_IS_CONTROL_PORT_TX(_p) \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->ucFlag & BIT(1))
+
+#define GLUE_SET_PKT_SN_VALID(_p) \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->ucFlag |= BIT(2))
+
+#define GLUE_GET_PKT_IS_SN_VALID(_p) \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->ucFlag & BIT(2))
 
 #define GLUE_SET_PKT_XTIME(_p, _rSysTime) \
 	(GLUE_GET_PKT_PRIVATE_DATA(_p)->u8ArriveTime = (uint64_t)(_rSysTime))
@@ -1064,7 +800,7 @@ struct CMD_CONNSYS_FW_LOG {
 
 /* TODO: os-related implementation */
 #define GLUE_GET_PKT_PRIVATE_RX_DATA(_p) \
-	((struct PACKET_PRIVATE_RX_DATA *)(&(((struct sk_buff *)(_p))->cb[24])))
+	((struct PACKET_PRIVATE_RX_DATA *)0)
 
 #define GLUE_RX_SET_PKT_INT_TIME(_p, _rTime) \
 	(GLUE_GET_PKT_PRIVATE_RX_DATA(_p)->u8IntTime = (uint64_t)(_rTime))
@@ -1078,8 +814,18 @@ struct CMD_CONNSYS_FW_LOG {
 #define GLUE_RX_GET_PKT_RX_TIME(_p) \
 	(GLUE_GET_PKT_PRIVATE_RX_DATA(_p)->u8RxTime)
 
+#define GLUE_SET_PKT_SN(_p, _rSn) \
+	do { \
+		GLUE_GET_PKT_PRIVATE_DATA(_p)->u2Sn = (uint16_t)(_rSn); \
+		GLUE_SET_PKT_SN_VALID(_p); \
+	} while (0)
+
+#define GLUE_GET_PKT_SN(_p)    \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->u2Sn)
+
 /* TODO: os-related implementation */
-#define GLUE_GET_PKT_ETHER_DEST_ADDR(_p)
+#define GLUE_GET_TX_PKT_ETHER_DEST_ADDR(_p)
+#define GLUE_GET_TX_PKT_ETHER_SRC_ADDR(_p)
 
 /* Check validity of prDev, private data, and pointers */
 /* TODO: os-related implementation */
@@ -1110,31 +856,15 @@ struct CMD_CONNSYS_FW_LOG {
 #define GLUE_LOOKUP_FUN(fun_name) \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 
+#define GLUE_COPY_PRIV_DATA(_pDst, _pSrc) \
+	(kalMemCopy(GLUE_GET_PKT_PRIVATE_DATA(_pDst), \
+	GLUE_GET_PKT_PRIVATE_DATA(_pSrc), sizeof(struct PACKET_PRIVATE_DATA)))
 
-#if CFG_MET_TAG_SUPPORT
-#define GL_MET_TAG_START(_id, _name)	met_tag_start(_id, _name)
-#define GL_MET_TAG_END(_id, _name)	met_tag_end(_id, _name)
-#define GL_MET_TAG_ONESHOT(_id, _name, _value) \
-	met_tag_oneshot(_id, _name, _value)
-#define GL_MET_TAG_DISABLE(_id)		met_tag_disable(_id)
-#define GL_MET_TAG_ENABLE(_id)		met_tag_enable(_id)
-#define GL_MET_TAG_REC_ON()		met_tag_record_on()
-#define GL_MET_TAG_REC_OFF()		met_tag_record_off()
-#define GL_MET_TAG_INIT()		met_tag_init()
-#define GL_MET_TAG_UNINIT()		met_tag_uninit()
-#else
-#define GL_MET_TAG_START(_id, _name)
-#define GL_MET_TAG_END(_id, _name)
-#define GL_MET_TAG_ONESHOT(_id, _name, _value)
-#define GL_MET_TAG_DISABLE(_id)
-#define GL_MET_TAG_ENABLE(_id)
-#define GL_MET_TAG_REC_ON()
-#define GL_MET_TAG_REC_OFF()
-#define GL_MET_TAG_INIT()
-#define GL_MET_TAG_UNINIT()
-#endif
+#define GLUE_GET_INDEPENDENT_PKT(_p)    \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->fgIsIndependentPkt)
 
-#define MET_TAG_ID	0
+#define GLUE_SET_INDEPENDENT_PKT(_p, _fgIsIndePkt) \
+	(GLUE_GET_PKT_PRIVATE_DATA(_p)->fgIsIndependentPkt = _fgIsIndePkt)
 
 /*----------------------------------------------------------------------------*/
 /* Macros of Data Type Check                                                  */
@@ -1146,7 +876,7 @@ struct CMD_CONNSYS_FW_LOG {
 /* TODO: os-related, API implementation, may refer to Linux */
 #define glPacketDataTypeCheck()
 
-#define mtk_wlan_ndev_select_queue(_prNetdev, _prSkb)
+#define mtk_wlan_ndev_select_queue(_prNetdev, _prSkb, _prFallback)
 
 #define netdev_for_each_mc_addr(mclist, dev)
 
@@ -1160,10 +890,10 @@ struct CMD_CONNSYS_FW_LOG {
  */
 #if WLAN_INCLUDE_PROC
 int32_t procCreateFsEntry(struct GLUE_INFO *prGlueInfo);
-int32_t procRemoveProcfs(void);
+int32_t procRemoveProcfs(struct GLUE_INFO *prGlueInfo);
 
 
-int32_t procInitFs(void);
+int32_t procInitFs(struct GLUE_INFO *prGlueInfo);
 int32_t procUninitProcFs(void);
 
 
@@ -1172,18 +902,8 @@ int32_t procUninitProcFs(void);
 #define procInitProcfs(_prDev, _pucDevName)
 #endif /* WLAN_INCLUDE_PROC */
 
-#if CFG_ENABLE_BT_OVER_WIFI
-u_int8_t glRegisterAmpc(struct GLUE_INFO *prGlueInfo);
-
-u_int8_t glUnregisterAmpc(struct GLUE_INFO *prGlueInfo);
-#endif
-
-#if CFG_ENABLE_WIFI_DIRECT
-void p2pSetMulticastListWorkQueueWrapper(struct GLUE_INFO
-		*prGlueInfo);
-#endif
-
 struct GLUE_INFO *wlanGetGlueInfo(void);
+struct GLUE_INFO *wlanGetGlueInfoByWiphy(struct wiphy *wiphy);
 
 #ifdef CFG_REMIND_IMPLEMENT
 #define wlanSelectQueue(_dev, _skb) \
@@ -1197,11 +917,11 @@ u16 wlanSelectQueue(struct net_device *dev,
 void wlanDebugInit(void);
 #endif
 
-uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx,
-			       IN uint32_t u4DbgMask);
+uint32_t wlanSetDriverDbgLevel(uint32_t u4DbgIdx,
+			       uint32_t u4DbgMask);
 
-uint32_t wlanGetDriverDbgLevel(IN uint32_t u4DbgIdx,
-			       OUT uint32_t *pu4DbgMask);
+uint32_t wlanGetDriverDbgLevel(uint32_t u4DbgIdx,
+			       uint32_t *pu4DbgMask);
 
 void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 			u_int8_t fgEnable);
@@ -1213,20 +933,39 @@ void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 void wlanGetConfig(struct ADAPTER *prAdapter);
 #endif
 
+#if CFG_SUPPORT_MULTI_CARD
+uint32_t wlanGetDevConfig(struct ADAPTER *prAdapter);
+#endif
+
 uint32_t wlanDownloadBufferBin(struct ADAPTER *prAdapter);
 
 uint32_t wlanConnacDownloadBufferBin(struct ADAPTER
 				     *prAdapter);
 
+uint32_t wlanConnac2XDownloadBufferBin(struct ADAPTER *prAdapter);
+
+uint32_t wlanConnac3XDownloadBufferBin(struct ADAPTER *prAdapter);
+
+void *wlanGetAisNetDev(struct GLUE_INFO *prGlueInfo,
+	uint8_t ucAisIndex);
+
+void *wlanGetP2pNetDev(struct GLUE_INFO *prGlueInfo,
+	uint8_t ucP2pIndex);
+
+void *wlanGetNetDev(struct GLUE_INFO *prGlueInfo,
+	uint8_t ucBssIndex);
+
 /*******************************************************************************
  *			 E X T E R N A L   F U N C T I O N S / V A R I A B L E
  *******************************************************************************
  */
-extern struct net_device *gPrP2pDev[KAL_P2P_NUM];
-extern struct net_device *gPrDev;
+#if (CFG_SUPPORT_CONNAC3X == 1 && CFG_SUPPORT_UPSTREAM_TOOL == 1)
 extern struct wireless_dev *gprWdev[KAL_AIS_NUM];
-extern uint32_t g_u4DevIdx[KAL_P2P_NUM];
+#endif
 extern enum ENUM_NVRAM_STATE g_NvramFsm;
+
+extern uint8_t g_aucNvram[];
+extern uint8_t g_aucNvram_OnlyPreCal[];
 
 #ifdef CFG_DRIVER_INF_NAME_CHANGE
 extern char *gprifnameap;
@@ -1259,21 +998,12 @@ extern const uint8_t *kalFindIeMatchMask(uint8_t eid,
 				int match_len, int match_offset,
 				const uint8_t *match_mask);
 
+extern const uint8_t *kalFindVendorIe(uint32_t oui, int type,
+				const uint8_t *ies, int len);
+
 extern const uint8_t *kalFindIeExtIE(uint8_t eid,
 				uint8_t exteid,
 				const uint8_t *ies, int len);
-
-#if CFG_MET_PACKET_TRACE_SUPPORT
-#ifdef CFG_REMIND_IMPLEMENT
-#define kalMetTagPacket(_prGlueInfo, _prPacket, _eTag) \
-KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
-#else
-void kalMetTagPacket(IN struct GLUE_INFO *prGlueInfo,
-		     IN void *prPacket, IN enum ENUM_TX_PROFILING_TAG eTag);
-#endif
-
-void kalMetInit(IN struct GLUE_INFO *prGlueInfo);
-#endif
 
 #ifdef CFG_REMIND_IMPLEMENT
 #define wlanUpdateChannelTable(_prGlueInfo) \
@@ -1282,28 +1012,7 @@ void kalMetInit(IN struct GLUE_INFO *prGlueInfo);
 void wlanUpdateChannelTable(struct GLUE_INFO *prGlueInfo);
 #endif
 
-#if CFG_SUPPORT_SAP_DFS_CHANNEL
-#ifdef CFG_REMIND_IMPLEMENT
-#define wlanUpdateDfsChannelTable(_prGlueInfo, \
-		_ucRoleIdx, _ucChannel, _ucBandWidth, \
-		_eBssSCO, _u4CenterFreq, _eBand) \
-	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
-#else
-void wlanUpdateDfsChannelTable(struct GLUE_INFO *prGlueInfo,
-		uint8_t ucRoleIdx, uint8_t ucChannel, uint8_t ucBandWidth,
-		enum ENUM_CHNL_EXT eBssSCO, uint32_t u4CenterFreq,
-		enum ENUM_BAND eBand);
-#endif
-#endif
-
-#if (CFG_MTK_ANDROID_WMT || WLAN_INCLUDE_PROC)
-int set_p2p_mode_handler(struct net_device *netdev,
-			 struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode);
-#endif
-
-#if CFG_ENABLE_UNIFY_WIPHY
 const struct net_device_ops *wlanGetNdevOps(void);
-#endif
 
 #if CFG_MTK_ANDROID_WMT
 extern void connectivity_flush_dcache_area(void *addr, size_t len);
@@ -1316,7 +1025,49 @@ extern void connectivity_arch_setup_dma_ops(
 #define wlanHardStartXmit(_prSkb, _prDev)
 
 #ifndef ARRAY_SIZE
-#define ARRAY_SIZE(arr) \
-	(sizeof(arr) / sizeof(((typeof(arr)){})[0]))
+#define IS_ARRAY(arr) ((void *)&(arr) == &(arr)[0])
+#define STATIC_EXP(e) (0 * sizeof(struct {int ARRAY_SIZE_FAILED:(2*(e) - 1); }))
+#define ARRAY_SIZE(D) (sizeof(D) / sizeof((D)[0]) + STATIC_EXP(IS_ARRAY(D)))
 #endif
+
+#define wlanNvramSetState(_state) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+
+#ifdef CFG_REMIND_IMPLEMENT
+#define wlanDfsChannelsReqInit(_prAdapter) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsReqDeInit(_prAdapter) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsReqDump(_prAdapter) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsReqAdd(_prAdapter, _eSource, _ucChannel, \
+		_ucBandWidth, _eBssSCO, _u4CenterFreq, _eBand) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsReqDel(_prAdapter, _eSource) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsNotifyStaConnected(_prAdapter, _ucAisIndex) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsNotifyStaDisconnected(_prAdapter, _ucAisIndex) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#define wlanDfsChannelsAllowdBySta(_prAdapter, _prRfChnlInfo) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+#else
+uint32_t wlanDfsChannelsReqInit(struct ADAPTER *prAdapter);
+void wlanDfsChannelsReqDeInit(struct ADAPTER *prAdapter);
+void wlanDfsChannelsReqDump(struct ADAPTER *prAdapter);
+uint32_t wlanDfsChannelsReqAdd(struct ADAPTER *prAdapter,
+	enum DFS_CHANNEL_CTRL_SOURCE eSource,
+	uint8_t ucChannel, uint8_t ucBandWidth,
+	enum ENUM_CHNL_EXT eBssSCO, uint32_t u4CenterFreq,
+	enum ENUM_BAND eBand);
+void wlanDfsChannelsReqDel(struct ADAPTER *prAdapter,
+	enum DFS_CHANNEL_CTRL_SOURCE eSource);
+uint32_t wlanDfsChannelsNotifyStaConnected(struct ADAPTER *prAdapter,
+	uint8_t ucAisIndex);
+void wlanDfsChannelsNotifyStaDisconnected(struct ADAPTER *prAdapter,
+	uint8_t ucAisIndex);
+u_int8_t wlanDfsChannelsAllowdBySta(struct ADAPTER *prAdapter,
+	struct RF_CHANNEL_INFO *prRfChnlInfo);
+#endif
+
 #endif /* _GL_OS_H */

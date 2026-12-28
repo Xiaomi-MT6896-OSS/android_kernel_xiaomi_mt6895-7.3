@@ -8,15 +8,35 @@
 
 enum mtk_leds_events {
 	LED_BRIGHTNESS_CHANGED	= 0,
-	LED_STATUS_SHUTDOWN	= 1
+	LED_STATUS_SHUTDOWN	= 1,
+	LED_TYPE_CHANGED	= 2,
+};
+
+/* Compatibility definitions for the newer MTK display stack. */
+enum mtk_leds_types {
+	LED_TYPE_FILE = 0,
+	LED_TYPE_ATOMIC = 1,
+	LED_TYPE_FACTORY = 2,
+	LED_TYPE_MAX = 3,
+};
+
+enum led_mode {
+	MT_LED_MODE_CUST_LCM = 4,
+	MT_LED_MODE_CUST_BLS_PWM,
+	MT_LED_MODE_CUST_BLS_I2C,
 };
 
 struct led_conf_info {
 	int max_hw_brightness;
+	int min_hw_brightness;
 	int limit_hw_brightness;
+	int min_brightness;
 	unsigned int aal_enable;
 	struct led_classdev cdev;
 	int flags;
+	enum led_mode mode;
+	int connector_id;
+	int logic_max_brightness;
 #define LED_MT_BRIGHTNESS_HW_CHANGED	BIT(1)
 #define LED_MT_BRIGHTNESS_CHANGED	BIT(2)
 
@@ -24,7 +44,8 @@ struct led_conf_info {
 	int brightness_hw_changed;
 	struct kernfs_node	*brightness_hw_changed_kn;
 #endif
-	};
+	enum mtk_leds_types led_type;
+};
 
 #ifdef CONFIG_LEDS_MT_BRIGHTNESS_HW_CHANGED
 void mtk_leds_notify_brightness_hw_changed(

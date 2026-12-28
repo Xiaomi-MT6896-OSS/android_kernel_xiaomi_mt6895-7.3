@@ -571,6 +571,14 @@ void cmdq_mdp_set_resource_callback(enum cmdq_event res_event,
 	}
 }
 
+void mdp_set_resource_callback(enum cmdq_event res_event,
+	CmdqResourceAvailableCB res_available,
+	CmdqResourceReleaseCB res_release)
+{
+	cmdq_mdp_set_resource_callback(res_event, res_available, res_release);
+}
+EXPORT_SYMBOL(mdp_set_resource_callback);
+
 static u64 cmdq_mdp_get_engine_flag_for_enable_clock(
 	u64 engine_flag, s32 thread_id)
 {

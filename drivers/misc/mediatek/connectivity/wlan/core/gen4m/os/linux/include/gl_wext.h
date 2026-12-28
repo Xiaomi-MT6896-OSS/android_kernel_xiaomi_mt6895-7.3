@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux/include
- *     /gl_wext.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_wext.h
@@ -85,15 +34,15 @@ keyStructBuf[100];	/* add/remove key shared buffer */
 
 /* for IE Searching */
 extern u_int8_t
-wextSrchDesiredWPAIE(IN uint8_t *pucIEStart,
-		     IN int32_t i4TotalIeLen, IN uint8_t ucDesiredElemId,
-		     OUT uint8_t **ppucDesiredIE);
+wextSrchDesiredWPAIE(uint8_t *pucIEStart,
+		     int32_t i4TotalIeLen, uint8_t ucDesiredElemId,
+		     uint8_t **ppucDesiredIE);
 
 #if CFG_SUPPORT_WPS
 extern u_int8_t
-wextSrchDesiredWPSIE(IN uint8_t *pucIEStart,
-		     IN int32_t i4TotalIeLen, IN uint8_t ucDesiredElemId,
-		     OUT uint8_t **ppucDesiredIE);
+wextSrchDesiredWPSIE(uint8_t *pucIEStart,
+		     int32_t i4TotalIeLen, uint8_t ucDesiredElemId,
+		     uint8_t **ppucDesiredIE);
 #endif
 
 /*******************************************************************************
@@ -116,7 +65,7 @@ struct PARAM_FIXED_IEs {
 struct PARAM_VARIABLE_IE {
 	uint8_t ucElementID;
 	uint8_t ucLength;
-	uint8_t aucData[1];
+	uint8_t aucData[];
 };
 
 #if WIRELESS_EXT < 18
@@ -180,9 +129,9 @@ struct iw_mlme {
 #define IW_AUTH_KEY_MGMT_WPA_NONE   4
 
 /* IW_AUTH_80211_AUTH_ALG values (bit field) */
-#define IW_AUTH_ALG_OPEN_SYSTEM 0x00000001
-#define IW_AUTH_ALG_SHARED_KEY  0x00000002
-#define IW_AUTH_ALG_LEAP        0x00000004
+#define IW_AUTH_ALG_OPEN_SYSTEM     0x00000001
+#define IW_AUTH_ALG_SHARED_KEY      0x00000002
+#define IW_AUTH_ALG_LEAP            0x00000004
 
 /* IW_AUTH_ROAMING_CONTROL values */
 #define IW_AUTH_ROAMING_ENABLE  0 /* driver/firmware based roaming */
@@ -308,8 +257,11 @@ enum {
 #define IW_AUTH_KEY_MGMT_802_1X_SHA256 7
 #define IW_AUTH_KEY_MGMT_PSK_SHA256 8
 #endif
+
 #define IW_AUTH_ALG_FT			0x00000008
 #define IW_AUTH_ALG_SAE			0x00000010
+#define IW_AUTH_ALG_FILS_SK		0x00000020
+#define IW_AUTH_ALG_FILS_SK_PFS		0x00000040
 
 /*******************************************************************************
  *                            P U B L I C   D A T A
@@ -332,53 +284,53 @@ extern const struct iw_handler_def wext_handler_def;
  *******************************************************************************
  */
 /* wireless extensions' ioctls */
-int wext_support_ioctl(IN struct net_device *prDev,
-		       IN struct ifreq *prIfReq, IN int i4Cmd);
+int wext_support_ioctl(struct net_device *prDev,
+		       struct ifreq *prIfReq, int i4Cmd);
 
 int
-wext_set_rate(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwReqInfo,
-	      IN struct iw_param *prRate, IN char *pcExtra);
+wext_set_rate(struct net_device *prNetDev,
+	      struct iw_request_info *prIwReqInfo,
+	      struct iw_param *prRate, char *pcExtra);
 
 void
-wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
-			 IN unsigned int u4Cmd, IN unsigned char *pucData,
-			 IN unsigned int u4DataLen,
-			 IN uint8_t ucBssIndex);
+wext_indicate_wext_event(struct GLUE_INFO *prGlueInfo,
+			 unsigned int u4Cmd, unsigned char *pucData,
+			 unsigned int u4DataLen,
+			 uint8_t ucBssIndex);
 
 struct iw_statistics *wext_get_wireless_stats(
 	struct net_device *prDev);
 
 
 u_int8_t
-wextSrchDesiredWPAIE(IN uint8_t *pucIEStart,
-		     IN int32_t i4TotalIeLen, IN uint8_t ucDesiredElemId,
-		     OUT uint8_t **ppucDesiredIE);
+wextSrchDesiredWPAIE(uint8_t *pucIEStart,
+		     int32_t i4TotalIeLen, uint8_t ucDesiredElemId,
+		     uint8_t **ppucDesiredIE);
 
 #if CFG_SUPPORT_WPS
 u_int8_t
-wextSrchDesiredWPSIE(IN uint8_t *pucIEStart,
-		     IN int32_t i4TotalIeLen, IN uint8_t ucDesiredElemId,
-		     OUT uint8_t **ppucDesiredIE);
+wextSrchDesiredWPSIE(uint8_t *pucIEStart,
+		     int32_t i4TotalIeLen, uint8_t ucDesiredElemId,
+		     uint8_t **ppucDesiredIE);
 #endif
 
 #if CFG_SUPPORT_PASSPOINT
-u_int8_t wextSrchDesiredHS20IE(IN uint8_t *pucIEStart,
-			       IN int32_t i4TotalIeLen,
-			       OUT uint8_t **ppucDesiredIE);
+u_int8_t wextSrchDesiredHS20IE(uint8_t *pucIEStart,
+			       int32_t i4TotalIeLen,
+			       uint8_t **ppucDesiredIE);
 
-u_int8_t wextSrchDesiredAdvProtocolIE(IN uint8_t
-				      *pucIEStart, IN int32_t i4TotalIeLen,
-				      OUT uint8_t **ppucDesiredIE);
+u_int8_t wextSrchDesiredAdvProtocolIE(uint8_t
+				      *pucIEStart, int32_t i4TotalIeLen,
+				      uint8_t **ppucDesiredIE);
 
-u_int8_t wextSrchDesiredOsenIE(IN uint8_t *pucIEStart,
-			       IN int32_t i4TotalIeLen,
-			       OUT uint8_t **ppucDesiredIE);
+u_int8_t wextSrchDesiredOsenIE(uint8_t *pucIEStart,
+			       int32_t i4TotalIeLen,
+			       uint8_t **ppucDesiredIE);
 #endif /* CFG_SUPPORT_PASSPOINT */
 
-u_int8_t wextSrchDesiredWAPIIE(IN uint8_t *pucIEStart,
-			       IN int32_t i4TotalIeLen,
-			       OUT uint8_t **ppucDesiredIE);
+u_int8_t wextSrchDesiredWAPIIE(uint8_t *pucIEStart,
+			       int32_t i4TotalIeLen,
+			       uint8_t **ppucDesiredIE);
 
 /*******************************************************************************
  *                              F U N C T I O N S

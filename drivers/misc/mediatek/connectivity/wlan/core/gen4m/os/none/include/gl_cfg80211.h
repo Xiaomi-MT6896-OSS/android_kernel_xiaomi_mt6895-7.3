@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux/include
- *      /gl_cfg80211.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_cfg80211.h
@@ -81,23 +30,14 @@
 #define NL80211_DRIVER_TESTMODE_VERSION 2
 #endif
 
+#define NL80211_SCAN_FLAG_LOW_SPAN (1 << 8)
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
 
 #ifdef CONFIG_NL80211_TESTMODE
-#if CFG_SUPPORT_NFC_BEAM_PLUS
-
-struct NL80211_DRIVER_SET_NFC_PARAMS {
-	struct NL80211_DRIVER_TEST_MODE_PARAMS hdr;
-	uint32_t NFC_Enable;
-
-};
-
-#endif
-
-
 
 struct NL80211_DRIVER_GET_STA_STATISTICS_PARAMS {
 	struct NL80211_DRIVER_TEST_MODE_PARAMS hdr;
@@ -273,13 +213,6 @@ int mtk_cfg80211_connect(struct wiphy *wiphy,
 int mtk_cfg80211_disconnect(struct wiphy *wiphy,
 			    struct net_device *ndev, u16 reason_code);
 
-int mtk_cfg80211_join_ibss(struct wiphy *wiphy,
-			   struct net_device *ndev,
-			   struct cfg80211_ibss_params *params);
-
-int mtk_cfg80211_leave_ibss(struct wiphy *wiphy,
-			    struct net_device *ndev);
-
 int mtk_cfg80211_set_power_mgmt(struct wiphy *wiphy,
 			struct net_device *ndev, bool enabled, int timeout);
 
@@ -316,21 +249,21 @@ int mtk_cfg80211_mgmt_tx(struct wiphy *wiphy,
 			 bool dont_wait_for_ack, u64 *cookie);
 #endif
 
-void mtk_cfg80211_mgmt_frame_register(IN struct wiphy *wiphy,
-		IN struct wireless_dev *wdev, IN u16 frame_type, IN bool reg);
+void mtk_cfg80211_mgmt_frame_register(struct wiphy *wiphy,
+		struct wireless_dev *wdev, u16 frame_type, bool reg);
 
 int mtk_cfg80211_mgmt_tx_cancel_wait(struct wiphy *wiphy,
 				     struct wireless_dev *wdev, u64 cookie);
 
 #ifdef CONFIG_NL80211_TESTMODE
 int
-mtk_cfg80211_testmode_get_sta_statistics(IN struct wiphy
+mtk_cfg80211_testmode_get_sta_statistics(struct wiphy
 		*wiphy,
-		IN void *data, IN int len, IN struct GLUE_INFO *prGlueInfo);
+		void *data, int len, struct GLUE_INFO *prGlueInfo);
 
-int mtk_cfg80211_testmode_get_scan_done(IN struct wiphy
-					*wiphy, IN void *data, IN int len,
-					IN struct GLUE_INFO *prGlueInfo);
+int mtk_cfg80211_testmode_get_scan_done(struct wiphy
+					*wiphy, void *data, int len,
+					struct GLUE_INFO *prGlueInfo);
 
 #if KERNEL_VERSION(3, 12, 0) <= CFG80211_VERSION_CODE
 int mtk_cfg80211_testmode_cmd(struct wiphy *wiphy,
@@ -341,21 +274,17 @@ int mtk_cfg80211_testmode_cmd(struct wiphy *wiphy,
 			      void *data, int len);
 #endif
 
-int mtk_cfg80211_testmode_sw_cmd(IN struct wiphy *wiphy,
-				 IN void *data, IN int len);
+int mtk_cfg80211_testmode_sw_cmd(struct wiphy *wiphy,
+				 void *data, int len);
 
 #if CFG_SUPPORT_PASSPOINT
-int mtk_cfg80211_testmode_hs20_cmd(IN struct wiphy *wiphy,
-				   IN void *data, IN int len);
+int mtk_cfg80211_testmode_hs20_cmd(struct wiphy *wiphy,
+				   void *data, int len);
 #endif /* CFG_SUPPORT_PASSPOINT */
 
 #if CFG_SUPPORT_WAPI
-int mtk_cfg80211_testmode_set_key_ext(IN struct wiphy
-				      *wiphy, IN void *data, IN int len);
-#endif
-#if CFG_SUPPORT_NFC_BEAM_PLUS
-int mtk_cfg80211_testmode_get_scan_done(IN struct wiphy *wiphy,
-		IN void *data, IN int len, IN struct GLUE_INFO *prGlueInfo);
+int mtk_cfg80211_testmode_set_key_ext(struct wiphy
+				      *wiphy, void *data, int len);
 #endif
 #else
 /* IGNORE KERNEL DEPENCY ERRORS */
@@ -366,17 +295,17 @@ int mtk_cfg80211_testmode_get_scan_done(IN struct wiphy *wiphy,
 
 #if CFG_SUPPORT_SCHED_SCAN
 int
-mtk_cfg80211_sched_scan_start(IN struct wiphy *wiphy,
-			      IN struct net_device *ndev,
-			      IN struct cfg80211_sched_scan_request *request);
+mtk_cfg80211_sched_scan_start(struct wiphy *wiphy,
+			      struct net_device *ndev,
+			      struct cfg80211_sched_scan_request *request);
 
 #if KERNEL_VERSION(4, 12, 0) <= CFG80211_VERSION_CODE
-int mtk_cfg80211_sched_scan_stop(IN struct wiphy *wiphy,
-				 IN struct net_device *ndev,
-				 IN u64 reqid);
+int mtk_cfg80211_sched_scan_stop(struct wiphy *wiphy,
+				 struct net_device *ndev,
+				 u64 reqid);
 #else
-int mtk_cfg80211_sched_scan_stop(IN struct wiphy *wiphy,
-				 IN struct net_device *ndev);
+int mtk_cfg80211_sched_scan_stop(struct wiphy *wiphy,
+				 struct net_device *ndev);
 #endif
 #endif /* CFG_SUPPORT_SCHED_SCAN */
 
@@ -448,9 +377,9 @@ int mtk_cfg80211_tdls_oper(struct wiphy *wiphy,
 int32_t mtk_cfg80211_process_str_cmd(struct GLUE_INFO
 				     *prGlueInfo, uint8_t *cmd, int32_t len);
 
-void mtk_reg_notify(IN struct wiphy *pWiphy,
-		    IN struct regulatory_request *pRequest);
-void cfg80211_regd_set_wiphy(IN struct wiphy *pWiphy);
+void mtk_reg_notify(struct wiphy *pWiphy,
+		    struct regulatory_request *pRequest);
+void cfg80211_regd_set_wiphy(struct wiphy *pWiphy);
 
 int mtk_cfg80211_suspend(struct wiphy *wiphy,
 			 struct cfg80211_wowlan *wow);
@@ -491,6 +420,16 @@ int mtk_cfg_change_iface(struct wiphy *wiphy,
 			 enum nl80211_iftype type, u32 *flags,
 			 struct vif_params *params);
 #endif
+
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_802_11BE_MLO == 1)
+int mtk_cfg_add_intf_link(struct wiphy *wiphy,
+	struct wireless_dev *wdev, unsigned int link_id);
+
+void mtk_cfg_del_intf_link(struct wiphy *wiphy,
+	struct wireless_dev *wdev, unsigned int link_id);
+#endif
+
 int mtk_cfg_add_key(struct wiphy *wiphy,
 		    struct net_device *ndev, u8 key_index,
 		    bool pairwise, const u8 *mac_addr,
@@ -589,17 +528,17 @@ void mtk_cfg_abort_scan(struct wiphy *wiphy,
 #endif
 
 #if CFG_SUPPORT_SCHED_SCAN
-int mtk_cfg_sched_scan_start(IN struct wiphy *wiphy,
-			     IN struct net_device *ndev,
-			     IN struct cfg80211_sched_scan_request *request);
+int mtk_cfg_sched_scan_start(struct wiphy *wiphy,
+			     struct net_device *ndev,
+			     struct cfg80211_sched_scan_request *request);
 
 #if KERNEL_VERSION(4, 12, 0) <= CFG80211_VERSION_CODE
-int mtk_cfg_sched_scan_stop(IN struct wiphy *wiphy,
-			    IN struct net_device *ndev,
-			    IN u64 reqid);
+int mtk_cfg_sched_scan_stop(struct wiphy *wiphy,
+			    struct net_device *ndev,
+			    u64 reqid);
 #else
-int mtk_cfg_sched_scan_stop(IN struct wiphy *wiphy,
-			    IN struct net_device *ndev);
+int mtk_cfg_sched_scan_stop(struct wiphy *wiphy,
+			    struct net_device *ndev);
 #endif
 
 #endif /* CFG_SUPPORT_SCHED_SCAN */
@@ -749,6 +688,8 @@ const uint8_t *mtk_cfg80211_find_ie_match_mask(uint8_t eid,
 				const uint8_t *match_mask);
 #endif
 
+#define kalCfgDataWrite8(_prGlueInfo, _u4Offset, _u1Data) \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************

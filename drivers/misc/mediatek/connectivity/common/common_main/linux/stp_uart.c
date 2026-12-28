@@ -44,13 +44,6 @@
 
 #define HCIUARTSETPROTO        _IOW('U', 200, int)
 
-#ifndef MAX
-#define MAX(a, b)        ((a) > (b) ? (a) : (b))
-#endif
-#ifndef MIN
-#define MIN(a, b)        ((a) < (b) ? (a) : (b))
-#endif
-
 #define PFX                         "[UART] "
 #define UART_LOG_LOUD                 4
 #define UART_LOG_DBG                  3
@@ -351,10 +344,14 @@ static VOID stp_uart_tty_receive(
 	const unsigned char *data,
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	PINT8 flags,
-#else
-	const char *flags,
-#endif
 	INT32 count)
+#elif (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0))
+	const char *flags,
+	INT32 count)
+#else
+	const unsigned char *flags,
+	size_t count)
+#endif
 {
 	UINT32 fifo_avail_len = LDISC_RX_FIFO_SIZE - kfifo_len(g_stp_uart_rx_fifo);
 	UINT32 how_much_put = 0;
@@ -370,12 +367,17 @@ static VOID stp_uart_tty_receive(
 /* write_lock(&g_stp_uart_rx_handling_lock); */
 	if (count > 2000) {
 		/*this is abnormal */
-		UART_PR_ERR("abnormal: buffer count = %d\n", count);
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0))
+		pr_info("abnormal: buffer count = %d\n", count);
+#else
+		pr_info("abnormal: buffer count = %zu\n", count);
+#endif
 	}
 	/*How much empty seat? */
 	if (fifo_avail_len > 0) {
 		/* UART_PR_INFO ("fifo left(%d), count(%d)\n", fifo_avail_len, count); */
 		how_much_put = kfifo_in(g_stp_uart_rx_fifo, (PUINT8) data, count);
+		pr_debug("how_much_put = %d\n", how_much_put);
 
 		/*schedule it! */
 		tasklet_schedule(&g_stp_uart_rx_fifo_tasklet);
@@ -507,16 +509,24 @@ static VOID stp_uart_tty_receive(
 	const unsigned char *data,
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	PINT8 flags,
-#else
-	const char *flags,
-#endif
 	INT32 count)
+#elif (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0))
+	const char *flags,
+	INT32 count)
+#else
+	const unsigned char *flags,
+	size_t count)
+#endif
 {
 	UINT32 written;
 
 	/* UART_LOUD_FUNC("URX:%d\n", count); */
 	if (unlikely(count > 2000))
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0))
 		UART_PR_WARN("abnormal: buffer count = %d\n", count);
+#else
+		UART_PR_WARN("abnormal: buffer count = %lu\n", count);
+#endif
 
 	if (unlikely(!g_stp_uart_rx_fifo || !g_stp_uart_rx_work || !g_stp_uart_rx_wq)) {
 		UART_PR_ERR
@@ -545,10 +555,14 @@ static VOID stp_uart_tty_receive(
 	const unsigned char *data,
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	PINT8 flags,
-#else
-	const char *flags,
-#endif
 	INT32 count)
+#elif (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0))
+	const char *flags,
+	INT32 count)
+#else
+	const unsigned char *flags,
+	size_t count)
+#endif
 {
 
 #if 0
@@ -557,7 +571,11 @@ static VOID stp_uart_tty_receive(
 
 	if (count > 2000) {
 		/*this is abnormal */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0))
 		UART_PR_ERR("stp_uart_tty_receive buffer count = %d\n", count);
+#else
+		UART_PR_ERR("stp_uart_tty_receive buffer count = %lu\n", count);
+#endif
 	}
 #if 0
 	{
@@ -601,7 +619,11 @@ static VOID stp_uart_tty_receive(
  *
  * Return Value:    Command dependent
  */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0))
+static INT32 stp_uart_tty_ioctl(struct tty_struct *tty, UINT32 cmd, ULONG arg)
+#else
 static INT32 stp_uart_tty_ioctl(struct tty_struct *tty, struct file *file, UINT32 cmd, ULONG arg)
+#endif
 {
 	INT32 err = 0;
 
@@ -614,7 +636,11 @@ static INT32 stp_uart_tty_ioctl(struct tty_struct *tty, struct file *file, UINT3
 		break;
 	default:
 		UART_PR_DBG("<!!> n_tty_ioctl_helper <!!>\n");
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0))
+		err = n_tty_ioctl_helper(tty, cmd, arg);
+#else
 		err = n_tty_ioctl_helper(tty, file, cmd, arg);
+#endif
 		break;
 	};
 
@@ -790,6 +816,8 @@ static INT32 mtk_wcn_stp_uart_init(VOID)
 	memset(&stp_uart_ldisc, 0, sizeof(stp_uart_ldisc));
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	stp_uart_ldisc.magic = TTY_LDISC_MAGIC;
+#else
+	stp_uart_ldisc.num = N_MTKSTP;
 #endif
 	stp_uart_ldisc.name = "n_mtkstp";
 	stp_uart_ldisc.open = stp_uart_tty_open;

@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/
- *   include/p2p_typedef.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   p2p_typedef.h
@@ -96,7 +45,7 @@
  * type definition of pointer to p2p structure
  */
 /* typedef struct GL_P2P_INFO   GL_P2P_INFO_T, *P_GL_P2P_INFO_T; */
-struct P2P_INFO;	/* declare P2P_INFO_T */
+struct P2P_DEV_INFO;	/* declare P2P_INFO_T */
 
 struct P2P_FSM_INFO;	/* declare P2P_FSM_INFO_T */
 
@@ -112,16 +61,13 @@ typedef u_int8_t(*P2P_LAUNCH) (struct GLUE_INFO *prGlueInfo);
 typedef u_int8_t(*P2P_REMOVE) (struct GLUE_INFO *prGlueInfo,
 					  u_int8_t fgIsWlanLaunched);
 
-typedef u_int8_t(*KAL_P2P_GET_CIPHER) (IN struct GLUE_INFO *prGlueInfo);
+typedef u_int8_t(*KAL_P2P_GET_CIPHER) (struct GLUE_INFO *prGlueInfo);
 
-typedef u_int8_t(*KAL_P2P_GET_TKIP_CIPHER) (IN struct GLUE_INFO *prGlueInfo);
+typedef u_int8_t(*KAL_P2P_GET_TKIP_CIPHER) (struct GLUE_INFO *prGlueInfo);
 
-typedef u_int8_t(*KAL_P2P_GET_CCMP_CIPHER) (IN struct GLUE_INFO *prGlueInfo);
+typedef u_int8_t(*KAL_P2P_GET_CCMP_CIPHER) (struct GLUE_INFO *prGlueInfo);
 
-typedef u_int8_t(*KAL_P2P_GET_WSC_MODE) (IN struct GLUE_INFO *prGlueInfo);
-
-typedef struct net_device *(*KAL_P2P_GET_DEV_HDLR) (
-		struct GLUE_INFO *prGlueInfo);
+typedef u_int8_t(*KAL_P2P_GET_WSC_MODE) (struct GLUE_INFO *prGlueInfo);
 
 typedef void(*KAL_P2P_SET_MULTICAST_WORK_ITEM) (struct GLUE_INFO *prGlueInfo);
 
@@ -129,45 +75,45 @@ typedef void(*P2P_NET_REGISTER) (struct GLUE_INFO *prGlueInfo);
 
 typedef void(*P2P_NET_UNREGISTER) (struct GLUE_INFO *prGlueInfo);
 
-typedef void(*KAL_P2P_UPDATE_ASSOC_INFO) (IN struct GLUE_INFO *prGlueInfo,
-		IN uint8_t *pucFrameBody,
-		IN uint32_t u4FrameBodyLen,
-		IN u_int8_t fgReassocRequest);
+typedef void(*KAL_P2P_UPDATE_ASSOC_INFO) (struct GLUE_INFO *prGlueInfo,
+		uint8_t *pucFrameBody,
+		uint32_t u4FrameBodyLen,
+		u_int8_t fgReassocRequest);
 
-typedef u_int8_t(*P2P_VALIDATE_AUTH) (IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb,
-		IN struct STA_RECORD **pprStaRec,
-		OUT uint16_t *pu2StatusCode);
+typedef u_int8_t(*P2P_VALIDATE_AUTH) (struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb,
+		struct STA_RECORD **pprStaRec,
+		uint16_t *pu2StatusCode);
 
-typedef u_int8_t(*P2P_VALIDATE_ASSOC_REQ) (IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb,
-		OUT uint16_t *pu4ControlFlags);
+typedef u_int8_t(*P2P_VALIDATE_ASSOC_REQ) (struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb,
+		uint16_t *pu4ControlFlags);
 
-typedef void(*P2P_RUN_EVENT_AAA_TX_FAIL) (IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec);
+typedef void(*P2P_RUN_EVENT_AAA_TX_FAIL) (struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec);
 
 typedef u_int8_t(*P2P_PARSE_CHECK_FOR_P2P_INFO_ELEM) (
-		IN struct ADAPTER *prAdapter,
-		IN uint8_t *pucBuf,
-		OUT uint8_t *pucOuiType);
+		struct ADAPTER *prAdapter,
+		uint8_t *pucBuf,
+		uint8_t *pucOuiType);
 
-typedef uint32_t(*P2P_RUN_EVENT_AAA_COMPLETE) (IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec);
+typedef uint32_t(*P2P_RUN_EVENT_AAA_COMPLETE) (struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec);
 
 typedef void(*P2P_PROCESS_EVENT_UPDATE_NOA_PARAM) (
-		IN struct ADAPTER *prAdapter,
+		struct ADAPTER *prAdapter,
 		uint8_t ucNetTypeIndex,
 		struct EVENT_UPDATE_NOA_PARAMS *prEventUpdateNoaParam);
 
 typedef void(*SCAN_P2P_PROCESS_BEACON_AND_PROBE_RESP) (
-		IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb,
-		IN uint32_t *prStatus,
-		IN struct BSS_DESC *prBssDesc,
-		IN struct WLAN_BEACON_FRAME *prWlanBeaconFrame);
+		struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb,
+		uint32_t *prStatus,
+		struct BSS_DESC *prBssDesc,
+		struct WLAN_BEACON_FRAME *prWlanBeaconFrame);
 
 typedef void(*P2P_RX_PUBLIC_ACTION_FRAME) (struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb);
+		struct SW_RFB *prSwRfb);
 
 typedef void(*RLM_RSP_GENERATE_OBSS_SCAN_IE) (struct ADAPTER *prAdapter,
 		struct MSDU_INFO *prMsduInfo);
@@ -187,9 +133,9 @@ typedef void(*RLM_UPDATE_PARAMS_FOR_AP) (struct ADAPTER *prAdapter,
 typedef void(*RLM_HANDLE_OBSS_STATUS_EVENT_PKT) (struct ADAPTER *prAdapter,
 		struct EVENT_AP_OBSS_STATUS *prObssStatus);
 
-typedef u_int8_t(*P2P_FUNC_VALIDATE_PROBE_REQ) (IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb,
-		OUT uint32_t *pu4ControlFlags);
+typedef u_int8_t(*P2P_FUNC_VALIDATE_PROBE_REQ) (struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb,
+		uint32_t *pu4ControlFlags);
 
 typedef void(*RLM_BSS_INIT_FOR_AP) (struct ADAPTER *prAdapter,
 		struct BSS_INFO *prBssInfo);
@@ -197,34 +143,34 @@ typedef void(*RLM_BSS_INIT_FOR_AP) (struct ADAPTER *prAdapter,
 typedef uint32_t(*P2P_GET_PROB_RSP_IE_TABLE_SIZE) (void);
 
 typedef uint8_t *(*P2P_BUILD_REASSOC_REQ_FRAME_COMMON_IES) (
-		IN struct ADAPTER *prAdapter,
-		IN struct MSDU_INFO *prMsduInfo, IN uint8_t *pucBuffer);
+		struct ADAPTER *prAdapter,
+		struct MSDU_INFO *prMsduInfo, uint8_t *pucBuffer);
 
-typedef void(*P2P_FUNC_DISCONNECT) (IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec,
-		IN u_int8_t fgSendDeauth, IN uint16_t u2ReasonCode);
+typedef void(*P2P_FUNC_DISCONNECT) (struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		u_int8_t fgSendDeauth, uint16_t u2ReasonCode);
 
-typedef void(*P2P_FSM_RUN_EVENT_RX_DEAUTH) (IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec,
-		IN struct SW_RFB *prSwRfb);
+typedef void(*P2P_FSM_RUN_EVENT_RX_DEAUTH) (struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct SW_RFB *prSwRfb);
 
-typedef void(*P2P_FSM_RUN_EVENT_RX_DISASSOC) (IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec,
-		IN struct SW_RFB *prSwRfb);
+typedef void(*P2P_FSM_RUN_EVENT_RX_DISASSOC) (struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct SW_RFB *prSwRfb);
 
-typedef u_int8_t(*P2P_FUN_IS_AP_MODE) (IN struct P2P_FSM_INFO *prP2pFsmInfo);
+typedef u_int8_t(*P2P_FUN_IS_AP_MODE) (struct P2P_FSM_INFO *prP2pFsmInfo);
 
-typedef void(*P2P_FSM_RUN_EVENT_BEACON_TIMEOUT) (IN struct ADAPTER *prAdapter);
+typedef void(*P2P_FSM_RUN_EVENT_BEACON_TIMEOUT) (struct ADAPTER *prAdapter);
 
 typedef void(*P2P_FUNC_STORE_ASSOC_RSP_IE_BUFFER) (
-		IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb);
+		struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb);
 
-typedef void(*P2P_GENERATE_P2P_IE) (IN struct ADAPTER *prAdapter,
-		IN struct MSDU_INFO *prMsduInfo);
+typedef void(*P2P_GENERATE_P2P_IE) (struct ADAPTER *prAdapter,
+		struct MSDU_INFO *prMsduInfo);
 
-typedef uint32_t(*P2P_CALCULATE_P2P_IE_LEN) (IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex, IN struct STA_RECORD *prStaRec);
+typedef uint32_t(*P2P_CALCULATE_P2P_IE_LEN) (struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex, struct STA_RECORD *prStaRec);
 
 /******************************************************************************
  *                            P U B L I C   D A T A

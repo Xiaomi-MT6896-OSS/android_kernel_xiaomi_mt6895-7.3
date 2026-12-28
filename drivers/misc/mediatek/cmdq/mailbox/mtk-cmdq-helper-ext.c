@@ -758,6 +758,7 @@ struct cmdq_pkt_buffer *cmdq_pkt_alloc_buf(struct cmdq_pkt *pkt)
 
 	buf->alloc_time = sched_clock();
 	list_add_tail(&buf->list_entry, &pkt->buf);
+	pkt->buf_cnt++;
 	pkt->avail_buf_size += CMDQ_CMD_BUFFER_SIZE;
 	pkt->buf_size += CMDQ_CMD_BUFFER_SIZE;
 
@@ -905,6 +906,37 @@ void cmdq_pkt_destroy(struct cmdq_pkt *pkt)
 }
 EXPORT_SYMBOL(cmdq_pkt_destroy);
 
+void cmdq_pkt_destroy_no_wq(struct cmdq_pkt *pkt)
+{
+	cmdq_pkt_destroy(pkt);
+}
+EXPORT_SYMBOL(cmdq_pkt_destroy_no_wq);
+
+s32 cmdq_pkt_reset(struct cmdq_pkt *pkt)
+{
+	unsigned long ret;
+
+	if (!pkt)
+		return -EINVAL;
+
+	ret = wait_for_completion_timeout(&pkt->cmplt, msecs_to_jiffies(2));
+	if (!ret)
+		cmdq_err("wait pkt %#lx timed out", (unsigned long)pkt);
+
+	cmdq_pkt_free_buf(pkt);
+	INIT_LIST_HEAD(&pkt->buf);
+	reinit_completion(&pkt->cmplt);
+	pkt->avail_buf_size = 0;
+	pkt->cmd_buf_size = 0;
+	pkt->buf_size = 0;
+	pkt->buf_cnt = 0;
+	pkt->task_alloc = false;
+	pkt->task_alive = true;
+
+	return 0;
+}
+EXPORT_SYMBOL(cmdq_pkt_reset);
+
 u64 *cmdq_pkt_get_va_by_offset(struct cmdq_pkt *pkt, size_t offset)
 {
 	size_t offset_remaind = offset;
@@ -953,6 +985,12 @@ dma_addr_t cmdq_pkt_get_curr_buf_pa(struct cmdq_pkt *pkt)
 	return CMDQ_BUF_ADDR(buf) + CMDQ_CMD_BUFFER_SIZE - pkt->avail_buf_size;
 }
 EXPORT_SYMBOL(cmdq_pkt_get_curr_buf_pa);
+
+size_t cmdq_pkt_get_curr_offset(struct cmdq_pkt *pkt)
+{
+	return pkt->cmd_buf_size - CMDQ_INST_SIZE;
+}
+EXPORT_SYMBOL(cmdq_pkt_get_curr_offset);
 
 void *cmdq_pkt_get_curr_buf_va(struct cmdq_pkt *pkt)
 {
@@ -1254,6 +1292,124 @@ void cmdq_pkt_reuse_value(struct cmdq_pkt *pkt, struct cmdq_reuse *reuse)
 {
 	*reuse->va = (*reuse->va & GENMASK(63, 32)) | reuse->val;
 }
+
+static int cmdq_pkt_backup_alloc(struct cmdq_pkt *pkt, struct cmdq_client *cl,
+				 struct cmdq_backup *backup)
+{
+	dma_addr_t pa_addr;
+
+	if (!cl->backup_va && !cl->backup_pa) {
+		cl->backup_va = cmdq_mbox_buf_alloc(cl, &cl->backup_pa);
+		cmdq_msg("%s client va %p pa %pa", __func__, cl->backup_va,
+			 &cl->backup_pa);
+	}
+
+	if (unlikely(!cl->backup_va) || unlikely(!cl->backup_pa)) {
+		cmdq_err("backup buffer unavailable");
+		return -ENOMEM;
+	}
+
+	pa_addr = cl->backup_pa + cl->backup_idx * 4;
+	backup->val_idx = cl->backup_idx++;
+	if (cl->backup_idx >= CMDQ_BACKUP_CNT)
+		cl->backup_idx = 0;
+
+	return 0;
+}
+
+s32 cmdq_pkt_backup(struct cmdq_pkt *pkt, dma_addr_t addr,
+		    struct cmdq_backup *backup)
+{
+	struct cmdq_client *cl = pkt->cl;
+	dma_addr_t pa_addr;
+	int err;
+
+	if (unlikely(!cl))
+		return -EINVAL;
+
+	err = cmdq_pkt_backup_alloc(pkt, cl, backup);
+	if (err)
+		return err;
+
+	pa_addr = cl->backup_pa + backup->val_idx * 4;
+	/* read reg value to spr : CMDQ_THR_SPR_IDX2 */
+	cmdq_pkt_read_addr(pkt, addr, CMDQ_THR_SPR_IDX2);
+	/* write spr to dram pa */
+	cmdq_pkt_write_indriect(pkt, NULL, pa_addr, CMDQ_THR_SPR_IDX2, U32_MAX);
+	backup->inst_offset = pkt->cmd_buf_size - CMDQ_INST_SIZE;
+	return 0;
+}
+EXPORT_SYMBOL(cmdq_pkt_backup);
+
+s32 cmdq_pkt_backup_cpr(struct cmdq_pkt *pkt, struct cmdq_backup *backup,
+			u16 cpr_idx)
+{
+	struct cmdq_client *cl = pkt->cl;
+	dma_addr_t pa_addr;
+	int err;
+
+	if (unlikely(!cl))
+		return -EINVAL;
+
+	err = cmdq_pkt_backup_alloc(pkt, cl, backup);
+	if (err)
+		return err;
+
+	pa_addr = cl->backup_pa + backup->val_idx * 4;
+	/* TPR value to dram pa */
+	cmdq_pkt_write_indriect(pkt, NULL, pa_addr, cpr_idx, U32_MAX);
+	backup->inst_offset = pkt->cmd_buf_size - CMDQ_INST_SIZE;
+	return 0;
+}
+EXPORT_SYMBOL(cmdq_pkt_backup_cpr);
+
+s32 cmdq_pkt_backup_stamp(struct cmdq_pkt *pkt, struct cmdq_backup *backup)
+{
+	return cmdq_pkt_backup_cpr(pkt, backup, CMDQ_TPR_ID);
+}
+EXPORT_SYMBOL(cmdq_pkt_backup_stamp);
+
+s32 cmdq_pkt_backup_update(struct cmdq_pkt *pkt, struct cmdq_backup *backup)
+{
+	struct cmdq_client *cl = pkt->cl;
+	dma_addr_t pa_addr;
+	u32 *inst;
+	int err;
+
+	if (unlikely(!cl))
+		return -EINVAL;
+
+	if (unlikely(!cl->backup_va) || unlikely(!cl->backup_pa))
+		return -EINVAL;
+
+	err = cmdq_pkt_backup_alloc(pkt, cl, backup);
+	if (err)
+		return err;
+
+	pa_addr = cl->backup_pa + backup->val_idx * 4;
+	inst = (u32 *)cmdq_pkt_get_va_by_offset(pkt, backup->inst_offset);
+	if (unlikely(!inst))
+		return -EINVAL;
+
+	inst[1] = (inst[1] & 0xffff0000) | CMDQ_GET_ADDR_LOW(pa_addr);
+	return 0;
+}
+EXPORT_SYMBOL(cmdq_pkt_backup_update);
+
+s32 cmdq_pkt_backup_get(struct cmdq_pkt *pkt, struct cmdq_backup *backup)
+{
+	struct cmdq_client *cl = pkt->cl;
+
+	if (unlikely(!cl))
+		return -EINVAL;
+	if (unlikely(!cl->backup_va) || unlikely(!cl->backup_pa))
+		return -EINVAL;
+
+	return readl(cl->backup_va + backup->val_idx);
+}
+EXPORT_SYMBOL(cmdq_pkt_backup_get);
+
+EXPORT_SYMBOL(cmdq_pkt_reuse_value);
 
 void cmdq_pkt_reuse_buf_va(struct cmdq_pkt *pkt, struct cmdq_reuse *reuse,
 	const u32 count)
@@ -1695,6 +1851,16 @@ s32 cmdq_pkt_poll_addr(struct cmdq_pkt *pkt, u32 value, u32 addr, u32 mask,
 	return err;
 }
 EXPORT_SYMBOL(cmdq_pkt_poll_addr);
+
+s32 cmdq_pkt_poll_sleep(struct cmdq_pkt *pkt, u32 value, u32 addr, u32 mask)
+{
+	/*
+	 * The 5.10 GCE driver has no POLL_SLEEP instruction support.  Fall
+	 * back to a blocking poll with the same mask semantics.
+	 */
+	return cmdq_pkt_poll_addr(pkt, value, addr, mask, CMDQ_THR_SPR_IDX1);
+}
+EXPORT_SYMBOL(cmdq_pkt_poll_sleep);
 
 s32 cmdq_pkt_poll_reg(struct cmdq_pkt *pkt, u32 value, u8 subsys,
 	u16 offset, u32 mask)

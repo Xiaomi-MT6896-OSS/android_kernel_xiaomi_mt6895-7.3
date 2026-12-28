@@ -32,4 +32,14 @@ void vcp_register_feature_ex(enum feature_id id);
 void vcp_deregister_feature_ex(enum feature_id id);
 unsigned int is_vcp_ready_ex(enum vcp_core_id id);
 
+static inline void vcp_A_register_notify_ex(enum feature_id id,
+					    struct notifier_block *nb)
+{
+}
+
+static inline void vcp_A_unregister_notify_ex(enum feature_id id,
+					      struct notifier_block *nb)
+{
+}
+
 #endif

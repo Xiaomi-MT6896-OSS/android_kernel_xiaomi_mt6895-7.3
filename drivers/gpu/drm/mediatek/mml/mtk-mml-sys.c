@@ -131,6 +131,7 @@ struct mml_sys {
 	struct device *master;
 	/* adaptor for display addon config */
 	struct mml_dle_ctx *dle_ctx;
+	bool dle_dual;
 	/* addon status */
 	bool ddp_connected[MML_PIPE_CNT];
 
@@ -683,14 +684,21 @@ static void sys_config_done_cb(struct mml_task *task, void *cb_param)
 	mml_msg("%s mml task:%p", __func__, cfg->task);
 }
 
-static struct mml_dle_ctx *sys_get_dle_ctx(struct mml_sys *sys)
+static struct mml_dle_ctx *sys_get_dle_ctx(struct mml_sys *sys,
+					   struct mml_dle_param *dl)
 {
-	struct mml_dle_param dl;
+	struct mml_dle_param def_dl;
 
-	if (!sys->dle_ctx) {
-		dl.dual = false;
-		dl.config_cb = sys_config_done_cb;
-		sys->dle_ctx = mml_dle_get_context(sys->master, &dl);
+	if (dl && (!sys->dle_ctx || sys->dle_dual != dl->dual)) {
+		if (sys->dle_ctx)
+			mml_dle_put_context(sys->dle_ctx);
+		sys->dle_ctx = mml_dle_get_context(sys->master, dl);
+		sys->dle_dual = dl->dual;
+	} else if (!sys->dle_ctx) {
+		def_dl.dual = false;
+		def_dl.config_cb = sys_config_done_cb;
+		sys->dle_ctx = mml_dle_get_context(sys->master, &def_dl);
+		sys->dle_dual = false;
 	}
 	return sys->dle_ctx;
 }
@@ -843,38 +851,77 @@ static const struct mml_submit bypass_submit = {
 	},
 };
 
+static void sys_mml_calc_cfg(struct mtk_ddp_comp *ddp_comp,
+			     union mtk_addon_config *addon_config,
+			     struct cmdq_pkt *pkt)
+{
+	struct mml_sys *sys = ddp_comp_to_sys(ddp_comp);
+	struct mtk_addon_mml_config *cfg = &addon_config->addon_mml_config;
+	struct mml_submit *submit = &cfg->submit;
+	struct mml_dle_ctx *ctx;
+	struct mml_dle_param dl;
+	struct mml_tile_output **tile_output;
+	struct mml_frame_config *frame_cfg;
+	s32 i, pipe_cnt = cfg->dual ? 2 : 1;
+	s32 ret;
+	u32 src_offset;
+
+	if (submit->info.mode == MML_MODE_DIRECT_LINK)
+		return;
+
+	if (!submit->info.src.width)
+		*submit = bypass_submit;
+
+	dl.dual = cfg->dual;
+	dl.config_cb = sys_config_done_cb;
+	ctx = sys_get_dle_ctx(sys, &dl);
+	if (IS_ERR(ctx)) {
+		mml_err("%s fail to get mml ctx", __func__);
+		return;
+	}
+
+	for (i = 0; i < pipe_cnt; i++) {
+		submit->dl_out[i].left = cfg->mml_dst_roi[i].x;
+		submit->dl_out[i].top = cfg->mml_dst_roi[i].y;
+		submit->dl_out[i].width = cfg->mml_dst_roi[i].width;
+		submit->dl_out[i].height = cfg->mml_dst_roi[i].height;
+	}
+
+	ret = mml_dle_config(ctx, submit, cfg);
+	if (ret) {
+		mml_err("%s config fail %d", __func__, ret);
+		return;
+	}
+
+	if (pipe_cnt <= 0) {
+		mml_err("%s pipe_cnt <=0 %d", __func__, pipe_cnt);
+		return;
+	}
+	if (!cfg->task || !cfg->task->config->tile_output[pipe_cnt - 1]) {
+		mml_err("%s no tiles for task %p pipe_cnt %d", __func__,
+			cfg->task, pipe_cnt);
+		for (i = 0; i < pipe_cnt; i++)
+			cfg->mml_src_roi[i] = cfg->mml_dst_roi[i];
+		return;
+	}
+
+	frame_cfg = cfg->task->config;
+	tile_output = frame_cfg->tile_output;
+	src_offset = submit->info.dest[0].crop.r.left;
+	for (i = 0; i < pipe_cnt; i++) {
+		cfg->mml_src_roi[i].x = tile_output[i]->src_crop.left + src_offset;
+		cfg->mml_src_roi[i].y = tile_output[i]->src_crop.top;
+		cfg->mml_src_roi[i].width = tile_output[i]->src_crop.width;
+		cfg->mml_src_roi[i].height = tile_output[i]->src_crop.height;
+	}
+}
+
 static void sys_addon_connect(struct mml_sys *sys,
 			      struct mtk_addon_mml_config *cfg,
 			      struct cmdq_pkt *pkt)
 {
-	struct mml_dle_ctx *ctx;
-	u32 pipe;
-	s32 ret;
+	u32 pipe = cfg->pipe;
 
-	if (!cfg->submit.info.src.width) {
-		/* set test submit */
-		cfg->submit = bypass_submit;
-	}
-
-	if (cfg->config_type.module == MML_RSZ_v2) {
-		pipe = 1;
-	} else {
-		pipe = 0;
-
-		ctx = sys_get_dle_ctx(sys);
-		if (IS_ERR(ctx)) {
-			mml_err("fail to get mml ctx for addon config");
-			return;
-		}
-
-		ret = mml_dle_config(ctx, &cfg->submit, cfg);
-		if (ret) {
-			mml_err("%s config fail", __func__);
-			return;
-		}
-	}
-
-	/* wait submit_done */
 	if (!cfg->task || !cfg->task->config->tile_output[pipe]) {
 		mml_err("%s no tile for task %p pipe %u", __func__,
 			cfg->task, pipe);
@@ -882,7 +929,6 @@ static void sys_addon_connect(struct mml_sys *sys,
 	}
 
 	ddp_command_make(cfg->task, pipe, pkt);
-
 	sys_ddp_enable(sys, cfg->task, pipe);
 }
 
@@ -890,19 +936,14 @@ static void sys_addon_disconnect(struct mml_sys *sys,
 				 struct mtk_addon_mml_config *cfg)
 {
 	struct mml_dle_ctx *ctx;
-	u32 pipe;
+	u32 pipe = cfg->pipe;
 
-	if (cfg->config_type.module == MML_RSZ_v2) {
-		pipe = 1;
-	} else {
-		pipe = 0;
-
-		ctx = sys_get_dle_ctx(sys);
+	if (pipe == 0) {
+		ctx = sys_get_dle_ctx(sys, NULL);
 		if (IS_ERR(ctx)) {
-			mml_err("fail to get mml ctx for addon config");
+			mml_err("%s fail to get mml ctx", __func__);
 			return;
 		}
-
 		cfg->task = mml_dle_stop(ctx);
 		if (!cfg->task) {
 			mml_err("%s fail to find task", __func__);
@@ -915,8 +956,6 @@ static void sys_addon_disconnect(struct mml_sys *sys,
 			cfg->task, pipe);
 		return;
 	}
-
-	/* sys_ddp_disable(sys, cfg->task, pipe); */
 }
 
 static void sys_addon_config(struct mtk_ddp_comp *ddp_comp,
@@ -940,7 +979,7 @@ static void sys_start(struct mtk_ddp_comp *ddp_comp, struct cmdq_pkt *pkt)
 	struct mml_sys *sys = ddp_comp_to_sys(ddp_comp);
 	struct mml_dle_ctx *ctx;
 
-	ctx = sys_get_dle_ctx(sys);
+	ctx = sys_get_dle_ctx(sys, NULL);
 	if (IS_ERR(ctx)) {
 		mml_err("fail to get mml ctx for addon config");
 		return;
@@ -955,7 +994,7 @@ static void sys_unprepare(struct mtk_ddp_comp *ddp_comp)
 	struct mml_dle_ctx *ctx;
 	struct mml_task *task;
 
-	ctx = sys_get_dle_ctx(sys);
+	ctx = sys_get_dle_ctx(sys, NULL);
 	if (IS_ERR(ctx)) {
 		mml_err("fail to get mml ctx for addon config");
 		return;
@@ -974,6 +1013,7 @@ static void sys_unprepare(struct mtk_ddp_comp *ddp_comp)
 
 static const struct mtk_ddp_comp_funcs sys_ddp_funcs = {
 	.addon_config = sys_addon_config,
+	.mml_calc_cfg = sys_mml_calc_cfg,
 	.start = sys_start,
 	.unprepare = sys_unprepare,
 };
@@ -1231,13 +1271,13 @@ static int mml_sys_init(struct platform_device *pdev, struct mml_sys *sys,
 		ret = component_add(dev, comp_ops);
 
 	/* events for racing mode */
-	of_property_read_u16(dev->of_node, "event_racing_pipe0",
+	of_property_read_u16(dev->of_node, "event-racing-pipe0",
 			     &sys->event_racing_pipe0);
-	of_property_read_u16(dev->of_node, "event_racing_pipe1",
+	of_property_read_u16(dev->of_node, "event-racing-pipe1",
 			     &sys->event_racing_pipe1);
-	of_property_read_u16(dev->of_node, "event_racing_pipe1_next",
+	of_property_read_u16(dev->of_node, "event-racing-pipe1-next",
 			     &sys->event_racing_pipe1_next);
-	of_property_read_u16(dev->of_node, "event_ir_eof",
+	of_property_read_u16(dev->of_node, "event-ir-eof",
 			     &sys->event_ir_eof);
 	return 0;
 

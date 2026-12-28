@@ -56,7 +56,6 @@
 #endif
 #endif
 #include <linux/proc_fs.h>
-#include <linux/thermal.h>
 #include <mtk_wcn_cmb_stub.h>
 #include "osal_typedef.h"
 #include "osal.h"
@@ -94,6 +93,8 @@
 #define COMPAT_WMT_IOCTL_SET_VENDOR_PATCH_VERSION	_IOW(WMT_IOC_MAGIC, 37, compat_uptr_t)
 #define COMPAT_WMT_IOCTL_SET_ACTIVE_PATCH_VERSION	_IOR(WMT_IOC_MAGIC, 40, compat_uptr_t)
 #define COMPAT_WMT_IOCTL_GET_ACTIVE_PATCH_VERSION	_IOR(WMT_IOC_MAGIC, 41, compat_uptr_t)
+#define COMPAT_WMT_IOCTL_GET_DIRECT_PATH_EMI_SIZE	_IOR(WMT_IOC_MAGIC, 42, compat_uptr_t)
+#define COMPAT_WMT_IOCTL_GET_FIRMWARE_VERSION		_IOR(WMT_IOC_MAGIC, 43, compat_uptr_t)
 #endif
 
 #define WMT_IOC_MAGIC        0xa0
@@ -126,6 +127,7 @@
 #define WMT_IOCTL_SET_ACTIVE_PATCH_VERSION	_IOR(WMT_IOC_MAGIC, 40, char*)
 #define WMT_IOCTL_GET_ACTIVE_PATCH_VERSION	_IOR(WMT_IOC_MAGIC, 41, char*)
 #define WMT_IOCTL_GET_DIRECT_PATH_EMI_SIZE	_IOR(WMT_IOC_MAGIC, 42, unsigned int)
+#define WMT_IOCTL_GET_FIRMWARE_VERSION		_IOR(WMT_IOC_MAGIC, 43, char*)
 
 #define MTK_WMT_VERSION  "Consys WMT Driver - v1.0"
 #define MTK_WMT_DATE     "2013/01/20"
@@ -187,6 +189,9 @@ static atomic_t g_late_pwr_on_for_blank = ATOMIC_INIT(0); /* PwrOnOff Late flag 
 
 /* Prevent race condition when wmt_dev_tm_temp_query is called concurrently */
 static OSAL_UNSLEEPABLE_LOCK g_temp_query_spinlock;
+static OSAL_UNSLEEPABLE_LOCK g_patch_num_spinlock;
+static OSAL_UNSLEEPABLE_LOCK g_coredump_spinlock;
+static atomic_t g_coredump_wake = ATOMIC_INIT(0);
 
 #ifdef CONFIG_EARLYSUSPEND
 static VOID wmt_dev_early_suspend(struct early_suspend *h)
@@ -319,6 +324,11 @@ static VOID wmt_pwr_on_off_handler(struct work_struct *work)
 	INT32 desync = 0;
 
 	WMT_DBG_FUNC("wmt_pwr_on_off_handler start to run\n");
+
+	if (wmt_dev_is_close()) {
+		WMT_INFO_FUNC("skip while phone is going to shutdown.\n");
+		return;
+	}
 
 	/* Update blank off status before wmt power off */
 	if (wmt_dev_get_blank_state() == 0) {
@@ -624,8 +634,10 @@ LONG wmt_dev_tm_temp_query(VOID)
 	LONG return_temp = 0;
 	INT8 query_cond = 0;
 
-	if (gWmtClose != 0)
-		return THERMAL_TEMP_INVALID;
+	if (gWmtInitStatus != WMT_INIT_DONE) {
+		WMT_INFO_FUNC("WMT_init is not finished yet, return 0 directly.\n");
+		return 0;
+	}
 
 	/* Let us work on the copied version of function static variables */
 	osal_lock_unsleepable_lock(&g_temp_query_spinlock);
@@ -966,7 +978,6 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 		do {
 			P_OSAL_OP pOp;
 			MTK_WCN_BOOL bRet;
-			UINT32 u4Wait;
 			/* UINT8 lpbk_buf[1024] = {0}; */
 			UINT32 effectiveLen = 0;
 			P_OSAL_SIGNAL pSignal = NULL;
@@ -983,7 +994,6 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 			}
 			WMT_DBG_FUNC("len = %d\n", effectiveLen);
 
-			u4Wait = 2000;
 			if (copy_from_user(&gLpbkBuf[0], (PVOID)arg + sizeof(effectiveLen), effectiveLen)) {
 				WMT_ERR_FUNC("copy_from_user failed at %d\n", __LINE__);
 				iRet = -EFAULT;
@@ -1079,9 +1089,25 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 		break;
 	case 10:
 		if (mtk_wcn_stp_coredump_start_get()) {
-			wmt_lib_host_awake_get();
-			if (wmt_detect_get_chip_type() == WMT_CHIP_TYPE_SOC)
-				WMT_INFO_FUNC("stp dump start.\n");
+			int get_host_wake = 0;
+
+			osal_lock_unsleepable_lock(&g_coredump_spinlock);
+			if (atomic_read(&g_coredump_wake) == 0) {
+				atomic_set(&g_coredump_wake, 1);
+				get_host_wake = 1;
+			}
+			osal_unlock_unsleepable_lock(&g_coredump_spinlock);
+			if (get_host_wake == 1)
+				wmt_lib_host_awake_get();
+
+			if (wmt_detect_get_chip_type() == WMT_CHIP_TYPE_SOC) {
+				char buf[60];
+
+				if (copy_from_user(buf, (PVOID)arg, 60) == 0) {
+					buf[59] = '\0';
+					WMT_INFO_FUNC("coredump path: %s\n", buf);
+				}
+			}
 			else {
 				WMT_INFO_FUNC("Trigger kernel api dump.\n");
 				if (wmt_detect_get_chip_type() == WMT_CHIP_TYPE_COMBO ||
@@ -1107,11 +1133,26 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 		break;
 	case 11:
 		if (mtk_wcn_stp_coredump_start_get()) {
+			int put_host_wake = 0;
+
 			if (wmt_detect_get_chip_type() == WMT_CHIP_TYPE_SOC) {
-				WMT_INFO_FUNC("Dump connsys EMI done.\n");
+				char buf[60];
+
+				if (copy_from_user(buf, (PVOID)arg, 60) == 0) {
+					buf[59] = '\0';
+					WMT_INFO_FUNC("emi_dump path: %s\n", buf);
+				}
 				mtk_stp_notify_emi_dump_end();
 			}
-			wmt_lib_host_awake_put();
+
+			osal_lock_unsleepable_lock(&g_coredump_spinlock);
+			if (atomic_read(&g_coredump_wake) == 1) {
+				atomic_set(&g_coredump_wake, 0);
+				put_host_wake = 1;
+			}
+			osal_unlock_unsleepable_lock(&g_coredump_spinlock);
+			if (put_host_wake == 1)
+				wmt_lib_host_awake_put();
 		}
 		break;
 	case WMT_IOCTL_GET_CHIP_INFO:
@@ -1146,13 +1187,17 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 			wmt_lib_set_stp_wmt_last_close(0);
 		break;
 	case WMT_IOCTL_SET_PATCH_NUM:
+		osal_lock_unsleepable_lock(&g_patch_num_spinlock);
 		if (arg == 0 || arg > MAX_PATCH_NUM || pAtchNum > 0) {
 			WMT_ERR_FUNC("patch num(%lu) == 0 or > %d or has set!\n", arg, MAX_PATCH_NUM);
 			iRet = -1;
+			osal_unlock_unsleepable_lock(&g_patch_num_spinlock);
 			break;
 		}
 
-		pAtchNum = arg;
+		pAtchNum = (UINT32)arg;
+
+		osal_unlock_unsleepable_lock(&g_patch_num_spinlock);
 
 		if (pPatchInfo == NULL)
 			pPatchInfo = kcalloc(pAtchNum, sizeof(WMT_PATCH_INFO), GFP_ATOMIC);
@@ -1168,7 +1213,6 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 	case WMT_IOCTL_SET_PATCH_INFO:
 		do {
 			WMT_PATCH_INFO wMtPatchInfo;
-			P_WMT_PATCH_INFO pTemp = NULL;
 			UINT32 dWloadSeq;
 			static UINT32 counter;
 
@@ -1198,7 +1242,6 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 			     wMtPatchInfo.addRess[2],
 			     wMtPatchInfo.addRess[3]);
 			osal_memcpy(pPatchInfo + dWloadSeq - 1, &wMtPatchInfo, sizeof(WMT_PATCH_INFO));
-			pTemp = pPatchInfo + dWloadSeq - 1;
 			if (++counter == pAtchNum) {
 				wmt_lib_set_patch_info(pPatchInfo);
 				counter = 0;
@@ -1442,6 +1485,21 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 	case WMT_IOCTL_GET_CHECK_PATCH_STATUS:
 		iRet = wmt_lib_get_check_patch_status();
 		break;
+
+	case WMT_IOCTL_GET_FIRMWARE_VERSION:
+		do {
+			char version[128];
+
+			iRet = wmt_lib_get_firmware_version(version, sizeof(version));
+			if (iRet) {
+				iRet = -EFAULT;
+				break;
+			}
+
+			if (copy_to_user((PVOID)arg, version, strlen(version)))
+				iRet = -EFAULT;
+		} while (0);
+		break;
 	default:
 		iRet = -EINVAL;
 		WMT_WARN_FUNC("unknown cmd (0x%x)\n", cmd);
@@ -1531,7 +1589,11 @@ static INT32 WMT_mmap(struct file *pFile, struct vm_area_struct *pVma)
 	unsigned long bufId = pVma->vm_pgoff;
 	P_CONSYS_EMI_ADDR_INFO emiInfo = mtk_wcn_consys_soc_get_emi_phy_add();
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0))
+	vm_flags_clear(pVma, VM_WRITE | VM_MAYWRITE);
+#else
 	pVma->vm_flags &= ~(VM_WRITE | VM_MAYWRITE);
+#endif
 	WMT_INFO_FUNC("WMT_mmap start:%lu end:%lu size: %lu buffer id=%lu\n",
 		pVma->vm_start, pVma->vm_end,
 		pVma->vm_end - pVma->vm_start, bufId);
@@ -1613,6 +1675,8 @@ static INT32 WMT_init(VOID)
 	init_waitqueue_head((wait_queue_head_t *) &gWmtInitWq);
 
 	osal_unsleepable_lock_init(&g_temp_query_spinlock);
+	osal_unsleepable_lock_init(&g_patch_num_spinlock);
+	osal_unsleepable_lock_init(&g_coredump_spinlock);
 
 #if (MTK_WCN_REMOVE_KO)
 	/* called in do_common_drv_init() */
@@ -1639,7 +1703,11 @@ static INT32 WMT_init(VOID)
 	WMT_INFO_FUNC("driver(major %d) installed\n", gWmtMajor);
 
 #if WMT_CREATE_NODE_DYNAMIC
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
 	wmt_class = class_create("stpwmt");
+#else
+	wmt_class = class_create(THIS_MODULE, "stpwmt");
+#endif
 	if (IS_ERR(wmt_class))
 		goto error;
 	wmt_dev = device_create(wmt_class, NULL, devID, NULL, "stpwmt");
@@ -1674,7 +1742,7 @@ static INT32 WMT_init(VOID)
 		WMT_ERR_FUNC("wmt_lib_init() fails (%d)\n", ret);
 		goto error;
 	}
-#if CFG_WMT_DBG_SUPPORT
+#if WMT_DBG_SUPPORT
 	wmt_dev_dbg_setup();
 #endif
 	wmt_dev_user_proc_setup();
@@ -1704,7 +1772,7 @@ static INT32 WMT_init(VOID)
 #else
 	wmt_fb_notifier.notifier_call = wmt_fb_notifier_callback;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK)
+#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
 	ret = mtk_disp_notifier_register("wmt_driver", &wmt_fb_notifier);
 #endif
 #else
@@ -1728,7 +1796,7 @@ static INT32 WMT_init(VOID)
 
 error:
 	wmt_lib_deinit();
-#if CFG_WMT_DBG_SUPPORT
+#if WMT_DBG_SUPPORT
 	wmt_dev_dbg_remove();
 #endif
 	wmt_dev_user_proc_remove();
@@ -1763,12 +1831,14 @@ static VOID WMT_exit(VOID)
 		return;
 
 	osal_unsleepable_lock_deinit(&g_temp_query_spinlock);
+	osal_unsleepable_lock_deinit(&g_patch_num_spinlock);
+	osal_unsleepable_lock_deinit(&g_coredump_spinlock);
 #ifdef CONFIG_EARLYSUSPEND
 	unregister_early_suspend(&wmt_early_suspend_handler);
 	WMT_INFO_FUNC("unregister_early_suspend finished\n");
 #else
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK)
+#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
 	mtk_disp_notifier_unregister(&wmt_fb_notifier);
 #endif
 #else
@@ -1786,7 +1856,7 @@ static VOID WMT_exit(VOID)
 
 	wmt_lib_deinit();
 
-#if CFG_WMT_DBG_SUPPORT
+#if WMT_DBG_SUPPORT
 	wmt_dev_dbg_remove();
 #endif
 	wmt_dev_user_proc_remove();

@@ -956,6 +956,15 @@ static signed int mt6635_PowerUp(unsigned short *chip_id, unsigned short *device
 		return ret;
 	}
 
+	/* double check if FM ok after DSP switch clock to ADPLL */
+	fm_reg_read(0x62, &tmp_reg);
+	if (tmp_reg != mt6635_hw_info.chip_id) {
+		mt6635_show_reg();
+		WCN_DBG(FM_ALT | CHIP,
+			"A-die no clock after DSP auto control, please check VCN28.\n");
+		return -FM_ENOVCN28;
+	}
+
 	/* Wholechip FM Power Up: step 5, FM RF fine tune setting */
 	if (FM_LOCK(cmd_buf_lock))
 		return -FM_ELOCK;
@@ -1345,7 +1354,9 @@ static signed int mt6635_full_cqi_get(signed int min_freq, signed int max_freq, 
 		freq = min;
 		pos = 0;
 		fm_memcpy(cqi_log_path, FM_CQI_LOG_PATH, strlen(FM_CQI_LOG_PATH));
-		if (sprintf(&cqi_log_path[strlen(FM_CQI_LOG_PATH)], "%d.txt", k + 1) < 0)
+		if (snprintf(&cqi_log_path[strlen(FM_CQI_LOG_PATH)],
+			     sizeof(cqi_log_path) - strlen(FM_CQI_LOG_PATH),
+			     "%d.txt", k + 1) < 0)
 			WCN_DBG(FM_NTC | CHIP, "sprintf fail\n");
 		fm_file_write(cqi_log_path, cqi_log_title, strlen(cqi_log_title), &pos);
 		for (j = 0; j < num; j++) {
@@ -1368,7 +1379,7 @@ static signed int mt6635_full_cqi_get(signed int min_freq, signed int max_freq, 
 						p_cqi[i].atdc, p_cqi[i].prx, p_cqi[i].atdev,
 						p_cqi[i].smg, p_cqi[i].drssi);
 					/* format to buffer */
-					if (sprintf(cqi_log_buf,
+					if (snprintf(cqi_log_buf, sizeof(cqi_log_buf),
 							"%04d, %04x, %04x, %04x, %04x, %04x, %04x, %04x, %04x, %04x, %04x,\n",
 							p_cqi[i].ch, p_cqi[i].rssi, p_cqi[i].pamd,
 							p_cqi[i].pr, p_cqi[i].fpamd, p_cqi[i].mr,
@@ -1943,10 +1954,6 @@ static const unsigned short mt6635_scan_dese_list[] = {
 
 static const unsigned short mt6635_SPI_hopping_list[] = {
 	6510, 6520, 6530, 7780, 7790, 7800, 7810, 7820, 9090, 9100, 9110, 9120, 10380, 10390, 10400, 10410, 10420
-};
-
-static const unsigned short mt6635_I2S_hopping_list[] = {
-	6550, 6760, 6960, 6970, 7170, 7370, 7580, 7780, 7990, 8810, 9210, 9220, 10240
 };
 
 static const unsigned short mt6635_TDD_list[] = {

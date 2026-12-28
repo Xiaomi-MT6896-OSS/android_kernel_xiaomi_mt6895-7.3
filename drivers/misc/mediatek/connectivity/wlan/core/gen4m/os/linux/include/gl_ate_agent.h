@@ -1,54 +1,8 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   gl_ate_agent.h
  *    \brief  This file includes private ioctl support.
  */
@@ -65,9 +19,11 @@
  *                    E X T E R N A L   R E F E R E N C E S
  *******************************************************************************
  */
-
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
 extern uint32_t u4RxStatSeqNum;
-
+#else
+extern uint16_t u2RxStatSeqNum;
+#endif
 #if CFG_SUPPORT_TX_BF
 extern union PFMU_PROFILE_TAG1 g_rPfmuTag1;
 extern union PFMU_PROFILE_TAG2 g_rPfmuTag2;
@@ -95,6 +51,7 @@ struct STA_REC_BF_UPD_ARGUMENT {
 	uint32_t u4PfmuId;
 	uint32_t u4SuMu;
 	uint32_t u4eTxBfCap;
+	uint32_t u4SoundingPhy;
 	uint32_t u4NdpaRate;
 	uint32_t u4NdpRate;
 	uint32_t u4ReptPollRate;
@@ -102,11 +59,27 @@ struct STA_REC_BF_UPD_ARGUMENT {
 	uint32_t u4Nc;
 	uint32_t u4Nr;
 	uint32_t u4Bw;
-	uint32_t u4SpeIdx;
 	uint32_t u4TotalMemReq;
 	uint32_t u4MemReq20M;
 	uint32_t au4MemRow[4];
 	uint32_t au4MemCol[4];
+	uint32_t u4SmartAnt;
+	uint32_t u4SpeIdx;
+	uint32_t u4iBfTimeOut;
+	uint32_t u4iBfDBW;
+	uint32_t u4iBfNcol;
+	uint32_t u4iBfNrow;
+	uint32_t u4NrBw160;
+	uint32_t u4NcBw160;
+	uint32_t u4RuStartIdx;
+	uint32_t u4RuEndIdx;
+	uint32_t u4TriggerSu;
+	uint32_t u4TriggerMu;
+	uint32_t u4Ng16Su;
+	uint32_t u4Ng16Mu;
+	uint32_t u4Codebook42Su;
+	uint32_t u4Codebook75Mu;
+	uint32_t u4HeLtf;
 };
 
 struct ATE_OPS_T {
@@ -128,7 +101,12 @@ struct ATE_OPS_T {
 				 uint32_t u4IQType,
 				 uint32_t u4WFNum);
 	void (*getRbistDataDumpEvent)(struct ADAPTER *prAdapter,
-				      uint8_t *pucEventBuf);
+					uint8_t *pucEventBuf);
+#if (CFG_SUPPORT_ICAP_SOLICITED_EVENT == 1)
+	void (*getICapDataDumpCmdEvent)(struct ADAPTER *prAdapter,
+					struct CMD_INFO *prCmdInfo,
+					uint8_t *pucEventBuf);
+#endif
 	void (*icapRiseVcoreClockRate)(void);
 	void (*icapDownVcoreClockRate)(void);
 	uint32_t u4EnBitWidth;/* 0:32bit, 1:96bit, 2:128bit, 3:64bit*/
@@ -138,8 +116,10 @@ struct ATE_OPS_T {
 	uint32_t u4EmiEndAddress;
 	uint32_t u4EmiMsbAddress;
 	uint32_t u4CapSource;
+#if (CONFIG_WLAN_SERVICE == 1)
+	struct test_capability *tool_capability;
+#endif
 };
-
 
 /*******************************************************************************
  *                  F U N C T I O N   D E C L A R A T I O N S
@@ -215,6 +195,10 @@ int Set_TxBfProfileTag_DesiredNc(struct net_device
 				 *prNetDev, uint8_t *prInBuf);
 int Set_TxBfProfileTag_DesiredNr(struct net_device
 				 *prNetDev, uint8_t *prInBuf);
+int Set_TxBfProfileTagPartialBw(struct net_device *prNetDev,
+			    uint8_t *prInBuf);
+int Set_TxBfProfileTag_BandIdx(struct net_device *prNetDev,
+			    uint8_t *prInBuf);
 int Set_TxBfProfileTagRead(struct net_device *prNetDev,
 			   uint8_t *prInBuf);
 int Set_TxBfProfileTagWrite(struct net_device *prNetDev,
@@ -222,6 +206,10 @@ int Set_TxBfProfileTagWrite(struct net_device *prNetDev,
 int Set_StaRecCmmUpdate(struct net_device *prNetDev,
 			uint8_t *prInBuf);
 int Set_StaRecBfUpdate(struct net_device *prNetDev,
+		       uint8_t *prInBuf);
+int Set_StaRecBfRead(struct net_device *prNetDev,
+		       uint8_t *prInBuf);
+int Set_StaRecBfHeUpdate(struct net_device *prNetDev,
 		       uint8_t *prInBuf);
 
 int Set_DevInfoUpdate(struct net_device *prNetDev,

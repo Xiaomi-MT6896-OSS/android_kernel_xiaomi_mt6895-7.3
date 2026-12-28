@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/
- *      MT6620_WIFI_DRIVER_V2_3/include/nic_cmd_event.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "nic_cmd_event.h"
@@ -74,6 +23,10 @@
  */
 #include "gl_vendor.h"
 
+#if (CFG_SUPPORT_PWR_LMT_EMI == 0)
+#include "rlm_txpwr_limit.h"
+#endif
+
 #if (CFG_SUPPORT_802_11AX == 1)
 #include "he_ie.h"
 #endif
@@ -95,9 +48,6 @@
 #define CMD_STATUS_SUCCESS      0
 #define CMD_STATUS_REJECTED     1
 #define CMD_STATUS_UNKNOWN      2
-
-#define MAX_IE_LENGTH   (600)
-#define MAX_WSC_IE_LENGTH   (400)
 
 /* Action field in structure CMD_CH_PRIVILEGE_T */
 #define CMD_CH_ACTION_REQ           0
@@ -142,142 +92,42 @@
 #define TXPOWER_EVENT_SHOW_ALL_RATE_TXPOWER_INFO    0x5
 #endif
 
-#if CFG_SUPPORT_QA_TOOL
-#define IQ_FILE_LINE_OFFSET     18
-#define IQ_FILE_IQ_STR_LEN	 8
-#define RTN_IQ_DATA_LEN         1024	/* return 1k per packet */
-
-#define MCAST_WCID_TO_REMOVE	0
-
 /* Network type */
 #define NETWORK_INFRA	BIT(16)
-#define NETWORK_P2P		BIT(17)
+#define NETWORK_P2P	BIT(17)
 #define NETWORK_IBSS	BIT(18)
 #define NETWORK_MESH	BIT(19)
-#define NETWORK_BOW		BIT(20)
-#define NETWORK_WDS		BIT(21)
+#define NETWORK_BOW	BIT(20)
+#define NETWORK_WDS	BIT(21)
+#define NETWORK_NAN     BIT(22)
 
 /* Station role */
-#define STA_TYPE_STA BIT(0)
-#define STA_TYPE_AP BIT(1)
-#define STA_TYPE_ADHOC BIT(2)
-#define STA_TYPE_TDLS BIT(3)
-#define STA_TYPE_WDS BIT(4)
+#define STA_TYPE_STA 	BIT(0)
+#define STA_TYPE_AP 	BIT(1)
+#define STA_TYPE_ADHOC 	BIT(2)
+#define STA_TYPE_TDLS 	BIT(3)
+#define STA_TYPE_WDS 	BIT(4)
 
 /* Connection type */
-#define CONNECTION_INFRA_STA		(STA_TYPE_STA|NETWORK_INFRA)
+#define CONNECTION_INFRA_STA	(STA_TYPE_STA|NETWORK_INFRA)
 #define CONNECTION_INFRA_AP		(STA_TYPE_AP|NETWORK_INFRA)
-#define CONNECTION_P2P_GC			(STA_TYPE_STA|NETWORK_P2P)
-#define CONNECTION_P2P_GO			(STA_TYPE_AP|NETWORK_P2P)
+#define CONNECTION_P2P_GC		(STA_TYPE_STA|NETWORK_P2P)
+#define CONNECTION_P2P_GO		(STA_TYPE_AP|NETWORK_P2P)
+#define CONNECTION_P2P_DEVICE	(NETWORK_P2P)
 #define CONNECTION_MESH_STA		(STA_TYPE_STA|NETWORK_MESH)
 #define CONNECTION_MESH_AP		(STA_TYPE_AP|NETWORK_MESH)
-#define CONNECTION_IBSS_ADHOC		(STA_TYPE_ADHOC|NETWORK_IBSS)
-#define CONNECTION_TDLS	\
-		(STA_TYPE_STA|NETWORK_INFRA|STA_TYPE_TDLS)
+#define CONNECTION_IBSS_ADHOC	(STA_TYPE_ADHOC|NETWORK_IBSS)
+#define CONNECTION_NAN			(NETWORK_NAN)
+#define CONNECTION_TDLS			(STA_TYPE_TDLS|NETWORK_INFRA)
 #define CONNECTION_WDS			(STA_TYPE_WDS|NETWORK_WDS)
 
-#define ICAP_CONTENT_ADC		0x10000006
-#define ICAP_CONTENT_TOAE		0x7
-#define ICAP_CONTENT_SPECTRUM	0xB
-#define ICAP_CONTENT_RBIST		0x10
-#define ICAP_CONTENT_DCOC		0x20
-#define ICAP_CONTENT_FIIQ		0x48
-#define ICAP_CONTENT_FDIQ		0x49
+#if (CFG_SURVEY_DUMP_FULL_CHANNEL == 1)
+#define CH_MAX_NUM                    128
+#endif
 
-#define MAX_UEVENT_LEN	300
-
-#if CFG_SUPPORT_BUFFER_MODE
-
-struct CMD_EFUSE_BUFFER_MODE {
-	uint8_t ucSourceMode;
-	uint8_t ucCount;
-	uint8_t ucCmdType;  /* 0:6632, 1: 7668 */
-	uint8_t ucReserved;
-	uint8_t aBinContent[MAX_EEPROM_BUFFER_SIZE];
-};
-
-struct CMD_EFUSE_BUFFER_MODE_CONNAC_T {
-	uint8_t ucSourceMode;
-	uint8_t ucContentFormat;
-	uint16_t u2Count;
-	uint8_t aBinContent[MAX_EEPROM_BUFFER_SIZE];
-};
-
-/*#if (CFG_EEPROM_PAGE_ACCESS == 1)*/
-struct CMD_ACCESS_EFUSE {
-	uint32_t u4Address;
-	uint32_t u4Valid;
-	uint8_t aucData[16];
-};
-
-struct CMD_EFUSE_FREE_BLOCK {
-	uint8_t  ucGetFreeBlock;
-	uint8_t  aucReserved[3];
-};
-
-
-struct CMD_GET_TX_POWER {
-	uint8_t ucTxPwrType;
-	uint8_t ucCenterChannel;
-	uint8_t ucDbdcIdx; /* 0:Band 0, 1: Band1 */
-	uint8_t ucBand; /* 0:G-band 1: A-band*/
-	uint8_t ucReserved[4];
-};
-
-/*#endif*/
-
-#endif /* CFG_SUPPORT_BUFFER_MODE */
-
-
-struct CMD_SET_TX_TARGET_POWER {
-	int8_t cTxPwr2G4Cck;       /* signed, in unit of 0.5dBm */
-	int8_t cTxPwr2G4Dsss;      /* signed, in unit of 0.5dBm */
-	uint8_t ucTxTargetPwr;		/* Tx target power base for all*/
-	uint8_t ucReserved;
-
-	int8_t cTxPwr2G4OFDM_BPSK;
-	int8_t cTxPwr2G4OFDM_QPSK;
-	int8_t cTxPwr2G4OFDM_16QAM;
-	int8_t cTxPwr2G4OFDM_Reserved;
-	int8_t cTxPwr2G4OFDM_48Mbps;
-	int8_t cTxPwr2G4OFDM_54Mbps;
-
-	int8_t cTxPwr2G4HT20_BPSK;
-	int8_t cTxPwr2G4HT20_QPSK;
-	int8_t cTxPwr2G4HT20_16QAM;
-	int8_t cTxPwr2G4HT20_MCS5;
-	int8_t cTxPwr2G4HT20_MCS6;
-	int8_t cTxPwr2G4HT20_MCS7;
-
-	int8_t cTxPwr2G4HT40_BPSK;
-	int8_t cTxPwr2G4HT40_QPSK;
-	int8_t cTxPwr2G4HT40_16QAM;
-	int8_t cTxPwr2G4HT40_MCS5;
-	int8_t cTxPwr2G4HT40_MCS6;
-	int8_t cTxPwr2G4HT40_MCS7;
-
-	int8_t cTxPwr5GOFDM_BPSK;
-	int8_t cTxPwr5GOFDM_QPSK;
-	int8_t cTxPwr5GOFDM_16QAM;
-	int8_t cTxPwr5GOFDM_Reserved;
-	int8_t cTxPwr5GOFDM_48Mbps;
-	int8_t cTxPwr5GOFDM_54Mbps;
-
-	int8_t cTxPwr5GHT20_BPSK;
-	int8_t cTxPwr5GHT20_QPSK;
-	int8_t cTxPwr5GHT20_16QAM;
-	int8_t cTxPwr5GHT20_MCS5;
-	int8_t cTxPwr5GHT20_MCS6;
-	int8_t cTxPwr5GHT20_MCS7;
-
-	int8_t cTxPwr5GHT40_BPSK;
-	int8_t cTxPwr5GHT40_QPSK;
-	int8_t cTxPwr5GHT40_16QAM;
-	int8_t cTxPwr5GHT40_MCS5;
-	int8_t cTxPwr5GHT40_MCS6;
-	int8_t cTxPwr5GHT40_MCS7;
-};
-
+#if (CFG_SUPPORT_PHY_ICS == 1)
+#define MAX_PHY_ICS_DUMP_DATA_CNT	256
+#endif /* CFG_SUPPORT_PHY_ICS */
 
 /*
  * Definitions for extension CMD_ID
@@ -342,18 +192,83 @@ enum ENUM_EXT_CMD_ID {
 #if CFG_SUPPORT_MU_MIMO
 	EXT_CMD_ID_MU_CTRL = 0x40,
 #endif /* CFG_SUPPORT_MU_MIMO */
-
+	EXT_CMD_ID_EFUSE_BUFFER_RD = 0x4E,
 	EXT_CMD_ID_EFUSE_FREE_BLOCK = 0x4F,
 	EXT_CMD_ID_DUMP_MEM = 0x57,
 	EXT_CMD_ID_TX_POWER_FEATURE_CTRL = 0x58,
 	EXT_CMD_ID_SER = 0x81,
-#if (CFG_SUPPORT_TWT == 1)
 	EXT_CMD_ID_TWT_AGRT_UPDATE = 0x94,
-#endif
 	EXT_CMD_ID_SYSDVT_TEST = 0x99,
-	EXT_CMD_ID_CR4_DMASHDL_DVT = 0xAB
+#if (CFG_SUPPORT_802_11AX == 1)
+	EXT_CMD_ID_SR_CTRL = 0xA8,
+#endif
+	EXT_CMD_ID_CR4_DMASHDL_DVT = 0xAB,
+#if (CFG_SUPPORT_TWT_STA_CNM == 1)
+	EXT_CMD_ID_TWT_STA_GET_CNM_GRANTED = 0xAC,
+#endif
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+	EXT_CMD_ID_BT_CTRL = 0xBF,
+#endif
+
+	EXT_CMD_ID_END
 };
 
+#if (CFG_SUPPORT_802_11AX == 1)
+/* SR Command */
+enum ENUM_SR_CMD_SUBID {
+	/** SET **/
+	SR_CMD_Reserve = 0x0,
+	SR_CMD_SET_SR_CAP_SREN_CTRL,
+	SR_CMD_SET_SR_CAP_ALL_CTRL,
+	SR_CMD_SET_SR_PARA_ALL_CTRL,
+	SR_CMD_SET_SR_GLO_VAR_DROP_TA_CTRL,
+	SR_CMD_SET_SR_GLO_VAR_STA_CTRL,
+	SR_CMD_SET_SR_GLO_VAR_STA_INIT_CTRL,
+	SR_CMD_SET_SR_COND_ALL_CTRL,
+	SR_CMD_SET_SR_RCPI_TBL_ALL_CTRL,
+	SR_CMD_SET_SR_RCPI_TBL_OFST_ALL_CTRL,
+	SR_CMD_SET_SR_Q_CTRL_ALL_CTRL,
+	SR_CMD_SET_SR_IBPD_ALL_CTRL,
+	SR_CMD_SET_SR_NRT_ALL_CTRL,
+	SR_CMD_SET_SR_NRT_RESET_CTRL,
+	SR_CMD_SET_SR_NRT_CTRL_ALL_CTRL,
+	/** GET **/
+	SR_CMD_GET_SR_CAP_ALL_INFO,
+	SR_CMD_GET_SR_PARA_ALL_INFO,
+	SR_CMD_GET_SR_GLO_VAR_SINGLE_DROP_TA_INFO,
+	SR_CMD_GET_SR_IND_ALL_INFO,
+	SR_CMD_GET_SR_COND_ALL_INFO,
+	SR_CMD_GET_SR_RCPI_TBL_ALL_INFO,
+	SR_CMD_GET_SR_RCPI_TBL_OFST_ALL_INFO,
+	SR_CMD_GET_SR_Q_CTRL_ALL_INFO,
+	SR_CMD_GET_SR_IBPD_ALL_INFO,
+	SR_CMD_GET_SR_NRT_ALL_INFO,
+	SR_CMD_GET_SR_NRT_CTRL_ALL_INFO,
+	SR_CMD_NUM
+};
+/* End SR Command */
+
+/* SR Event */
+enum ENUM_SR_EVENT_SUBID {
+	SR_EVENT_Reserve = 0x0,
+	/** GET **/
+	SR_EVENT_GET_SR_CAP_ALL_INFO,
+	SR_EVENT_GET_SR_PARA_ALL_INFO,
+	SR_EVENT_GET_SR_GLO_VAR_SINGLE_DROP_TA_INFO,
+	SR_EVENT_GET_SR_IND_ALL_INFO,
+	SR_EVENT_GET_SR_COND_ALL_INFO,
+	SR_EVENT_GET_SR_RCPI_TBL_ALL_INFO,
+	SR_EVENT_GET_SR_RCPI_TBL_OFST_ALL_INFO,
+	SR_EVENT_GET_SR_Q_CTRL_ALL_INFO,
+	SR_EVENT_GET_SR_IBPD_ALL_INFO,
+	SR_EVENT_GET_SR_NRT_ALL_INFO,
+	SR_EVENT_GET_SR_NRT_CTRL_ALL_INFO,
+	SR_EVENT_NUM
+};
+/* End SR Event */
+#endif
+
+#if 0
 enum NDIS_802_11_WEP_STATUS {
 	Ndis802_11WEPEnabled,
 	Ndis802_11Encryption1Enabled = Ndis802_11WEPEnabled,
@@ -381,6 +296,130 @@ enum NDIS_802_11_WEP_STATUS {
 #ifdef WAPI_SUPPORT
 	Ndis802_11EncryptionSMS4Enabled,	/* WPI SMS4 support */
 #endif /* WAPI_SUPPORT */
+};
+#endif
+
+#define MAX_UEVENT_LEN	300
+
+#if CFG_SUPPORT_BUFFER_MODE
+
+struct CMD_EFUSE_BUFFER_MODE {
+	uint8_t ucSourceMode;
+	uint8_t ucCount;
+	uint8_t ucCmdType;  /* 0:6632, 1: 7668 */
+	uint8_t ucReserved;
+	uint8_t aBinContent[MAX_EEPROM_BUFFER_SIZE];
+};
+
+struct CMD_EFUSE_BUFFER_MODE_CONNAC_T {
+	uint8_t ucSourceMode;
+	uint8_t ucContentFormat;
+	uint16_t u2Count;
+#if defined MT7915 || defined MT7961
+	uint8_t aBinContent[BUFFER_BIN_PAGE_SIZE];
+#else
+	uint8_t aBinContent[MAX_EEPROM_BUFFER_SIZE];
+#endif
+};
+
+struct CMD_EFUSE_BUFFER_RD_T {
+	uint8_t ucSourceMode;
+	uint8_t ucContentFormat;
+	uint16_t u2Offset;
+	uint16_t u2Count;
+	uint16_t u2Reserved;
+};
+
+/*#if (CFG_EEPROM_PAGE_ACCESS == 1)*/
+struct CMD_ACCESS_EFUSE {
+	uint32_t u4Address;
+	uint32_t u4Valid;
+	uint8_t aucData[16];
+};
+
+struct CMD_EFUSE_FREE_BLOCK {
+	uint8_t  ucGetFreeBlock;
+	uint8_t  ucVersion;
+	uint8_t  ucDieIndex;
+	uint8_t  ucReserved;
+};
+
+struct CMD_GET_TX_POWER {
+	uint8_t ucTxPwrType;
+	uint8_t ucCenterChannel;
+	uint8_t ucDbdcIdx; /* 0:Band 0, 1: Band1 */
+	uint8_t ucBand; /* 0:G-band 1: A-band*/
+	uint8_t ucReserved[4];
+};
+
+/*#endif*/
+
+#endif /* CFG_SUPPORT_BUFFER_MODE */
+
+#if CFG_SUPPORT_QA_TOOL
+#define IQ_FILE_LINE_OFFSET     18
+#define IQ_FILE_IQ_STR_LEN	 8
+#define RTN_IQ_DATA_LEN         1024	/* return 1k per packet */
+
+#define MCAST_WCID_TO_REMOVE	0
+
+
+#define ICAP_CONTENT_ADC		0x10000006
+#define ICAP_CONTENT_TOAE		0x7
+#define ICAP_CONTENT_SPECTRUM	0xB
+#define ICAP_CONTENT_RBIST		0x10
+#define ICAP_CONTENT_DCOC		0x20
+#define ICAP_CONTENT_FIIQ		0x48
+#define ICAP_CONTENT_FDIQ		0x49
+
+
+struct CMD_SET_TX_TARGET_POWER {
+	int8_t cTxPwr2G4Cck;       /* signed, in unit of 0.5dBm */
+	int8_t cTxPwr2G4Dsss;      /* signed, in unit of 0.5dBm */
+	uint8_t ucTxTargetPwr;		/* Tx target power base for all*/
+	uint8_t ucReserved;
+
+	int8_t cTxPwr2G4OFDM_BPSK;
+	int8_t cTxPwr2G4OFDM_QPSK;
+	int8_t cTxPwr2G4OFDM_16QAM;
+	int8_t cTxPwr2G4OFDM_Reserved;
+	int8_t cTxPwr2G4OFDM_48Mbps;
+	int8_t cTxPwr2G4OFDM_54Mbps;
+
+	int8_t cTxPwr2G4HT20_BPSK;
+	int8_t cTxPwr2G4HT20_QPSK;
+	int8_t cTxPwr2G4HT20_16QAM;
+	int8_t cTxPwr2G4HT20_MCS5;
+	int8_t cTxPwr2G4HT20_MCS6;
+	int8_t cTxPwr2G4HT20_MCS7;
+
+	int8_t cTxPwr2G4HT40_BPSK;
+	int8_t cTxPwr2G4HT40_QPSK;
+	int8_t cTxPwr2G4HT40_16QAM;
+	int8_t cTxPwr2G4HT40_MCS5;
+	int8_t cTxPwr2G4HT40_MCS6;
+	int8_t cTxPwr2G4HT40_MCS7;
+
+	int8_t cTxPwr5GOFDM_BPSK;
+	int8_t cTxPwr5GOFDM_QPSK;
+	int8_t cTxPwr5GOFDM_16QAM;
+	int8_t cTxPwr5GOFDM_Reserved;
+	int8_t cTxPwr5GOFDM_48Mbps;
+	int8_t cTxPwr5GOFDM_54Mbps;
+
+	int8_t cTxPwr5GHT20_BPSK;
+	int8_t cTxPwr5GHT20_QPSK;
+	int8_t cTxPwr5GHT20_16QAM;
+	int8_t cTxPwr5GHT20_MCS5;
+	int8_t cTxPwr5GHT20_MCS6;
+	int8_t cTxPwr5GHT20_MCS7;
+
+	int8_t cTxPwr5GHT40_BPSK;
+	int8_t cTxPwr5GHT40_QPSK;
+	int8_t cTxPwr5GHT40_16QAM;
+	int8_t cTxPwr5GHT40_MCS5;
+	int8_t cTxPwr5GHT40_MCS6;
+	int8_t cTxPwr5GHT40_MCS7;
 };
 
 #if CFG_SUPPORT_MU_MIMO
@@ -439,6 +478,39 @@ enum {
 #endif /* CFG_SUPPORT_MU_MIMO */
 #endif /* CFG_SUPPORT_QA_TOOL */
 
+
+enum ENUM_SCN_FUNC_MASK {
+	ENUM_SCN_RANDOM_MAC_EN = (1 << 0),
+	ENUM_SCN_DBDC_SCAN_DIS = (1 << 1),
+	ENUM_SCN_DBDC_SCAN_TYPE3 = (1 << 2),
+	ENUM_SCN_USE_PADDING_AS_BSSID = (1 << 3),
+	ENUM_SCN_RANDOM_SN_EN = (1 << 4),
+	ENUM_SCN_SPLIT_SCAN_EN = (1 << 5),
+	ENUM_SCN_FENCE_SCAN_EN = (1 << 6),
+	ENUM_SCN_OCE_SCAN_EN = (1 << 7),
+};
+
+enum ENUM_SCN_FUNC_EXT_MASK {
+	ENUM_SCN_MDT_SCAN = (1 << 0),
+	ENUM_SCN_ML_PROBE = (1 << 1),
+	ENUM_SCN_LIT_FORCE = (1 << 2),
+	ENUM_SCN_LIT_FORCE_PRECISE = (1 << 3),
+	ENUM_SCN_LIT_FROCE_BEST_EFFORT = (1 << 4),
+	ENUM_SCN_RNR_SCAN = (1 << 13),
+	ENUM_SCN_LLW_SCAN = (1 << 14),
+	ENUM_SCN_SILENT_SCAN = (1 << 15)
+};
+
+enum ENUM_SCN_SOURCE_MASK {
+	ENUM_SCN_NORMAL = (1 << 0),
+	ENUM_SCN_ROMAING = (1 << 1),
+	/* FW trigger scan */
+	ENUM_SCN_SOURCE_FW = (1 << 2),
+	/* Sensor hub trigger scan */
+	ENUM_SCN_SOURCE_FENCE = (1 << 3),
+	ENUM_SCN_SOURCE_MASK_NUM
+};
+
 #if CFG_WOW_SUPPORT
 
 /* Filter Flag */
@@ -450,20 +522,36 @@ enum {
 #define WOWLAN_FF_ALLOW_1X                      BIT(5)
 #define WOWLAN_FF_ALLOW_ARP_REQ2ME              BIT(6)
 
-/* wow detect type */
+/* wow detect type (8 bits)*/
+#define WOWLAN_DETECT_TYPE_NONE                 0
 #define WOWLAN_DETECT_TYPE_MAGIC                BIT(0)
-#define WOWLAN_DETECT_TYPE_ALLOW_NORMAL         BIT(1)
-#define WOWLAN_DETECT_TYPE_ONLY_PHONE_SUSPEND   BIT(2)
-#define WOWLAN_DETECT_TYPE_DISASSOCIATION       BIT(3)
+#define WOWLAN_DETECT_TYPE_ANY                  BIT(1)
+#define WOWLAN_DETECT_TYPE_DISCONNECT           BIT(2)
+#define WOWLAN_DETECT_TYPE_GTK_REKEY_FAILURE    BIT(3)
 #define WOWLAN_DETECT_TYPE_BCN_LOST             BIT(4)
+#define WOWLAN_DETECT_TYPE_SCHD_SCAN_SSID_HIT   BIT(5)
+#define WOWLAN_DETECT_TYPE_BITMAP               BIT(6)
+#define WOWLAN_DETECT_TYPE_MC_DATA              BIT(7)
+
+/* wow detect type Extension (16 bits)*/
+#define WOWLAN_DETECT_TYPE_EXT_NONE             0
+#define WOWLAN_DETECT_TYPE_EXT_PORT             BIT(0)
+#define WOWLAN_DETECT_TYPE_EXT_IPV4_TCP_SYN     BIT(1)
+#define WOWLAN_DETECT_TYPE_EXT_IPV6_TCP_SYN     BIT(2)
+#define WOWLAN_DETECT_TYPE_EXT_EAPOL_REQUEST    BIT(3)
+#define WOWLAN_DETECT_TYPE_EXT_ACTION           BIT(4)
+#define WOWLAN_DETECT_TYPE_EXT_IPV6_ICMP        BIT(5)
+#define WOWLAN_DETECT_TYPE_EXT_ROAMING_INTR     BIT(6)
 
 /* Wakeup command bit define */
 #define PF_WAKEUP_CMD_BIT0_OUTPUT_MODE_EN   BIT(0)
 #define PF_WAKEUP_CMD_BIT1_OUTPUT_DATA      BIT(1)
 #define PF_WAKEUP_CMD_BIT2_WAKEUP_LEVEL     BIT(2)
 
-#define PM_WOWLAN_REQ_START         0x1
-#define PM_WOWLAN_REQ_STOP          0x2
+#define PM_WOWLAN_REQ_START                 0x1
+#define PM_WOWLAN_REQ_STOP                  0x2
+#define PM_WOWLAN_REQ_WINDOWS_START         0x3
+#define PM_WOWLAN_REQ_WINDOWS_STOP          0x4
 
 struct EVENT_WOWLAN_NOTIFY {
 	uint8_t	ucNetTypeIndex;
@@ -500,25 +588,6 @@ enum _ENUM_FUNCTION_SELECT {
 	FUNCTION_BMC_DROP		= 10,
 	FUNCTION_UC_DROP		= 11,
 	FUNCTION_ALL_TOMCU		= 12,
-};
-
-enum ENUM_PF_OPCODE {
-	PF_OPCODE_ADD = 0,
-	PF_OPCODE_DEL,
-	PF_OPCODE_ENABLE,
-	PF_OPCODE_DISABLE,
-	PF_OPCODE_NUM
-};
-
-enum ENUM_SCN_FUNC_MASK {
-	ENUM_SCN_RANDOM_MAC_EN = (1 << 0),
-	ENUM_SCN_DBDC_SCAN_DIS = (1 << 1),
-	ENUM_SCN_DBDC_SCAN_TYPE3 = (1 << 2),
-	ENUM_SCN_USE_PADDING_AS_BSSID = (1 << 3),
-	ENUM_SCN_RANDOM_SN_EN = (1 << 4),
-	ENUM_SCN_SPLIT_SCAN_EN = (1 << 5),
-	ENUM_SCN_FENCE_SCAN_EN = (1 << 6),
-	ENUM_SCN_OCE_SCAN_EN = (1 << 7),
 };
 
 struct CMD_PACKET_FILTER_CAP {
@@ -565,6 +634,14 @@ struct CMD_PACKET_FILTER_CAP {
 #endif /*CFG_WOW_SUPPORT*/
 
 #if CFG_SUPPORT_WIFI_HOST_OFFLOAD
+enum ENUM_PF_OPCODE {
+	PF_OPCODE_ADD = 0,
+	PF_OPCODE_DEL,
+	PF_OPCODE_ENABLE,
+	PF_OPCODE_DISABLE,
+	PF_OPCODE_NUM
+};
+
 struct CMD_TCP_GENERATOR {
 	enum ENUM_PF_OPCODE eOpcode;
 	uint32_t u4ReplyId;
@@ -693,7 +770,14 @@ struct CMD_RX_PACKET_FILTER {
 
 #define EXT_EVENT_ID_G_BAND_256QAM_PROBE_RESULT 0x6B
 #define EXT_EVENT_ID_MPDU_TIME_UPDATE 0x6F
+#define EXT_EVENT_ID_SER 0x81
 #define EXT_EVENT_ID_SYSDVT_TEST 0x99
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+#define EXT_EVENT_ID_BT_CTRL	0x9C
+#endif
+#if (CFG_SUPPORT_802_11AX == 1)
+#define EXT_EVENT_ID_SR_INFO 0xA8
+#endif
 /*#endif*/
 
 #if (CFG_SUPPORT_TXPOWER_INFO == 1)
@@ -723,7 +807,12 @@ enum _TWT_AGRT_CTRL_CODE_T {
 	TWT_AGRT_CTRL_MODIFY,
 	TWT_AGRT_CTRL_DELETE,
 	TWT_AGRT_CTRL_TEARDOWN,
-	TWT_AGRT_CTRL_RESET
+	TWT_AGRT_CTRL_RESET,
+	TWT_AGRT_CTRL_SUSPEND,
+	TWT_AGRT_CTRL_SUSPEND_RESUME,
+	TWT_AGRT_CTRL_AGRT_ALLOC,
+	TWT_AGRT_CTRL_AGRT_REALEASE,
+	TWT_AGRT_CTRL_CNM_ABORT
 };
 #endif
 
@@ -735,6 +824,7 @@ enum {
 	MAC_INFO_TYPE_MIB = 0x3,
 	MAC_INFO_TYPE_EDCA = 0x4,
 	MAC_INFO_TYPE_WIFI_INT_CNT = 0x5,
+	MAC_INFO_TYPE_TWT_STA_CNM = 0x6,
 };
 
 /*******************************************************************************
@@ -812,6 +902,22 @@ struct WIFI_EVENT {
 	uint8_t aucBuffer[];
 };
 
+enum ENUM_CMD_TEST_CTRL_ACT {
+	CMD_TEST_CTRL_ACT_SWITCH_MODE = 0,
+	CMD_TEST_CTRL_ACT_SET_AT = 1,
+	CMD_TEST_CTRL_ACT_GET_AT = 2,
+	CMD_TEST_CTRL_ACT_SET_AT_ENG = 3,
+	CMD_TEST_CTRL_ACT_GET_AT_ENG = 4,
+	CMD_TEST_CTRL_ACT_NUM
+};
+
+enum ENUM_CMD_TEST_CTRL_ACT_SWITCH_MODE_OP {
+	CMD_TEST_CTRL_ACT_SWITCH_MODE_NORMAL = 0,
+	CMD_TEST_CTRL_ACT_SWITCH_MODE_RF_TEST = 1,
+	CMD_TEST_CTRL_ACT_SWITCH_MODE_ICAP = 2,
+	CMD_TEST_CTRL_ACT_SWITCH_MODE_NUM
+};
+
 /* CMD_ID_TEST_CTRL */
 struct CMD_TEST_CTRL {
 	uint8_t ucAction;
@@ -879,6 +985,8 @@ struct CMD_DEFAULT_KEY {
 struct PMKID_ENTRY {
 	struct LINK_ENTRY rLinkEntry;
 	struct PARAM_PMKID rBssidInfo;
+	uint16_t u2StatusCode;
+	uint16_t u2ReasonCode;
 };
 
 struct CMD_802_11_PMKID {
@@ -1015,23 +1123,46 @@ enum NIC_CAPABILITY_V2_TAG {
 #if CFG_SUPPORT_ANT_SWAP
 	TAG_CAP_ANTSWP = 0x16,
 #endif
-#if (CFG_SUPPORT_P2PGO_ACS == 1)
-	TAG_CAP_P2P = 0x17,
-#endif
 #if (CFG_SUPPORT_WIFI_6G == 1)
 	TAG_CAP_6G_CAP = 0x18,
 #endif
 	TAG_CAP_HOST_STATUS_EMI_OFFSET = 0x19,
+#if CFG_FAST_PATH_SUPPORT
+	TAG_CAP_FAST_PATH = 0x1a,
+#endif
 #if (CFG_SUPPORT_RX_QUOTA_INFO == 1)
 	TAG_CAP_PSE_RX_QUOTA = 0x1b,
 #endif
 
 	TAG_CAP_LLS_DATA_EMI_OFFSET = 0x1c, /* Shared EMI offset for LLS */
-
-#if CFG_MSCS_SUPPORT
-	TAG_CAP_FAST_PATH = 0x1a,
-#endif
 	TAG_CAP_CASAN_LOAD_TYPE = 0x1d,
+	TAG_CAP_REDL_INFO = 0x1e,
+	TAG_CAP_HOST_SUSPEND_INFO = 0x1f,
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+#if (CFG_SUPPORT_QA_TOOL == 1)
+	TAG_CAP_RF_TEST_CAP = 0x21,
+#endif
+#endif
+	TAG_CAP_MLO_CAP = 0x22,
+#if (CFG_SUPPORT_REG_STAT_FROM_EMI == 1)
+	TAG_CAP_STATS_REG_MONTR_EMI_OFFSET = 0x23,
+#endif
+#if (CFG_MTK_WIFI_SUPPORT_SW_SYNC_BY_EMI == 1)
+	TAG_CAP_SW_SYNC_BY_EMI = 0x25,
+#endif
+	TAG_CAP_LIMITED = 0x27,
+	TAG_CAP_P2P = 0x28,
+#if CFG_SUPPORT_MLR
+	TAG_CAP_MLR_CAP = 0x38,
+#endif
+	TAG_CAP_PERF_IND_FROM_EMI = 0x40,
+#if CFG_SUPPORT_MBRAIN
+	TAG_CAP_MBRAIN_EMI_INFO = 0x41,
+#if CFG_SUPPORT_MBRAIN_BIGDATA
+	TAG_CAP_MBRAIN_BIGDATA_VER = 0x42,
+#endif
+#endif
+	UNI_CAP_CNM_BAND = 0x43,
 	TAG_CAP_TOTAL
 };
 
@@ -1050,6 +1181,50 @@ struct NIC_EFUSE_ADDRESS {
 	uint32_t u4EfuseStartAddress;  /* Efuse Start Address */
 	uint32_t u4EfuseEndAddress;   /* Efuse End Address */
 };
+
+__KAL_ATTRIB_PACKED_FRONT__
+struct TPUT_FACTOR_LIST_T {
+	/** Event source: TPUT_EVENT_START ~ */
+	uint32_t u4EvtId;
+
+	/** Factor version */
+	uint32_t u4Ver;
+
+	uint8_t Cont[];
+} __KAL_ATTRIB_PACKED__;
+
+__KAL_ATTRIB_PACKED_FRONT__
+struct TPUT_SUB_FACTOR_T {
+	/** sub header */
+	uint8_t ucTag;
+	uint16_t u2Len;
+	uint8_t ucRes;
+
+	uint8_t Cont[];
+} __KAL_ATTRIB_PACKED__;
+
+__KAL_ATTRIB_PACKED_FRONT__
+struct TPUT_BKRS_FACTOR_T {
+	/** Collection type: TPUT_COLL_CMD_INIT ~ */
+	uint32_t u4EvtId;
+
+	/** Factor type: _TPUT_FACTOR_TAG */
+	uint32_t u4FactorType;
+
+	/** sub header */
+	/* TPUT_FACTOR_TYPE_LMAC_TMAC
+	 * ~ TPUT_FACTOR_TYPE_LMAC_RMAC
+	 */
+	uint8_t ucTag;
+	uint16_t u2Len;
+	uint8_t ucIndex;
+
+	/* reference to backup/restore table */
+	uint32_t u4AddrStart, u4AddrEnd;
+	uint32_t u4RegNum;
+
+	uint8_t Cont[];
+} __KAL_ATTRIB_PACKED__;
 
 struct CAP_HW_VERSION {
 	uint16_t u2ProductID; /* CHIP ID */
@@ -1079,11 +1254,21 @@ struct CAP_MAC_ADDR {
 	uint8_t aucReserved[2];
 };
 
+enum ENUM_CAP_PHY_MAX_BW {
+	CAP_PHY_MAX_BW20, /* support 20 MHZ */
+	CAP_PHY_MAX_BW40, /* support 20/40 MHZ */
+	CAP_PHY_MAX_BW80, /* support 20/40/80 MHZ */
+	CAP_PHY_MAX_BW160, /* support 20/40/80/160 MHZ */
+	CAP_PHY_MAX_BW8080, /* support 20/40/80/160/8080 MHZ */
+	CAP_PHY_MAX_BW320, /* support 20/40/80/160/8080/320 MHZ */
+	CAP_PHY_MAX_BW_NUM,
+};
+
 struct CAP_PHY_CAP {
 	uint8_t ucHt; /* 1:support, 0:not*/
 	uint8_t ucVht; /* 1:support, 0:not*/
 	uint8_t uc5gBand; /* 1:support, 0:not*/
-	/* 0: BW20, 1:BW40, 2:BW80, 3:BW160, 4:BW80+80 */
+	/* 0: BW20, 1:BW40, 2:BW80, 3:BW160, 4:BW80+80, 5:BW320 */
 	uint8_t ucMaxBandwidth;
 	uint8_t ucNss; /* 1:1x1, 2:2x2, ... */
 	uint8_t ucDbdc; /* 1:support, 0:not*/
@@ -1098,6 +1283,49 @@ struct CAP_PHY_CAP {
 	 */
 	uint8_t ucWifiPath;
 	uint8_t ucHe; /* 1:support, 0:not*/
+#if (CFG_SUPPORT_802_11BE == 1)
+	uint8_t ucEht; /* 1:support, 0:not*/
+#endif
+};
+
+struct CAP_LIMITED {
+	uint8_t ucLimitedMaxMcsMap2g; /* Limited 2G Max MCS map */
+	uint8_t ucLimitedMaxMcsMap5g; /* Limited 5G Max MCS map */
+	uint8_t ucLimitedMaxMcsMap6g; /* Limited 6G Max MCS map */
+	uint8_t ucReserved[1];
+};
+
+enum ENUM_P2P_CAP_BITMAP {
+	P2P_CAP_SUPPORT_PNOA = 0,
+};
+
+#define P2P_CAP_SUPPORT_PNOA_BIT	BIT(P2P_CAP_SUPPORT_PNOA)
+
+struct CAP_P2P {
+	uint32_t u4P2pCap;	/* Bit(0): PNOA, Bits(1-31): Reserved */
+};
+
+enum ENUM_PHY_CAP_CNM_BAND_BW {
+	ENUM_PHY_CAP_CNM_NOT_SUPP    = 0,
+	ENUM_PHY_CAP_CNM_BW_20MHZ    = 1,
+	ENUM_PHY_CAP_CNM_BW_40MHZ    = 2,
+	ENUM_PHY_CAP_CNM_BW_80MHZ    = 3,
+	ENUM_PHY_CAP_CNM_BW_160MHZ   = 4,
+	ENUM_PHY_CAP_CNM_BW_80P80MHZ = 5,
+	ENUM_PHY_CAP_CNM_BW_5MHZ     = 6,
+	ENUM_PHY_CAP_CNM_BW_10MHZ    = 7,
+	ENUM_PHY_CAP_CNM_BW_320MHZ   = 8,
+	ENUM_PHY_CAP_CNM_BW_NUM
+};
+
+struct CAP_CNM_BAND {
+	uint8_t ucBandNum;	/* Actually supoorted number of hw band */
+	uint8_t aucMaxBw2g[4];
+	uint8_t aucMaxBw5g[4];
+	uint8_t aucMaxBw6g[4];
+	uint8_t aucMaxNss[4];
+	uint8_t aucMaxMcs[4];
+	uint8_t aucReserved[7];
 };
 
 #if (CFG_SUPPORT_RX_QUOTA_INFO == 1)
@@ -1112,7 +1340,7 @@ struct CAP_MAC_CAP {
 	uint8_t ucHwBssIdNum; /* HW BSSID number */
 	uint8_t ucWmmSet; /* 1: AC0~3, 2: AC0~3 and AC10~13, ... */
 	uint8_t ucWtblEntryNum; /* WTBL entry number */
-	uint8_t ucReserved;
+	uint8_t ucSwBssIdNum; /* SW BssInfo number */
 };
 
 struct CAP_FRAME_BUF_CAP {
@@ -1158,6 +1386,21 @@ struct CAP_ANTSWP {
 };
 #endif
 
+#if CFG_SUPPORT_MLR
+struct CAP_MLR_CAP {
+	/* Version of MLR feature */
+	uint8_t ucVersion;
+	uint8_t aucReserved[3];
+	/* Bit(0):MLR-v1,
+	 * Bit(1):MLR-v2,
+	 * Bit(2):MLR+,
+	 * Bit(3):ALR,
+	 * Bit(4):Dual CTS
+	 */
+	uint32_t u4MlrSupportBitmap;
+};
+#endif
+
 struct NIC_HOST_STATUS_EMI_OFFSET {
 	uint32_t u4EmiOffset;  /* TRUE for COEX FDD mode */
 };
@@ -1166,7 +1409,33 @@ struct NIC_HOST_STATUS_EMI_OFFSET {
 struct CAP_6G_CAP {
 	uint8_t ucIsSupport6G;  /* 1: Support, 0: Not Support */
 	uint8_t ucHwWifiPath;	/* BIT(0): 6G_WF0, BIT(1): 6G_WF1 */
-	uint8_t aucReseved[2];
+	/* Support DBDC A+A, 1:Enable, 0 Disable */
+	uint8_t ucWifiDBDCAwithA;
+	/* Minimum Frequency Interval require for DBDC A+A */
+	uint8_t ucWifiDBDCAwithAMinimumFrqInterval;
+
+};
+#endif
+
+#if CFG_SUPPORT_802_11BE_MLO
+struct CAP_MLO_CAP {
+	uint8_t ucNonApMldEMLSupport; /* Non-AP Mld EML 1:support, 0:not*/
+	uint8_t ucMlrcOpCap; /* Non-AP Ml reconfig op 1:support, 0:not */
+	uint8_t ucMaxSimuLinks; /* num of max simultaneous links */
+	uint8_t  ucLink3BandLimitBitmap;
+	uint16_t u2NonApMldEMLCap; /* Non-AP Mld EML cap */
+	uint16_t u2Reserved;
+	uint8_t ucNonApHyMloSupport; /* Hybrid MLo 1:support, 0 :not */
+	uint8_t ucMlcSupportCap; /* MLC BIT(0): 1:support, 0 :not */
+	uint8_t ucReserved[2];
+};
+#endif
+
+#if (CFG_SUPPORT_PERF_IND == 1)
+struct CAP_PERF_IND_FROM_EMI {
+	u_int8_t fgPerfIndicatorFromEMIFWSupport;
+	uint8_t ucPerfIndicatorFromEMIFWVer;
+	uint8_t ucReserved[2];
 };
 #endif
 
@@ -1174,14 +1443,22 @@ struct CAP_6G_CAP {
  * EMI shared memory and the offset of key structure fields.
  *
  * @u4DataEmiOffset: pointer to shared EMI memory, in the structure of
- *                   HAL_LLS_FULL_REPORT
+ *			struct STATS_LLS_WIFI_IFACE_STAT x N +
+ *			struct PEER_INFO_RATE_STAT +
+ *			struct WIFI_RADIO_CHANNEL_STAT.
  * @u4OffsetInfo: info in STATS_LLS_WIFI_IFACE_STAT
  * @u4OffsetAc: ac in STATS_LLS_WIFI_IFACE_STAT
- * @u4OffsetPeerInfo: peer_info in HAL_LLS_FULL_REPORT
- * @u4OffsetRadioStat: radio in HAL_LLS_FULL_REPORT
+ * @u4OffsetPeerInfo: offset to struct PEER_INFO_RATE_STAT peer_info
+ *		      in LLS FW report
+ * @u4OffsetRadioStat: offset to struct WIFI_RADIO_CHANNEL_STAT radio
+ *		       in LLS FW report
  * @u4OffsetTxTimerPerLevels: tx_time_per_levels in STATS_LLS_WIFI_RADIO_STAT
  * @u4OffsetRxTime: rx_time in STATS_LLS_WIFI_RADIO_STAT
  * @u4OffsetChannel: channel in WIFI_RADIO_CHANNEL_STAT
+ *
+ * @u4TxTimePerLevelEmiOffset: pointer to shared EMI memory, as array of
+ *                             uint32_t of u4NumTxPowerLevels entries
+ * @u4NumTxPowerLevels: the size of buffer pointed by u4TxTimePerLevelEmiOffset
  */
 struct CAP_LLS_DATA_EMI_OFFSET {
 	uint32_t u4DataEmiOffset;
@@ -1192,8 +1469,64 @@ struct CAP_LLS_DATA_EMI_OFFSET {
 	uint32_t u4OffsetTxTimerPerLevels;
 	uint32_t u4OffsetRxTime;
 	uint32_t u4OffsetChannel;
+
+	uint32_t u4TxTimePerLevelEmiOffset;
+	uint32_t u4NumTxPowerLevels;
 };
 
+#if (CFG_SUPPORT_REG_STAT_FROM_EMI == 1)
+struct CAP_STATS_REG_MONTR_EMI_OFFSET {
+	uint32_t u4EmiOffset;
+	uint32_t u4OffsetOfBasic;
+	uint32_t u4OffsetOfLq;
+	uint32_t u4OffsetOfStaStats;
+	uint32_t u4OffsetOfLlsStatus;
+	uint32_t u4OffsetOfLastTxRateInfo;
+};
+#endif
+
+#if CFG_SUPPORT_MBRAIN
+enum MBRAIN_EMI_OFFSET_TYPE {
+    /* modules should add offset define here */
+	/*
+	 * example.
+	 * MBRAIN_EMI_OFFSET_TEST,
+	 * MBRAIN_EMI_OFFSET_TEST2,
+	 */
+#if CFG_SUPPORT_WIFI_ICCM
+	MBRAIN_EMI_OFFSET_ICCM,
+#endif
+#if CFG_SUPPORT_MBRAIN_TXPWR_RPT
+	MBRAIN_EMI_OFFSET_TXPWR,
+#endif
+#if CFG_SUPPORT_PCIE_MBRAIN
+	MBRAIN_EMI_OFFSET_PCIE,
+#endif
+#if CFG_SUPPORT_MBRAIN_BIGDATA
+	MBRAIN_EMI_OFFSET_BSS_STAT,
+	MBRAIN_EMI_OFFSET_ABT_CNT,
+	MBRAIN_EMI_OFFSET_PHY_CNT,
+	MBRAIN_EMI_OFFSET_STA_INFO,
+#endif /* #if CFG_SUPPORT_MBRAIN_BIGDATA */
+	MBRAIN_EMI_OFFSET_NUM
+};
+
+struct MBRAIN_OFFSET_INFO {
+	uint32_t u4Tag;
+	uint32_t u4EmiOffset;
+};
+
+struct CAP_MBRAIN_EMI_INFO {
+	uint32_t u4PcieGenSwRsvd;
+	uint32_t u4OffsetNum;
+};
+
+#if CFG_SUPPORT_MBRAIN_BIGDATA
+struct CAP_MBRAIN_BIGDATA_VER {
+	uint32_t u4Ver;
+};
+#endif /* CFG_SUPPORT_MBRAIN_BIGDATA */
+#endif
 
 #define EFUSE_SECTION_TABLE_SIZE        (10)   /* It should not be changed. */
 
@@ -1216,6 +1549,28 @@ struct CAP_CASAN_LOAD_TYPE_T {
 	uint32_t u4CasanLoadType;	/* Type of CASAN 0:Normal 1:CASAN */
 };
 
+struct CAP_REDL_INFO {
+	uint32_t u4RedlOffset;
+	uint32_t u4RedlLen;
+	uint32_t u4Reserved;
+};
+
+enum ENUM_HOST_SUSPEND_ADDR_TYPE {
+	ENUM_HOST_SUSPEND_ADDR_TYPE_NONE,
+	ENUM_HOST_SUSPEND_ADDR_TYPE_EMI,
+	ENUM_HOST_SUSPEND_ADDR_TYPE_CONN_W_R_REG,
+	ENUM_HOST_SUSPEND_ADDR_TYPE_CONN_SET_CLR_REG,
+	ENUM_HOST_SUSPEND_ADDR_TYPE_NUM
+};
+
+struct CAP_HOST_SUSPEND_INFO_T {
+	enum ENUM_HOST_SUSPEND_ADDR_TYPE eType;
+	uint32_t u4SetAddr;
+	uint32_t u4ClrAddr;
+	uint32_t u4Mask;
+	uint8_t u4Shift;
+	uint8_t ucReserved[3];
+};
 
 /*
  * NIC_TX_RESOURCE_REPORT_EVENT related definition
@@ -1224,14 +1579,16 @@ struct CAP_CASAN_LOAD_TYPE_T {
 #define NIC_TX_RESOURCE_REPORT_VERSION_PREFIX (0x80000000)
 #define NIC_TX_RESOURCE_REPORT_VERSION_1 \
 	(NIC_TX_RESOURCE_REPORT_VERSION_PREFIX | 0x1)
+#define NIC_TX_RESOURCE_REPORT_VERSION_2 \
+	(NIC_TX_RESOURCE_REPORT_VERSION_PREFIX | 0x2)
 
 struct nicTxRsrcEvtHdlr {
 	uint32_t u4Version;
 
 	uint32_t(*nicEventTxResource)
-		(IN struct ADAPTER *prAdapter,
-		 IN uint8_t *pucEventBuf);
-	void (*nicTxResourceInit)(IN struct ADAPTER *prAdapter);
+		(struct ADAPTER *prAdapter,
+		 uint8_t *pucEventBuf);
+	void (*nicTxResourceInit)(struct ADAPTER *prAdapter);
 };
 
 struct NIC_TX_RESOURCE {
@@ -1313,39 +1670,108 @@ struct EVENT_CMD_RESULT {
 	uint8_t aucReserved[2];
 };
 
+#if CFG_SUPPORT_WIFI_ICCM
+struct CMD_ICCM_INFO_T {
+	uint8_t u4Enable;
+	uint8_t u4EnablePrintFw;
+	uint32_t u4Value;
+};
+#endif
+
+#if CFG_SUPPORT_WIFI_POWER_METRICS
+struct CMD_POWER_METRICS_INFO_T {
+	uint32_t u4Enable;
+	uint32_t u4Value;
+};
+
+struct POWER_STATE_INFO {
+	uint32_t u4SleepTime;
+	uint32_t u4RxListenTime;
+	uint32_t u4TxTime;
+	uint32_t u4RxTime;
+};
+
+struct EVENT_POWER_METRICS_INFO_T {
+	uint32_t u4TotalTime;
+	uint32_t u4Band;
+	uint32_t u4Protocol;
+	uint32_t u4Nss[2];
+	struct POWER_STATE_INFO u4BandRatio;
+	uint32_t arStatsPmCckRateStat[4];
+	uint32_t arStatsPmOfdmRateStat[8];
+	uint32_t arStatsPmHtRateStat[32];
+	uint32_t arStatsPmVhtRateStat[30];
+	uint32_t arStatsPmHeRateStat[48];
+	uint32_t arStatsPmEhtRateStat[80];
+};
+#endif
+
 /* CMD_ID_ACCESS_REG & EVENT_ID_ACCESS_REG */
 struct CMD_ACCESS_REG {
 	uint32_t u4Address;
 	uint32_t u4Data;
 };
 
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-/* CMD_ID_CAL_BACKUP_IN_HOST_V2 & EVENT_ID_CAL_BACKUP_IN_HOST_V2 */
-struct CMD_CAL_BACKUP_STRUCT_V2 {
-	uint8_t	ucReason;
-	uint8_t	ucAction;
-	uint8_t	ucNeedResp;
-	uint8_t	ucFragNum;
-	uint8_t	ucRomRam;
-	uint32_t	u4ThermalValue;
-	uint32_t u4Address;
-	uint32_t	u4Length;
-	uint32_t	u4RemainLength;
-	uint32_t	au4Buffer[PARAM_CAL_DATA_DUMP_MAX_NUM];
+/* CMD_ID_SET_MDVT */
+struct CMD_MDVT_CFG {
+	uint32_t u4ModuleId;
+	uint32_t u4CaseId;
+	uint8_t ucCapId;
+	uint8_t ucReserved[3];
 };
 
-struct CMD_CAL_BACKUP_STRUCT {
-	uint8_t	ucReason;
-	uint8_t	ucAction;
-	uint8_t	ucNeedResp;
-	uint8_t	ucFragNum;
-	uint8_t	ucRomRam;
-	uint32_t	u4ThermalValue;
-	uint32_t u4Address;
-	uint32_t	u4Length;
-	uint32_t	u4RemainLength;
+#define MAX_ATXOP_PARAM_NUM 32
+
+/* CMD_ID_SET_ATXOP */
+struct CMD_ATXOP_CFG {
+	uint32_t u4Cmd;
+	uint32_t au4Param[MAX_ATXOP_PARAM_NUM];
+};
+
+#define COEX_CTRL_BUF_LEN 460
+#define COEX_INFO_LEN 115
+
+/* CMD_COEX_HANDLER & EVENT_COEX_HANDLER */
+/************************************************/
+/*  UINT_32 u4SubCmd : Coex Ctrl Sub Command    */
+/*  UINT_8 aucBuffer : Reserve for Sub Command  */
+/*                    Data Structure            */
+/************************************************/
+struct COEX_CMD_HANDLER {
+	uint32_t u4SubCmd;
+	uint8_t aucBuffer[COEX_CTRL_BUF_LEN];
+};
+
+#if (CFG_WIFI_ISO_DETECT == 1)
+/* Sub Command Data Structure */
+/************************************************/
+/*  UINT_32 u4IsoPath : BITS[7:0]:WF Path (WF0/WF1)*/
+/*                      BITS[15:8]:BT Path (BT0/BT1)*/
+/*  UINT_32 u4Channel : WF Channel*/
+/*  UINT_32 u4Isolation  : Isolation value*/
+/************************************************/
+struct COEX_CMD_ISO_DETECT {
+	uint32_t u4IsoPath;
+	uint32_t u4Channel;
+	uint32_t u4Isolation;
 };
 #endif
+/************************************************/
+/*  PCHAR   pucCoexInfo : CoexInfoTag           */
+/************************************************/
+struct CMD_COEX_GET_INFO {
+	uint32_t   u4CoexInfo[COEX_INFO_LEN];
+};
+
+/* Coex Command Used  */
+enum ENUM_COEX_CMD_CTRL {
+	/* Set */
+	COEX_CMD_SET_RX_DATA_INFO = 0x00,
+	/* Get */
+	COEX_CMD_GET_ISO_DETECT = 0x80,
+	COEX_CMD_GET_INFO = 0x81,
+	COEX_CMD_NUM
+};
 
 struct CMD_ACCESS_CHN_LOAD {
 	uint32_t u4Address;
@@ -1380,43 +1806,13 @@ struct EVENT_DUMP_MEM {
 	uint32_t eIcapContent;
 #endif				/* CFG_SUPPORT_QA_TOOL */
 	uint8_t ucFragNum;
-	uint8_t aucBuffer[1];
-};
-
-#if CFG_SUPPORT_QA_TOOL
-struct CMD_ACCESS_RX_STAT {
-	uint32_t u4SeqNum;
-	uint32_t u4TotalNum;
-};
-
-struct EVENT_ACCESS_RX_STAT {
-	uint32_t u4SeqNum;
-	uint32_t u4TotalNum;
-	uint32_t au4Buffer[1];
-};
-
-#if CFG_SUPPORT_TX_BF
-union CMD_TXBF_ACTION {
-	struct PROFILE_TAG_READ rProfileTagRead;
-	struct PROFILE_TAG_WRITE rProfileTagWrite;
-	struct PROFILE_DATA_READ rProfileDataRead;
-	struct PROFILE_DATA_WRITE rProfileDataWrite;
-	struct PROFILE_PN_READ rProfilePnRead;
-	struct PROFILE_PN_WRITE rProfilePnWrite;
-	struct TX_BF_SOUNDING_START rTxBfSoundingStart;
-	struct TX_BF_SOUNDING_STOP rTxBfSoundingStop;
-	struct TX_BF_TX_APPLY rTxBfTxApply;
-	struct TX_BF_PFMU_MEM_ALLOC rTxBfPfmuMemAlloc;
-	struct TX_BF_PFMU_MEM_RLS rTxBfPfmuMemRls;
-#if CFG_SUPPORT_TX_BF_FPGA
-	struct TX_BF_PROFILE_SW_TAG_WRITE rTxBfProfileSwTagWrite;
-#endif
+	uint8_t aucBuffer[];
 };
 
 #define CMD_DEVINFO_UPDATE_HDR_SIZE 8
 struct CMD_DEV_INFO_UPDATE {
 	uint8_t ucOwnMacIdx;
-	uint8_t ucReserve;
+	uint8_t ucDbdcIdx;
 	uint16_t u2TotalElementNum;
 	uint8_t ucAppendCmdTLV;
 	uint8_t aucReserve[3];
@@ -1444,6 +1840,24 @@ struct CMD_STAREC_UPDATE {
 	uint8_t aucBuffer[];
 };
 
+#if CFG_SUPPORT_TX_BF
+union CMD_TXBF_ACTION {
+	struct PROFILE_TAG_READ rProfileTagRead;
+	struct PROFILE_TAG_WRITE rProfileTagWrite;
+	struct PROFILE_DATA_READ rProfileDataRead;
+	struct PROFILE_DATA_WRITE rProfileDataWrite;
+	struct PROFILE_PN_READ rProfilePnRead;
+	struct PROFILE_PN_WRITE rProfilePnWrite;
+	struct TX_BF_SOUNDING_START rTxBfSoundingStart;
+	struct TX_BF_SOUNDING_STOP rTxBfSoundingStop;
+	struct TX_BF_TX_APPLY rTxBfTxApply;
+	struct TX_BF_PFMU_MEM_ALLOC rTxBfPfmuMemAlloc;
+	struct TX_BF_PFMU_MEM_RLS rTxBfPfmuMemRls;
+#if CFG_SUPPORT_TX_BF_FPGA
+	struct TX_BF_PROFILE_SW_TAG_WRITE rTxBfProfileSwTagWrite;
+#endif
+};
+
 struct EXT_EVENT_BF_STATUS_T {
 	uint8_t ucEventCategoryID;
 	uint8_t ucBw;
@@ -1458,6 +1872,41 @@ struct EVENT_PFMU_TAG_READ {
 	union PFMU_PROFILE_TAG2 ru4TxBfPFMUTag2;
 };
 
+#endif
+
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
+struct CMD_ACCESS_RX_STAT {
+	uint32_t u4SeqNum;
+	uint32_t u4TotalNum;
+};
+
+struct EVENT_ACCESS_RX_STAT {
+	uint32_t u4SeqNum;
+	uint32_t u4TotalNum;
+	uint32_t au4Buffer[];
+};
+
+#else
+struct CMD_ACCESS_RX_STAT {
+	uint16_t u2SeqNum;
+	uint8_t ucDbdcIdx;
+	/* bit[0] in event structure will tell new / old firmware format */
+	/* bit[4] in event structure will tell precise_rssi */
+	uint8_t ucData;
+	uint32_t u4TotalNum;
+};
+
+struct EVENT_ACCESS_RX_STAT {
+	uint16_t u2SeqNum;
+	uint8_t ucDbdcIdx;
+	/* bit[0] in event structure will tell new / old firmware format */
+	uint8_t	ucData;
+	uint32_t u4TotalNum;
+	uint32_t au4Buffer[];
+};
+#endif
+
+#if CFG_SUPPORT_QA_TOOL
 #if CFG_SUPPORT_MU_MIMO
 struct EVENT_HQA_GET_QD {
 	uint32_t u4EventId;
@@ -1515,7 +1964,6 @@ union CMD_MUMIMO_ACTION {
 	} unMuMimoParam;
 };
 #endif /* CFG_SUPPORT_MU_MIMO */
-#endif /* CFG_SUPPORT_TX_BF */
 #endif /* CFG_SUPPORT_QA_TOOL */
 
 struct CMD_SW_DBG_CTRL {
@@ -1562,24 +2010,20 @@ struct CMD_PS_PROFILE {
 	uint8_t aucReserved[2];
 };
 
-#if CFG_SUPPORT_LOWLATENCY_MODE
-/* CMD_ID_SET_LOW_LATENCY_MODE */
-struct LOW_LATENCY_MODE_SETTING {
-	u_int8_t fgEnable; /* Low Latency mode on/off */
-	u_int8_t fgTxDupDetect; /* Start/stop Tx dup detect */
-	u_int8_t fgTxDupCertQuery; /* Get Tx Dup Certificate */
-	uint8_t aucReserved[5];
-};
+#if (CFG_SUPPORT_TSF_SYNC == 1)
+struct CMD_TSF_SYNC {
+	/* DWORD_0 - Common Part */
+	uint8_t  ucCmdVer;
+	uint8_t  aucPadding0[1];
+	uint16_t u2CmdLen;       /* cmd size including common part and body. */
 
-struct CMD_LOW_LATENCY_MODE_HEADER {
-	uint8_t ucVersion;
-	uint8_t ucType;
-	uint8_t ucMagicCode;
-	uint8_t ucBufferLen;
-	struct LOW_LATENCY_MODE_SETTING rSetting;
+	/* DWORD_1 ~ x - Command Body */
+	uint64_t u8TsfValue;
+	uint8_t fgIsLatch;
+	uint8_t ucBssIndex;
+	uint8_t aucReserved[2];
 };
 #endif
-
 
 #if CFG_SUPPORT_P2P_RSSI_QUERY
 /* EVENT_LINK_QUALITY */
@@ -1618,7 +2062,6 @@ struct CMD_BT_OVER_WIFI {
 	uint8_t ucReserved[1];
 };
 
-#if (CFG_SUPPORT_DFS_MASTER == 1)
 enum ENUM_REG_DOMAIN {
 	ENUM_RDM_CE = 0,
 	ENUM_RDM_FCC,
@@ -1630,12 +2073,16 @@ enum ENUM_REG_DOMAIN {
 	ENUM_RDM_REGION_NUM
 };
 
+#if (CFG_SUPPORT_DFS_MASTER == 1)
+
 struct CMD_RDD_ON_OFF_CTRL {
 	uint8_t ucDfsCtrl;
 	uint8_t ucRddIdx;
 	uint8_t ucRddRxSel;
 	uint8_t ucSetVal;
-	uint8_t aucReserve[4];
+	uint8_t ucBssIdx;
+	uint8_t ucCacLPEn;
+	uint8_t aucReserve[2];
 };
 #endif
 
@@ -1645,7 +2092,16 @@ struct CMD_SET_ACL_POLICY {
 	uint8_t aucAddr[MAC_ADDR_LEN];
 	uint8_t aucReserve[4];
 };
-
+struct CMD_PERF_IND_PARM {
+	uint32_t u4CurTxBytes;    /* in Bps */
+	uint32_t u4CurRxBytes;    /* in Bps */
+	uint16_t u2CurRxRate;    /* Unit 500 Kbps */
+	uint8_t ucCurRxRCPI0;
+	uint8_t ucCurRxRCPI1;
+	uint8_t ucCurRxNss;
+	uint8_t ucCurRxNss2;
+	uint16_t u2Reserve;
+};
 struct CMD_PERF_IND {
 	/* DWORD_0 - Common Part */
 	uint8_t  ucCmdVer;
@@ -1653,15 +2109,11 @@ struct CMD_PERF_IND {
 	uint16_t u2CmdLen;       /* cmd size including common part and body. */
 	/* DWORD_1 ~ x - Command Body */
 	uint32_t u4VaildPeriod;   /* in ms */
-	/* Current State */
-	uint32_t ulCurTxBytes[4];   /* in Bps */
-	uint32_t ulCurRxBytes[4];   /* in Bps */
-	uint16_t u2CurRxRate[4];     /* Unit 500 Kbps */
-	uint8_t ucCurRxRCPI0[4];
-	uint8_t ucCurRxRCPI1[4];
-	uint8_t ucCurRxNss[4];
-	uint8_t ucCurRxNss2[4];
-	uint32_t au4Reserve[62];
+	uint8_t ucBssNum;
+	uint8_t  ucReserve[3];
+	struct CMD_PERF_IND_PARM rUniCmdParm[MAX_BSSID_NUM];
+	uint32_t u4WtblBitMap;
+	//uint32_t au4Reserve[62];
 };
 
 #if CFG_SUPPORT_SMART_GEAR
@@ -1697,7 +2149,8 @@ struct CMD_SUBBAND_INFO {
 	uint8_t ucChannelSpan;
 	uint8_t ucFirstChannelNum;
 	uint8_t ucNumChannels;
-	uint8_t aucReserved[3];
+	uint8_t fgDfs;         /* Type: BOOLEAN (fgDfsNeeded) */
+	uint8_t aucReserved[2];
 };
 
 /* CMD_SET_DOMAIN_INFO */
@@ -1708,149 +2161,11 @@ struct CMD_SET_DOMAIN_INFO {
 
 	uint8_t uc2G4Bandwidth;	/* CONFIG_BW_20_40M or CONFIG_BW_20M */
 	uint8_t uc5GBandwidth;	/* CONFIG_BW_20_40M or CONFIG_BW_20M */
-	uint8_t aucReserved[2];
+	uint8_t ucRegCat;
+	uint8_t aucReserved[1];
 };
 
 #if CFG_SUPPORT_PWR_LIMIT_COUNTRY
-
-enum ENUM_PWR_LIMIT_TYPE {
-	PWR_LIMIT_TYPE_COMP_11AC = 0,
-	PWR_LIMIT_TYPE_COMP_11AC_V2 = 1,
-	PWR_LIMIT_TYPE_COMP_11AX = 2,
-	PWR_LIMIT_TYPE_COMP_ANT = 3,
-	PWR_LIMIT_TYPE_COMP_6E_1 = 4,
-	PWR_LIMIT_TYPE_COMP_6E_2 = 5,
-	PWR_LIMIT_TYPE_COMP_6E_3 = 6,
-	PWR_LIMIT_TYPE_COMP_ANT_V2 = 7,
-	PWR_LIMIT_TYPE_COMP_11AX_BW160 = 8,
-	PWR_LIMIT_TYPE_COMP_NUM,
-};
-
-#if (CFG_SUPPORT_WIFI_6G == 1)
-struct CMD_CHANNEL_POWER_LIMIT_6E {
-	uint8_t ucCentralCh;
-	int8_t cPwrLimitRU26L; /* MCS0~4 */
-	int8_t cPwrLimitRU26H; /* MCS5~9 */
-	int8_t cPwrLimitRU26U; /* MCS10~11 */
-
-	int8_t cPwrLimitRU52L; /* MCS0~4 */
-	int8_t cPwrLimitRU52H; /* MCS5~9 */
-	int8_t cPwrLimitRU52U; /* MCS10~11 */
-
-	int8_t cPwrLimitRU106L; /* MCS0~4 */
-	int8_t cPwrLimitRU106H; /* MCS5~9 */
-	int8_t cPwrLimitRU106U; /* MCS10~11 */
-	/*RU242/SU20*/
-	int8_t cPwrLimitRU242L; /* MCS0~4 */
-	int8_t cPwrLimitRU242H; /* MCS5~9 */
-	int8_t cPwrLimitRU242U; /* MCS10~11 */
-	/*RU484/SU40*/
-	int8_t cPwrLimitRU484L; /* MCS0~4 */
-	int8_t cPwrLimitRU484H; /* MCS5~9 */
-	int8_t cPwrLimitRU484U; /* MCS10~11 */
-	/*RU996/SU80*/
-	int8_t cPwrLimitRU996L; /* MCS0~4 */
-	int8_t cPwrLimitRU996H; /* MCS5~9 */
-	int8_t cPwrLimitRU996U; /* MCS10~11 */
-	/*RU1992/SU160*/
-	int8_t cPwrLimitRU1992L; /* MCS0~4 */
-	int8_t cPwrLimitRU1992H; /* MCS5~9 */
-	int8_t cPwrLimitRU1992U; /* MCS10~11 */
-
-	uint8_t ucFlag;
-	uint8_t ucValid;
-};
-#endif
-
-/* CMD_SET_PWR_LIMIT_TABLE */
-struct CMD_CHANNEL_POWER_LIMIT {
-	uint8_t ucCentralCh;
-#if (CFG_SUPPORT_DYNA_TX_PWR_CTRL_11AC_V2_SETTING == 1)
-	int8_t cPwrLimitCCK_L; /* CCK_L, 1M,2M */
-	int8_t cPwrLimitCCK_H; /* CCK_H, 5.5M,11M */
-	int8_t cPwrLimitOFDM_L; /* OFDM_L,  6M ~ 18M */
-	int8_t cPwrLimitOFDM_H; /* OFDM_H, 24M ~ 54M */
-#else
-	int8_t cPwrLimitCCK;
-#endif /* CFG_SUPPORT_DYNA_TX_PWR_CTRL_11AC_V2_SETTING */
-	int8_t cPwrLimit20L; /* MCS0~4 */
-	int8_t cPwrLimit20H; /* MCS5~8 */
-	int8_t cPwrLimit40L; /* MCS0~4 */
-	int8_t cPwrLimit40H; /* MCS5~9 */
-	int8_t cPwrLimit80L; /* MCS0~4 */
-	int8_t cPwrLimit80H; /* MCS5~9 */
-	int8_t cPwrLimit160L; /* MCS0~4 */
-	int8_t cPwrLimit160H; /* MCS5~9 */
-
-	uint8_t ucFlag; /*Not used in driver*/
-	uint8_t aucReserved[1];
-};
-struct CMD_CHANNEL_POWER_LIMIT_HE { /*HE SU design*/
-	uint8_t ucCentralCh;
-	int8_t cPwrLimitRU26L; /* MCS0~4 */
-	int8_t cPwrLimitRU26H; /* MCS5~9 */
-	int8_t cPwrLimitRU26U; /* MCS10~11 */
-
-	int8_t cPwrLimitRU52L; /* MCS0~4 */
-	int8_t cPwrLimitRU52H; /* MCS5~9 */
-	int8_t cPwrLimitRU52U; /* MCS10~11 */
-
-	int8_t cPwrLimitRU106L; /* MCS0~4 */
-	int8_t cPwrLimitRU106H; /* MCS5~9 */
-	int8_t cPwrLimitRU106U; /* MCS10~11 */
-	/*RU242/SU20*/
-	int8_t cPwrLimitRU242L; /* MCS0~4 */
-	int8_t cPwrLimitRU242H; /* MCS5~9 */
-	int8_t cPwrLimitRU242U; /* MCS10~11 */
-	/*RU484/SU40*/
-	int8_t cPwrLimitRU484L; /* MCS0~4 */
-	int8_t cPwrLimitRU484H; /* MCS5~9 */
-	int8_t cPwrLimitRU484U; /* MCS10~11 */
-	/*RU996/SU80*/
-	int8_t cPwrLimitRU996L; /* MCS0~4 */
-	int8_t cPwrLimitRU996H; /* MCS5~9 */
-	int8_t cPwrLimitRU996U; /* MCS10~11 */
-
-	uint8_t ucFlag;
-	uint8_t ucValid;
-
-};
-
-struct CMD_CHANNEL_POWER_LIMIT_HE_BW160 { /*HE SU design*/
-	uint8_t ucCentralCh;
-	int8_t cPwrLimitRU26L; /* MCS0~4 */
-	int8_t cPwrLimitRU26H; /* MCS5~9 */
-	int8_t cPwrLimitRU26U; /* MCS10~11 */
-
-	int8_t cPwrLimitRU52L; /* MCS0~4 */
-	int8_t cPwrLimitRU52H; /* MCS5~9 */
-	int8_t cPwrLimitRU52U; /* MCS10~11 */
-
-	int8_t cPwrLimitRU106L; /* MCS0~4 */
-	int8_t cPwrLimitRU106H; /* MCS5~9 */
-	int8_t cPwrLimitRU106U; /* MCS10~11 */
-	/*RU242/SU20*/
-	int8_t cPwrLimitRU242L; /* MCS0~4 */
-	int8_t cPwrLimitRU242H; /* MCS5~9 */
-	int8_t cPwrLimitRU242U; /* MCS10~11 */
-	/*RU484/SU40*/
-	int8_t cPwrLimitRU484L; /* MCS0~4 */
-	int8_t cPwrLimitRU484H; /* MCS5~9 */
-	int8_t cPwrLimitRU484U; /* MCS10~11 */
-	/*RU996/SU80*/
-	int8_t cPwrLimitRU996L; /* MCS0~4 */
-	int8_t cPwrLimitRU996H; /* MCS5~9 */
-	int8_t cPwrLimitRU996U; /* MCS10~11 */
-	/*RU1992/SU160*/
-	int8_t cPwrLimitRU1992L; /* MCS0~4 */
-	int8_t cPwrLimitRU1992H; /* MCS5~9 */
-	int8_t cPwrLimitRU1992U; /* MCS10~11 */
-
-	uint8_t ucFlag;
-	uint8_t ucValid;
-
-};
-
 #if CFG_SUPPORT_DYNAMIC_PWR_LIMIT_ANT_TAG
 
 #define POWER_LIMIT_ANT_CONFIG_NUM 60
@@ -1865,10 +2180,20 @@ struct CMD_CHANNEL_POWER_LIMIT_ANT {
 
 #endif
 
+#if (CFG_SUPPORT_TX_PWR_ENV == 1)
+struct CMD_CHANNEL_POWER_LIMIT_TX_PWR_ENV {
+	uint8_t fgPwrLmtEnable;
+	uint8_t ucBand;
+	uint8_t ucPriCh;
+	uint8_t ucPwrLmtNum;
+	int8_t aicMaxTxPwrLmt[TX_PWR_ENV_MAX_TXPWR_BW_NUM];
+};
+#endif
+
 struct CMD_SET_COUNTRY_CHANNEL_POWER_LIMIT {
     /* D-WORD 0 */
 	uint16_t u2CountryCode;
-	uint8_t ucCountryFlag; /*Not used in driver*/
+	uint8_t ucCategoryId;
 	uint8_t ucNum; /*Numbers of channel to set power limit*/
 
 	/* D-WORD 1 */
@@ -1879,6 +2204,8 @@ struct CMD_SET_COUNTRY_CHANNEL_POWER_LIMIT {
 	uint8_t ucVersion;
 
 	union {
+
+#if (CFG_SUPPORT_PWR_LMT_EMI == 0)
 		/*Channel power limit entries to be set*/
 		struct CMD_CHANNEL_POWER_LIMIT
 			rChannelPowerLimit[MAX_CMD_SUPPORT_CHANNEL_NUM];
@@ -1888,17 +2215,46 @@ struct CMD_SET_COUNTRY_CHANNEL_POWER_LIMIT {
 		/*Channel HE BW160 power limit entries to be set*/
 		struct CMD_CHANNEL_POWER_LIMIT_HE_BW160
 			rChPwrLimtHEBW160[MAX_CMD_SUPPORT_CHANNEL_NUM];
+#if (CFG_SUPPORT_PWR_LIMIT_EHT == 1)
+		struct CMD_CHANNEL_POWER_LIMIT_EHT
+			rChPwrLimtEHT[MAX_CMD_EHT_SUPPORT_CHANNEL_NUM];
+#endif /* CFG_SUPPORT_PWR_LIMIT_EHT */
+#if (CFG_SUPPORT_WIFI_6G == 1)
+		struct CMD_CHANNEL_POWER_LIMIT_6E
+			rChPwrLimt6E[MAX_CMD_SUPPORT_CHANNEL_NUM];
+		struct CMD_CHANNEL_POWER_LIMIT_LEGACY_6G
+			rChPwrLimtLegacy_6G[MAX_CMD_SUPPORT_CHANNEL_NUM];
+#if (CFG_SUPPORT_PWR_LIMIT_EHT == 1)
+		struct CMD_CHANNEL_POWER_LIMIT_EHT_6G
+			rChPwrLimtEHT_6G[MAX_CMD_EHT_6G_SUPPORT_CHANNEL_NUM];
+#endif /* CFG_SUPPORT_PWR_LIMIT_EHT */
+#endif /* CFG_SUPPORT_WIFI_6G */
+#endif /*if (CFG_SUPPORT_PWR_LMT_EMI == 0)*/
+
 #if CFG_SUPPORT_DYNAMIC_PWR_LIMIT_ANT_TAG
 		struct CMD_CHANNEL_POWER_LIMIT_ANT
 			rChPwrLimtAnt[POWER_LIMIT_ANT_CONFIG_NUM];
 #endif
-#if (CFG_SUPPORT_WIFI_6G == 1)
-		struct CMD_CHANNEL_POWER_LIMIT_6E
-			rChPwrLimt6E[MAX_CMD_SUPPORT_CHANNEL_NUM];
+#if (CFG_SUPPORT_TX_PWR_ENV == 1)
+		struct CMD_CHANNEL_POWER_LIMIT_TX_PWR_ENV rTxPwrEnvPwrLmt;
 #endif
 	} u;
-
 };
+
+#if (CFG_SUPPORT_PWR_LMT_EMI == 1)
+struct CMD_EMI_POWER_LIMIT_FORMAT {
+	uint8_t u1RFBandNum;
+	uint8_t u1ProtocolNum;
+	uint8_t u1ApplyMethod;
+	uint8_t u1ScenarioType;
+	uint8_t u1MultiBandVer;
+	uint8_t u1MultiBandNum;
+	uint8_t u1MultiBandSize;
+	uint8_t u1reserve[1];
+	struct EMI_POWER_LIMIT_INFO
+		rTxpwrEmiInfo[PWR_LIMIT_RF_BAND_NUM][PWR_LIMIT_PROTOCOL_NUM];
+};
+#endif /* CFG_SUPPORT_PWR_LMT_EMI == 1*/
 
 #if (CFG_SUPPORT_SINGLE_SKU == 1)
 struct CMD_CHANNEL_POWER_LIMIT_V2 {
@@ -1958,8 +2314,10 @@ struct CMD_SET_COUNTRY_CHANNEL_POWER_LIMIT_V2 {
 
 #define BF_TX_PWR_LIMIT_SECTION_NUM 17
 #define BF_TX_PWR_LIMIT_ELEMENT_NUM 10
-#define TX_PWR_LIMIT_SECTION_NUM 9
-#define TX_PWR_LIMIT_ELEMENT_NUM 10
+
+#define TX_PWR_LIMIT_SECTION_NUM 35
+#define TX_PWR_LIMIT_ELEMENT_NUM 16
+
 #define TX_PWR_LIMIT_COUNTRY_STR_MAX_LEN 4
 #define TX_PWR_LIMIT_MAX_VAL 63
 
@@ -1971,6 +2329,37 @@ struct CMD_SET_COUNTRY_CHANNEL_POWER_LIMIT_V2 {
 #define POWER_LIMIT_SKU_VHT40_NUM 10
 #define POWER_LIMIT_SKU_VHT80_NUM 10
 #define POWER_LIMIT_SKU_VHT160_NUM 10
+#define POWER_LIMIT_SKU_VHT20_2_NUM 12
+#define POWER_LIMIT_SKU_VHT40_2_NUM 12
+#define POWER_LIMIT_SKU_VHT80_2_NUM 12
+#define POWER_LIMIT_SKU_VHT160_2_NUM 12
+
+
+#define POWER_LIMIT_SKU_RU26_NUM 12
+#define POWER_LIMIT_SKU_RU52_NUM 12
+#define POWER_LIMIT_SKU_RU106_NUM 12
+#define POWER_LIMIT_SKU_RU242_NUM 12
+#define POWER_LIMIT_SKU_RU484_NUM 12
+#define POWER_LIMIT_SKU_RU996_NUM 12
+#define POWER_LIMIT_SKU_RU996X2_NUM 12
+
+#define POWER_LIMIT_SKU_EHT26_NUM 16
+#define POWER_LIMIT_SKU_EHT52_NUM 16
+#define POWER_LIMIT_SKU_EHT106_NUM 16
+#define POWER_LIMIT_SKU_EHT242_NUM 16
+#define POWER_LIMIT_SKU_EHT484_NUM 16
+#define POWER_LIMIT_SKU_EHT996_NUM 16
+#define POWER_LIMIT_SKU_EHT996X2_NUM 16
+#define POWER_LIMIT_SKU_EHT26_52_NUM 16
+#define POWER_LIMIT_SKU_EHT26_106_NUM 16
+#define POWER_LIMIT_SKU_EHT484_242_NUM 16
+#define POWER_LIMIT_SKU_EHT996_484_NUM 16
+#define POWER_LIMIT_SKU_EHT996_484_242_NUM 16
+#define POWER_LIMIT_SKU_EHT996X2_484_NUM 16
+#define POWER_LIMIT_SKU_EHT996X3_NUM 16
+#define POWER_LIMIT_SKU_EHT996X3_484_NUM 16
+#define POWER_LIMIT_SKU_EHT996X4_NUM 16
+
 
 struct CHANNEL_TX_PWR_LIMIT {
 	uint8_t ucChannel;
@@ -2012,16 +2401,16 @@ struct CMD_PATTERN_FUNC_CONFIG {
 };
 
 struct EVENT_TX_DONE {
-	uint8_t ucPacketSeq;
+	uint8_t ucPacketSeq; /* Match ucPID in MSDU_INFO */
 	uint8_t ucStatus;
-	uint16_t u2SequenceNumber;
+	uint16_t u2SequenceNumber; /* L2 SN */
 
 	uint8_t ucWlanIndex;
 	uint8_t ucTxCount;
 	uint16_t u2TxRate;
 
 	uint8_t ucFlag;
-	uint8_t ucTid;
+	uint8_t ucTid; /* Match ucUserPriority in MSDU_INFO */
 	uint8_t ucRspRate;
 	uint8_t ucRateTableIdx;
 
@@ -2057,6 +2446,8 @@ enum ENUM_DFS_CTRL {
 	RDD_START,
 	RDD_DET_MODE,
 	RDD_RADAR_EMULATE,
+	TESTMODE_RDD_STOP,
+	TESTMODE_RDD_START,
 	RDD_START_TXQ = 20
 };
 #endif
@@ -2068,7 +2459,7 @@ struct CMD_BSS_ACTIVATE_CTRL {
 	uint8_t ucOwnMacAddrIndex;
 	uint8_t aucBssMacAddr[6];
 	uint8_t ucBMCWlanIndex;
-	uint8_t ucReserved;
+	uint8_t ucMldLinkIdx;
 };
 
 enum ENUM_RTS_POLICY {
@@ -2207,6 +2598,7 @@ struct CMD_CH_PRIVILEGE {
 	uint8_t ucRfSco;
 	uint8_t ucRfBand;
 	uint8_t ucRfChannelWidth;	/* To support 80/160MHz bandwidth */
+	/* Means CCFS0 for spec, means center freq for FW */
 	uint8_t ucRfCenterFreqSeg1;	/* To support 80/160MHz bandwidth */
 	uint8_t ucRfCenterFreqSeg2;	/* To support 80/160MHz bandwidth */
 	uint8_t ucReqType;
@@ -2404,11 +2796,15 @@ struct CMD_DBDC_SETTING {
 	uint8_t ucUpdateSettingNextChReq;
 	uint8_t aucPadding0[1];
 	uint8_t ucCmdVer;
-	uint8_t aucPadding1[1];
+	uint8_t ucDBDCAAMode; /* 1 is set DBDC A+A Mode */
 	uint16_t u2CmdLen;
 	uint8_t ucPrimaryChannel;
 	uint8_t ucWmmQueIdx;
-	uint8_t aucPadding2[2];
+	uint8_t ucRfBand;
+#if (CFG_MLO_CONCURRENT_SINGLE_PHY == 1)
+	uint8_t ucNoResp;
+#endif
+	uint8_t ucReason;
 	uint8_t aucPadding3[24];
 };
 
@@ -2475,7 +2871,7 @@ struct EVENT_DEBUG_MSG {
 	uint32_t u4Value;	/* memory addre or ... */
 	uint16_t u2MsgSize;
 	uint8_t aucReserved0[2];
-	uint8_t aucMsg[1];
+	uint8_t aucMsg[];
 };
 
 struct CMD_EDGE_TXPWR_LIMIT {
@@ -2629,6 +3025,21 @@ union ICAP_BUS_FMT {
 };
 #endif /* CFG_SUPPORT_QA_TOOL */
 
+#if (CFG_SURVEY_DUMP_FULL_CHANNEL == 1)
+
+struct CHANNEL_TIMING_T {
+	uint32_t u4ActiveTime;
+	uint32_t u4BusyTime;
+	uint32_t u4TxTime;
+	uint16_t u2ChannelNum;
+	uint8_t  aucPadding[2];
+};
+
+struct EVENT_CHANNEL_TIMING_INFO {
+	struct CHANNEL_TIMING_T rChannelTiming[CH_MAX_NUM];
+};
+#endif
+
 struct CMD_SET_TXPWR_CTRL {
 	int8_t c2GLegacyStaPwrOffset;	/* Unit: 0.5dBm, default: 0 */
 	int8_t c2GHotspotPwrOffset;
@@ -2676,19 +3087,31 @@ struct CMD_SCHED_SCAN_REQ {
 	struct CHANNEL_INFO aucChannel[64];
 	uint16_t au2MspList[10];
 	uint8_t ucBssIndex;
+	uint8_t aucPadding_4[3];
 	uint32_t u4DelayStartInSec;
 	uint32_t u4FastScanIteration;
 	uint32_t u4FastScanPeriod;
 	uint32_t u4SlowScanPeriod;
-	uint8_t aucPadding_3[47];
+	uint8_t aucRandomMac[MAC_ADDR_LEN];
+	uint8_t aucPadding_3[38];
 	/* keep last */
-	uint8_t aucIE[0];             /* MUST be the last for IE content */
+	uint8_t aucIE[];             /* MUST be the last for IE content */
 };
 
 struct EVENT_SCHED_SCAN_DONE {
 	uint8_t ucSeqNum;
 	uint8_t ucStatus;
 	uint8_t aucReserved[2];
+};
+
+/* For wake up option */
+enum ENUM_CMD_HIF_WAKEUP_TYPE_T {
+	ENUM_CMD_HIF_WAKEUP_TYPE_PCIE = 0,
+	ENUM_CMD_HIF_WAKEUP_TYPE_USB = 1,
+	ENUM_CMD_HIF_WAKEUP_TYPE_GPIO = 2,
+	ENUM_CMD_HIF_WAKEUP_TYPE_SDIO = 3,
+	ENUM_CMD_HIF_WAKEUP_TYPE_AXI = 4,
+	ENUM_CMD_HIF_WAKEUP_TYPE_NUM  = 5,
 };
 
 enum ENUM_HIF_TYPE {
@@ -2715,7 +3138,12 @@ struct EVENT_HIF_CTRL {
 	uint8_t ucHifTxTrafficStatus;
 	uint8_t ucHifRxTrafficStatus;
 	uint8_t ucHifSuspend;
+#if (CFG_WIFI_PCIE_L2_MOBILE_ONLY == 1)
+	uint16_t u2HifPcieUserCount;
+	uint8_t aucReserved2[30];
+#else
 	uint8_t aucReserved2[32];
+#endif
 };
 
 #if CFG_SUPPORT_BUILD_DATE_CODE
@@ -2733,6 +3161,12 @@ struct CMD_GET_STA_STATISTICS {
 	uint8_t ucResetCounter;
 	uint8_t aucReserved1[1];
 	uint8_t aucReserved2[16];
+};
+
+struct CMD_QUERY_STATISTICS {
+	uint8_t ucBssIndex;
+	uint8_t aucReserved1[3];
+	uint8_t aucReserved2[8];
 };
 
 /* per access category statistics */
@@ -2796,12 +3230,20 @@ struct EVENT_STA_STATISTICS {
 	uint32_t u4AggRangeCtrl_0;
 	uint32_t u4AggRangeCtrl_1;
 	uint8_t ucRangeType;
-#if (CFG_SUPPORT_CONNAC2X == 0)
-	uint8_t aucReserved5[24];
-#else
+#if (CFG_SUPPORT_CONNAC2X == 1) || (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
 	uint32_t u4AggRangeCtrl_2;
 	uint32_t u4AggRangeCtrl_3;
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	uint32_t u4AggRangeCtrl_4;
+	uint32_t u4AggRangeCtrl_5;
+	uint32_t u4AggRangeCtrl_6;
+	uint32_t u4AggRangeCtrl_7;
+#else
 	uint8_t aucReserved5[16];
+#endif
+
+#else
+	uint8_t aucReserved5[24];
 #endif
 #endif
 	uint8_t ucArStateCurr;
@@ -2854,7 +3296,7 @@ struct EVENT_WIFI_RDD_TEST {
 	uint8_t aucBuffer[];
 };
 
-#if (CFG_SUPPORT_ICS == 1)
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
 struct CMD_ICS_SNIFFER_INFO {
 	/* DWORD_0 - Common Part*/
 	/*Include system all and PSSniffer */
@@ -2866,10 +3308,24 @@ struct CMD_ICS_SNIFFER_INFO {
 	uint8_t ucFilter;
 	uint8_t ucOperation;
 	uint8_t aucPadding0;
-	uint16_t ucCondition[6];
-	uint8_t aucPadding1[64];
+	uint16_t ucCondition[7];
+	uint8_t aucPadding1[62];
 };
 #endif /* CFG_SUPPORT_ICS */
+
+#if (CFG_SUPPORT_PHY_ICS == 1)
+struct CMD_PHY_ICS_EVENT_INFO {
+	uint8_t ucBandIdx;
+	uint8_t ucPartition;
+	uint16_t u2EventGroup;
+	uint32_t u4EventID;
+};
+
+struct CMD_PHY_ICS_START_INFO {
+	uint16_t u2Action;
+	uint16_t u2Timer;
+};
+#endif
 
 #if CFG_SUPPORT_MSP
 /* EVENT_ID_WTBL_INFO */
@@ -2886,11 +3342,36 @@ struct EVENT_WLAN_INFO {
 };
 
 /* EVENT_ID_MIB_INFO */
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+struct EVENT_MIB_INFO {
+	struct MIB_INFO arMibInfo[MAX_MIB_TAG_CNT];
+};
+#else
 struct EVENT_MIB_INFO {
 	struct HW_MIB_COUNTER	    rHwMibCnt;
 	struct HW_MIB2_COUNTER	    rHwMib2Cnt;
 	struct HW_TX_AMPDU_METRICS	    rHwTxAmpduMts;
 
+};
+#endif
+#endif
+
+#if (CFG_WIFI_GET_DPD_CACHE == 1)
+struct EVENT_GET_DPD_CACHE {
+	uint8_t		ucDpdCacheNum;
+	uint8_t		ucReserved[3];
+	uint32_t	u4DpdCacheCh[PER_CH_CAL_CACHE_NUM];
+	uint8_t		ucDpdCachePath[PER_CH_CAL_CACHE_NUM];
+};
+#endif
+
+#if (CFG_WIFI_GET_MCS_INFO == 1)
+struct EVENT_TX_MCS_INFO {
+	uint16_t    au2TxRateCode[MCS_INFO_SAMPLE_CNT];
+	uint8_t     aucTxBw[MCS_INFO_SAMPLE_CNT];
+	uint8_t     aucTxSgi[MCS_INFO_SAMPLE_CNT];
+	uint8_t     aucTxLdpc[MCS_INFO_SAMPLE_CNT];
+	uint8_t     aucTxRatePer[MCS_INFO_SAMPLE_CNT];
 };
 #endif
 
@@ -2904,8 +3385,10 @@ struct EVENT_ACCESS_EFUSE {
 };
 
 struct EXT_EVENT_EFUSE_FREE_BLOCK {
-	uint16_t  u2FreeBlockNum;
-	uint8_t  aucReserved[2];
+	uint8_t  ucFreeBlockNum;
+	uint8_t  ucVersion;
+	uint8_t  ucTotalBlockNum;
+	uint8_t  ucReserved;
 };
 
 struct EXT_EVENT_GET_TX_POWER {
@@ -2934,6 +3417,17 @@ struct EXT_EVENT_RBIST_DUMP_DATA_T {
 	uint32_t u4Data[256];
 };
 
+#if (CFG_SUPPORT_PHY_ICS == 1)
+struct EXT_EVENT_PHY_ICS_DUMP_DATA_T {
+	uint32_t u4FuncIndex; /* 0x14 = 20 */
+	uint32_t u4PktNum;
+	uint32_t u4PhyTimestamp;
+	uint32_t u4DataLen;
+	uint32_t u4Reserved[5];
+	uint32_t u4Data[MAX_PHY_ICS_DUMP_DATA_CNT];
+};
+#endif /* #if (CFG_SUPPORT_PHY_ICS == 1) */
+
 struct EXT_EVENT_RBIST_CAP_STATUS_T {
 	uint32_t u4FuncIndex;
 	uint32_t u4CapDone;
@@ -2954,7 +3448,7 @@ struct CMD_SUSPEND_MODE_SETTING {
 	uint8_t ucBssIndex;
 	uint8_t ucEnableSuspendMode;
 	uint8_t ucMdtim; /* LP parameter */
-	uint8_t ucReserved1[1];
+	uint8_t ucWowSuspend;
 	uint8_t ucReserved2[64];
 };
 
@@ -2967,6 +3461,31 @@ struct EVENT_UPDATE_COEX_PHYRATE {
 	uint8_t ucWfPathSupport;
 	uint8_t aucReserved2[2];    /* 4 byte alignment */
 };
+
+#if CFG_WIFI_TXPWR_TBL_DUMP
+struct CMD_GET_TXPWR_TBL {
+	/* DWORD_0 - Common Part */
+	uint8_t  ucCmdVer;
+	uint8_t  ucAction;
+	uint16_t u2CmdLen;
+
+	/* DWORD_1 ~ x - Command Body */
+	uint8_t ucDbdcIdx;
+	uint8_t aucReserved[3];
+};
+
+struct EVENT_GET_TXPWR_TBL {
+	/* DWORD_0 - Common Part */
+	uint8_t  ucEvtVer;
+	uint8_t  ucAction;
+	uint16_t u2EvtLen;
+
+	/* DWORD_1 ~ x - Command Body */
+	uint8_t ucCenterCh;
+	uint8_t aucReserved[3];
+	struct POWER_LIMIT tx_pwr_tbl[TXPWR_TBL_NUM];
+};
+#endif /* CFG_WIFI_TXPWR_TBL_DUMP */
 
 enum ENUM_COEX_MODE {
 	COEX_NONE_BT,
@@ -3001,6 +3520,13 @@ struct CMD_OFLD_INFO {
 	uint32_t u4TotalLen;
 	uint32_t u4BufLen;
 	uint8_t aucBuf[PKT_OFLD_BUF_SIZE];
+};
+
+struct CMD_APF_INFO {
+	uint8_t ucBssIdx;
+	uint8_t ucAisIdx;
+	uint32_t u4ApfVer;
+	uint32_t u4ApfBufSize;
 };
 #endif /* CFG_SUPPORT_PKT_OFLD */
 
@@ -3047,8 +3573,18 @@ struct _EXT_CMD_TWT_ARGT_UPDATE_T {
 	uint8_t  ucGrpMemberCnt;
 	uint8_t  ucReserved_c;
 	uint16_t u2Reserved_d;
+#if 0
 	/* DW7 ~ DW10 */
 	uint16_t au2StaList[TWT_GRP_MAX_MEMBER_CNT];
+#endif
+
+#if (CFG_SUPPORT_RTWT == 1)
+	/* DW7 RTWT traffic info */
+	uint8_t ucTrafficInfoPresent;
+	uint8_t ucDlUlBmpValid;
+	uint8_t ucDlBmp;
+	uint8_t ucUlBmp;
+#endif
 };
 #endif
 
@@ -3072,6 +3608,94 @@ struct _CMD_RLM_UPDATE_SR_PARMS_T {
 	uint32_t u4SRGPartialBSSIDBitmapHigh;
 
 	uint8_t  aucPadding2[32];
+};
+
+/** SR Capability */
+struct _WH_SR_CAP_T {
+	/** RMAC */
+	uint8_t fgSrEn;
+	uint8_t fgSrgEn;
+	uint8_t fgNonSrgEn;
+	uint8_t fgSingleMdpuRtsctsEn;
+	uint8_t fgHdrDurEn;
+	uint8_t fgTxopDurEn;
+	uint8_t fgNonSrgInterPpduPresv;
+	uint8_t fgSrgInterPpduPresv;
+	/** AGG */
+	uint8_t fgSrRemTimeEn;
+	uint8_t fgProtInSrWinDis;
+	uint8_t fgTxCmdDlRateSelEn;
+	/** MIB */
+	uint8_t fgAmpduTxCntEn;
+};
+
+/** SR Indicator */
+struct _WH_SR_IND_T {
+	/** RMAC */
+	uint8_t u1NonSrgInterPpduRcpi;
+	uint8_t u1SrgInterPpduRcpi;
+	uint16_t u2NonSrgVldCnt;
+	uint16_t u2SrgVldCnt;
+	uint16_t u2IntraBssPpduCnt;
+	uint16_t u2InterBssPpduCnt;
+	uint16_t u2NonSrgPpduVldCnt;
+	uint16_t u2SrgPpduVldCnt;
+	/** Reserve for 4-byte aligned*/
+	uint8_t u1Reserved[2];
+	/** MIB */
+	uint32_t u4SrAmpduMpduCnt;
+	uint32_t u4SrAmpduMpduAckedCnt;
+};
+
+/* SR CMD related structure*/
+struct _SR_CMD_T {
+	uint8_t u1CmdSubId;
+	uint8_t u1ArgNum;
+	uint8_t u1DbdcIdx;
+	uint8_t u1Status;
+	uint8_t u1DropTaIdx;
+	uint8_t u1StaIdx;
+	uint8_t u1Rsv[2];
+};
+
+struct _SR_CMD_SR_CAP_T {
+	struct _SR_CMD_T rSrCmd;
+	struct _WH_SR_CAP_T rSrCap;
+};
+
+struct _SR_CMD_SR_IND_T {
+	struct _SR_CMD_T rSrCmd;
+	struct _WH_SR_IND_T rSrInd;
+};
+
+/* SR EVENT related structure*/
+struct _SR_EVENT_T {
+	uint8_t u1EventSubId;
+	uint8_t u1ArgNum;
+	uint8_t u1DbdcIdx;
+	uint8_t u1Status;
+	uint8_t u1DropTaIdx;
+	uint8_t u1StaIdx;
+	uint8_t u1Rsv[2];
+};
+
+enum ENUM_SR_EVENT_STATUS_T {
+	SR_STATUS_SUCCESS = 0x0,
+	SR_STATUS_SANITY_FAIL,
+	SR_STATUS_CALL_MIDDLE_FAIL,
+	SR_STATUS_SW_HW_VAL_NOT_SYNC,
+	SR_STATUS_UNKNOWN,
+	SR_STATUS_NUM
+};
+
+struct _SR_EVENT_SR_CAP_T {
+	struct _SR_EVENT_T rSrEvent;
+	struct _WH_SR_CAP_T rSrCap;
+};
+
+struct _SR_EVENT_SR_IND_T {
+	struct _SR_EVENT_T rSrEvent;
+	struct _WH_SR_IND_T rSrInd;
 };
 
 struct _EXTRA_ARG_TSF_T {
@@ -3174,18 +3798,18 @@ struct EXT_EVENT_MAX_AMSDU_LENGTH_UPDATE {
 	uint8_t ucAmsduLen;
 };
 
-struct EVENT_LOW_LATENCY_INFO {
-	/* DWORD_0 - Common Part */
-	uint8_t  ucEvtVer;
-	uint8_t  aucPadding0[1];
-	uint16_t u2EvtLen;
-
-	/* DWORD_1 - afterwards */
-	u_int8_t  fgTxDupCert;
-	u_int8_t  fgTxDupEnable;
-	uint8_t  aucPadding1[2];
-	uint8_t  aucPayload[1024];
+#if CFG_SUPPORT_MLR
+struct EVENT_MLR_FSM_UPDATE {
+	uint16_t u2WlanIdx;
+	uint8_t ucMlrMode;
+	uint8_t ucMlrState;
+	/* MLR TXD fixed rate index (only used for REBB segment) */
+	uint8_t ucMlrTxdFrIdx;
+	/* MLR enable Tx fragment or not */
+	uint8_t ucTxFragEn;
+	uint8_t aucReserved[2];
 };
+#endif
 
 #if CFG_SUPPORT_NAN
 struct _CMD_EVENT_TLV_COMMOM_T {
@@ -3196,7 +3820,7 @@ struct _CMD_EVENT_TLV_COMMOM_T {
 
 struct _CMD_EVENT_TLV_ELEMENT_T {
 	uint32_t tag_type;
-	uint32_t body_len;
+	uint32_t body_len; /* size of the following aucbody[] */
 	uint8_t aucbody[];
 };
 
@@ -3207,81 +3831,468 @@ struct _TXM_CMD_EVENT_TEST_T {
 	uint8_t aucReserved[3]; /*For 4 bytes alignment*/
 };
 
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_CMD_MASTER_PREFERENCE_T {
 	uint8_t ucMasterPreference;
 	uint8_t aucReserved[3];
-};
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
 
 struct EVENT_UPDATE_NAN_TX_STATUS {
 	uint8_t aucFlowCtrl[CFG_STA_REC_NUM];
 };
 
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
 struct _NAN_CMD_UPDATE_ATTR_STRUCT {
 	uint8_t ucAttrId;
 	uint16_t u2AttrLen;
 	uint8_t aucAttrBuf[1024];
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
+struct _NAN_CMD_DW_INTERVAL_T {
+	uint8_t ucDWInterval;
+	uint8_t aucReserved[3];
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
+struct _NAN_CMD_GET_DEVICE_INFO {
+	uint8_t ucVersion;
+	uint8_t aucReserved[3];
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+enum ENUM_NAN_DISC_BCN_TYPE {
+	ENUM_DISC_BCN_PERIOD = 0,
+	ENUM_DISC_BCN_SLOT
+};
+
+/* Due to the firmware size limitation, we have temporarily set it to 256.
+ * The data sent from wifip2pd is often 35, and the recommended setting
+ * is 512 or 1024.
+ */
+#define NAN_CUSTOM_ATTRIBUTE_MAX_SIZE 256
+struct NanCustomAttribute {
+	u16 length;
+	u8 data[NAN_CUSTOM_ATTRIBUTE_MAX_SIZE];
+};
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
+struct _NAN_CMD_DFSP_CONFIG {
+	uint16_t version;
+	uint16_t length;
+	uint16_t flags;
+	/* bit 0 = enable;no other defined */
+	/* duration of no beacon for suspension */
+	uint16_t max_bcn_miss_duration;
+	uint8_t mcsp_ttl;
+	uint8_t bcsa_cnt;
+	uint8_t max_empty_aw;
+	uint16_t mon_chan;
+	/* passive monitor channel */
+	uint8_t mon_bssid[MAC_ADDR_LEN];
+	/* bssid of the AP */
+	uint16_t max_bcn_miss_af_duration;
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
+struct _NAN_CMD_UPDATE_CUSTOM_ATTR_T {
+	uint16_t u2Length;
+	uint8_t aucReserved[2];
+	uint8_t aucData[256];
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+struct NAN_EVENT_REPORT_DW_T {
+	uint32_t expected_tsf_h;
+	uint32_t expected_tsf_l;
+	uint32_t actual_tsf_h;
+	uint32_t actual_tsf_l;
+	uint16_t channel;
+	uint16_t dw_num;
+};
+
+struct NAN_EVENT_DEVICE_ROLE_T {
+	uint8_t ucNanDeviceRole;
+	uint8_t ucHopCount;
+	uint8_t aucReserved[2];
+};
+
+__KAL_ATTRIB_PACKED_FRONT__ __KAL_ATTRIB_ALIGNED_FRONT__(4)
+struct _NAN_CMD_LOWPOWER_CTRL_T {
+	uint8_t ucEnabled;
+	uint8_t aucReserved[3];
+} __KAL_ATTRIB_PACKED__ __KAL_ATTRIB_ALIGNED__(4);
+
+struct _NAN_EVENT_DEVICE_INFO {
+	uint8_t ucIsEnabled;
+	uint8_t aucSelfMacAddr[MAC_ADDR_LEN];
+	uint8_t ucFwElectionEnable;
+	uint32_t u4NanDeviceRole;
+	uint32_t u4NanDeviceState;
+	uint8_t ucMasterPreference;
+	uint8_t ucRandomFactor;
+	uint8_t ucHopCount;
+	uint8_t aucClusterID[MAC_ADDR_LEN];
+	uint8_t aucAnchorMasterMacAddr[MAC_ADDR_LEN];
+	uint8_t ucAmMasterPreference;
+	uint8_t ucAmRandomFactor;
+	uint8_t aucParentMacAddr[MAC_ADDR_LEN];
+	uint8_t ucParentMasterPreference;
+	uint8_t ucParentRandomFactor;
+	uint32_t u4AMBTT;
+	uint32_t au4Tsf[2];
+};
+
+struct _NAN_EVENT_REPORT_BEACON {
+	enum ENUM_BAND eRfBand;
+	int32_t i4Rssi;
+	uint32_t au4LocalTsf[2];
+	uint16_t u2BeaconLength;
+	uint16_t u2TxMode;
+	uint8_t ucRate;
+	uint8_t ucHwChnl;
+	uint8_t ucBw;
+	uint8_t aucAnchorMasterRank[ANCHOR_MASTER_RANK_NUM];
+	uint8_t aucReserved[5];
+	uint8_t aucBeaconFrame[];
+};
+
+struct _NAN_EVENT_LOWPOWER_CTRL {
+	uint8_t ucPeerSchRecordTxMap;
+	uint8_t aucRsvd[7];
 };
 
 enum _ENUM_NAN_SUB_CMD {
-	NAN_CMD_TEST, /* 0 */
-	NAN_TXM_TEST,
-	NAN_CMD_MASTER_PREFERENCE,
-	NAN_CMD_HOP_COUNT,
-	NAN_CMD_PUBLISH,
-	NAN_CMD_CANCEL_PUBLISH, /* 5 */
-	NAN_CMD_UPDATE_PUBLISH,
-	NAN_CMD_SUBSCRIBE,
-	NAN_CMD_CANCEL_SUBSCRIBE,
-	NAN_CMD_TRANSMIT,
-	NAN_CMD_ENABLE_REQUEST, /* 10 */
-	NAN_CMD_DISABLE_REQUEST,
-	NAN_CMD_UPDATE_AVAILABILITY,
-	NAN_CMD_UPDATE_CRB,
-	NAN_CMD_CRB_HANDSHAKE_TOKEN,
-	NAN_CMD_MANAGE_PEER_SCH_RECORD, /* 15 */
-	NAN_CMD_MAP_STA_RECORD,
-	NAN_CMD_RANGING_REPORT_DISC,
-	NAN_CMD_FTM_PARAM,
-	NAN_CMD_UPDATE_PEER_UAW,
-	NAN_CMD_UPDATE_ATTR, /* 20 */
-	NAN_CMD_UPDATE_PHY_SETTING,
-	NAN_CMD_UPDATE_POTENTIAL_CHNL_LIST,
-	NAN_CMD_UPDATE_AVAILABILITY_CTRL,
-	NAN_CMD_UPDATE_PEER_CAPABILITY,
-	NAN_CMD_ADD_CSID,
-	NAN_CMD_MANAGE_SCID,
+	NAN_CMD_TEST = 0,       /* 0 */
+	NAN_TXM_TEST = 1,
+	NAN_CMD_MASTER_PREFERENCE = 2,
+	NAN_CMD_HOP_COUNT = 3,
+	NAN_CMD_PUBLISH = 4,
+	NAN_CMD_CANCEL_PUBLISH = 5,     /* 5 */
+	NAN_CMD_UPDATE_PUBLISH = 6,
+	NAN_CMD_SUBSCRIBE = 7,
+	NAN_CMD_CANCEL_SUBSCRIBE = 8,
+	NAN_CMD_TRANSMIT = 9,
+	NAN_CMD_ENABLE_REQUEST = 10,     /* 10 */
+	NAN_CMD_DISABLE_REQUEST = 11,
+	NAN_CMD_UPDATE_AVAILABILITY = 12,
+	NAN_CMD_UPDATE_CRB = 13,
+	NAN_CMD_CRB_HANDSHAKE_TOKEN = 14,
+	NAN_CMD_MANAGE_PEER_SCH_RECORD = 15, /* 15 */
+	NAN_CMD_MAP_STA_RECORD = 16,
+	NAN_CMD_RANGING_REPORT_DISC = 17,
+	NAN_CMD_FTM_PARAM = 18,
+	NAN_CMD_UPDATE_PEER_UAW = 19,
+	NAN_CMD_UPDATE_ATTR = 20,    /* 20 */
+	NAN_CMD_UPDATE_PHY_SETTING = 21,
+	NAN_CMD_UPDATE_POTENTIAL_CHNL_LIST = 22,
+	NAN_CMD_UPDATE_AVAILABILITY_CTRL = 23,
+	NAN_CMD_UPDATE_PEER_CAPABILITY = 24,
+	NAN_CMD_ADD_CSID = 25,   /* 25 */
+	NAN_CMD_MANAGE_SCID = 26,
+	NAN_CMD_CHANGE_ADDRESS = 27,
+	NAN_CMD_SET_SCHED_VERSION = 28,
+	NAN_CMD_SET_NAN_CONFIG = 29,
+	NAN_CMD_SET_DISC_BCN = 30, /* 30 */
+	NAN_CMD_UPDATE_POTENTIAL_AVAILABILITY = 31,
+	NAN_CMD_UPDATE_CUSTOM_ATTR = 32,
+	NAN_CMD_DFSP_CONFIG = 33,
+	NAN_CMD_GET_DEVICE_INFO = 34,
+	NAN_CMD_VENDOR_PAYLOAD = 35,
+	NAN_CMD_LOWPOWER_CTRL = 37,
+	NAN_CMD_SET_HOST_ELECTION = 42,
+	NAN_CMD_SET_ELECTION_ROLE = 43,
+	NAN_CMD_INSTANT_COMM_MODE = 44,
+	NAN_CMD_PUBLISH_EXT = 50,
+	NAN_CMD_SUBSCRIBE_EXT = 51,
+	NAN_CMD_TRANSMIT_EXT = 52,
+	NAN_CMD_SET_DW_INTERVAL = 60,
+	NAN_CMD_ENABLE_UNSYNC = 61,
+
+	/* EXT_CMD Part */
+	/* Reserve for vendor r, 100 ~ 199 */
+
+	/* Reserve for vendor s, 200 ~ 299 */
+	NAN_CMD_EXT_CUSTOM_CMD = 200,
+	NAN_CMD_EXT_CLUSTER = 252,
+	NAN_CMD_EXT_P2P = 255,
+	NAN_CMD_EXT_MERGING_DIRECTION = 256,
+	NAN_CMD_EXT_SYNC = 257,
+	NAN_CMD_EXT_MERGING = 258,
+	NAN_CMD_EXT_SCHEDULING = 259,
+	NAN_CMD_EXT_USD = 264,
+	NAN_CMD_EXT_ASC = 265,
 
 	NAN_CMD_NUM
 };
 
 enum _ENUM_NAN_SUB_EVENT {
-	NAN_EVENT_TEST, /* 0 */
-	NAN_EVENT_DISCOVERY_RESULT,
-	NAN_EVENT_FOLLOW_EVENT,
-	NAN_EVENT_MASTER_IND_ATTR,
-	NAN_EVENT_CLUSTER_ID_UPDATE,
-	NAN_EVENT_REPLIED_EVENT, /* 5 */
-	NAN_EVENT_PUBLISH_TERMINATE_EVENT,
-	NAN_EVENT_SUBSCRIBE_TERMINATE_EVENT,
-	NAN_EVENT_ID_SCHEDULE_CONFIG,
-	NAN_EVENT_ID_PEER_AVAILABILITY,
-	NAN_EVENT_ID_PEER_CAPABILITY, /* 10 */
-	NAN_EVENT_ID_CRB_HANDSHAKE_TOKEN,
-	NAN_EVENT_ID_DATA_NOTIFY,
-	NAN_EVENT_FTM_DONE,
-	NAN_EVENT_RANGING_BY_DISC,
-	NAN_EVENT_NDL_FLOW_CTRL, /* 15 */
-	NAN_EVENT_DW_INTERVAL,
-	NAN_EVENT_NDL_DISCONNECT,
-	NAN_EVENT_ID_PEER_CIPHER_SUITE_INFO,
-	NAN_EVENT_ID_PEER_SEC_CONTEXT_INFO,
-	NAN_EVENT_ID_DE_EVENT_IND,	/* 20 */
-	NAN_EVENT_SELF_FOLLOW_EVENT,
-	NAN_EVENT_DISABLE_IND,
+	NAN_EVENT_TEST = 0, /* 0 */
+	NAN_EVENT_DISCOVERY_RESULT = 1,
+	NAN_EVENT_FOLLOW_EVENT = 2,
+	NAN_EVENT_MASTER_IND_ATTR = 3,
+	NAN_EVENT_CLUSTER_ID_UPDATE = 4,
+	NAN_EVENT_REPLIED_EVENT = 5,    /* 5 */
+	NAN_EVENT_PUBLISH_TERMINATE_EVENT = 6,
+	NAN_EVENT_SUBSCRIBE_TERMINATE_EVENT = 7,
+	NAN_EVENT_ID_SCHEDULE_CONFIG = 8,
+	NAN_EVENT_ID_PEER_AVAILABILITY = 9,
+	NAN_EVENT_ID_PEER_CAPABILITY = 10,   /* 10 */
+	NAN_EVENT_ID_CRB_HANDSHAKE_TOKEN = 11,
+	NAN_EVENT_ID_DATA_NOTIFY = 12,
+	NAN_EVENT_FTM_DONE = 13,
+	NAN_EVENT_RANGING_BY_DISC = 14,
+	NAN_EVENT_NDL_FLOW_CTRL = 15,    /* 15 */
+	NAN_EVENT_DW_INTERVAL = 16,
+	NAN_EVENT_NDL_DISCONNECT = 17,
+	NAN_EVENT_ID_PEER_CIPHER_SUITE_INFO = 18,
+	NAN_EVENT_ID_PEER_SEC_CONTEXT_INFO = 19,
+	NAN_EVENT_ID_DE_EVENT_IND = 20,  /* 20 */
+	NAN_EVENT_SELF_FOLLOW_EVENT = 21,
+	NAN_EVENT_DISABLE_IND = 22,
+	NAN_EVENT_NDL_FLOW_CTRL_V2 = 23,
+	NAN_EVENT_ID_DEVICE_CAPABILITY = 24,
+	NAN_EVENT_DISC_BCN_PERIOD = 25,  /* 25 */
+	NAN_EVENT_DFSP_CSA = 26,
+	NAN_EVENT_DFSP_CSA_COMPLETE = 27,
+	NAN_EVENT_DFSP_SUSPEND_RESUME = 28,
+	NAN_EVENT_REPORT_DW_START = 29,
+	NAN_EVENT_REPORT_DW_END = 30, /* 30 */
+	NAN_EVENT_DEVICE_ROLE = 31,
+	NAN_EVENT_REPORT_BEACON = 32,
+	NAN_EVENT_DEVICE_INFO = 33,
+	NAN_EVENT_SERVICE_DISC_CAPABILITY = 34,
+	NAN_EVENT_MATCH_EXPIRE = 35,
+	NAN_EVENT_SLOT_STATISTICS = 36,
+	NAN_EVENT_LOWPOWER_CTRL = 37,
+	NAN_EVENT_RANGING_CTRL = 38,
+	NAN_EVENT_VENDOR_DISCOVERY_RESULT = 50, /* 50 */
+	NAN_EVENT_VENDOR_PUBLISH_REPLIED_EVENT = 51,
+	NAN_EVENT_VENDOR_FOLLOW_UP_RX_EVENT = 52,
+	NAN_EVENT_VENDOR_FOLLOW_UP_TX_EVENT = 53,
 
 	NAN_EVENT_NUM
 };
 #endif
+
+#if CFG_SUPPORT_RTT
+struct CMD_RTT_REQUEST {
+	uint8_t ucSeqNum;
+	uint8_t fgEnable;              /* request or cancel */
+	uint8_t ucConfigNum;
+	uint8_t ucPaddings[5];
+	struct RTT_CONFIG arRttConfigs[CFG_RTT_MAX_CANDIDATES];
+};
+
+struct CMD_RTT_INSTALL_LTF_KEYSEED {
+	uint8_t  ucAddRemove;
+	uint8_t  ucLtfKeyseedLen;
+	uint16_t u2WlanIdx;
+	uint8_t  aucLtfKeyseed[48];
+};
+
+struct EVENT_RTT_CAPABILITIES {
+	struct RTT_CAPABILITIES rCapabilities;
+};
+
+struct EVENT_RTT_RESULT {
+	struct RTT_RESULT rResult;
+	uint16_t u2IELen;
+	/* Keep it last */
+	uint8_t aucIE[];
+};
+
+struct EVENT_RTT_DONE {
+	uint8_t ucSeqNum;
+};
+#endif /* CFG_SUPPORT_RTT */
+
+#if (CFG_COALESCING_INTERRUPT == 1)
+/* parsing IPv4/IPv6 UDP/TCP header */
+#define CMD_PF_CF_COALESCING_INT_FILTER_MASK_IPV4_TCP BIT(0)
+#define CMD_PF_CF_COALESCING_INT_FILTER_MASK_IPV4_UDP BIT(1)
+#define CMD_PF_CF_COALESCING_INT_FILTER_MASK_IPV6_TCP BIT(2)
+#define CMD_PF_CF_COALESCING_INT_FILTER_MASK_IPV6_UDP BIT(3)
+#define CMD_PF_CF_COALESCING_INT_FILTER_MASK_DEFAULT \
+		(CMD_PF_CF_COALESCING_INT_FILTER_MASK_IPV4_TCP | \
+		CMD_PF_CF_COALESCING_INT_FILTER_MASK_IPV4_UDP)
+
+struct CMD_PF_CF_COALESCING_INT {
+	/* DWORD_0 - Common Part */
+	uint8_t	ucCmdVer;
+	uint8_t	ucAction;
+	uint16_t u2CmdLen;
+
+	uint8_t ucPktThEn;
+	uint8_t ucTmrThEn;
+	uint16_t u2MaxPkt;
+	uint16_t u2MaxTime;
+	uint16_t u2FilterMask;
+	uint8_t  aucReserved[64];
+};
+
+struct EVENT_PF_CF_COALESCING_INT_DONE {
+	/* DWORD_0 - Common Part */
+	uint8_t	ucEvtVer;
+	uint8_t	ucAction;
+	uint16_t u2EvtLen;
+
+	uint8_t  fgEnable;
+	uint8_t  aucPadding1[3];
+	uint8_t  aucReserved[64];
+};
+#endif
+
+#if (CFG_VOLT_INFO == 1)
+struct CMD_SEND_VOLT_INFO_T {
+	uint16_t u2Volt;
+	uint8_t  aucReserved[2];
+};
+
+struct EVENT_GET_VOLT_INFO_T {
+	uint16_t u2Volt;
+	uint8_t  aucReserved[2];
+};
+#endif /* CFG_VOLT_INFO  */
+
+/* Any change to this structure, please sync to struct PARAM_SER_INFO_T, too. */
+struct EXT_EVENT_SER_T {
+/* Represents the current supporting EXT_EVENT_ID_SER version in driver.
+ * Each time we extend this structure in the future, we shall increment
+ * EXT_EVENT_SER_VER.
+ */
+#ifdef EXT_EVENT_SER_VER
+#undef EXT_EVENT_SER_VER
+#endif
+#define EXT_EVENT_SER_VER        0
+
+/* Don't change these constants.
+ * We define these definitions for readability, not for flexibility.
+ * For example, if RAM_BAND_NUM changes from 2 to 3 in future project,
+ * then we shall add new structure members (ex: uint8_t ucSerL2RecoverCntBand2;)
+ * and increment EXT_EVENT_SER_VER for compatibility, but shall not simply
+ * change EXT_EVENT_SER_RAM_BAND_NUM from 2 to 3.
+ */
+#ifdef EXT_EVENT_SER_RAM_BAND_NUM
+#undef EXT_EVENT_SER_RAM_BAND_NUM
+#endif
+#define EXT_EVENT_SER_RAM_BAND_NUM        2    /* RAM_BAND_NUM */
+#ifdef EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER
+#undef EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER
+#endif
+/* MAX_HW_ERROR_INT_NUMBER */
+#define EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER        32
+
+	/* DWORD_0 - Common Part */
+	/* if the structure size is changed, the ucEvtVer shall be increased. */
+	uint8_t  ucEvtVer;
+	uint8_t  aucPadding0[1];
+	/* event size including common part and body. */
+	uint16_t u2EvtLen;
+
+	/* ucEvtVer = 0 definition BEGIN */
+
+	/* DWORD_1 - Body */
+	uint8_t  ucEnableSER;
+	uint8_t  ucSerL1RecoverCnt;
+	uint8_t  ucSerL2RecoverCnt;
+	uint8_t  ucSerL3BfRecoverCnt;
+
+	/* DWORD_2 */
+	uint8_t  ucSerL3RxAbortCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+	uint8_t  ucSerL3TxAbortCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+
+	/* DWORD_3 */
+	uint8_t  ucSerL3TxDisableCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+	uint8_t  ucSerL4RecoverCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+
+	/* DWORD_4 ~ DWORD_35 */
+	uint16_t u2LMACError6Cnt[EXT_EVENT_SER_RAM_BAND_NUM]
+				[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_36 ~ DWORD_67 */
+	uint16_t u2LMACError7Cnt[EXT_EVENT_SER_RAM_BAND_NUM]
+				[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_68 ~ DWORD_83 */
+	uint16_t u2PSEErrorCnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_84 ~ DWORD_99 */
+	uint16_t u2PSEError1Cnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_100 ~ DWORD_115 */
+	uint16_t u2PLEErrorCnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_116 ~ DWORD_131 */
+	uint16_t u2PLEError1Cnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_132 ~ DWORD_147 */
+	uint16_t u2PLEErrorAmsduCnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* ucEvtVer = 0 definition END */
+
+	/* ucEvtVer = 1 definition BEGIN */
+	/* ... */
+};
+
+enum ENUM_KEEP_PWR_PARA {
+	ENUM_KEEP_PWR_PHY_LMAC,
+	ENUM_KEEP_PWR_PHY,
+	ENUM_KEEP_PWR_LMAC,
+	ENUM_KEEP_PWR_RFDIG
+};
+
+struct CMD_LP_DBG_CTRL {
+	uint8_t ucSubCmdId;
+	uint8_t ucTag;
+	uint8_t ucBandIdx;
+	uint8_t ucKeepPwr;	/* 0: PHY+LMAC, 1:PHY, 2:LMAC, 3:RFDIG */
+	uint8_t ucRfdigStatus;
+	uint8_t aucReserved[3];
+};
+
+#if (CFG_PCIE_GEN_SWITCH == 1)
+struct CMD_UPDATA_LP_PARAM {
+	uint8_t ucPcieTransitionStatus	;/*0: Init, 1: Start, 2: End*/
+};
+#endif
+
+#if (CFG_EAP_PCIE_GEN_SWITCH == 1)
+struct CMD_UPDATE_PCIE_PARAM {
+	uint8_t ucGen;
+	uint8_t ucLane;
+};
+#endif /* CFG_EAP_PCIE_GEN_SWITCH */
+
+
+#if (CFG_HW_DETECT_REPORT == 1)
+struct EVENT_HW_DETECT_REPORT {
+	bool fgIsReportNode;
+	uint8_t aucReserved[3];
+	uint8_t aucStrBuffer[HW_DETECT_REPORT_STR_MAX_LEN];
+};
+#endif
+
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+/* ucAction value options */
+#define CMD_BT_CTRL_GET_COREDUMP_HEADER 0
+#define CMD_BT_CTRL_GET_COREDUMP_DATA 1
+
+struct EXT_CMD_BT_CTRL {
+	uint8_t  ucAction;
+	uint32_t u4Reserved[4];
+};
+
+struct EXT_EVENT_BT_CTRL {
+	uint32_t u4Addr;
+	uint32_t u4Length;
+	uint32_t u4Round;
+	uint32_t u4DumpLeave;
+	uint32_t u4CurrentRound;
+	uint32_t u4Done;
+	uint32_t u4Reserved[20];
+};
+
+#endif /* CFG_SUPPORT_WF_DUMP_BT_COREDUMP */
+
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -3325,358 +4336,537 @@ enum _ENUM_NAN_SUB_EVENT {
  *                   F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
-void nicCmdEventQueryMcrRead(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventQueryMcrRead(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventQueryCfgRead(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-
-#if CFG_SUPPORT_QA_TOOL
-void nicCmdEventQueryRxStatistics(IN struct ADAPTER
-				  *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				  IN uint8_t *pucEventBuf);
+void nicCmdEventQueryCfgRead(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
 #if CFG_SUPPORT_TX_BF
-void nicCmdEventPfmuDataRead(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventPfmuDataRead(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventPfmuTagRead(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventPfmuTagRead(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 #endif /* CFG_SUPPORT_TX_BF */
+
+#if CFG_SUPPORT_QA_TOOL
+void nicCmdEventQueryRxStatistics(struct ADAPTER
+				  *prAdapter, struct CMD_INFO *prCmdInfo,
+				  uint8_t *pucEventBuf);
+
 #if CFG_SUPPORT_MU_MIMO
-void nicCmdEventGetQd(IN struct ADAPTER *prAdapter,
-		      IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-void nicCmdEventGetCalcLq(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-void nicCmdEventGetCalcInitMcs(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventGetQd(struct ADAPTER *prAdapter,
+		      struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicCmdEventGetCalcLq(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicCmdEventGetCalcInitMcs(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 #endif /* CFG_SUPPORT_MU_MIMO */
 #endif /* CFG_SUPPORT_QA_TOOL */
 
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-void nicCmdEventQueryCalBackupV2(IN struct ADAPTER
-				 *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				 IN uint8_t *pucEventBuf);
-#endif
+void nicCmdEventQuerySwCtrlRead(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventQuerySwCtrlRead(IN struct ADAPTER
-				*prAdapter, IN struct CMD_INFO *prCmdInfo,
-				IN uint8_t *pucEventBuf);
+void nicCmdEventQueryChipConfig(struct ADAPTER
+				*prAdapter, struct CMD_INFO *prCmdInfo,
+				uint8_t *pucEventBuf);
 
-void nicCmdEventQueryChipConfig(IN struct ADAPTER
-				*prAdapter, IN struct CMD_INFO *prCmdInfo,
-				IN uint8_t *pucEventBuf);
+void nicCmdEventQueryRfTestATInfo(struct ADAPTER
+				  *prAdapter, struct CMD_INFO *prCmdInfo,
+				  uint8_t *pucEventBuf);
 
-void nicCmdEventQueryRfTestATInfo(IN struct ADAPTER
-				  *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				  IN uint8_t *pucEventBuf);
+void nicCmdEventSetCommon(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventSetCommon(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-
-void nicCmdEventSetIpAddress(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventSetIpAddress(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
 /* fos_change begin */
 #if CFG_SUPPORT_SET_IPV6_NETWORK
-void nicCmdEventSetIpv6Address(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventSetIpv6Address(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 #endif /* fos_change end */
 
-void nicCmdEventQueryLinkQuality(IN struct ADAPTER
-				 *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				 IN uint8_t *pucEventBuf);
+void nicCmdEventQueryLinkQuality(struct ADAPTER
+				 *prAdapter, struct CMD_INFO *prCmdInfo,
+				 uint8_t *pucEventBuf);
 
-void nicCmdEventQueryLinkSpeed(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-
-void nicCmdEventQueryLinkSpeedEx(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-
-void nicCmdEventQueryStatistics(IN struct ADAPTER
-				*prAdapter, IN struct CMD_INFO *prCmdInfo,
-				IN uint8_t *pucEventBuf);
+void nicUpdateStatistics(struct ADAPTER *prAdapter,
+	struct PARAM_802_11_STATISTICS_STRUCT *prStatistics,
+	struct EVENT_STATISTICS *prEventStatistics
+);
+void nicCmdEventQueryStatistics(struct ADAPTER
+				*prAdapter, struct CMD_INFO *prCmdInfo,
+				uint8_t *pucEventBuf);
 
 #if CFG_SUPPORT_LLS
-void nicCmdEventQueryLinkStats(IN struct ADAPTER *prAdapter,
-		IN struct CMD_INFO *prCmdInfo,
-		IN uint8_t *pucEventBuf);
+void nicCmdEventQueryLinkStats(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo,
+		uint8_t *pucEventBuf);
 #endif
 
-void nicCmdEventEnterRfTest(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventEnterRfTest(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventLeaveRfTest(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventLeaveRfTest(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventQueryMcastAddr(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventQueryMcastAddr(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventQueryEepromRead(IN struct ADAPTER
-				*prAdapter, IN struct CMD_INFO *prCmdInfo,
-				IN uint8_t *pucEventBuf);
+void nicCmdEventQueryEepromRead(struct ADAPTER
+				*prAdapter, struct CMD_INFO *prCmdInfo,
+				uint8_t *pucEventBuf);
 
-void nicCmdEventSetMediaStreamMode(IN struct ADAPTER
-				   *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				   IN uint8_t *pucEventBuf);
-
-void nicCmdEventSetStopSchedScan(IN struct ADAPTER
-				 *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				 IN uint8_t *pucEventBuf);
+void nicCmdEventSetStopSchedScan(struct ADAPTER
+				 *prAdapter, struct CMD_INFO *prCmdInfo,
+				 uint8_t *pucEventBuf);
 
 /* for timeout check */
-void nicOidCmdTimeoutCommon(IN struct ADAPTER *prAdapter,
-			    IN struct CMD_INFO *prCmdInfo);
+void nicOidCmdTimeoutCommon(struct ADAPTER *prAdapter,
+			    struct CMD_INFO *prCmdInfo);
 
-void nicCmdTimeoutCommon(IN struct ADAPTER *prAdapter,
-			 IN struct CMD_INFO *prCmdInfo);
+void nicCmdTimeoutCommon(struct ADAPTER *prAdapter,
+			 struct CMD_INFO *prCmdInfo);
 
-void nicOidCmdEnterRFTestTimeout(IN struct ADAPTER
-				 *prAdapter, IN struct CMD_INFO *prCmdInfo);
+void nicOidCmdEnterRFTestTimeout(struct ADAPTER
+				 *prAdapter, struct CMD_INFO *prCmdInfo);
 
 #if CFG_SUPPORT_BUILD_DATE_CODE
-void nicCmdEventBuildDateCode(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventBuildDateCode(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 #endif
 
-void nicCmdEventQueryStaStatistics(IN struct ADAPTER
-				   *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				   IN uint8_t *pucEventBuf);
+void nicUpdateStaStats(struct ADAPTER *prAdapter,
+	struct EVENT_STA_STATISTICS *prEvent,
+	struct PARAM_GET_STA_STATISTICS *prStaStatistics,
+	uint8_t ucStaRecIdx, bool fgIsMibDiff);
 
-void nicCmdEventQueryBugReport(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventQueryStaStatistics(struct ADAPTER
+				   *prAdapter, struct CMD_INFO *prCmdInfo,
+				   uint8_t *pucEventBuf);
 
-void nicCmdEventQueryLteSafeChn(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo,
-	IN uint8_t *pucEventBuf);
+void nicCmdEventQueryBugReport(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+
+#if CFG_ENABLE_WIFI_DIRECT
+void nicCmdEventQueryLteSafeChn(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo,
+	uint8_t *pucEventBuf);
+#endif
 
 #if CFG_SUPPORT_BATCH_SCAN
-void nicCmdEventBatchScanResult(IN struct ADAPTER
-				*prAdapter, IN struct CMD_INFO *prCmdInfo,
-				IN uint8_t *pucEventBuf);
+void nicCmdEventBatchScanResult(struct ADAPTER
+				*prAdapter, struct CMD_INFO *prCmdInfo,
+				uint8_t *pucEventBuf);
 #endif
 
-void nicEventRddPulseDump(IN struct ADAPTER *prAdapter,
-			  IN uint8_t *pucEventBuf);
+void nicEventRddPulseDump(struct ADAPTER *prAdapter,
+			  uint8_t *pucEventBuf);
 
 #if (CFG_SUPPORT_TXPOWER_INFO == 1)
-void nicCmdEventQueryTxPowerInfo(IN struct ADAPTER
-				 *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				 IN uint8_t *pucEventBuf);
+void nicCmdEventQueryTxPowerInfo(struct ADAPTER
+				 *prAdapter, struct CMD_INFO *prCmdInfo,
+				 uint8_t *pucEventBuf);
 #endif
 
-void nicCmdEventQueryWlanInfo(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventQueryWlanInfo(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventQueryMibInfo(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
+void nicCmdEventQueryMibInfo(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
 
-void nicCmdEventQueryNicCapabilityV2(IN struct ADAPTER
-				     *prAdapter, IN uint8_t *pucEventBuf);
+void nicCmdEventQueryNicCapabilityV2(struct ADAPTER
+				     *prAdapter, uint8_t *pucEventBuf);
 
-uint32_t nicCmdEventQueryNicTxResource(IN struct ADAPTER
-				       *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCmdEventQueryNicEfuseAddr(IN struct ADAPTER
-				      *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCmdEventQueryNicCoexFeature(IN struct ADAPTER
-					*prAdapter, IN uint8_t *pucEventBuf);
+uint32_t nicParsingNicCapV2(struct ADAPTER *prAdapter,
+	uint32_t u4Type, uint8_t *pucEventBuf);
+
+uint32_t nicCmdEventQueryNicTxResource(struct ADAPTER
+				       *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCmdEventQueryNicEfuseAddr(struct ADAPTER
+				      *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCmdEventQueryNicCoexFeature(struct ADAPTER
+					*prAdapter, uint8_t *pucEventBuf);
 #if CFG_TCP_IP_CHKSUM_OFFLOAD
-uint32_t nicCmdEventQueryNicCsumOffload(IN struct ADAPTER
-					*prAdapter, IN uint8_t *pucEventBuf);
+uint32_t nicCmdEventQueryNicCsumOffload(struct ADAPTER
+					*prAdapter, uint8_t *pucEventBuf);
 #endif
 
 #if (CFG_SUPPORT_PKT_OFLD == 1)
-void nicCmdEventQueryOfldInfo(IN struct ADAPTER
-				*prAdapter, IN struct CMD_INFO *prCmdInfo,
-				IN uint8_t *pucEventBuf);
+void nicCmdEventQueryOfldInfo(struct ADAPTER
+				*prAdapter, struct CMD_INFO *prCmdInfo,
+				uint8_t *pucEventBuf);
+
+void nicCmdEventQueryApfInfo(struct ADAPTER
+				*prAdapter, struct CMD_INFO *prCmdInfo,
+				uint8_t *pucEventBuf);
 #endif
 
-uint32_t nicCfgChipCapHwVersion(IN struct ADAPTER
-				*prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapSwVersion(IN struct ADAPTER
-				*prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapMacAddr(IN struct ADAPTER *prAdapter,
-			      IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapPhyCap(IN struct ADAPTER *prAdapter,
-			     IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapMacCap(IN struct ADAPTER *prAdapter,
-			     IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapFrameBufCap(IN struct ADAPTER
-				  *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapBeamformCap(IN struct ADAPTER
-				  *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapLocationCap(IN struct ADAPTER
-				  *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapMuMimoCap(IN struct ADAPTER
-				*prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipAdieHwVersion(IN struct ADAPTER *prAdapter,
-	IN uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapHwVersion(struct ADAPTER
+				*prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapSwVersion(struct ADAPTER
+				*prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapMacAddr(struct ADAPTER *prAdapter,
+			      uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapPhyCap(struct ADAPTER *prAdapter,
+			     uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapLimited(struct ADAPTER *prAdapter,
+				 uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapMacCap(struct ADAPTER *prAdapter,
+			     uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapFrameBufCap(struct ADAPTER
+				  *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapBeamformCap(struct ADAPTER
+				  *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapLocationCap(struct ADAPTER
+				  *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapMuMimoCap(struct ADAPTER
+				*prAdapter, uint8_t *pucEventBuf);
+uint32_t nicCfgChipAdieHwVersion(struct ADAPTER *prAdapter,
+	uint8_t *pucEventBuf);
 #if CFG_SUPPORT_ANT_SWAP
-uint32_t nicCfgChipCapAntSwpCap(IN struct ADAPTER *prAdapter,
-	IN uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapAntSwpCap(struct ADAPTER *prAdapter,
+	uint8_t *pucEventBuf);
 #endif
 
 #if (CFG_SUPPORT_P2PGO_ACS == 1)
-uint32_t nicCfgChipP2PCap(IN struct ADAPTER *prAdapter,
-		IN uint8_t *pucEventBuf);
+uint32_t nicCfgChipP2PCap(struct ADAPTER *prAdapter,
+		uint8_t *pucEventBuf);
 
 #endif
+uint32_t nicCfgChipCnmCap(struct ADAPTER *prAdapter, uint8_t *pucEventBuf);
 
-uint32_t nicCmdEventHostStatusEmiOffset(IN struct ADAPTER *prAdapter,
-					IN uint8_t *pucEventBuf);
-uint32_t nicCfgChipCapFastPath(IN struct ADAPTER *prAdapter,
-			       IN uint8_t *pucEventBuf);
+uint32_t nicCmdEventHostStatusEmiOffset(struct ADAPTER *prAdapter,
+					uint8_t *pucEventBuf);
+uint32_t nicCfgChipCapFastPath(struct ADAPTER *prAdapter,
+			       uint8_t *pucEventBuf);
+
+#if CFG_SUPPORT_MLR
+uint32_t nicCfgChipCapMlr(struct ADAPTER *prAdapter,
+			       uint8_t *pucEventBuf);
+#endif
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+#if (CFG_SUPPORT_QA_TOOL == 1)
+uint32_t nicCmdEventTestmodeCap(struct ADAPTER
+	  *prAdapter, uint8_t *pucEventBuf);
+#endif
+#endif
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
-uint32_t nicCfgChipCap6GCap(IN struct ADAPTER *prAdapter,
-		IN uint8_t *pucEventBuf);
+uint32_t nicCfgChipCap6GCap(struct ADAPTER *prAdapter,
+		uint8_t *pucEventBuf);
 #endif
 
+#if CFG_SUPPORT_802_11BE_MLO
+uint32_t nicCfgChipCapMLO(struct ADAPTER *prAdapter,
+	uint8_t *pucEventBuf);
+#endif
 
 #if CFG_SUPPORT_LLS
-uint32_t nicCmdEventLinkStatsEmiOffset(IN struct ADAPTER *prAdapter,
-					IN uint8_t *pucEventBuf);
+uint32_t nicCmdEventLinkStatsEmiOffset(struct ADAPTER *prAdapter,
+					uint8_t *pucEventBuf);
 #endif
-uint32_t nicCmdEventCasanLoadType(IN struct ADAPTER *prAdapter,
-					IN uint8_t *pucEventBuf);
+uint32_t nicCmdEventCasanLoadType(struct ADAPTER *prAdapter,
+					uint8_t *pucEventBuf);
 
-void nicExtEventICapIQData(IN struct ADAPTER *prAdapter,
-			   IN uint8_t *pucEventBuf);
-void nicEventLinkQuality(IN struct ADAPTER *prAdapter,
-			 IN struct WIFI_EVENT *prEvent);
-void nicEventLayer0ExtMagic(IN struct ADAPTER *prAdapter,
-			    IN struct WIFI_EVENT *prEvent);
-void nicEventMicErrorInfo(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
-void nicEventScanDone(IN struct ADAPTER *prAdapter,
-		      IN struct WIFI_EVENT *prEvent);
-void nicEventSchedScanDone(IN struct ADAPTER *prAdapter,
-			IN struct WIFI_EVENT *prEvent);
-void nicEventSleepyNotify(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
-void nicEventBtOverWifi(IN struct ADAPTER *prAdapter,
-			IN struct WIFI_EVENT *prEvent);
-void nicEventStatistics(IN struct ADAPTER *prAdapter,
-			IN struct WIFI_EVENT *prEvent);
-void nicEventTputFactorHandler(IN struct ADAPTER *prAdapter,
-		  IN struct WIFI_EVENT *prEvent);
+#if CFG_ENABLE_FW_DOWNLOAD
+#if IS_ENABLED(CFG_MTK_WIFI_SUPPORT_UDS_FWDL)
+uint32_t nicCfgChipCapRedlInfo(struct ADAPTER *prAdapter,
+			       uint8_t *pucEventBuf);
+#endif
+#endif
+
+#if CFG_SUPPORT_REG_STAT_FROM_EMI
+uint32_t nicCfgChipCapStatsRegMontrEmiOffset(
+		struct ADAPTER *prAdapter,
+		uint8_t *pucEventBuf);
+#endif
+
+#if (CFG_MTK_WIFI_SUPPORT_SW_SYNC_BY_EMI == 1)
+uint32_t nicCfgGetSwSyncEMIOffset(
+	struct ADAPTER *prAdapter,
+	uint8_t *pucEventBuf);
+#endif
+
+#if CFG_SUPPORT_MBRAIN
+uint32_t nicCfgChipMbrEmiInfo(
+		struct ADAPTER *prAdapter,
+		uint8_t *pucEventBuf);
+#if CFG_SUPPORT_MBRAIN_BIGDATA
+uint32_t nicCfgChipMbrBigDataVer(
+		struct ADAPTER *prAdapter,
+		uint8_t *pucEventBuf);
+#endif /* CFG_SUPPORT_MBRAIN_BIGDATA */
+#endif
+
+#if (CFG_SUPPORT_PERF_IND == 1)
+uint32_t nicCfgChipCapPerfIndFromEMI(
+		struct ADAPTER *prAdapter,
+		uint8_t *pucEventBuf);
+#endif
+
+uint32_t nicCmdEventHostSuspendInfo(struct ADAPTER *prAdapter,
+					uint8_t *pucEventBuf);
+
+void nicExtEventICapIQData(struct ADAPTER *prAdapter,
+				uint8_t *pucEventBuf);
+#if (CFG_SUPPORT_ICAP_SOLICITED_EVENT == 1)
+void nicExtCmdEventSolicitICapIQData(struct ADAPTER *prAdapter,
+					struct CMD_INFO *prCmdInfo,
+					uint8_t *pucEventBuf);
+#endif
+void nicEventLinkQuality(struct ADAPTER *prAdapter,
+			 struct WIFI_EVENT *prEvent);
+void nicEventLayer0ExtMagic(struct ADAPTER *prAdapter,
+			    struct WIFI_EVENT *prEvent);
+void nicEventMicErrorInfo(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
+void nicEventScanDone(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent);
+void nicEventSchedScanDone(struct ADAPTER *prAdapter,
+			struct WIFI_EVENT *prEvent);
+void nicEventSleepyNotify(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
+void nicExtEventPhyIcsDumpEmiRawData(struct ADAPTER *prAdapter,
+				uint8_t *pucEventBuf);
+void nicExtEventPhyIcsRawData(struct ADAPTER *prAdapter,
+				uint8_t *pucEventBuf);
+void nicEventBtOverWifi(struct ADAPTER *prAdapter,
+			struct WIFI_EVENT *prEvent);
+void nicEventStatistics(struct ADAPTER *prAdapter,
+			struct WIFI_EVENT *prEvent);
+void nicEventTputFactorHandler(struct ADAPTER *prAdapter,
+		  struct WIFI_EVENT *prEvent);
 #if CFG_SUPPORT_LLS
-void nicEventStatsLinkStats(IN struct ADAPTER *prAdapter,
-			IN struct WIFI_EVENT *prEvent);
+void nicEventStatsLinkStats(struct ADAPTER *prAdapter,
+			struct WIFI_EVENT *prEvent);
 #endif
-void nicEventWlanInfo(IN struct ADAPTER *prAdapter,
-		      IN struct WIFI_EVENT *prEvent);
-void nicEventMibInfo(IN struct ADAPTER *prAdapter,
-		     IN struct WIFI_EVENT *prEvent);
-void nicEventBeaconTimeout(IN struct ADAPTER *prAdapter,
-			   IN struct WIFI_EVENT *prEvent);
-void nicEventUpdateNoaParams(IN struct ADAPTER *prAdapter,
-			     IN struct WIFI_EVENT *prEvent);
-void nicEventStaAgingTimeout(IN struct ADAPTER *prAdapter,
-			     IN struct WIFI_EVENT *prEvent);
-void nicEventApObssStatus(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
-void nicEventRoamingStatus(IN struct ADAPTER *prAdapter,
-			   IN struct WIFI_EVENT *prEvent);
-void nicEventSendDeauth(IN struct ADAPTER *prAdapter,
-			IN struct WIFI_EVENT *prEvent);
-void nicEventUpdateRddStatus(IN struct ADAPTER *prAdapter,
-			     IN struct WIFI_EVENT *prEvent);
-void nicEventUpdateBwcsStatus(IN struct ADAPTER *prAdapter,
-			      IN struct WIFI_EVENT *prEvent);
-void nicEventUpdateBcmDebug(IN struct ADAPTER *prAdapter,
-			    IN struct WIFI_EVENT *prEvent);
-void nicEventAddPkeyDone(IN struct ADAPTER *prAdapter,
-			 IN struct WIFI_EVENT *prEvent);
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-void nicEventCalAllDone(IN struct ADAPTER *prAdapter,
-			IN struct WIFI_EVENT *prEvent);
+void nicEventWlanInfo(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent);
+void nicEventMibInfo(struct ADAPTER *prAdapter,
+		     struct WIFI_EVENT *prEvent);
+void nicEventBeaconTimeout(struct ADAPTER *prAdapter,
+			   struct WIFI_EVENT *prEvent);
+#if CFG_ENABLE_WIFI_DIRECT
+void nicEventUpdateNoaParams(struct ADAPTER *prAdapter,
+			     struct WIFI_EVENT *prEvent);
+void nicEventStaAgingTimeout(struct ADAPTER *prAdapter,
+			     struct WIFI_EVENT *prEvent);
+void nicEventApObssStatus(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
+#endif
+void nicEventRoamingStatus(struct ADAPTER *prAdapter,
+			   struct WIFI_EVENT *prEvent);
+void nicEventSendDeauth(struct ADAPTER *prAdapter,
+			struct WIFI_EVENT *prEvent);
+void nicEventUpdateRddStatus(struct ADAPTER *prAdapter,
+			     struct WIFI_EVENT *prEvent);
+void nicEventUpdateBwcsStatus(struct ADAPTER *prAdapter,
+			      struct WIFI_EVENT *prEvent);
+void nicEventUpdateBcmDebug(struct ADAPTER *prAdapter,
+			    struct WIFI_EVENT *prEvent);
+void nicEventAddPkeyDone(struct ADAPTER *prAdapter,
+			 struct WIFI_EVENT *prEvent);
+void nicEventDebugMsg(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent);
+#if CFG_SUPPORT_TDLS
+void nicEventTdls(struct ADAPTER *prAdapter,
+		  struct WIFI_EVENT *prEvent);
+#endif
+void nicEventRssiMonitor(struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent);
+void nicEventDumpMem(struct ADAPTER *prAdapter,
+		     struct WIFI_EVENT *prEvent);
+#if (CFG_CE_ASSERT_DUMP == 1)
+void nicEventAssertDump(struct ADAPTER *prAdapter,
+			struct WIFI_EVENT *prEvent);
+#endif
+#if CFG_WOW_SUPPORT
+#if CFG_SUPPORT_MDNS_OFFLOAD
+void nicCmdEventQueryMdnsStats(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo,
+		uint8_t *pucEventBuf);
+
+void nicEventMdnsStats(struct ADAPTER *prAdapter,
+		struct WIFI_EVENT *prEvent);
+#endif
 #endif
 
-void nicEventDebugMsg(IN struct ADAPTER *prAdapter,
-		      IN struct WIFI_EVENT *prEvent);
-void nicEventTdls(IN struct ADAPTER *prAdapter,
-		  IN struct WIFI_EVENT *prEvent);
-void nicEventRssiMonitor(IN struct ADAPTER *prAdapter,
-	IN struct WIFI_EVENT *prEvent);
-void nicEventDumpMem(IN struct ADAPTER *prAdapter,
-		     IN struct WIFI_EVENT *prEvent);
-void nicEventHifCtrl(IN struct ADAPTER *prAdapter,
-		     IN struct WIFI_EVENT *prEvent);
-void nicEventRddSendPulse(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
-void nicEventUpdateCoexPhyrate(IN struct ADAPTER *prAdapter,
-			       IN struct WIFI_EVENT *prEvent);
-void nicEventUpdateCoexStatus(IN struct ADAPTER *prAdapter,
-			       IN struct WIFI_EVENT *prEvent);
-uint32_t nicEventQueryTxResource_v1(IN struct ADAPTER
-				    *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicEventQueryTxResourceEntry(IN struct ADAPTER
-				      *prAdapter, IN uint8_t *pucEventBuf);
-uint32_t nicEventQueryTxResource(IN struct ADAPTER
-				 *prAdapter, IN uint8_t *pucEventBuf);
-void nicCmdEventQueryCnmInfo(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-void nicEventCnmInfo(IN struct ADAPTER *prAdapter,
-		     IN struct WIFI_EVENT *prEvent);
+void nicEventHifCtrl(struct ADAPTER *prAdapter,
+		     struct WIFI_EVENT *prEvent);
+void nicEventRddSendPulse(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
+void nicEventUpdateCoexPhyrate(struct ADAPTER *prAdapter,
+			       struct WIFI_EVENT *prEvent);
+void nicEventUpdateCoexStatus(struct ADAPTER *prAdapter,
+			       struct WIFI_EVENT *prEvent);
+uint32_t nicEventQueryTxResource_v1(struct ADAPTER
+				    *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicEventQueryTxResource_v2(struct ADAPTER
+				    *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicEventQueryTxResourceEntry(struct ADAPTER
+				      *prAdapter, uint8_t *pucEventBuf);
+uint32_t nicEventQueryTxResource(struct ADAPTER
+				 *prAdapter, uint8_t *pucEventBuf);
+void nicCmdEventQueryCnmInfo(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicEventCnmInfo(struct ADAPTER *prAdapter,
+		     struct WIFI_EVENT *prEvent);
+void nicEventCoexCtrl(struct ADAPTER *prAdapter,
+		     struct WIFI_EVENT *prEvent);
 #if CFG_SUPPORT_REPLAY_DETECTION
-void nicCmdEventSetAddKey(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
-void nicOidCmdTimeoutSetAddKey(IN struct ADAPTER *prAdapter,
-			       IN struct CMD_INFO *prCmdInfo);
+void nicCmdEventDetectReplayInfo(struct ADAPTER *prAdapter,
+		uint8_t ucKeyId, uint8_t ucKeyType, uint8_t ucBssIdx);
+void nicCmdEventSetAddKey(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicOidCmdTimeoutSetAddKey(struct ADAPTER *prAdapter,
+			       struct CMD_INFO *prCmdInfo);
 #endif
 
-#if CFG_SUPPORT_LOWLATENCY_MODE
-void nicEventUpdateLowLatencyInfoStatus(IN struct ADAPTER *prAdapter,
-		  IN struct WIFI_EVENT *prEvent);
+#if CFG_SUPPORT_802_PP_DSCB
+void nicEventUpdateStaticPPDscb(struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent);
 #endif
 
 #if CFG_SUPPORT_NAN
+uint32_t nicNanAddNewTlvElement(uint32_t u4Tag, uint32_t u4BodyLen,
+				uint32_t prCmdBufferLen,
+				struct _CMD_EVENT_TLV_COMMOM_T *prCmdBuffer);
+
 struct _CMD_EVENT_TLV_ELEMENT_T *
-nicGetTargetTlvElement(IN uint16_t u2TargetTlvElement, IN void *prCmdBuffer);
+nicNanGetTargetTlvElement(uint16_t u2TargetTlvElement,
+			  struct _CMD_EVENT_TLV_COMMOM_T *prCmdBuffer);
 
-uint32_t nicAddNewTlvElement(IN uint32_t u4Tag, IN uint32_t u4BodyLen,
-			     IN uint32_t prCmdBufferLen, IN void *prCmdBuffer);
-
-uint32_t nicDumpTlv(IN void *prCmdBuffer);
-void nicNanEventTestProcess(IN struct ADAPTER *prAdapter,
-			    IN struct WIFI_EVENT *prEvent);
-void nicNanEventDispatcher(IN struct ADAPTER *prAdapter,
-			   IN struct WIFI_EVENT *prEvent);
-void nicNanIOEventHandler(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
+void nicNanEventDispatcher(struct ADAPTER *prAdapter,
+			   struct WIFI_EVENT *prEvent);
+void nicNanIOEventHandler(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
 void nicNanGetCmdInfoQueryTestBuffer(
 	struct _TXM_CMD_EVENT_TEST_T **prCmdInfoQueryTestBuffer);
-void nicNanTestQueryInfoDone(IN struct ADAPTER *prAdapter,
-			     IN struct CMD_INFO *prCmdInfo,
-			     IN uint8_t *pucEventBuf);
-void nicNanEventSTATxCTL(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf);
-void nicNanNdlFlowCtrlEvt(IN struct ADAPTER *prAdapter, IN uint8_t *pcuEvtBuf);
-void nicNanVendorEventHandler(IN struct ADAPTER *prAdapter,
-			      IN struct WIFI_EVENT *prEvent);
+
+void nicNanEventSTATxCTL(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf);
+
+#if CFG_SUPPORT_NAN_ADVANCE_DATA_CONTROL
+void nicNanNdlFlowCtrlEvt(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf);
+void nicNanNdlFlowCtrlEvtV2(struct ADAPTER *prAdapter, uint8_t *pcuEvtBuf);
 #endif
 
-void nicEventReportUEvent(IN struct ADAPTER *prAdapter,
-		     IN struct WIFI_EVENT *prEvent);
+void nicNanVendorEventHandler(struct ADAPTER *prAdapter,
+			      struct WIFI_EVENT *prEvent);
+#endif /* CFG_SUPPORT_NAN */
 
-void tputEventFactorHandler(IN struct ADAPTER *prAdapter,
-		  IN struct WIFI_EVENT *prEvent);
+void nicEventReportUEvent(struct ADAPTER *prAdapter,
+		     struct WIFI_EVENT *prEvent);
+#if (CFG_WOW_SUPPORT == 1)
+void nicEventWowWakeUpReason(struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent);
+#endif
+#if (CFG_COALESCING_INTERRUPT == 1)
+void nicEventCoalescingIntDone(struct ADAPTER *prAdapter,
+		struct WIFI_EVENT *prEvent);
+#endif
+#if CFG_WIFI_TXPWR_TBL_DUMP
+void nicCmdEventGetTxPwrTbl(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo,
+		uint8_t *pucEventBuf);
+#endif
+
+void tputEventFactorHandler(struct ADAPTER *prAdapter,
+		  struct WIFI_EVENT *prEvent);
 
 #if (CFG_SUPPORT_RX_QUOTA_INFO == 1)
-uint32_t nicCfgChipPseRxQuota(IN struct ADAPTER *prAdapter,
-				IN uint8_t *pucEventBuf);
+uint32_t nicCfgChipPseRxQuota(struct ADAPTER *prAdapter,
+				uint8_t *pucEventBuf);
 #endif
 
-#if (CONFIG_WLAN_SERVICE == 1)
-void nicCmdEventListmode(IN struct ADAPTER
-				  *prAdapter, IN struct CMD_INFO *prCmdInfo,
-				  IN uint8_t *pucEventBuf);
-#endif /*(CONFIG_WLAN_SERVICE == 1)*/
+#if (CFG_SUPPORT_TSF_SYNC == 1)
+void nicCmdEventLatchTSF(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+#endif
+
+#if CFG_SUPPORT_FW_DROP_SSN
+void nicEventHandleFwDropSSN(struct ADAPTER *prAdapter,
+	struct EVENT_STORED_FW_DROP_SSN_INFO *prSSN);
+void nicEventFwDropSSN(struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent);
+#endif /* CFG_SUPPORT_FW_DROP_SSN */
 
 #if CFG_SUPPORT_BAR_DELAY_INDICATION
-void nicEventHandleDelayBar(IN struct ADAPTER *prAdapter,
-		      IN struct WIFI_EVENT *prEvent);
+void nicEventHandleDelayBar(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent);
 #endif /* CFG_SUPPORT_BAR_DELAY_INDICATION */
+void nicCmdEventRttCapabilities(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicEventRttDone(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent);
+void nicEventRttResult(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent);
+
+void nicEventHandleAddBa(struct ADAPTER *prAdapter,
+			struct STA_RECORD *prStaRec, uint8_t ucTid,
+			uint16_t u2WinSize, uint16_t u2WinStart);
+
+#if (CFG_WIFI_ISO_DETECT == 1)
+void nicCmdEventQueryCoexIso(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+#endif
+
+#if (CFG_WIFI_GET_DPD_CACHE == 1)
+void nicCmdEventQueryDpdCache(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+#endif
+
+#if (CFG_WIFI_GET_MCS_INFO == 1)
+void nicCmdEventQueryTxMcsInfo(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicEventTxMcsInfo(struct ADAPTER *prAdapter,
+		struct WIFI_EVENT *prEvent);
+#endif
+
+void nicCmdEventQuerySerInfo(struct ADAPTER *prAdapter,
+			     struct CMD_INFO *prCmdInfo,
+			     uint8_t *pucEventBuf);
+
+#if CFG_SUPPORT_QA_TOOL
+#if (CONFIG_WLAN_SERVICE == 1)
+void nicCmdEventListmode(struct ADAPTER
+				  *prAdapter, struct CMD_INFO *prCmdInfo,
+				  uint8_t *pucEventBuf);
+#endif
+#endif
+
+#if (CFG_VOLT_INFO == 1)
+void nicEventGetVnf(struct ADAPTER *prAdapter,
+		struct WIFI_EVENT *prEvent);
+#endif
+#if CFG_SUPPORT_WIFI_POWER_METRICS
+void nicEventPowerMetricsStatGetInfo(struct ADAPTER *prAdapter,
+		struct WIFI_EVENT *prEvent);
+#endif
+void nicCmdEventGetSlpCntInfo(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+void nicCmdEventLpKeepPwrCtrl(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf);
+#if (CFG_SURVEY_DUMP_FULL_CHANNEL == 1)
+void nicEventChannelTime(struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent);
+#endif
+
+#if (CFG_HW_DETECT_REPORT == 1)
+void nicEventHwDetectReport(struct ADAPTER *prAdapter,
+		struct WIFI_EVENT *prEvent);
+#endif
+
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+void nicCmdEventQueryBtCtrl(struct ADAPTER *prAdapter,
+			    struct EXT_EVENT_BT_CTRL *prEvtBtCtrl);
+#endif /* CFG_SUPPORT_WF_DUMP_BT_COREDUMP */
+
+void nicExtEventIcerDumpEmiRawData(struct ADAPTER *prAdapter,
+				uint8_t *pucEventBuf);
 
 /*******************************************************************************
  *                              F U N C T I O N S

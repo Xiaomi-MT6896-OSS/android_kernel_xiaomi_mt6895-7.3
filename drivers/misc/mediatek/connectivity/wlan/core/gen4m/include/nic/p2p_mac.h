@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/TRUNK/WiFi_P2P_Driver/include/nic/p2p_mac.h#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "p2p_mac.h"
@@ -238,6 +188,10 @@
 #define WLAN_PA_GAS_COMEBACK_RESP 13
 #define WLAN_TDLS_DISCOVERY_RESPONSE 14
 
+#define P2P_ATTR_CAPABILITY_EXTENSION			29
+#define P2P_PCEA_LEN_MASK				BITS(0, 3)
+#define P2P_PCEA_CLI_REQ_CS				BIT(7)
+
 /* P2P public action frames */
 enum ENUM_P2P_ACTION_FRAME_TYPE {
 	P2P_GO_NEG_REQ       = 0,
@@ -254,22 +208,25 @@ enum ENUM_P2P_ACTION_FRAME_TYPE {
 /* --------------- WFA P2P IE and Attributes --------------- */
 
 /* P2P 4.1.1 - P2P Information Element */
+__KAL_ATTRIB_PACKED_FRONT__
 struct IE_P2P {
 	uint8_t ucId;		/* Element ID */
 	uint8_t ucLength;	/* Length */
 	uint8_t aucOui[3];	/* OUI */
 	uint8_t ucOuiType;	/* OUI Type */
-	uint8_t aucP2PAttributes[1];	/* P2P Attributes */
+	uint8_t aucP2PAttributes[];	/* P2P Attributes */
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.1.1 - General WSC Attribute */
+__KAL_ATTRIB_PACKED_FRONT__
 struct WSC_ATTRIBUTE {
 	uint16_t u2Id;		/* Attribute ID */
 	uint16_t u2Length;	/* Length */
-	uint8_t aucBody[1];	/* Body field */
+	uint8_t aucBody[];	/* Body field */
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.1.2 - P2P Status Attribute */
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_ATTRI_STATUS {
 	uint8_t ucId;		/* Attribute ID */
 	uint16_t u2Length;	/* Length */
@@ -277,6 +234,7 @@ struct P2P_ATTRI_STATUS {
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.1.10 - Extended Listen Timing Attribute */
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_ATTRI_EXT_LISTEN_TIMING {
 	uint8_t ucId;		/* Attribute ID */
 	uint16_t u2Length;	/* Length */
@@ -285,6 +243,7 @@ struct P2P_ATTRI_EXT_LISTEN_TIMING {
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.2.8.2 P2P Public Action Frame Format */
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_PUBLIC_ACTION_FRAME {
 	/* MAC header */
 	uint16_t u2FrameCtrl;	/* Frame Control */
@@ -302,10 +261,11 @@ struct P2P_PUBLIC_ACTION_FRAME {
 	uint8_t ucOuiSubtype;
 	/* Device Discovery Req/Rsp */
 	uint8_t ucDialogToken;	/* Dialog Token. */
-	uint8_t aucInfoElem[1];	/* P2P IE, WSC IE. */
+	uint8_t aucInfoElem[];	/* P2P IE, WSC IE. */
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.2.9.1 -  General Action Frame Format. */
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_ACTION_FRAME {
 	/* MAC header */
 	uint16_t u2FrameCtrl;	/* Frame Control */
@@ -320,10 +280,11 @@ struct P2P_ACTION_FRAME {
 	uint8_t ucOuiType;	/* 0x09 */
 	uint8_t ucOuiSubtype;	/*  */
 	uint8_t ucDialogToken;
-	uint8_t aucInfoElem[1];
+	uint8_t aucInfoElem[];
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P C.1 GAS Public Action Initial Request Frame Format */
+__KAL_ATTRIB_PACKED_FRONT__
 struct GAS_PUBLIC_ACTION_INITIAL_REQUEST_FRAME {
 	/* MAC header */
 	uint16_t u2FrameCtrl;	/* Frame Control */
@@ -336,10 +297,11 @@ struct GAS_PUBLIC_ACTION_INITIAL_REQUEST_FRAME {
 	uint8_t ucCategory;	/* Category, 0x04 */
 	uint8_t ucAction;	/* Action Value, 0x09 */
 	uint8_t ucDialogToken;	/* Dialog Token. */
-	uint8_t aucInfoElem[1];	/* Advertisement IE. */
+	uint8_t aucInfoElem[];	/* Advertisement IE. */
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P C.2 GAS Public Action Initial Response Frame Format */
+__KAL_ATTRIB_PACKED_FRONT__
 struct GAS_PUBLIC_ACTION_INITIAL_RESPONSE_FRAME {
 	/* MAC header */
 	uint16_t u2FrameCtrl;	/* Frame Control */
@@ -355,10 +317,11 @@ struct GAS_PUBLIC_ACTION_INITIAL_RESPONSE_FRAME {
 	uint16_t u2StatusCode;	/* Initial Response. */
 	uint16_t u2ComebackDelay;
 	/* Initial Response. *//* In unit of TU. */
-	uint8_t aucInfoElem[1];	/* Advertisement IE. */
+	uint8_t aucInfoElem[];	/* Advertisement IE. */
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P C.3-1 GAS Public Action Comeback Request Frame Format */
+__KAL_ATTRIB_PACKED_FRONT__
 struct GAS_PUBLIC_ACTION_COMEBACK_REQUEST_FRAME {
 	/* MAC header */
 	uint16_t u2FrameCtrl;	/* Frame Control */
@@ -374,6 +337,7 @@ struct GAS_PUBLIC_ACTION_COMEBACK_REQUEST_FRAME {
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P C.3-2 GAS Public Action Comeback Response Frame Format */
+__KAL_ATTRIB_PACKED_FRONT__
 struct GAS_PUBLIC_ACTION_COMEBACK_RESPONSE_FRAME {
 	/* MAC header */
 	uint16_t u2FrameCtrl;	/* Frame Control */
@@ -389,39 +353,44 @@ struct GAS_PUBLIC_ACTION_COMEBACK_RESPONSE_FRAME {
 	uint16_t u2StatusCode;	/* Comeback Response. */
 	uint8_t ucFragmentID;	/*Comeback Response. */
 	uint16_t u2ComebackDelay;	/* Comeback Response. */
-	uint8_t aucInfoElem[1];	/* Advertisement IE. */
+	uint8_t aucInfoElem[];	/* Advertisement IE. */
 } __KAL_ATTRIB_PACKED__;
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_SD_VENDER_SPECIFIC_CONTENT {
 	/* Service Discovery Vendor-specific Content. */
 	uint8_t ucOuiSubtype;	/* 0x09 */
 	uint16_t u2ServiceUpdateIndicator;
-	uint8_t aucServiceTLV[1];
+	uint8_t aucServiceTLV[];
 } __KAL_ATTRIB_PACKED__;
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_SERVICE_REQUEST_TLV {
 	uint16_t u2Length;
 	uint8_t ucServiceProtocolType;
 	uint8_t ucServiceTransID;
-	uint8_t aucQueryData[1];
+	uint8_t aucQueryData[];
 } __KAL_ATTRIB_PACKED__;
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_SERVICE_RESPONSE_TLV {
 	uint16_t u2Length;
 	uint8_t ucServiceProtocolType;
 	uint8_t ucServiceTransID;
 	uint8_t ucStatusCode;
-	uint8_t aucResponseData[1];
+	uint8_t aucResponseData[];
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.1.1 - General P2P Attribute */
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_ATTRIBUTE {
 	uint8_t ucId;		/* Attribute ID */
 	uint16_t u2Length;	/* Length */
-	uint8_t aucBody[1];	/* Body field */
+	uint8_t aucBody[];	/* Body field */
 } __KAL_ATTRIB_PACKED__;
 
 /* P2P 4.1.14 - Notice of Absence Attribute */
+__KAL_ATTRIB_PACKED_FRONT__
 struct P2P_ATTRI_NOA {
 	uint8_t ucId;		/* Attribute ID */
 	uint16_t u2Length;	/* Length */
@@ -430,12 +399,15 @@ struct P2P_ATTRI_NOA {
 	uint8_t aucNoADesc[];	/* NoA Descriptor */
 } __KAL_ATTRIB_PACKED__;
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct NOA_DESCRIPTOR {
 	uint8_t ucCountType;	/* Count/Type */
 	uint32_t u4Duration;	/* Duration */
 	uint32_t u4Interval;	/* Interval */
 	uint32_t u4StartTime;	/* Start Time */
 } __KAL_ATTRIB_PACKED__;
+
+__KAL_ATTRIB_PACKED_FRONT__
 struct CHANNEL_ENTRY_FIELD {
 	uint8_t ucRegulatoryClass;	/* Regulatory Class */
 	uint8_t ucNumberOfChannels;	/* Number Of Channels */

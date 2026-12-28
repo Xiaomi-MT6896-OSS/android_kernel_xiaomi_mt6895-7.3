@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   "connac_reg.h"
  *   \brief  The common register definition of MT6630
  *
@@ -75,12 +29,12 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
-#define CONN_CFG_BASE		0x80020000
+#define NIC_CONNAC_CFG_BASE		0x80020000
 
-#define CONN_CFG_ON_BASE	0x81021000
+#define NIC_CONNAC_CFG_ON_BASE	0x81021000
 
-#define CONN_CFG_ON_CONN_ON_MISC_ADDR	(CONN_CFG_ON_BASE + 0x140)
-#define CONN_CFG_CHIP_ID_ADDR	        (CONN_CFG_BASE + 0x1010)
+#define CONN_CFG_ON_CONN_ON_MISC_ADDR	(NIC_CONNAC_CFG_ON_BASE + 0x140)
+#define CONN_CFG_CHIP_ID_ADDR	        (NIC_CONNAC_CFG_BASE + 0x1010)
 
 /*
  * ============================================================================
@@ -94,20 +48,14 @@
  *
  * ============================================================================
  */
-#define CONN_CFG_ON_CONN_ON_MISC_RBIST_MODE_ADDR \
-	CONN_CFG_ON_CONN_ON_MISC_ADDR
-#define CONN_CFG_ON_CONN_ON_MISC_RBIST_MODE_MASK \
-	0x00000010/*RBIST_MODE[4]*/
+#define CONN_CFG_ON_CONN_ON_MISC_RBIST_MODE_ADDR CONN_CFG_ON_CONN_ON_MISC_ADDR
+#define CONN_CFG_ON_CONN_ON_MISC_RBIST_MODE_MASK 0x00000010/*RBIST_MODE[4]*/
 #define CONN_CFG_ON_CONN_ON_MISC_RBIST_MODE_SHFT               4
-#define CONN_CFG_ON_CONN_ON_MISC_DRV_FM_STAT_SYNC_ADDR \
-	CONN_CFG_ON_CONN_ON_MISC_ADDR
-#define CONN_CFG_ON_CONN_ON_MISC_DRV_FM_STAT_SYNC_MASK \
-	0x0000000E/*DRV_FM_STAT_SYNC[3..1]*/
+#define CONN_CFG_ON_CONN_ON_MISC_DRV_FM_STAT_SYNC_ADDR CONN_CFG_ON_CONN_ON_MISC_ADDR
+#define CONN_CFG_ON_CONN_ON_MISC_DRV_FM_STAT_SYNC_MASK 0x0000000E/*DRV_FM_STAT_SYNC[3..1]*/
 #define CONN_CFG_ON_CONN_ON_MISC_DRV_FM_STAT_SYNC_SHFT         1
-#define CONN_CFG_ON_CONN_ON_MISC_HOST_LPCR_FW_OWN_ADDR \
-	CONN_CFG_ON_CONN_ON_MISC_ADDR
-#define CONN_CFG_ON_CONN_ON_MISC_HOST_LPCR_FW_OWN_MASK \
-	0x00000001/*HOST_LPCR_FW_OWN[0]*/
+#define CONN_CFG_ON_CONN_ON_MISC_HOST_LPCR_FW_OWN_ADDR CONN_CFG_ON_CONN_ON_MISC_ADDR
+#define CONN_CFG_ON_CONN_ON_MISC_HOST_LPCR_FW_OWN_MASK 0x00000001/*HOST_LPCR_FW_OWN[0]*/
 #define CONN_CFG_ON_CONN_ON_MISC_HOST_LPCR_FW_OWN_SHFT         0
 
 #define CONN_HIF_BASE                           0x7000
@@ -210,11 +158,14 @@
 #define MCU_INT_SER_TRIGGER_FROM_HOST   BIT(2)
 #define MCU_INT_PDMA0_RECOVERY_DONE     BIT(3)
 #define MCU_INT_DRIVER_SER              BIT(4)
-#if (CFG_SUPPORT_CONNAC2X == 0)
-#define MCU_INT_NOTIFY_MD_CRASH         BIT(5)
-#else
+#if (CFG_SUPPORT_CONNAC2X == 1 || CFG_SUPPORT_CONNAC3X == 1)
 #define MCU_INT_NOTIFY_MD_CRASH         BIT(2)
+#else
+#define MCU_INT_NOTIFY_MD_CRASH         BIT(5)
 #endif
+#define MCU_INT_DISABLE_RRO             BIT(8)
+
+#define CONNAC_SUBSYS_INT BIT(28)
 #define CONNAC_MCU_SW_INT BIT(29)
 
 #define ERROR_DETECT_STOP_PDMA_WITH_FW_RELOAD BIT(1)
@@ -222,8 +173,22 @@
 #define ERROR_DETECT_RESET_DONE BIT(3)
 #define ERROR_DETECT_RECOVERY_DONE BIT(4)
 #define ERROR_DETECT_MCU_NORMAL_STATE  BIT(5)
+#define ERROR_DETECT_SUBSYS_BUS_TIMEOUT BIT(7)
+/*
+ * BIT(6) is 1 means L1 reset is triggered when HIF is suspend.
+ *           0 means no L1 reset is triggered when HIF is suspend.
+ */
+#define ERROR_DETECT_SER_TRIGGER_IN_SUSPEND BIT(6)
+/*
+ * BIT(7) is only meaningful when BIT(6) is 1.
+ *           1 means L1 reset is done after being triggered in HIF is
+ *             suspend.
+ *           0 means L1 reset is still on-going.
+ */
+#define ERROR_DETECT_SER_DONE_IN_SUSPEND BIT(7)
 #define CP_LMAC_HANG_WORKAROUND_STEP1 BIT(8)
 #define CP_LMAC_HANG_WORKAROUND_STEP2 BIT(9)
+#define ERROR_DETECT_SER_BUS_HANG BIT(10)
 #define ERROR_DETECT_LMAC_ERROR BIT(24)
 #define ERROR_DETECT_PSE_ERROR BIT(25)
 #define ERROR_DETECT_PLE_ERROR BIT(26)

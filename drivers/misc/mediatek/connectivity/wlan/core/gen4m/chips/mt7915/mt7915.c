@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   mt7915.c
 *    \brief  Internal driver stack will export
 *    the required procedures here for GLUE Layer.
@@ -257,33 +211,40 @@ static bool mt7915WfdmaAllocRxRing(
 	struct GLUE_INFO *prGlueInfo,
 	bool fgAllocMem)
 {
-	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_DATA1_IDX_2,
-			RX_RING_SIZE, RXD_SIZE, RX_BUFFER_AGGRESIZE,
-			fgAllocMem)) {
+	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+
+	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_DATA1,
+				 prHifInfo->u4RxDataRingSize,
+				 RXD_SIZE, RX_BUFFER_AGGRESIZE,
+				 fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocWfdmaRxRing fail\n");
 		return false;
 	}
-	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_TXDONE0_IDX_3,
-			RX_RING1_SIZE, RXD_SIZE, RX_BUFFER_AGGRESIZE,
-			fgAllocMem)) {
+	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_TXDONE0,
+				 prHifInfo->u4RxEvtRingSize,
+				 RXD_SIZE, RX_BUFFER_AGGRESIZE,
+				 fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocWfdmaRxRing fail\n");
 		return false;
 	}
-	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_TXDONE1_IDX_4,
-			RX_RING1_SIZE, RXD_SIZE, RX_BUFFER_AGGRESIZE,
-			fgAllocMem)) {
+	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_TXDONE1,
+				 prHifInfo->u4RxEvtRingSize, RXD_SIZE,
+				 RX_BUFFER_AGGRESIZE,
+				 fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocWfdmaRxRing fail\n");
 		return false;
 	}
-	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_WAEVT0_IDX_5,
-			RX_RING_SIZE, RXD_SIZE, RX_BUFFER_AGGRESIZE,
-			fgAllocMem)) {
+	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_WAEVT0,
+				 prHifInfo->u4RxDataRingSize, RXD_SIZE,
+				 RX_BUFFER_AGGRESIZE,
+				 fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocWfdmaRxRing fail\n");
 		return false;
 	}
-	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_WAEVT1_IDX_6,
-			RX_RING_SIZE, RXD_SIZE, RX_BUFFER_AGGRESIZE,
-			fgAllocMem)) {
+	if (!halWpdmaAllocRxRing(prGlueInfo, RX_RING_WAEVT1,
+				 prHifInfo->u4RxDataRingSize, RXD_SIZE,
+				 RX_BUFFER_AGGRESIZE,
+				 fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocWfdmaRxRing fail\n");
 		return false;
 	}
@@ -297,55 +258,55 @@ void mt7915DumpSerDummyCR(
 {
 	uint32_t u4MacVal;
 
-	DBGLOG(HAL, INFO, "%s\n", __func__);
+	TRACE_FUNC(HAL, DEBUG, "%s\n");
 
-	DBGLOG(HAL, INFO, "=====Dump Start====\n");
+	DBGLOG(HAL, DEBUG, "=====Dump Start====\n");
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_SER_STATUS_ADDR, &u4MacVal);
-	DBGLOG(HAL, INFO, "SER STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "SER STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_SER_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_PLE_STATUS_ADDR, &u4MacVal);
-	DBGLOG(HAL, INFO, "PLE STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "PLE STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_PLE_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_PLE1_STATUS_ADDR, &u4MacVal);
-	DBGLOG(HAL, INFO, "PLE1 STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "PLE1 STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_PLE1_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_PLE_AMSDU_STATUS_ADDR, &u4MacVal);
-	DBGLOG(HAL, INFO, "PLE AMSDU STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "PLE AMSDU STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_PLE_AMSDU_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_PSE_STATUS_ADDR, &u4MacVal);
-	DBGLOG(HAL, INFO, "PSE STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "PSE STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_PSE_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_PSE1_STATUS_ADDR, &u4MacVal);
-	DBGLOG(HAL, INFO, "PSE1 STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "PSE1 STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_PSE1_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_LAMC_WISR6_BN0_STATUS_ADDR,
 			&u4MacVal);
-	DBGLOG(HAL, INFO, "LMAC WISR6 BN0 STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "LMAC WISR6 BN0 STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_LAMC_WISR6_BN0_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_LAMC_WISR6_BN1_STATUS_ADDR,
 			&u4MacVal);
-	DBGLOG(HAL, INFO, "LMAC WISR6 BN1 STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "LMAC WISR6 BN1 STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_LAMC_WISR6_BN1_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_LAMC_WISR7_BN0_STATUS_ADDR,
 			&u4MacVal);
-	DBGLOG(HAL, INFO, "LMAC WISR7 BN0 STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "LMAC WISR7 BN0 STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_LAMC_WISR7_BN0_STATUS_ADDR, u4MacVal);
 
 	HAL_MCR_RD(prAdapter, WF_SW_DEF_CR_LAMC_WISR7_BN1_STATUS_ADDR,
 			&u4MacVal);
-	DBGLOG(HAL, INFO, "LMAC WISR7 BN1 STATUS[0x%08x]: 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "LMAC WISR7 BN1 STATUS[0x%08x]: 0x%08x\n",
 		WF_SW_DEF_CR_LAMC_WISR7_BN1_STATUS_ADDR, u4MacVal);
 
-	DBGLOG(HAL, INFO, "=====Dump End====\n");
+	DBGLOG(HAL, DEBUG, "=====Dump End====\n");
 
 }
 
@@ -454,6 +415,11 @@ struct BUS_INFO mt7915_bus_info = {
 	.tx_ring_wa_cmd_idx = CONNAC2X_CMD_TX_WA_RING_IDX,
 	.tx_ring0_data_idx = CONNAC2X_DATA0_TXD_IDX,
 	.tx_ring1_data_idx = CONNAC2X_DATA1_TXD_IDX,
+	.rx_data_ring_num = 2,
+	.rx_evt_ring_num = 5,
+	.rx_data_ring_size = 256,
+	.rx_evt_ring_size = 16,
+	.rx_data_ring_prealloc_size = 256,
 	.fw_own_clear_addr = CONNAC2X_BN0_IRQ_STAT_ADDR,
 	.fw_own_clear_bit = PCIE_LPCR_FW_CLR_OWN,
 
@@ -461,6 +427,8 @@ struct BUS_INFO mt7915_bus_info = {
 	.u4DmaMask = 32,
 
 	.pdmaSetup = asicConnac2xWpdmaConfig,
+	.pdmaStop = asicConnac2xWfdmaStop,
+	.pdmaPollingIdle = asicConnac2xWfdmaPollingAllIdle,
 	.enableInterrupt = asicConnac2xEnableExtInterrupt,
 	.disableInterrupt = asicConnac2xDisableExtInterrupt,
 	.processTxInterrupt = asicConnac2xProcessTxInterrupt,
@@ -479,6 +447,7 @@ struct BUS_INFO mt7915_bus_info = {
 	.initPcieInt = wlanHarrierInitPcieInt,
 	.devReadIntStatus = asicConnac2xReadExtIntStatus,
 	.DmaShdlInit = NULL,
+	.DmaShdlReInit = NULL,
 	.wfdmaAllocRxRing = mt7915WfdmaAllocRxRing,
 #endif				/* _HIF_PCIE */
 #if defined(_HIF_USB)
@@ -500,6 +469,11 @@ struct BUS_INFO mt7915_bus_info = {
 	.asicUsbEventEpDetected = asicConnac2xUsbEventEpDetected,
 	.asicUsbRxByteCount = wlanHarrierUsbRxByteCount,
 	.DmaShdlInit = NULL,
+	.DmaShdlReInit = NULL,
+	.asicUdmaRxFlush = asicConnac2xUdmaRxFlush,
+#if CFG_CHIP_RESET_SUPPORT
+	.asicUsbEpctlRstOpt = NULL,
+#endif
 #endif				/* _HIF_USB */
 #if defined(_HIF_SDIO)
 	.halTxGetFreeResource = halTxGetFreeResource_v1,
@@ -537,7 +511,8 @@ struct CHIP_DBG_OPS mt7915_debug_ops = {
 	.showPleInfo = mt7915_show_ple_info,
 	.showTxdInfo = connac2x_show_txd_Info,
 	.showWtblInfo = connac2x_show_wtbl_info,
-	.showUmacFwtblInfo = connac2x_show_umac_wtbl_info,
+	.showUmacWtblInfo = connac2x_show_umac_wtbl_info,
+	.get_rssi_from_wtbl = connac2x_get_rssi_from_wtbl,
 	.showCsrInfo = NULL,
 	.showDmaschInfo = NULL,
 	.dumpMacInfo = NULL,
@@ -547,9 +522,10 @@ struct CHIP_DBG_OPS mt7915_debug_ops = {
 	.show_rx_rate_info = connac2x_show_rx_rate_info,
 	.show_rx_rssi_info = connac2x_show_rx_rssi_info,
 	.show_stat_info = connac2x_show_stat_info,
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-	.get_rx_rate_info = connac2x_get_rx_rate_info
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+	.get_rx_rate_info = connac2x_get_rx_rate_info,
 #endif
+	.show_mcu_debug_info = NULL,
 };
 
 /* Litien code refine to support multi chip */
@@ -569,6 +545,7 @@ struct mt66xx_chip_info mt66xx_chip_info_mt7915 = {
 	.patch_addr = MT7915_PATCH_START_ADDR,
 	.is_support_cr4 = FALSE,
 	.is_support_wacpu = TRUE,
+	.sw_sync_emi_info = NULL,
 	.txd_append_size = MT7915_TX_DESC_APPEND_LENGTH,
 	.rxd_size = MT7915_RX_DESC_LENGTH,
 	.init_evt_rxd_size = MT7915_RX_DESC_LENGTH,
@@ -576,6 +553,7 @@ struct mt66xx_chip_info mt66xx_chip_info_mt7915 = {
 	.init_event_size = CONNAC2X_RX_INIT_EVENT_LENGTH,
 	.eco_info = mt7915_eco_table,
 	.isNicCapV1 = FALSE,
+	.is_support_efuse = TRUE,
 	.top_hcr = CONNAC2X_TOP_HCR,
 	.top_hvr = CONNAC2X_TOP_HVR,
 	.top_fvr = CONNAC2X_TOP_FVR,
@@ -584,7 +562,7 @@ struct mt66xx_chip_info mt66xx_chip_info_mt7915 = {
 #if defined(_HIF_USB)
 	.asicUsbInit = asicConnac2xWfdmaInitForUSB,
 	.asicUsbInit_ic_specific = mt7915Connac2xWfdmaInitForUSB,
-	.u4SerUsbMcuEventAddr = WF_SW_DEF_CR_USB_MCU_EVENT_ADD,
+	.u4SerUsbMcuEventAddr = WF_SW_DEF_CR_USB_MCU_EVENT_ADDR,
 	.u4SerUsbHostAckAddr = WF_SW_DEF_CR_USB_HOST_ACK_ADDR,
 #endif
 	.asicDumpSerDummyCR = mt7915DumpSerDummyCR,
@@ -594,6 +572,8 @@ struct mt66xx_chip_info mt66xx_chip_info_mt7915 = {
 	.asicGetChipID = NULL,
 	.downloadBufferBin = wlanConnacDownloadBufferBin,
 	.is_support_hw_amsdu = TRUE,
+	.prTxPwrLimitFile = "TxPwrLimit_MT79x5.dat",
+	.ucTxPwrLimitBatchSize = 8,
 	.is_support_asic_lp = TRUE,
 	.is_support_wfdma1 = TRUE,
 	.asicWfdmaReInit = asicConnac2xWfdmaReInit,

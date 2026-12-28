@@ -63,6 +63,15 @@ enum disp_feature_id {
 	DISP_FEATURE_BIST_MODE_COLOR = 30,
 	DISP_FEATURE_ROUND_MODE = 31,
 	DISP_FEATURE_GAMUT = 32,
+	DISP_FEATURE_COLORMODE_NOTIFY = 33,
+	DISP_FEATURE_DOLBY_STATUS = 34,
+	DISP_FEATURE_FULLSCREEN_AOD_STATUS = 35,
+	DISP_FEATURE_APL_DIMMING = 36,
+	DISP_FEATURE_REPAINT_STATUS = 37,
+	DISP_FEATURE_VIDLE = 38,
+  	DISP_FEATURE_LAYER_HAS_AOD = 39,
+	DISP_FEATURE_EARLY_SCREEN_STATUS = 40,
+	DISP_FEATURE_DYNAMIC_ELVSS_LEVEL = 41,
 	DISP_FEATURE_MAX,
 };
 
@@ -135,6 +144,15 @@ enum cabc_status {
 	LCD_CABC_STILL_ON = 3,
 };
 
+/* feature_id: DISP_FEATURE_COLORMODE_NOTIFY feature_val */
+enum display_color_mode_id {
+	COLOR_MODE_STANDARD = 0,
+	COLOR_MODE_ACNORMAL = 1,
+	COLOR_MODE_CONTRAST = 2,
+	COLOR_MODE_EXPERT_NATURE = 3,
+	COLOR_MODE_EXPERT_OTHERS = 4,
+};
+
 struct disp_base {
 	__u32 flag;
 	__u32 disp_id;
@@ -190,6 +208,14 @@ enum lhbm_target_brightness_state {
 	LHBM_TARGET_BRIGHTNESS_MAX
 };
 
+/* fp unlock status */
+enum fingerprint_unlock_state {
+	FINGERPRINT_UP = 0,
+	FINGERPRINT_DOWN = 1,
+	FINGERPRINT_UNLOCK_SUCCESS = 2,
+	FINGERPRINT_UNLOCK_FAIL = 3,
+};
+
 /* IOCTL: MI_DISP_IOCTL_SET_LOCAL_HBM parameter */
 struct disp_local_hbm_req {
 	struct disp_base base;
@@ -204,6 +230,12 @@ struct disp_brightness_req {
 	struct disp_base base;
 	__u32 brightness;
 	__u32 brightness_clone;
+};
+
+/* IOCTL: MI_DISP_IOCTL_SET_FP_UNLOCK_STATE parameter */
+struct disp_fingerprint_unlock_state {
+	struct disp_base base;
+	__u32 fp_unlock_value;
 };
 
 /* IOCTL: MI_DISP_IOCTL_GET_PANEL_INFO parameter */
@@ -250,6 +282,7 @@ enum disp_event_type {
 	MI_DISP_EVENT_PANEL_DEAD = 9,
 	MI_DISP_EVENT_PANEL_EVENT = 10,
 	MI_DISP_EVENT_DDIC_RESOLUTION = 11,
+	MI_DISP_EVENT_FLAT_MODE = 12,
 	MI_DISP_EVENT_MAX,
 };
 
@@ -309,6 +342,29 @@ struct disp_dsi_cmd_req {
 	__u64 rx_ptr;
 };
 
+/* supported count info ids */
+enum disp_count_info_type {
+	DISP_COUNT_INFO_POWERSTATUS = 0,
+	DISP_COUNT_INFO_SYSTEM_BUILD_VERSION = 1,
+	DISP_COUNT_INFO_FRAME_DROP_COUNT = 2,
+	DISP_COUNT_INFO_SWITCH_KERNEL_FUNCTION_TIMER = 3,
+	DISP_COUNT_INFO_TPIDLE_COUNT = 4,
+	DISP_COUNT_INFO_TRUE_TONE_STATE = 5,
+	DISP_COUNT_INFO_DBI_AGING_COUNT = 6,
+	DISP_COUNT_INFO_MAX,
+};
+
+/* IOCTL: MI_DISP_IOCTL_SET_COUNT_INFO parameter */
+struct disp_count_info_req {
+	struct disp_base base;
+	__u32 count_info_type;
+	__s32 count_info_val;
+	__u32 tx_len;
+	__u64 tx_ptr;
+	__u32 rx_len;
+	__u64 rx_ptr;
+};
+
 #if defined(__KERNEL__)
 static inline int is_support_disp_id(__u32 disp_id)
 {
@@ -345,14 +401,6 @@ static inline int is_aod_brightness(__u32 doze_brightness)
 		return 1;
 	else
 		return 0;
-}
-
-static inline int mi_get_disp_id(const char *type)
-{
-	if (!strncmp(type, "primary", 7))
-		return MI_DISP_PRIMARY;
-	else
-		return MI_DISP_SECONDARY;
 }
 
 static inline const char *get_doze_brightness_name(__u32 doze_brightness)
@@ -412,6 +460,8 @@ static inline const char *get_disp_event_type_name(__u32 event_type)
 		return "panel_event";
 	case MI_DISP_EVENT_DDIC_RESOLUTION:
 		return "ddic_resolution";
+	case MI_DISP_EVENT_FLAT_MODE:
+		return "flat_mode";
 	default:
 		return "Unknown";
 	}
@@ -548,6 +598,24 @@ static inline const char *get_disp_feature_id_name(__u32 feature_id)
 		return "round_mode";
 	case DISP_FEATURE_GAMUT:
 		return "gamut";
+	case DISP_FEATURE_COLORMODE_NOTIFY:
+		return "colormode_notify";
+	case DISP_FEATURE_DOLBY_STATUS:
+		return "dolby_status";
+	case DISP_FEATURE_FULLSCREEN_AOD_STATUS:
+		return "fullscreen_aod_status";
+	case DISP_FEATURE_APL_DIMMING:
+		return "apl_dimming";
+	case DISP_FEATURE_REPAINT_STATUS:
+		return "repaint status";
+	case DISP_FEATURE_VIDLE:
+		return "vidle";
+  	case DISP_FEATURE_LAYER_HAS_AOD:
+  		return "layer_has_aod";
+  	case DISP_FEATURE_EARLY_SCREEN_STATUS:
+  		return "early_screen_status";
+  	case DISP_FEATURE_DYNAMIC_ELVSS_LEVEL:
+  		return "dynamic_elvss";
 	default:
 		return "Unknown";
 	}
@@ -571,6 +639,31 @@ static inline const char *get_lhbm_value_name(__u32 lhbm_value)
 	}
 }
 
+static inline int is_support_disp_count_info_type(__u32 count_info_type)
+{
+	if (count_info_type < DISP_COUNT_INFO_MAX)
+		return 1;
+	else
+		return 0;
+}
+
+static inline const char *get_disp_count_info_type_name(__u32 count_info_type)
+{
+	switch (count_info_type) {
+	case DISP_COUNT_INFO_POWERSTATUS:
+		return "power_status";
+	case DISP_COUNT_INFO_SYSTEM_BUILD_VERSION:
+		return "system_build_version";
+	case DISP_COUNT_INFO_FRAME_DROP_COUNT:
+		return "frame_drop_count";
+	case DISP_COUNT_INFO_SWITCH_KERNEL_FUNCTION_TIMER:
+		return "swith_function_timer";
+	case DISP_COUNT_INFO_DBI_AGING_COUNT:
+		return "dbi_aging_count";
+	default:
+		return "Unknown count info type";
+	}
+}
 #else
 static inline int isSupportDispId(__u32 disp_id)
 {
@@ -666,6 +759,8 @@ static inline const char *getDispEventTypeName(__u32 event_type)
 		return "panel_event";
 	case MI_DISP_EVENT_DDIC_RESOLUTION:
 		return "ddic_resolution";
+	case MI_DISP_EVENT_FLAT_MODE:
+		return "flat_mode";
 	default:
 		return "Unknown";
 	}
@@ -802,6 +897,24 @@ static inline const char *getDispFeatureIdName(__u32 feature_id)
 		return "round_mode";
 	case DISP_FEATURE_GAMUT:
 		return "gamut";
+	case DISP_FEATURE_COLORMODE_NOTIFY:
+		return "colormode_notify";
+	case DISP_FEATURE_DOLBY_STATUS:
+		return "dolby_status";
+	case DISP_FEATURE_FULLSCREEN_AOD_STATUS:
+		return "fullscreen_aod_status";
+	case DISP_FEATURE_APL_DIMMING:
+		return "apl_dimming";
+	case DISP_FEATURE_REPAINT_STATUS:
+		return "repaint status";
+	case DISP_FEATURE_VIDLE:
+		return "vidle";
+  	case DISP_FEATURE_LAYER_HAS_AOD:
+  		return "layer_has_aod";
+  	case DISP_FEATURE_EARLY_SCREEN_STATUS:
+  		return "early_screen_status";
+  	case DISP_FEATURE_DYNAMIC_ELVSS_LEVEL:
+  		return "dynamic_elvss";
 	default:
 		return "Unknown";
 	}
@@ -825,6 +938,31 @@ static inline const char *getLhbmValueName(__u32 lhbm_value)
 	}
 }
 
+static inline int isSupportDispCountInfoType(__u32 count_info_type)
+{
+	if (count_info_type < DISP_COUNT_INFO_MAX)
+		return 1;
+	else
+		return 0;
+}
+
+static inline const char *getDispCountInfoTypeName(__u32 count_info_type)
+{
+	switch (count_info_type) {
+	case DISP_COUNT_INFO_POWERSTATUS:
+		return "power_status";
+	case DISP_COUNT_INFO_SYSTEM_BUILD_VERSION:
+		return "system_build_version";
+	case DISP_COUNT_INFO_FRAME_DROP_COUNT:
+		return "frame_drop_count";
+	case DISP_COUNT_INFO_SWITCH_KERNEL_FUNCTION_TIMER:
+		return "swith_function_timer";
+	case DISP_COUNT_INFO_DBI_AGING_COUNT:
+		return "dbi_aging_count";
+	default:
+		return "Unknown count info type";
+	}
+}
 #endif
 
 
@@ -849,9 +987,10 @@ static inline const char *getLhbmValueName(__u32 lhbm_value)
 #define MI_DISP_IOCTL_READ_DSI_CMD            _IOWR('D', 0x0A, struct disp_dsi_cmd_req)
 #define MI_DISP_IOCTL_GET_BRIGHTNESS           _IOR('D', 0x0B, struct disp_brightness_req)
 #define MI_DISP_IOCTL_SET_BRIGHTNESS           _IOW('D', 0x0C, struct disp_brightness_req)
-#define MI_DISP_IOCTL_GET_MANUFACTURER_INFO   _IOWR('D', 0x0D, struct disp_manufacturer_info_req)
+#define MI_DISP_IOCTL_SET_COUNT_INFO          _IOWR('D', 0x0D, struct disp_count_info_req)
 #define MI_DISP_IOCTL_SET_LOCAL_HBM            _IOW('D', 0x0E, struct disp_local_hbm_req)
 #define MI_DISP_IOCTL_GET_FEATURE             _IOWR('D', 0x0F, struct disp_feature_req)
+#define MI_DISP_IOCTL_SET_FP_UNLOCK_STATE      _IOW('D', 0x10, struct disp_fingerprint_unlock_state)
 
 #if defined(__cplusplus)
 }

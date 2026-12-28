@@ -1,54 +1,7 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file   nic_connac2x_rx.h
 *    \brief  Functions that provide TX operation in NIC's point of view.
@@ -374,6 +327,14 @@ CONNAC2X_RX_STATUS_KEYID_MASK, CONNAC2X_RX_STATUS_KEYID_OFFSET)
 #define HAL_MAC_CONNAC2X_RX_STATUS_IS_ERROR(_prHwMacRxDesc) \
 (((_prHwMacRxDesc)->u4DW1 & CONNAC2X_RX_STATUS_FLAG_ERROR_MASK)?TRUE:FALSE)
 
+#define HAL_MAC_CONNAC2X_RX_STATUS_GET_BAND_IDX(_prHwMacRxDesc) \
+RX_DESC_GET_FIELD((_prHwMacRxDesc)->u4DW1, \
+CONNAC2X_RX_STATUS_DW1_BAND_MASK, CONNAC2X_RX_STATUS_DW1_BAND_OFFSET)
+
+#define HAL_MAC_CONNAC2X_RX_STATUS_GET_BSSID(_prHwMacRxDesc) \
+RX_DESC_GET_FIELD((_prHwMacRxDesc)->u4DW2, \
+CONNAC2X_RX_STATUS_BSSID_MASK, CONNAC2X_RX_STATUS_BSSID_OFFSET)
+
 #define HAL_MAC_CONNAC2X_RX_STATUS_GET_HEADER_OFFSET(_prHwMacRxDesc) \
 ((RX_DESC_GET_FIELD((_prHwMacRxDesc)->u4DW2, \
 CONNAC2X_RX_STATUS_HEADER_OFFSET_MASK, \
@@ -413,14 +374,16 @@ RX_DESC_GET_FIELD((_prHwMacRxDesc)->u4DW3, \
 CONNAC2X_RX_STATUS_RXV_SEQ_NO_MASK, CONNAC2X_RX_STATUS_RXV_SEQ_NO_OFFSET)
 
 #define HAL_MAC_CONNAC2X_RX_STATUS_IS_UC2ME(_prHwMacRxDesc) \
-(((_prHwMacRxDesc)->u4DW3 & CONNAC2X_RX_STATUS_UC2ME)?TRUE:FALSE)
+	(((_prHwMacRxDesc)->u4DW3 & CONNAC2X_RX_STATUS_BC_FRAME) \
+		== CONNAC2X_RX_STATUS_UC2ME)
 
 #define HAL_MAC_CONNAC2X_RX_STATUS_IS_MC(_prHwMacRxDesc) \
-(((_prHwMacRxDesc)->u4DW3 & CONNAC2X_RX_STATUS_MC_FRAME)?TRUE:FALSE)
+	(((_prHwMacRxDesc)->u4DW3 & CONNAC2X_RX_STATUS_BC_FRAME) \
+		== CONNAC2X_RX_STATUS_MC_FRAME)
 
 #define HAL_MAC_CONNAC2X_RX_STATUS_IS_BC(_prHwMacRxDesc) \
-(((_prHwMacRxDesc)->u4DW3 & CONNAC2X_RX_STATUS_BC_FRAME) \
-	== CONNAC2X_RX_STATUS_BC_FRAME?TRUE:FALSE)
+	(((_prHwMacRxDesc)->u4DW3 & CONNAC2X_RX_STATUS_BC_FRAME) \
+		== CONNAC2X_RX_STATUS_BC_FRAME)
 
 #define HAL_RX_CONNAC2X_STATUS_GET_PAYLOAD_FORMAT(_prHwMacRxDesc) \
 RX_DESC_GET_FIELD((_prHwMacRxDesc)->u4DW4, \
@@ -457,10 +420,6 @@ CONNAC2X_RX_STATUS_PF_MASK, CONNAC2X_RX_STATUS_PF_OFFSET)
 #define HAL_MAC_CONNAC2X_RX_STATUS_GET_OFLD(_prHwMacRxDesc)	\
 (((_prHwMacRxDesc)->u4DW4 & CONNAC2X_RX_STATUS_OFLD_MASK) >> \
 CONNAC2X_RX_STATUS_OFLD_OFFSET)
-
-#define HAL_MAC_CONNAC2X_RX_STATUS_GET_DW5_CLS_BITMAP_OFFSET(_prHwMacRxDesc) \
-(((_prHwMacRxDesc)->u4DW5 & CONNAC2X_RX_STATUS_DW5_CLS_BITMAP_MASK) >> \
-CONNAC2X_RX_STATUS_DW5_CLS_BITMAP_OFFSET)
 
 /* Group3 P-B-0 */
 #define HAL_MAC_CONNAC2X_RX_VT_GET_RX_RATE(_prHwMacRxStsGroup3)	\
@@ -608,6 +567,10 @@ CONNAC2X_RX_STATUS_DW5_CLS_BITMAP_OFFSET)
 #define HAL_MAC_CONNAC2X_RX_VT_GET_DOPPLER(_prHwMacRxStsGroup5)	\
 (((_prHwMacRxStsGroup5)->u4RxVector[12] & CONNAC2X_RX_VT_DOPPLER_MASK) >> \
 	CONNAC2X_RX_VT_DOPPLER_OFFSET)
+
+#define HAL_MAC_CONNAC2X_RX_STATUS_GET_DW5_CLS_BITMAP_OFFSET(_prHwMacRxDesc) \
+(((_prHwMacRxDesc)->u4DW5 & CONNAC2X_RX_STATUS_DW5_CLS_BITMAP_MASK) >> \
+CONNAC2X_RX_STATUS_DW5_CLS_BITMAP_OFFSET)
 
 /*******************************************************************************
 *                  F U N C T I O N   D E C L A R A T I O N S

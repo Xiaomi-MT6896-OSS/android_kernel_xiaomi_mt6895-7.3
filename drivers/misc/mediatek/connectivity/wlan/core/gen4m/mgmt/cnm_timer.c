@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/mgmt/cnm_timer.c#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "cnm_timer.c"
@@ -74,6 +24,7 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
+#define DUMP_TIMER			TRUE
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -89,7 +40,6 @@
  *                           P R I V A T E   D A T A
  *******************************************************************************
  */
-static bool gDoTimeOut = FALSE;
 
 /*******************************************************************************
  *                                 M A C R O S
@@ -100,10 +50,10 @@ static bool gDoTimeOut = FALSE;
  *                   F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
-static void cnmTimerStopTimer_impl(IN struct ADAPTER *prAdapter,
-		IN struct TIMER *prTimer, IN u_int8_t fgAcquireSpinlock);
-static u_int8_t cnmTimerIsTimerValid(IN struct ADAPTER *prAdapter,
-		IN struct TIMER *prTimer);
+static void cnmTimerStopTimer_impl(struct ADAPTER *prAdapter,
+		struct TIMER *prTimer, u_int8_t fgAcquireSpinlock);
+static u_int8_t cnmTimerIsTimerValid(struct ADAPTER *prAdapter,
+		struct TIMER *prTimer);
 
 /*******************************************************************************
  *                              F U N C T I O N S
@@ -120,13 +70,14 @@ static u_int8_t cnmTimerIsTimerValid(IN struct ADAPTER *prAdapter,
  *
  */
 /*----------------------------------------------------------------------------*/
-#if 0
-static void cnmTimerDumpTimer(IN struct ADAPTER *prAdapter)
+static void cnmTimerDumpTimer(struct ADAPTER *prAdapter)
 {
+#ifdef DUMP_TIMER
 	struct ROOT_TIMER *prRootTimer;
 	struct LINK_ENTRY *prLinkEntry;
 	struct TIMER *prTimerEntry;
 	struct LINK *prTimerList;
+	int loopCnt = 0;
 
 	prRootTimer = &prAdapter->rRootTimer;
 	prTimerList = &prRootTimer->rLinkHead;
@@ -137,16 +88,72 @@ static void cnmTimerDumpTimer(IN struct ADAPTER *prAdapter)
 		if (prLinkEntry == NULL)
 			break;
 
+		loopCnt++;
+		if (loopCnt > prTimerList->u4NumElem) {
+			log_dbg(CNM, WARN,
+				"loopCnt=%d>[%d]\n",
+				loopCnt, prTimerList->u4NumElem);
+			break;
+		}
+
 		prTimerEntry = LINK_ENTRY(prLinkEntry,
 			struct TIMER, rLinkEntry);
 
-		log_dbg(CNM, INFO, "timer:%p, func:%ps, ExpiredSysTime:%u\n",
+		log_dbg(CNM, INFO, "timer:%p, func:%s, ExpiredSysTime:%u\n",
 			prTimerEntry,
-			prTimerEntry->pfMgmtTimeOutFunc,
+			prTimerEntry->pFuncString,
 			prTimerEntry->rExpiredSysTime);
 	}
-}
 #endif
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief This routine dump timer list for debug purpose
+ *
+ * \param[in]
+ *
+ * \retval
+ *
+ */
+/*----------------------------------------------------------------------------*/
+u_int8_t cnmTimerSanityCheck(struct LINK *prTimerList)
+{
+	struct LINK_ENTRY *prLinkEntry;
+	uint32_t u4LoopCnt = 0;
+	u_int8_t ret = TRUE;
+
+	if (prTimerList == NULL) {
+		DBGLOG(CNM, WARN, "Timer List is NULL\n");
+		ret = FALSE;
+		goto exit;
+	}
+
+	LINK_FOR_EACH(prLinkEntry, prTimerList) {
+		if (prLinkEntry == NULL) {
+			DBGLOG(CNM, WARN, "Timer Entery[%u] is NULL\n",
+				u4LoopCnt);
+			ret = FALSE;
+			goto exit;
+		}
+
+		u4LoopCnt++;
+		if (u4LoopCnt > prTimerList->u4NumElem) {
+			DBGLOG(CNM, WARN,
+				"loopCnt=%u>[%u]\n",
+				u4LoopCnt, prTimerList->u4NumElem);
+			ret = FALSE;
+			goto exit;
+		}
+	}
+
+exit:
+	if (ret == FALSE)
+		kalSendAeeWarning("WLAN", "wlan timer list corrupted");
+
+	return ret;
+}
+
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief This routine is called to check if a timer exists in timer list.
@@ -158,8 +165,8 @@ static void cnmTimerDumpTimer(IN struct ADAPTER *prAdapter)
  *
  */
 /*----------------------------------------------------------------------------*/
-static u_int8_t cnmTimerIsTimerValid(IN struct ADAPTER *prAdapter,
-		IN struct TIMER *prTimer)
+static u_int8_t cnmTimerIsTimerValid(struct ADAPTER *prAdapter,
+		struct TIMER *prTimer)
 {
 	struct ROOT_TIMER *prRootTimer;
 	struct LINK *prTimerList;
@@ -184,8 +191,8 @@ static u_int8_t cnmTimerIsTimerValid(IN struct ADAPTER *prAdapter,
 			return TRUE;
 	}
 
-	log_dbg(CNM, WARN, "invalid pending timer %p func %ps\n",
-			prTimer, prTimer->pfMgmtTimeOutFunc);
+	log_dbg(CNM, WARN, "invalid pending timer %p func %s\n",
+			prTimer, prTimer->pFuncString);
 	return FALSE;
 }
 
@@ -199,14 +206,18 @@ static u_int8_t cnmTimerIsTimerValid(IN struct ADAPTER *prAdapter,
  *
  */
 /*----------------------------------------------------------------------------*/
-static u_int8_t cnmTimerSetTimer(IN struct ADAPTER *prAdapter,
-				IN OS_SYSTIME rTimeout,
-				IN enum ENUM_TIMER_WAKELOCK_TYPE_T eType)
+static u_int8_t cnmTimerSetTimer(struct ADAPTER *prAdapter,
+				OS_SYSTIME rTimeout,
+				enum ENUM_TIMER_WAKELOCK_TYPE_T eType)
 {
 	struct ROOT_TIMER *prRootTimer;
 	u_int8_t fgNeedWakeLock;
 
 	ASSERT(prAdapter);
+
+	/* CNM timeout is 20s, we use 19s as threshold */
+	if ((uint32_t)(rTimeout) > (uint32_t)(19 * MSEC_PER_SEC))
+		DBGLOG_LIMITED(CNM, INFO, "timer > 19s\n");
 
 	prRootTimer = &prAdapter->rRootTimer;
 
@@ -237,7 +248,7 @@ static u_int8_t cnmTimerSetTimer(IN struct ADAPTER *prAdapter,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmTimerInitialize(IN struct ADAPTER *prAdapter)
+void cnmTimerInitialize(struct ADAPTER *prAdapter)
 {
 	struct ROOT_TIMER *prRootTimer;
 	struct LINK *prTimerList;
@@ -252,9 +263,9 @@ void cnmTimerInitialize(IN struct ADAPTER *prAdapter)
 
 	/* Note: glue layer have configured timer */
 
-	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
-
 	log_dbg(CNM, WARN, "reset timer list\n");
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
 
 	/* Remove all pending timers */
 	prTimerList = &(prAdapter->rRootTimer.rLinkHead);
@@ -275,6 +286,17 @@ void cnmTimerInitialize(IN struct ADAPTER *prAdapter)
 
 	KAL_WAKE_LOCK_INIT(prAdapter, prRootTimer->rWakeLock, "WLAN Timer");
 	prRootTimer->fgWakeLocked = FALSE;
+
+#if CFG_SUPPORT_HRTIMER
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+	LINK_INITIALIZE(&prAdapter->rHrtimerList);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+	LINK_INITIALIZE(&prAdapter->rAlarmTimerList);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+#endif
 }
 
 /*----------------------------------------------------------------------------*/
@@ -287,14 +309,18 @@ void cnmTimerInitialize(IN struct ADAPTER *prAdapter)
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmTimerDestroy(IN struct ADAPTER *prAdapter)
+void cnmTimerDestroy(struct ADAPTER *prAdapter)
 {
 	struct ROOT_TIMER *prRootTimer;
+#if CFG_SUPPORT_HRTIMER
+	struct TIMER *curr, *temp;
+#endif
 
 	KAL_SPIN_LOCK_DECLARATION();
 
 	ASSERT(prAdapter);
 
+	/* Legacy timer */
 	prRootTimer = &prAdapter->rRootTimer;
 
 	if (prRootTimer->fgWakeLocked) {
@@ -307,6 +333,23 @@ void cnmTimerDestroy(IN struct ADAPTER *prAdapter)
 	LINK_INITIALIZE(&prRootTimer->rLinkHead);
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
 
+#if CFG_SUPPORT_HRTIMER
+	/* Hrtimer */
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+	if (cnmTimerSanityCheck(&prAdapter->rHrtimerList))
+		LINK_FOR_EACH_ENTRY_SAFE(curr, temp, &prAdapter->rHrtimerList,
+					 rLinkEntry, struct TIMER)
+			cnmTimerStopTimer(prAdapter, curr);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	/* AlarmTimer */
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+	LINK_FOR_EACH_ENTRY_SAFE(curr, temp, &prAdapter->rAlarmTimerList,
+				 rLinkEntry, struct TIMER)
+		cnmTimerStopTimer(prAdapter, curr);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+#endif
 	/* Note: glue layer will be responsible for timer destruction */
 }
 
@@ -322,15 +365,17 @@ void cnmTimerDestroy(IN struct ADAPTER *prAdapter)
  */
 /*----------------------------------------------------------------------------*/
 void
-cnmTimerInitTimerOption(IN struct ADAPTER *prAdapter,
-			IN struct TIMER *prTimer,
-			IN PFN_MGMT_TIMEOUT_FUNC pfFunc,
-			IN unsigned long ulDataPtr,
-			IN enum ENUM_TIMER_WAKELOCK_TYPE_T eType)
+cnmTimerInitTimerOption(struct ADAPTER *prAdapter,
+			struct TIMER *prTimer,
+			PFN_MGMT_TIMEOUT_FUNC pfFunc,
+			uintptr_t ulDataPtr,
+			enum ENUM_TIMER_WAKELOCK_TYPE_T eType,
+			const char *pFuncString)
 {
 	struct LINK *prTimerList;
 	struct LINK_ENTRY *prLinkEntry;
 	struct TIMER *prPendingTimer;
+	int loopCnt = 0;
 
 	KAL_SPIN_LOCK_DECLARATION();
 	ASSERT(prAdapter);
@@ -348,12 +393,21 @@ cnmTimerInitTimerOption(IN struct ADAPTER *prAdapter,
 		if (prLinkEntry == NULL)
 			break;
 
+		loopCnt++;
+		if (loopCnt > prTimerList->u4NumElem) {
+			log_dbg(CNM, WARN,
+				"loopCnt=%d>[%d]\n",
+				loopCnt, prTimerList->u4NumElem);
+			cnmTimerDumpTimer(prAdapter);
+			break;
+		}
+
 		prPendingTimer = LINK_ENTRY(prLinkEntry,
 			struct TIMER, rLinkEntry);
 
 		if (prPendingTimer == prTimer) {
-			log_dbg(CNM, WARN, "re-init timer, timer %p func %ps\n",
-				prTimer, pfFunc);
+			log_dbg(CNM, WARN, "re-init timer, timer %p func %s\n",
+				prTimer, pFuncString);
 
 			if (timerPendingTimer(prTimer)) {
 				/* Remove pending timer to prevent
@@ -372,8 +426,51 @@ cnmTimerInitTimerOption(IN struct ADAPTER *prAdapter,
 	prTimer->ulDataPtr = ulDataPtr;
 	prTimer->eType = eType;
 
+	prTimer->pFuncString = pFuncString;
+
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
 }
+
+#if CFG_SUPPORT_HRTIMER
+void
+cnmTimerInitHrtimerImpl(struct ADAPTER *prAdapter,
+			struct TIMER *prTimer,
+			PFN_MGMT_TIMEOUT_FUNC pfFunc,
+			uintptr_t ulDataPtr)
+{
+	KAL_SPIN_LOCK_DECLARATION();
+
+	kalHrtimerInit(&prTimer->rHrtimer);
+	prTimer->pfHrtimeoutFunc = pfFunc;
+	prTimer->prHrFuncPara = ulDataPtr;
+	prTimer->prHrAdapter = prAdapter;
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+	LINK_ENTRY_INITIALIZE(&prTimer->rLinkEntry);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+}
+#endif
+
+#if CFG_SUPPORT_ALARMTIMER
+void
+cnmTimerInitAlarmTimerImpl(struct ADAPTER *prAdapter,
+			struct TIMER *prTimer,
+			PFN_MGMT_TIMEOUT_FUNC pfFunc,
+			uintptr_t ulDataPtr)
+{
+	KAL_SPIN_LOCK_DECLARATION();
+
+	kalAlarmTimerInit(&prTimer->rAlarmTimer);
+	prTimer->pfAlarmTimeoutFunc = pfFunc;
+	prTimer->prAlarmFuncPara = ulDataPtr;
+	prTimer->prAlarmAdapter = prAdapter;
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+	LINK_ENTRY_INITIALIZE(&prTimer->rLinkEntry);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+}
+
+#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -384,8 +481,8 @@ cnmTimerInitTimerOption(IN struct ADAPTER *prAdapter,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static void cnmTimerStopTimer_impl(IN struct ADAPTER *prAdapter,
-	IN struct TIMER *prTimer, IN u_int8_t fgAcquireSpinlock)
+static void cnmTimerStopTimer_impl(struct ADAPTER *prAdapter,
+	struct TIMER *prTimer, u_int8_t fgAcquireSpinlock)
 {
 	struct ROOT_TIMER *prRootTimer;
 
@@ -423,6 +520,41 @@ static void cnmTimerStopTimer_impl(IN struct ADAPTER *prAdapter,
 		KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
 }
 
+#if CFG_SUPPORT_HRTIMER
+static void cnmTimerStopHrtimer_impl(struct ADAPTER *prAdapter,
+				     struct TIMER *prTimer)
+{
+	KAL_SPIN_LOCK_DECLARATION();
+
+	if (!timerPendingTimer(prTimer))
+		return;
+
+	kalHrtimerCancel(&prTimer->rHrtimer);
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+	LINK_REMOVE_KNOWN_ENTRY(&prAdapter->rHrtimerList, &prTimer->rLinkEntry);
+	cnmTimerSanityCheck(&prAdapter->rHrtimerList);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+}
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+static void cnmTimerStopAlarmTimer_impl(struct ADAPTER *prAdapter,
+				     struct TIMER *prTimer)
+{
+	KAL_SPIN_LOCK_DECLARATION();
+
+	if (!timerPendingTimer(prTimer))
+		return;
+
+	kalAlarmTimerCancel(&prTimer->rAlarmTimer);
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+	LINK_REMOVE_KNOWN_ENTRY(
+		&prAdapter->rAlarmTimerList, &prTimer->rLinkEntry);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+}
+#endif
+
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief This routines is called to stop a timer.
@@ -432,15 +564,29 @@ static void cnmTimerStopTimer_impl(IN struct ADAPTER *prAdapter,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmTimerStopTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer)
+void cnmTimerStopTimer(struct ADAPTER *prAdapter, struct TIMER *prTimer)
 {
 	ASSERT(prAdapter);
 	ASSERT(prTimer);
 
-	log_dbg(CNM, TRACE, "stop timer, timer %p func %ps\n",
-		prTimer, prTimer->pfMgmtTimeOutFunc);
+	switch (prTimer->eTimerType) {
+#if CFG_SUPPORT_HRTIMER
+	case TIMER_HRTIMER:
+		cnmTimerStopHrtimer_impl(prAdapter, prTimer);
+		break;
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	case TIMER_ALARMTIMER:
+		cnmTimerStopAlarmTimer_impl(prAdapter, prTimer);
+		break;
+#endif
+	default:
+		DBGLOG_LIMITED(CNM, TRACE, "stop timer, timer %p func %s\n",
+			prTimer, prTimer->pFuncString);
 
-	cnmTimerStopTimer_impl(prAdapter, prTimer, TRUE);
+		cnmTimerStopTimer_impl(prAdapter, prTimer, TRUE);
+		break;
+	}
 }
 
 /*----------------------------------------------------------------------------*/
@@ -454,47 +600,45 @@ void cnmTimerStopTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer)
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmTimerStartTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer,
-	IN uint32_t u4TimeoutMs)
+void cnmTimerStartTimerList(struct ADAPTER *prAdapter, struct TIMER *prTimer,
+	uint32_t u4TimeoutMs)
 {
 	struct ROOT_TIMER *prRootTimer;
 	struct LINK *prTimerList;
 	OS_SYSTIME rCurSysTime, rExpiredSysTime, rTimeoutSystime;
+	OS_SYSTIME rInvalidNextExpiredSysTime;
+	u_int8_t fgInvalidTime = FALSE;
 
 	KAL_SPIN_LOCK_DECLARATION();
 
 	ASSERT(prAdapter);
 	ASSERT(prTimer);
 
-	log_dbg(CNM, TRACE, "start timer, timer %p func %ps %d ms\n",
-		prTimer, prTimer->pfMgmtTimeOutFunc, u4TimeoutMs);
-
-#if (CFG_SUPPORT_STATISTICS == 1)
-	/* Do not print oid timer to avoid log too much.
-	 * We can deduce existence of OID timer from cmd and event.
-	 */
-	if ((prTimer != NULL) && (&(prAdapter->rOidTimeoutTimer) != prTimer)
-		&& (wlan_fb_power_down == TRUE)) {
-		DBGLOG_LIMITED(CNM, INFO,
-			"[WLAN-LP] Start timer %p %u ms -handler(%ps)\n",
-			prTimer,
-			u4TimeoutMs,
-			prTimer->pfMgmtTimeOutFunc);
-	}
-#endif
+	if (!prTimer->pfMgmtTimeOutFunc)
+		DBGLOG_LIMITED(CNM, WARN,
+			"start timer, timer %p func is NULL %d ms\n",
+			prTimer, u4TimeoutMs);
+	else
+		DBGLOG_LIMITED(CNM, TRACE,
+			"start timer, timer %p func %s %d ms\n",
+			prTimer, prTimer->pFuncString, u4TimeoutMs);
 
 	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
 
 	prRootTimer = &prAdapter->rRootTimer;
 	prTimerList = &prRootTimer->rLinkHead;
 
-	if (gDoTimeOut) {
+	if (prAdapter->fgCnmDoTimeOut) {
 		/* monitor the timer start in callback */
-		log_dbg(CNM, TRACE,
-			"In DoTimeOut, timer %p func %ps %d ms timercount %d\n",
-			prTimer, prTimer->pfMgmtTimeOutFunc,
+		DBGLOG_LIMITED(CNM, TRACE,
+			"In DoTimeOut, timer %p func %s %d ms timercount %d\n",
+			prTimer, prTimer->pFuncString,
 			u4TimeoutMs, prTimerList->u4NumElem);
 	}
+
+	if (u4TimeoutMs > (19 * MSEC_PER_SEC))
+		DBGLOG_LIMITED(CNM, INFO,
+			"start timer > 19s, timer %d ms\n", u4TimeoutMs);
 
 	/* If timeout interval is larger than 1 minute, the mod value is set
 	 * to the timeout value first, then per minutue.
@@ -523,12 +667,13 @@ void cnmTimerStartTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer,
 
 	/* Check if root timer expired but not timeout. */
 	if (TIME_BEFORE(prRootTimer->rNextExpiredSysTime, rCurSysTime) &&
-		!test_bit(GLUE_FLAG_TIMEOUT_BIT,
-				       &prAdapter->prGlueInfo->ulFlag)) {
-		log_dbg(CNM, WARN, "Invalid NextExpiredSysTime: %u, currentSysTime: %u\n",
-			prRootTimer->rNextExpiredSysTime, rCurSysTime);
-		set_bit(GLUE_FLAG_TIMEOUT_BIT,
-				       &prAdapter->prGlueInfo->ulFlag);
+		!KAL_TEST_BIT(GLUE_FLAG_TIMEOUT_BIT,
+				       prAdapter->prGlueInfo->ulFlag)) {
+		fgInvalidTime = TRUE;
+		rInvalidNextExpiredSysTime =
+			prRootTimer->rNextExpiredSysTime;
+		KAL_SET_BIT(GLUE_FLAG_TIMEOUT_BIT,
+				       prAdapter->prGlueInfo->ulFlag);
 	}
 
 	/* If no timer pending or the fast time interval is used. */
@@ -555,6 +700,63 @@ void cnmTimerStartTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer,
 	}
 
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_TIMER);
+
+	if (fgInvalidTime) {
+		DBGLOG_LIMITED(CNM, WARN,
+			"Invalid NextExpiredSysTime: %u, currentSysTime: %u\n",
+			rInvalidNextExpiredSysTime, rCurSysTime);
+	}
+}
+
+#if CFG_SUPPORT_HRTIMER
+void cnmTimerStartHrtimer(struct ADAPTER *prAdapter, struct TIMER *prTimer,
+	uint32_t u4TimeoutMs)
+{
+	KAL_SPIN_LOCK_DECLARATION();
+
+	cnmTimerStopHrtimer_impl(prAdapter, prTimer);
+	kalHrtimerStart(&prTimer->rHrtimer, u4TimeoutMs);
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+	LINK_INSERT_TAIL(&prAdapter->rHrtimerList, &prTimer->rLinkEntry);
+	cnmTimerSanityCheck(&prAdapter->rHrtimerList);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_HRTIMER_LIST);
+}
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+void cnmTimerStartAlarmTimer(struct ADAPTER *prAdapter, struct TIMER *prTimer,
+	uint32_t u4TimeoutMs)
+{
+	KAL_SPIN_LOCK_DECLARATION();
+
+	cnmTimerStopAlarmTimer_impl(prAdapter, prTimer);
+	kalAlarmTimerStart(&prTimer->rAlarmTimer, u4TimeoutMs);
+
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+	LINK_INSERT_TAIL(&prAdapter->rAlarmTimerList, &prTimer->rLinkEntry);
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_ALARMTIMER_LIST);
+}
+#endif
+
+void cnmTimerStartTimer(struct ADAPTER *prAdapter, struct TIMER *prTimer,
+	uint32_t u4TimeoutMs)
+{
+	switch (prTimer->eTimerType) {
+#if CFG_SUPPORT_HRTIMER
+	case TIMER_HRTIMER:
+		cnmTimerStartHrtimer(prAdapter, prTimer, u4TimeoutMs);
+		break;
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	case TIMER_ALARMTIMER:
+		cnmTimerStartAlarmTimer(prAdapter, prTimer, u4TimeoutMs);
+		break;
+
+#endif
+	default:
+		cnmTimerStartTimerList(prAdapter, prTimer, u4TimeoutMs);
+		break;
+	}
 }
 
 /*----------------------------------------------------------------------------*/
@@ -566,7 +768,7 @@ void cnmTimerStartTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
+void cnmTimerDoTimeOutCheck(struct ADAPTER *prAdapter)
 {
 	struct ROOT_TIMER *prRootTimer;
 	struct LINK *prTimerList;
@@ -574,9 +776,10 @@ void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
 	struct TIMER *prTimer;
 	OS_SYSTIME rCurSysTime;
 	PFN_MGMT_TIMEOUT_FUNC pfMgmtTimeOutFunc;
-	unsigned long ulTimeoutDataPtr;
+	uintptr_t ulTimeoutDataPtr;
 	u_int8_t fgNeedWakeLock;
 	enum ENUM_TIMER_WAKELOCK_TYPE_T eType = TIMER_WAKELOCK_NONE;
+	int loopCnt = 0;
 
 	KAL_SPIN_LOCK_DECLARATION();
 
@@ -595,11 +798,20 @@ void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
 		= rCurSysTime + MGMT_MAX_TIMEOUT_INTERVAL;
 
 	log_dbg(CNM, TRACE, "loop start [%d]\n", prTimerList->u4NumElem);
-	gDoTimeOut = TRUE;
+	prAdapter->fgCnmDoTimeOut = TRUE;
 
 	LINK_FOR_EACH(prLinkEntry, prTimerList) {
 		if (prLinkEntry == NULL)
 			break;
+
+		loopCnt++;
+		if (loopCnt > prTimerList->u4NumElem) {
+			log_dbg(CNM, WARN,
+				"loopCnt=%d>[%d]\n",
+				loopCnt, prTimerList->u4NumElem);
+			cnmTimerDumpTimer(prAdapter);
+			break;
+		}
 
 		prTimer = LINK_ENTRY(prLinkEntry, struct TIMER, rLinkEntry);
 		ASSERT(prTimer);
@@ -616,7 +828,9 @@ void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
 				if (prTimer->u2Minutes > 0) {
 					prTimer->u2Minutes--;
 					prTimer->rExpiredSysTime = rCurSysTime +
-						MSEC_TO_SYSTIME(MSEC_PER_MIN);
+						MSEC_TO_SYSTIME(MSEC_PER_MIN) -
+						(rCurSysTime -
+						prTimer->rExpiredSysTime);
 					LINK_INSERT_TAIL(prTimerList,
 						&prTimer->rLinkEntry);
 				} else if (pfMgmtTimeOutFunc) {
@@ -627,19 +841,20 @@ void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
 						     pfMgmtTimeOutFunc,
 						     ulTimeoutDataPtr))
 				#endif
-				log_dbg(CNM, INFO,
-					"timer timeout, timer %p func %ps\n",
-					prTimer, prTimer->pfMgmtTimeOutFunc);
+				log_dbg(CNM, TRACE,
+					"timer timeout, timer %p func %s\n",
+					prTimer, prTimer->pFuncString);
 
-					(pfMgmtTimeOutFunc) (prAdapter,
-						ulTimeoutDataPtr);
+					pfMgmtTimeOutFunc(prAdapter,
+							  ulTimeoutDataPtr);
 					KAL_ACQUIRE_SPIN_LOCK(prAdapter,
 						SPIN_LOCK_TIMER);
 				}
 			} else {
 				log_dbg(CNM, WARN,
-					"timer re-inited, timer %p func %ps\n",
-					prTimer, prTimer->pfMgmtTimeOutFunc);
+					"timer re-inited, timer %p func %s\n",
+					prTimer, prTimer->pFuncString);
+				cnmTimerDumpTimer(prAdapter);
 				break;
 			}
 
@@ -650,6 +865,7 @@ void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
 			prLinkEntry = (struct LINK_ENTRY *) prTimerList;
 			if (prLinkEntry == NULL)
 				break;
+			loopCnt = 0;
 
 			prRootTimer->rNextExpiredSysTime
 				= rCurSysTime + MGMT_MAX_TIMEOUT_INTERVAL;
@@ -666,8 +882,8 @@ void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter)
 		}
 	}	/* end of for loop */
 
-	log_dbg(CNM, TRACE, "loop end");
-	gDoTimeOut = false;
+	log_dbg(CNM, TRACE, "loop end\n");
+	prAdapter->fgCnmDoTimeOut = false;
 
 	/* Setup the prNext timeout event. It is possible the timer was already
 	 * set in the above timeout callback function.

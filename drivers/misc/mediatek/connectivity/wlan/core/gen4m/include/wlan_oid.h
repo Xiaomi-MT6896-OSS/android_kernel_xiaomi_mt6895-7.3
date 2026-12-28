@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/include
- *      /wlan_oid.h#4
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "wlan_oid.h"
@@ -72,6 +21,7 @@
  *                    E X T E R N A L   R E F E R E N C E S
  *******************************************************************************
  */
+#include "bitmap.h"
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -101,9 +51,9 @@
 #define PARAM_EEPROM_WRITE_NVRAM				3
 
 
-#define PARAM_WHQL_RSSI_MAX_DBM                 (-10)
+#define PARAM_WHQL_RSSI_MAX_DBM                 (0)
 #define PARAM_WHQL_RSSI_INITIAL_DBM             (-50)
-#define PARAM_WHQL_RSSI_MIN_DBM                 (-200)
+#define PARAM_WHQL_RSSI_MIN_DBM                 (-110)
 
 #define PARAM_DEVICE_WAKE_UP_ENABLE                     0x00000001
 #define PARAM_DEVICE_WAKE_ON_PATTERN_MATCH_ENABLE       0x00000002
@@ -120,32 +70,17 @@
 #define PARAM_PACKET_FILTER_BROADCAST           0x00000008
 #define PARAM_PACKET_FILTER_PROMISCUOUS         0x00000020
 #define PARAM_PACKET_FILTER_ALL_LOCAL           0x00000080
-#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
 #define PARAM_PACKET_FILTER_P2P_MASK		0xF0000000
 #define PARAM_PACKET_FILTER_PROBE_REQ		0x80000000
 #define PARAM_PACKET_FILTER_ACTION_FRAME	0x40000000
 #define PARAM_PACKET_FILTER_AUTH		0x20000000
 #define PARAM_PACKET_FILTER_ASSOC_REQ		0x10000000
-#endif
-
-#if CFG_SLT_SUPPORT
 #define PARAM_PACKET_FILTER_SUPPORTED   (PARAM_PACKET_FILTER_DIRECTED | \
 					 PARAM_PACKET_FILTER_MULTICAST | \
 					 PARAM_PACKET_FILTER_BROADCAST | \
 					 PARAM_PACKET_FILTER_ALL_MULTICAST)
-#else
-#define PARAM_PACKET_FILTER_SUPPORTED   (PARAM_PACKET_FILTER_DIRECTED | \
-					 PARAM_PACKET_FILTER_MULTICAST | \
-					 PARAM_PACKET_FILTER_BROADCAST | \
-					 PARAM_PACKET_FILTER_ALL_MULTICAST)
-#endif
 
 #define PARAM_MEM_DUMP_MAX_SIZE         1536
-
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-#define PARAM_CAL_DATA_DUMP_MAX_SIZE	1200
-#define PARAM_CAL_DATA_DUMP_MAX_NUM	300
-#endif
 
 #define BT_PROFILE_PARAM_LEN		8
 
@@ -164,7 +99,21 @@
 
 #define EFUSE_BLOCK_SIZE		16
 #define EEPROM_SIZE			1184
-#define MAX_EEPROM_BUFFER_SIZE		1450
+
+#if defined MT7915 || defined MT7961 || defined MT7902
+#define MAX_EEPROM_BUFFER_SIZE	0xe00
+#define BUFFER_BIN_PAGE_SIZE	0x400
+#else
+/* Based on EEPROM layout Bellwether */
+#define MAX_EEPROM_BUFFER_SIZE		0x1800  //From 1450 to 6K
+#define BUFFER_BIN_PAGE_SIZE		0x400
+#endif
+
+#define BUFFER_BIN_TOTAL_PAGE_MASK	BITS(5, 7)
+#define BUFFER_BIN_TOTAL_PAGE_SHIFT	5
+#define BUFFER_BIN_PAGE_INDEX_MASK	BITS(2, 4)
+#define BUFFER_BIN_PAGE_INDEX_SHIFT	2
+
 #endif /* CFG_SUPPORT_BUFFER_MODE */
 
 #if CFG_SUPPORT_TX_BF
@@ -191,6 +140,7 @@
 #define SER_ACTION_SET                      1
 #define SER_ACTION_SET_ENABLE_MASK          2
 #define SER_ACTION_RECOVER                  3
+#define SER_ACTION_L0P5_CTRL                4
 
 /* SER_ACTION_SET sub action */
 #define SER_SET_DISABLE         0
@@ -214,7 +164,11 @@
 #define SER_SET_L3_TX_DISABLE      5
 #define SER_SET_L3_BF_RECOVER      6
 
-
+/* SER_ACTION_L0P5_CTRL sub action */
+#define SER_ACTION_L0P5_CTRL_PAUSE_WDT          (0)
+#define SER_ACTION_L0P5_CTRL_RESUME_WDT         (1)
+#define SER_ACTION_L0P5_CTRL_WM_HANG            (2)
+#define SER_ACTION_L0P5_CTRL_BUS_HANG           (3)
 /* SER user command */
 #define SER_USER_CMD_DISABLE         0
 #define SER_USER_CMD_ENABLE          1
@@ -243,6 +197,11 @@
 #define SER_USER_CMD_L3_TX1_DISABLE      (307)
 #define SER_USER_CMD_L3_BF_RECOVER       (308)
 
+#define SER_USER_CMD_L0P5_PAUSE_WDT      (400)
+#define SER_USER_CMD_L0P5_RESUME_WDT     (401)
+#define SER_USER_CMD_L0P5_WM_HANG        (444)
+#define SER_USER_CMD_L0P5_RECOVER        (488)
+#define SER_USER_CMD_L0P5_BUS_HANG       (499)
 
 #define TXPOWER_MAN_SET_INPUT_ARG_NUM 4
 
@@ -250,12 +209,6 @@
 #define TXPOWER_INFO_INPUT_ARG_NUM 2
 #define TXPOWER_FORMAT_LEGACY 0
 #define TXPOWER_FORMAT_HE 1
-
-#define TXPOWER_INFO_BAND_2G4 0
-#define TXPOWER_INFO_BAND_5G 1
-#if (CFG_SUPPORT_WIFI_6G == 1)
-#define TXPOWER_INFO_BAND_6G 2
-#endif
 
 /* 1M, 2M, 5.5M, 11M */
 #define MODULATION_SYSTEM_CCK_NUM       4
@@ -265,11 +218,7 @@
 
 #define MODULATION_SYSTEM_HT20_NUM      8       /* MCS0~7 */
 #define MODULATION_SYSTEM_HT40_NUM      9       /* MCS0~7, MCS32 */
-#if (CFG_TMAC_POWER_LEGACY == 1)
-#define MODULATION_SYSTEM_VHT20_NUM     10      /* MCS0~9 */
-#else
 #define MODULATION_SYSTEM_VHT20_NUM     12      /* MCS0~11 */
-#endif
 #define MODULATION_SYSTEM_VHT40_NUM     MODULATION_SYSTEM_VHT20_NUM
 #define MODULATION_SYSTEM_VHT80_NUM     MODULATION_SYSTEM_VHT20_NUM
 #define MODULATION_SYSTEM_VHT160_NUM    MODULATION_SYSTEM_VHT20_NUM
@@ -281,6 +230,26 @@
 #define MODULATION_SYSTEM_HE_484_MCS_NUM     12
 #define MODULATION_SYSTEM_HE_996_MCS_NUM     12
 #define MODULATION_SYSTEM_HE_996X2_MCS_NUM   12
+
+#define MODULATION_SYSTEM_EHT_MCS_NUM		16
+#define MODULATION_SYSTEM_EHT_26_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_52_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_106_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_242_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_484_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996X2_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996X4_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_26_52_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_26_106_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_484_242_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996_484_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996_484_242_MCS_NUM \
+	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996X2_484_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996X3_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+#define MODULATION_SYSTEM_EHT_996X3_484_MCS_NUM	MODULATION_SYSTEM_EHT_MCS_NUM
+
 
 #define TXPOWER_RATE_CCK_OFFSET         (0)
 #define TXPOWER_RATE_OFDM_OFFSET        (TXPOWER_RATE_CCK_OFFSET  + \
@@ -312,19 +281,75 @@
 					MODULATION_SYSTEM_HE_484_MCS_NUM)
 #define TXPOWER_RATE_HE996X2_OFFSET (TXPOWER_RATE_HE996_OFFSET + \
 					MODULATION_SYSTEM_HE_996_MCS_NUM)
-#define TXPOWER_RATE_NUM            (TXPOWER_RATE_HE996X2_OFFSET + \
-					MODULATION_SYSTEM_HE_996X2_MCS_NUM)
+
+#define TXPOWER_RATE_EHT26_OFFSET	(TXPOWER_RATE_HE996X2_OFFSET + \
+					 MODULATION_SYSTEM_HE_996X2_MCS_NUM)
+#define TXPOWER_RATE_EHT52_OFFSET	(TXPOWER_RATE_EHT26_OFFSET + \
+					 MODULATION_SYSTEM_EHT_26_MCS_NUM)
+#define TXPOWER_RATE_EHT106_OFFSET	(TXPOWER_RATE_EHT52_OFFSET + \
+					 MODULATION_SYSTEM_EHT_52_MCS_NUM)
+#define TXPOWER_RATE_EHT242_OFFSET	(TXPOWER_RATE_EHT106_OFFSET + \
+					 MODULATION_SYSTEM_EHT_106_MCS_NUM)
+#define TXPOWER_RATE_EHT484_OFFSET	(TXPOWER_RATE_EHT242_OFFSET + \
+					 MODULATION_SYSTEM_EHT_242_MCS_NUM)
+#define TXPOWER_RATE_EHT996_OFFSET	(TXPOWER_RATE_EHT484_OFFSET + \
+					 MODULATION_SYSTEM_EHT_484_MCS_NUM)
+#define TXPOWER_RATE_EHT996X2_OFFSET	(TXPOWER_RATE_EHT996_OFFSET + \
+					 MODULATION_SYSTEM_EHT_996_MCS_NUM)
+#define TXPOWER_RATE_EHT996X4_OFFSET	(TXPOWER_RATE_EHT996X2_OFFSET + \
+					 MODULATION_SYSTEM_EHT_996X2_MCS_NUM)
+#define TXPOWER_RATE_EHT26_52_OFFSET	(TXPOWER_RATE_EHT996X4_OFFSET + \
+					 MODULATION_SYSTEM_EHT_996X4_MCS_NUM)
+#define TXPOWER_RATE_EHT26_106_OFFSET	(TXPOWER_RATE_EHT26_52_OFFSET + \
+					 MODULATION_SYSTEM_EHT_26_52_MCS_NUM)
+#define TXPOWER_RATE_EHT484_242_OFFSET	(TXPOWER_RATE_EHT26_106_OFFSET + \
+					 MODULATION_SYSTEM_EHT_26_106_MCS_NUM)
+#define TXPOWER_RATE_EHT996_484_OFFSET	(TXPOWER_RATE_EHT484_242_OFFSET + \
+					 MODULATION_SYSTEM_EHT_484_242_MCS_NUM)
+#define TXPOWER_RATE_EHT996_484_242_OFFSET \
+					(TXPOWER_RATE_EHT996_484_OFFSET + \
+					 MODULATION_SYSTEM_EHT_996_484_MCS_NUM)
+#define TXPOWER_RATE_EHT996X2_484_OFFSET \
+					(TXPOWER_RATE_EHT996_484_242_OFFSET + \
+				MODULATION_SYSTEM_EHT_996_484_242_MCS_NUM)
+#define TXPOWER_RATE_EHT996X3_OFFSET	(TXPOWER_RATE_EHT996X2_484_OFFSET + \
+					MODULATION_SYSTEM_EHT_996X2_484_MCS_NUM)
+#define TXPOWER_RATE_EHT996X3_484_OFFSET \
+					(TXPOWER_RATE_EHT996X3_OFFSET + \
+					 MODULATION_SYSTEM_EHT_996X3_MCS_NUM)
+#define TXPOWER_RATE_NUM		(TXPOWER_RATE_EHT996X3_484_OFFSET + \
+					MODULATION_SYSTEM_EHT_996X3_484_MCS_NUM)
 #endif
 
 #if CFG_SUPPORT_LOWLATENCY_MODE
 #define GED_EVENT_GAS               (1 << 4)
 #define GED_EVENT_NETWORK           (1 << 11)
 #define GED_EVENT_DOPT_WIFI_SCAN    (1 << 12)
-#define GED_EVENT_TX_DUP_DETECT     (1 << 13)
-
-#define LOW_LATENCY_MODE_MAGIC_CODE      0x86
-#define LOW_LATENCY_MODE_CMD_V2          0x2
+#define GED_EVENT_DISABLE_ROAMING   (1 << 14)
+#define GED_EVENT_CAM_MODE          (1 << 15)
 #endif /* CFG_SUPPORT_LOWLATENCY_MODE */
+
+#define MAX_MLO_MGMT_SUPPORT_MLD_NUM		1
+#define MAX_MLO_MGMT_SUPPORT_AC_NUM		4
+
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+#define MAC_ICS_MODE		2
+#define PHY_ICS_MODE		3
+#endif /* #if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1)) */
+
+#define LP_CMD_QUERY	0
+#define LP_CMD_SET		1
+
+#define LP_TAG_GET_SLP_CNT_INFO		0
+#define LP_TAG_SET_KEEP_PWR_CTRL	1
+
+#define MAX_MIB_TAG_CNT		74
+/* must >= UNI_CMD_MIB_CNT_MAX_NUM */
+#define MAX_UNI_CMD_MIB_NUM	212
+
+#define ROAMING_NOT_ALLOWED		0
+#define ROAMING_ALLOWED_WITHIN_ESS	1
+#define ROAMING_MODE_AGGRESSIVE		2
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -384,6 +409,8 @@ struct PARAM_CONNECT {
 	uint8_t ucBssIdx;
 	uint8_t *pucIEs;
 	uint32_t u4IesLen;
+	uint8_t fgTestMode;
+	uint16_t u2LinkIdBitmap;
 };
 
 struct PARAM_EXTERNAL_AUTH {
@@ -462,6 +489,12 @@ enum ENUM_TP_TEST_MODE {
 	ENUM_TP_TEST_MODE_NUM
 };
 
+enum ENUM_EEPROM_CONTENT_FORMAT {
+	CONTENT_FORMAT_BIN_CONTENT = 0,
+	CONTENT_FORMAT_WHOLE_CONTENT = 1,
+	CONTENT_FORMAT_MULTIPLE_SECTIONS = 2
+};
+
 /*--------------------------------------------------------------*/
 /*! \brief Struct definition to indicate specific event.        */
 /*--------------------------------------------------------------*/
@@ -502,6 +535,12 @@ struct PARAM_PMKID {
 	uint8_t arBSSID[PARAM_MAC_ADDR_LEN];
 	uint8_t arPMKID[IW_PMKID_LEN];
 	uint8_t ucBssIdx;
+	struct PARAM_SSID rSsid;
+	uint8_t arPMK[64];
+	uint16_t u2PMKLen;
+	uint8_t arFilsCacheId[2];
+	uint8_t fgFilsCacheIdSet;
+	uint32_t u4Expiration;
 };
 
 struct PARAM_PMKID_CANDIDATE {
@@ -519,7 +558,7 @@ struct PARAM_INDICATION_EVENT {
 
 /*! \brief Capabilities, privacy, rssi and IEs of each BSSID */
 struct PARAM_BSSID_EX {
-	uint32_t u4Length;	/*!< Length of structure */
+	uint32_t u4Length; /*!< sizeof(PARAM_BSSID_EX) + u2IELength  */
 	uint8_t arMacAddress[PARAM_MAC_ADDR_LEN];	/*!< BSSID */
 	uint8_t Reserved[2];
 	struct PARAM_SSID rSsid;	/*!< SSID */
@@ -530,12 +569,17 @@ struct PARAM_BSSID_EX {
 	enum ENUM_PARAM_OP_MODE eOpMode;
 	uint8_t rSupportedRates[PARAM_MAX_LEN_RATES_EX];
 	uint32_t u4IELength;
-	uint8_t aucIEs[1];
+	uint8_t *pucIE; /* point to associated IE saved in aucScanIEBuf */
 };
 
 struct PARAM_BSSID_LIST_EX {
 	uint32_t u4NumberOfItems;	/*!< at least 1 */
-	struct PARAM_BSSID_EX arBssid[1];
+	struct PARAM_BSSID_EX arBssid[];
+};
+
+struct PARAM_LINK_BSS_INFO {
+	uint8_t ucBssIndex;
+	uint8_t aucMacAddr[PARAM_MAC_ADDR_LEN];
 };
 
 struct PARAM_WEP {
@@ -545,6 +589,18 @@ struct PARAM_WEP {
 	uint8_t aucKeyMaterial[32];	/*!< Key content by above setting */
 };
 
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+struct PARAM_FILS {
+	const uint8_t *pucErpUsername;
+	uint16_t u2ErpUsernameLen;
+	const uint8_t *pucErpRealm;
+	uint16_t pucErpRealmLen;
+	uint32_t u4ErpNextSeqNum;
+	const uint8_t *pucErpRrk;
+	uint16_t u2ErpRrkLen;
+};
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
+
 /*! \brief Key mapping of BSSID */
 struct PARAM_KEY {
 	uint32_t u4Length;	/*!< Length of structure */
@@ -553,9 +609,11 @@ struct PARAM_KEY {
 	uint8_t arBSSID[PARAM_MAC_ADDR_LEN];	/*!< MAC address */
 	uint64_t rKeyRSC;
 	uint8_t ucBssIdx;
+	int32_t i4LinkId;
 	uint8_t ucCipher;
 	uint8_t aucKeyMaterial[32];	/*!< Key content by above setting */
 	/* Following add to change the original windows structure */
+	uint8_t aucKeyPn[6];
 };
 
 struct PARAM_REMOVE_KEY {
@@ -563,6 +621,7 @@ struct PARAM_REMOVE_KEY {
 	uint32_t u4KeyIndex;	/*!< KeyID */
 	uint8_t arBSSID[PARAM_MAC_ADDR_LEN];	/*!< MAC address */
 	uint8_t ucBssIdx;
+	int32_t i4LinkId;
 };
 
 /*! \brief Default key */
@@ -571,7 +630,33 @@ struct PARAM_DEFAULT_KEY {
 	uint8_t ucUnicast;
 	uint8_t ucMulticast;
 	uint8_t ucBssIdx;
+	int32_t i4LinkId;
 };
+
+enum TSC_TYPE {
+	TSC_TYPE_GTK_PN,
+	TSC_TYPE_IGTK_PN,
+	TSC_TYPE_BIGTK_PN,
+	TSC_TYPE_NUM,
+};
+
+struct PARAM_TX_TSC_ENTRY {
+	uint8_t ucTscType;
+	uint8_t aucKeyPn[6];
+};
+
+struct PARAM_TX_TSC_INFO {
+	uint8_t ucBssIdx;
+	uint16_t ucWlanIdx;
+	uint32_t u4TscCount;
+	struct PARAM_TX_TSC_ENTRY aucEntries[TSC_TYPE_NUM];
+};
+
+struct PARAM_BEACON_KEY {
+	uint8_t ucRoleIdx;
+	uint8_t ucKeyIdx;
+};
+
 
 #if CFG_SUPPORT_WAPI
 enum ENUM_KEY_TYPE {
@@ -636,6 +721,12 @@ struct COUNTRY_STRING_ENTRY {
 	uint8_t aucEnvironmentCode[2];
 };
 
+struct COUNTRY_CODE_SETTING {
+	uint8_t aucCountryCode[4];
+	uint8_t ucCountryLength;
+	uint8_t fgNeedHoldRtnlLock;
+};
+
 /* Power management related definition and enumerations */
 #define UAPSD_NONE	0
 #define UAPSD_AC0	(BIT(0) | BIT(4))
@@ -669,7 +760,7 @@ struct LINK_SPEED_EX_ {
 };
 
 struct PARAM_LINK_SPEED_EX {
-	struct LINK_SPEED_EX_ rLq[BSSID_NUM];
+	struct LINK_SPEED_EX_ rLq[MAX_BSSID_NUM];
 };
 
 /*--------------------------------------------------------------*/
@@ -691,13 +782,19 @@ struct PARAM_CAPABILITY {
 #define NL80211_KCK_LEN                 16
 #define NL80211_KEK_LEN                 16
 #define NL80211_REPLAY_CTR_LEN          8
+#define NL80211_KEYRSC_LEN		8
+
+#define REKEY_COUNT_RESET_TIME		20000 /* msec */
+#define REKEY_COUNT_LIMIT		1000
 
 struct PARAM_GTK_REKEY_DATA {
 	uint8_t aucKek[NL80211_KEK_LEN];
 	uint8_t aucKck[NL80211_KCK_LEN];
 	uint8_t aucReplayCtr[NL80211_REPLAY_CTR_LEN];
 	uint8_t ucBssIndex;
-	uint8_t ucRsv[3];
+	uint8_t ucRekeyMode;
+	uint8_t ucCurKeyId;
+	uint8_t ucRsv;
 	uint32_t u4Proto;
 	uint32_t u4PairwiseCipher;
 	uint32_t u4GroupCipher;
@@ -705,62 +802,178 @@ struct PARAM_GTK_REKEY_DATA {
 	uint32_t u4MgmtGroupCipher;
 };
 
+#if CFG_SUPPORT_WIFI_ICCM
+struct PARAM_CUSTOM_ICCM_STRUCT {
+	uint8_t u4Enable;
+	uint8_t u4EnablePrintFw;
+	uint32_t u4Value;
+};
+#endif
+
+#if CFG_SUPPORT_WIFI_POWER_METRICS
+struct PARAM_CUSTOM_POWER_METRICS_STRUCT {
+	uint32_t u4Enable;
+	uint32_t u4Value;
+};
+#endif
+
 struct PARAM_CUSTOM_MCR_RW_STRUCT {
 	uint32_t u4McrOffset;
 	uint32_t u4McrData;
 };
 
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-/*
- * Description of Each Parameters :
- * ucReason :
- * 0 : Query Information of Thermal or Cal Data Length
- * 1 : Trigger FW do or don't All Cal
- * 2 : Dump Data to Host
- * 3 : Send Backupped Cal Data to FW
- * 4 : For Debug Use, Tell FW Print Cal Data (Rom or Ram)
- * ucAction :
- * 0 : Read Thermal Value
- * 1 : Ask the Cal Data Total Length (Rom and Ram)
- * 2 : Tell FW do All Cal
- * 3 : Tell FW don't do Cal
- * 4 : Dump Data to Host (Rom or Ram)
- * 5 : Send Backupped Cal Data to FW (Rom or Ram)
- * 6 : For Debug Use, Tell FW Print Cal Data (Rom or Ram)
- * ucNeedResp :
- * 0 : FW No Need to Response an EVENT
- * 1 : FW Need to Response an EVENT
- * ucFragNum :
- * Sequence Number
- * ucRomRam :
- * 0 : Operation for Rom Cal Data
- * 1 : Operation for Ram Cal Data
- * u4ThermalValue :
- * Field for filling the Thermal Value in FW
- * u4Address :
- * Dumpped Starting Address
- * Used for Dump and Send Cal Data Between Driver and FW
- * u4Length :
- * Memory Size need to allocated in Driver or Data Size in an EVENT
- * Used for Dump and Send Cal Data Between Driver and FW
- * u4RemainLength :
- * Remain Length need to Dump
- * Used for Dump and Send Cal Data Between Driver and FW
- */
-struct PARAM_CAL_BACKUP_STRUCT_V2 {
-	uint8_t	ucReason;
-	uint8_t	ucAction;
-	uint8_t	ucNeedResp;
-	uint8_t	ucFragNum;
-	uint8_t	ucRomRam;
-	uint32_t	u4ThermalValue;
-	uint32_t u4Address;
-	uint32_t	u4Length;
-	uint32_t	u4RemainLength;
+struct PARAM_MDVT_STRUCT {
+	uint32_t u4ModuleId;
+	uint32_t u4CaseId;
+	uint8_t ucCapId;
+	uint8_t ucReseved[3];
+};
+
+struct STAREC_COMMON {
+	/* Basic STA record (Group0) */
+	uint16_t u2Tag;		/* Tag = 0x00 */
+	uint16_t u2Length;
+	uint32_t u4ConnectionType;
+	uint8_t ucConnectionState;
+	uint8_t ucIsQBSS;
+	uint16_t u2AID;
+	uint8_t aucPeerMacAddr[6];
+	uint16_t u2ExtraInfo;
+};
+
+/* RDD */
+#define ATE_RDD_LOG_SIZE 8 /* Pulse size * num of pulse = 8 * 32 for one event*/
+#define INC_RING_INDEX3(_idx, _RingSize)		\
+{ \
+	(_idx) = (_idx+1) % (_RingSize); \
+	KAL_MB_W(); \
+}
+/* Log_Dump for Gen4m, align struct EVENT_WIFI_RDD_TEST */
+struct _ATE_RDD_LOG {
+	uint32_t u4Prefix;
+	uint32_t u4Count;
+	uint8_t byPass;
+	uint8_t aucBuffer[ATE_RDD_LOG_SIZE];
+};
+
+struct _ATE_LOG_DUMP_ENTRY {
+	uint32_t log_type; // UINT32 log_type;
+	uint8_t un_dumped; // UINT8 un_dumped;
+	struct _ATE_RDD_LOG rdd;
+};
+
+struct test_rdd_dump_params_s {
+	uint32_t rdd_cnt;
+	uint32_t rdd_dw_num;
+};
+
+struct _ATE_LOG_DUMP_CB {
+	uint8_t overwritable; // UINT8 overwritable;
+	uint8_t is_dumping; // UINT8 is_dumping;
+	uint8_t is_overwritten; // UINT8 is_overwritten;
+	int32_t idx; // INT32 idx;
+	int32_t len; // INT32 len;
+	uint32_t recal_curr_type; // UINT32 recal_curr_type;
+#ifdef LOGDUMP_TO_FILE
+	int file_idx; // INT32 file_idx;
+	RTMP_OS_FD_EXT fd;
+#endif
+	struct _ATE_LOG_DUMP_ENTRY *entry;
+};
+
+/* Device information (Tag0) */
+struct CMD_DEVINFO_ACTIVE {
+	uint16_t u2Tag;		/* Tag = 0x00 */
+	uint16_t u2Length;
+	uint8_t ucActive;
+	uint8_t ucBandNum;
+	uint8_t aucOwnMacAddr[6];
+	uint8_t ucOwnMacIdx;
+	uint8_t aucReserve[3];
+};
+
+struct BSSINFO_BASIC {
+	/* Basic BSS information (Tag1) */
+	uint16_t u2Tag;		/* Tag = 0x01 */
+	uint16_t u2Length;
+	uint32_t u4NetworkType;
+	uint8_t ucActive;
+	uint8_t ucReserve0;
+	uint16_t u2BcnInterval;
+	uint8_t aucBSSID[6];
+	uint8_t ucWmmIdx;
+	uint8_t ucDtimPeriod;
+	uint8_t ucBcMcWlanidx;	/* indicate which wlan-idx used for MC/BC
+				 * transmission.
+				 */
+	uint8_t ucCipherSuit;
+	uint8_t acuReserve[6];
+};
+
+struct BSSINFO_CONNECT_OWN_DEV {
+	uint16_t u2Tag;	/* Tag = 0x00 */
+	uint16_t u2Length;
+	uint8_t  ucHwBSSIndex;
+	uint8_t  ucOwnMacIdx;
+	uint8_t  ucDbdcIdx;
+	uint8_t  aucReserve;
+	uint32_t u4ConnectionType;
+	uint32_t u4Reserved;
+};
+
+/* Ext DevInfo Tag */
+enum EXT_ENUM_DEVINFO_TAG_HANDLE {
+	DEV_INFO_ACTIVE = 0,
+	DEV_INFO_BSSID,
+	DEV_INFO_MAX_NUM
+};
+
+/* STA record TLV tag */
+enum EXT_ENUM_STAREC_TAG_HANDLE {
+	STA_REC_BASIC = 0,
+	STA_REC_RA,
+	STA_REC_RA_COMMON_INFO,
+	STA_REC_RA_UPDATE,
+	STA_REC_BF,
+	STA_REC_MAUNAL_ASSOC,
+	STA_REC_BA = 6,
+	STA_REC_MAX_NUM
+};
+
+enum {
+	BSS_INFO_OWN_MAC = 0,
+	BSS_INFO_BASIC = 1,
+	BSS_INFO_RF_CH = 2,
+	BSS_INFO_PM = 3,
+	BSS_INFO_UAPSD = 4,
+	BSS_INFO_ROAM_DETECTION = 5,
+	BSS_INFO_LQ_RM = 6,
+	BSS_INFO_EXT_BSS = 7,
+	BSS_INFO_BROADCAST_INFO = 8,
+	BSS_INFO_SYNC_MODE = 9,
+	BSS_INFO_MAX_NUM
+};
+
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+struct UNI_BASIC_BSSINFO_UPDATE {
+	uint8_t ucOwnMacIdx;
+	uint8_t ucBssIdx;
+	uint8_t ucBandIdx;
+	uint8_t ucBssId[MAC_ADDR_LEN];
 };
 #endif
 
-#if CFG_SUPPORT_QA_TOOL
+#if (CFG_SUPPORT_DFS_MASTER == 1)
+struct PARAM_CUSTOM_SET_RDD_REPORT {
+	uint8_t ucDbdcIdx; /* 0:Band 0, 1: Band1 */
+};
+
+struct PARAM_CUSTOM_SET_RADAR_DETECT_MODE {
+	/* 0:Switch channel, 1: Don't switch channel */
+	uint8_t ucRadarDetectMode;
+};
+#endif
+
 #if CFG_SUPPORT_BUFFER_MODE
 struct BIN_CONTENT {
 	uint16_t u2Addr;
@@ -780,7 +993,7 @@ struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T {
 	uint8_t ucSourceMode;
 	uint8_t ucContentFormat;
 	uint16_t u2Count;
-	uint8_t aBinContent[MAX_EEPROM_BUFFER_SIZE];
+	uint8_t aBinContent[BUFFER_BIN_PAGE_SIZE]; //Align with fw buffer size
 };
 
 /*#if (CFG_EEPROM_PAGE_ACCESS == 1)*/
@@ -791,8 +1004,18 @@ struct PARAM_CUSTOM_ACCESS_EFUSE {
 };
 
 struct PARAM_CUSTOM_EFUSE_FREE_BLOCK {
-	uint8_t  ucGetFreeBlock;
-	uint8_t  aucReserved[3];
+	uint8_t ucGetFreeBlock;
+	uint8_t ucGetTotalBlock;
+	uint8_t ucDieIdx;
+	uint8_t aucReserved[1];
+};
+
+struct PARAM_CUSTOM_EFUSE_BUFFER_RD_T {
+	uint8_t ucSourceMode;
+	uint8_t ucContentFormat;
+	uint16_t u2Offset;
+	uint16_t u2Count;
+	uint16_t u2Reserved;
 };
 
 struct PARAM_CUSTOM_GET_TX_POWER {
@@ -806,90 +1029,6 @@ struct PARAM_CUSTOM_GET_TX_POWER {
 /*#endif*/
 
 #endif /* CFG_SUPPORT_BUFFER_MODE */
-
-struct PARAM_CUSTOM_SET_TX_TARGET_POWER {
-	int8_t cTxPwr2G4Cck;	/* signed, in unit of 0.5dBm */
-	int8_t cTxPwr2G4Dsss;	/* signed, in unit of 0.5dBm */
-	uint8_t ucTxTargetPwr;	/* Tx target power base for all*/
-	uint8_t ucReserved;
-
-	int8_t cTxPwr2G4OFDM_BPSK;
-	int8_t cTxPwr2G4OFDM_QPSK;
-	int8_t cTxPwr2G4OFDM_16QAM;
-	int8_t cTxPwr2G4OFDM_Reserved;
-	int8_t cTxPwr2G4OFDM_48Mbps;
-	int8_t cTxPwr2G4OFDM_54Mbps;
-
-	int8_t cTxPwr2G4HT20_BPSK;
-	int8_t cTxPwr2G4HT20_QPSK;
-	int8_t cTxPwr2G4HT20_16QAM;
-	int8_t cTxPwr2G4HT20_MCS5;
-	int8_t cTxPwr2G4HT20_MCS6;
-	int8_t cTxPwr2G4HT20_MCS7;
-
-	int8_t cTxPwr2G4HT40_BPSK;
-	int8_t cTxPwr2G4HT40_QPSK;
-	int8_t cTxPwr2G4HT40_16QAM;
-	int8_t cTxPwr2G4HT40_MCS5;
-	int8_t cTxPwr2G4HT40_MCS6;
-	int8_t cTxPwr2G4HT40_MCS7;
-
-	int8_t cTxPwr5GOFDM_BPSK;
-	int8_t cTxPwr5GOFDM_QPSK;
-	int8_t cTxPwr5GOFDM_16QAM;
-	int8_t cTxPwr5GOFDM_Reserved;
-	int8_t cTxPwr5GOFDM_48Mbps;
-	int8_t cTxPwr5GOFDM_54Mbps;
-
-	int8_t cTxPwr5GHT20_BPSK;
-	int8_t cTxPwr5GHT20_QPSK;
-	int8_t cTxPwr5GHT20_16QAM;
-	int8_t cTxPwr5GHT20_MCS5;
-	int8_t cTxPwr5GHT20_MCS6;
-	int8_t cTxPwr5GHT20_MCS7;
-
-	int8_t cTxPwr5GHT40_BPSK;
-	int8_t cTxPwr5GHT40_QPSK;
-	int8_t cTxPwr5GHT40_16QAM;
-	int8_t cTxPwr5GHT40_MCS5;
-	int8_t cTxPwr5GHT40_MCS6;
-	int8_t cTxPwr5GHT40_MCS7;
-};
-
-#if (CFG_SUPPORT_DFS_MASTER == 1)
-struct PARAM_CUSTOM_SET_RDD_REPORT {
-	uint8_t ucDbdcIdx; /* 0:Band 0, 1: Band1 */
-};
-
-struct PARAM_CUSTOM_SET_RADAR_DETECT_MODE {
-	/* 0:Switch channel, 1: Don't switch channel */
-	uint8_t ucRadarDetectMode;
-};
-#endif
-
-struct PARAM_CUSTOM_ACCESS_RX_STAT {
-	uint32_t u4SeqNum;
-	uint32_t u4TotalNum;
-};
-
-/* Ext DevInfo Tag */
-enum EXT_ENUM_DEVINFO_TAG_HANDLE {
-	DEV_INFO_ACTIVE = 0,
-	DEV_INFO_BSSID,
-	DEV_INFO_MAX_NUM
-};
-
-/*  STA record TLV tag */
-enum EXT_ENUM_STAREC_TAG_HANDLE {
-	STA_REC_BASIC = 0,
-	STA_REC_RA,
-	STA_REC_RA_COMMON_INFO,
-	STA_REC_RA_UPDATE,
-	STA_REC_BF,
-	STA_REC_MAUNAL_ASSOC,
-	STA_REC_BA = 6,
-	STA_REC_MAX_NUM
-};
 
 #if CFG_SUPPORT_TX_BF
 enum BF_ACTION_CATEGORY {
@@ -905,9 +1044,29 @@ enum BF_ACTION_CATEGORY {
 	BF_PN_READ,
 	BF_PN_WRITE,
 	BF_PFMU_MEM_ALLOC_MAP_READ,
-#if CFG_SUPPORT_TX_BF_FPGA
-	BF_PFMU_SW_TAG_WRITE = 23
-#endif
+	BF_AID_SET,
+	BF_STA_REC_READ,
+	BF_PHASE_CALIBRATION,
+	BF_IBF_PHASE_COMP,
+	BF_LNA_GAIN_CONFIG,
+	BF_PROFILE_WRITE_20M_ALL,
+	BF_APCLIENT_CLUSTER,
+	BF_AWARE_CTRL,
+	BF_HW_ENABLE_STATUS_UPDATE,
+	BF_REPT_CLONED_STA_TO_NORMAL_STA,
+	BF_GET_QD,
+	BF_BFEE_HW_CTRL,
+	BF_PFMU_SW_TAG_WRITE,
+	BF_MOD_EN_CTRL,
+	BF_DYNSND_EN_INTR,
+	BF_DYNSND_CFG_DMCS_TH,
+	BF_DYNSND_EN_PFID_INTR,
+	BF_CONFIG,
+	BF_PFMU_DATA_WRITE,
+	BF_FBRPT_DBG_INFO_READ,
+	BF_CMD_TXSND_INFO,
+	BF_CMD_PLY_INFO,
+	BF_CMD_MU_METRIC
 };
 
 enum {
@@ -920,137 +1079,531 @@ enum {
 	DEVINFO_MAX_NUM_FEATURE = (1 << DEVINFO_MAX_NUM)
 };
 
-enum {
-	BSS_INFO_OWN_MAC = 0,
-	BSS_INFO_BASIC = 1,
-	BSS_INFO_RF_CH = 2,
-	BSS_INFO_PM = 3,
-	BSS_INFO_UAPSD = 4,
-	BSS_INFO_ROAM_DETECTION = 5,
-	BSS_INFO_LQ_RM = 6,
-	BSS_INFO_EXT_BSS = 7,
-	BSS_INFO_BROADCAST_INFO = 8,
-	BSS_INFO_SYNC_MODE = 9,
-	BSS_INFO_MAX_NUM
-};
-
 union PFMU_PROFILE_TAG1 {
 	struct {
-		/* [6:0] : 0 ~ 63 */
-		uint32_t ucProfileID: 7;
-
-		/* [7] : 0: iBF, 1: eBF */
-		uint32_t ucTxBf: 1;
-
-		/* [9:8] : 0/1/2/3: DW20/40/80/160NC */
-		uint32_t ucDBW: 2;
-
-		/* [10] : 0:SU, 1: MU */
-		uint32_t ucSU_MU: 1;
-
-		/* [11] : 0: default, 1: This profile number is invalid by SW */
-		uint32_t ucInvalidProf:	1;
-
-		/* [14:12] : RMSD value from CE */
-		uint32_t ucRMSD: 3;
-
-		/* [17 : 15] : column index : 0 ~ 5 */
-		uint32_t ucMemAddr1ColIdx: 3;
-
-		/* [23 : 18] : row index : 0 ~ 63 */
-		uint32_t ucMemAddr1RowIdx: 6;
-
-		/* [26 : 24] : column index : 0 ~ 5 */
-		uint32_t ucMemAddr2ColIdx: 3;
-
-		/* [31 : 27] : row index : 0 ~ 63 */
-		uint32_t ucMemAddr2RowIdx: 5;
-
-		/* [32] : MSB of row index */
-		uint32_t ucMemAddr2RowIdxMsb: 1;
-
-		/* [35 : 33] : column index : 0 ~ 5 */
-		uint32_t ucMemAddr3ColIdx: 3;
-
-		/* [41 : 36] : row index : 0 ~ 63 */
-		uint32_t ucMemAddr3RowIdx: 6;
-
-		/* [44 : 42] : column index : 0 ~ 5 */
-		uint32_t ucMemAddr4ColIdx: 3;
-
-		/* [50 : 45] : row index : 0 ~ 63 */
-		uint32_t ucMemAddr4RowIdx: 6;
-
-		/* [51] : Reserved */
-		uint32_t ucReserved: 1;
-
-		/* [53 : 52] : Nrow */
-		uint32_t ucNrow: 2;
-
-		/* [55 : 54] : Ncol */
-		uint32_t ucNcol: 2;
-
-		/* [57 : 56] : Ngroup */
-		uint32_t ucNgroup: 2;
-
-		/* [59 : 58] : 0/1/2 */
-		uint32_t ucLM: 2;
-
-		/* [61:60] : Code book */
-		uint32_t ucCodeBook: 2;
-
-		/* [62] : HtcExist */
-		uint32_t ucHtcExist: 1;
-
-		/* [63] : Reserved */
-		uint32_t ucReserved1: 1;
-
-		/* [71:64] : SNR_STS0 */
-		uint32_t ucSNR_STS0: 8;
-
-		/* [79:72] : SNR_STS1 */
-		uint32_t ucSNR_STS1: 8;
-
-		/* [87:80] : SNR_STS2 */
-		uint32_t ucSNR_STS2: 8;
-
-		/* [95:88] : SNR_STS3 */
-		uint32_t ucSNR_STS3: 8;
-
-		/* [103:96] : iBF LNA index */
-		uint32_t ucIBfLnaIdx: 8;
+		uint32_t ucProfileID         : 10;
+		/* [9:0]     : 0 ~ 1023 */
+		uint32_t ucTxBf              : 1;
+		/* [10]      : 0: iBF, 1: eBF */
+		uint32_t ucDBW               : 2;
+		/* [12:11]   : 0/1/2/3: DW20/40/80/160NC */
+		uint32_t ucLM                : 2;
+		/* [14:13]   : 0/1/2/3: Legacy/HT/VHT/HE */
+		uint32_t ucSU_MU             : 1;
+		/* [15]      : 0:SU, 1: MU */
+		uint32_t ucNrow              : 3;
+		/* [18:16]   : Nrow 3bits for 8x8 */
+		uint32_t ucNcol              : 3;
+		/* [21:19]   : Ncol 3bits for 8x8 */
+		uint32_t ucCodeBook          : 2;
+		/* [23:22]   : Code book */
+		uint32_t ucNgroup            : 2;
+		/* [25:24]   : Ngroup */
+		uint32_t ucReserved          : 2;
+		/* [27:26]   : Reserved */
+		uint32_t ucInvalidProf       : 1;
+		/* [28]      : 0:default,
+		 *	       1: This profile number is invalid by SW
+		 */
+		uint32_t ucRMSD              : 3;
+		/* [31:29]   : RMSD value from CE */
+		uint32_t ucMemAddr1ColIdx    : 6;
+		/* [37:32]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr1RowIdx    : 10;
+		/* [47:38]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr2ColIdx    : 6;
+		/* [53:48]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr2RowIdx    : 10;
+		/* [63:54]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr3ColIdx    : 6;
+		/* [69:64]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr3RowIdx    : 10;
+		/* [79:70]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr4ColIdx    : 6;
+		/* [85:80]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr4RowIdx    : 10;
+		/* [95:86]   : row index : 0 ~ 63 */
+		uint32_t ucRuStartIdx        : 7;
+		/* [102:96]  : 0~73, only for HE profile (V matrix RU index) */
+		uint32_t ucReserved1         : 1;
+		/* [113]     : Reserved */
+		uint32_t ucRuEndIdx          : 7;
+		/* [110:104] : 0~73, only for HE profile (V matrix RU index) */
+		uint32_t ucReserved2         : 1;
+		/* [111]     : Reserved */
+		uint32_t ucMobCalEn          : 1;
+		/* [112]     : Mobility detection calculation enable */
+		uint32_t ucReserved3         : 15;
+		/* [127:113] : Reserved */
+		uint32_t ucSNR_STS0          : 8;
+		/* [135:128] : SNR_STS0 */
+		uint32_t ucSNR_STS1          : 8;
+		/* [143:136] : SNR_STS1 */
+		uint32_t ucSNR_STS2          : 8;
+		/* [151:144] : SNR_STS2 */
+		uint32_t ucSNR_STS3          : 8;
+		/* [159:152] : SNR_STS3 */
+		uint32_t ucSNR_STS4          : 8;
+		/* [167:160] : SNR_STS4 */
+		uint32_t ucSNR_STS5          : 8;
+		/* [175:168] : SNR_STS5 */
+		uint32_t ucSNR_STS6          : 8;
+		/* [183:176] : SNR_STS6 */
+		uint32_t ucSNR_STS7          : 8;
+		/* [191:184] : SNR_STS7 */
 	} rField;
-	uint32_t au4RawData[4];
+
+	struct {
+		uint32_t ucProfileID         : 10;
+		/* [9:0]     : 0 ~ 1023 */
+		uint32_t ucTxBf              : 1;
+		/* [10]      : 0: iBF, 1: eBF */
+		uint32_t ucDBW               : 3;
+		/* [13:11]   : 0/1/2/3/4: DW20/40/80/160/320 */
+		uint32_t ucLM                : 3;
+		/* [16:14]   : 0/1/2/3/4: Legacy/HT/VHT/HE/EHT */
+		uint32_t ucSU_MU             : 1;
+		/* [17]      : 0:SU, 1: MU */
+		uint32_t ucNrow              : 3;
+		/* [20:18]   : Nrow 3bits for 8x8 */
+		uint32_t ucNcol              : 3;
+		/* [23:21]   : Ncol 3bits for 8x8 */
+		uint32_t ucCodeBook          : 2;
+		/* [25:24]   : Code book */
+		uint32_t ucNgroup            : 2;
+		/* [27:26]   : Ngroup */
+		uint32_t ucInvalidProf       : 1;
+		/* [28]      : 0:default, 1:
+		 *                    This profile number is invalid by SW
+		 */
+		uint32_t ucRserved0          : 3;
+		/* [31:29]   : Reserved */
+		uint32_t ucMemAddr1ColIdx    : 7;
+		/* [38:32]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr1RowIdx    : 9;
+		/* [47:39]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr2ColIdx    : 7;
+		/* [54:48]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr2RowIdx    : 9;
+		/* [63:55]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr3ColIdx    : 7;
+		/* [70:64]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr3RowIdx    : 9;
+		/* [79:71]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr4ColIdx    : 7;
+		/* [86:80]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr4RowIdx    : 9;
+		/* [95:87]   : row index : 0 ~ 63 */
+		uint32_t ucPartialBWInfo     : 9;
+		/* [104:96]  : Bitmap,
+		 *               Follow NDP Partial BW Info (V matrix RU index)
+		 */
+		uint32_t ucReserved1         : 7;
+		/* [111:105] : Reserved */
+		uint32_t ucMobCalEn          : 1;
+		/* [112]     : Mobility detection calculation enable */
+		uint32_t ucReserved3         : 3;
+		/* [115:113] : Reserved */
+		uint32_t ucMobRuAlloc        : 9;
+		/* [124:116] : EHT profile use the full 9-bit */
+		uint32_t ucReserved4         : 3;
+		/* [127:125] : Reserved */
+		uint32_t ucSNR_STS0          : 8;
+		/* [135:128] : SNR_STS0 */
+		uint32_t ucSNR_STS1          : 8;
+		/* [143:136] : SNR_STS1 */
+		uint32_t ucSNR_STS2          : 8;
+		/* [151:144] : SNR_STS2 */
+		uint32_t ucSNR_STS3          : 8;
+		/* [159:152] : SNR_STS3 */
+		uint32_t ucSNR_STS4          : 8;
+		/* [167:160] : SNR_STS4 */
+		uint32_t ucSNR_STS5          : 8;
+		/* [175:168] : SNR_STS5 */
+		uint32_t ucSNR_STS6          : 8;
+		/* [183:176] : SNR_STS6 */
+		uint32_t ucSNR_STS7          : 8;
+		/* [191:184] : SNR_STS7 */
+	} rFieldv2; /* For CONNAC 3.0 EHT */
+
+	struct {
+		uint32_t ucProfileID         : 10;
+		/* [9:0]     : 0 ~ 1023 */
+		uint32_t ucTxBf              : 1;
+		/* [10]      : 0: iBF, 1: eBF */
+		uint32_t ucDBW               : 3;
+		/* [13:11]   : 0/1/2/3/4: DW20/40/80/160/320 */
+		uint32_t ucLM                : 3;
+		/* [16:14]   : 0/1/2/3/4: Legacy/HT/VHT/HE/EHT */
+		uint32_t ucSU_MU             : 1;
+		/* [17]      : 0:SU, 1: MU */
+		uint32_t ucNrow              : 3;
+		/* [20:18]   : Nrow 3bits for 8x8 */
+		uint32_t ucNcol              : 3;
+		/* [23:21]   : Ncol 3bits for 8x8 */
+		uint32_t ucCodeBook          : 2;
+		/* [25:24]   : Code book */
+		uint32_t ucNgroup            : 2;
+		/* [27:26]   : Ngroup */
+		uint32_t ucInvalidProf       : 1;
+		/* [28]      : 0:default
+		 *             1:This profile number is invalid by SW
+		 */
+		uint32_t ucRserved0          : 3;
+		/* [31:29]   : Reserved */
+		uint32_t ucMemAddr1ColIdx    : 7;
+		/* [38:32]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr1RowIdx    : 9;
+		/* [47:39]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr2ColIdx    : 7;
+		/* [54:48]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr2RowIdx    : 9;
+		/* [63:55]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr3ColIdx    : 7;
+		/* [70:64]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr3RowIdx    : 9;
+		/* [79:71]   : row index : 0 ~ 63 */
+		uint32_t ucMemAddr4ColIdx    : 7;
+		/* [86:80]   : column index : 0 ~ 5 */
+		uint32_t ucMemAddr4RowIdx    : 9;
+		/* [95:87]   : row index : 0 ~ 63 */
+		uint32_t ucRuStartIdx        : 7;
+		/* [102:96]  : 0~73, only for HE profile (V matrix RU index) */
+		uint32_t ucReserved1         : 1;
+		/* [103]     : Reserved */
+		uint32_t ucRuEndIdx          : 7;
+		/* [110:104] : 0~73, only for HE profile (V matrix RU index) */
+		uint32_t ucReserved2         : 1;
+		/* [111]     : Reserved */
+		uint32_t ucMobCalEn          : 1;
+		/* [112]     : Mobility detection calculation enable */
+		uint32_t ucReserved3         : 3;
+		/* [115:113] : Reserved */
+		uint32_t ucMobRuAlloc        : 9;
+		/* [124:116] : EHT profile use the full 9-bit */
+		uint32_t ucReserved4         : 3;
+		/* [127:125] : Reserved */
+		uint32_t ucSNR_STS0          : 8;
+		/* [135:128] : SNR_STS0 */
+		uint32_t ucSNR_STS1          : 8;
+		/* [143:136] : SNR_STS1 */
+		uint32_t ucSNR_STS2          : 8;
+		/* [151:144] : SNR_STS2 */
+		uint32_t ucSNR_STS3          : 8;
+		/* [159:152] : SNR_STS3 */
+		uint32_t ucSNR_STS4          : 8;
+		/* [167:160] : SNR_STS4 */
+		uint32_t ucSNR_STS5          : 8;
+		/* [175:168] : SNR_STS5 */
+		uint32_t ucSNR_STS6          : 8;
+		/* [183:176] : SNR_STS6 */
+		uint32_t ucSNR_STS7          : 8;
+		/* [191:184] : SNR_STS7 */
+	} rFieldv3; /* For CONNAC 3.0 HE */
+	uint32_t au4RawData[7];
 };
 
 union PFMU_PROFILE_TAG2 {
 	struct {
-		uint32_t u2SmartAnt: 12;/* [11:0] : Smart Ant config */
-		uint32_t ucReserved0: 3;/* [14:12] : Reserved */
-		uint32_t ucSEIdx: 5;	/* [19:15] : SE index */
-		uint32_t ucRMSDThd: 3;	/* [22:20] : RMSD Threshold */
-		uint32_t ucReserved1: 1;/* [23] : Reserved */
-		uint32_t ucMCSThL1SS: 4;/* [27:24] : MCS TH long 1SS */
-		uint32_t ucMCSThS1SS: 4;/* [31:28] : MCS TH short 1SS */
-		uint32_t ucMCSThL2SS: 4;/* [35:32] : MCS TH long 2SS */
-		uint32_t ucMCSThS2SS: 4;/* [39:36] : MCS TH short 2SS */
-		uint32_t ucMCSThL3SS: 4;/* [43:40] : MCS TH long 3SS */
-		uint32_t ucMCSThS3SS: 4;/* [47:44] : MCS TH short 3SS */
-		uint32_t uciBfTimeOut: 8;/* [55:48] : iBF timeout limit */
-		uint32_t ucReserved2: 8;/* [63:56] : Reserved */
-		uint32_t ucReserved3: 8;/* [71:64] : Reserved */
-		uint32_t ucReserved4: 8;/* [79:72] : Reserved */
-		uint32_t uciBfDBW: 2;	/* [81:80] : iBF desired DBW 0/1/2/3 :
-					 *           BW20/40/80/160NC
-					 */
-		uint32_t uciBfNcol: 2;	/* [83:82] : iBF desired Ncol = 1 ~ 3 */
-		uint32_t uciBfNrow: 2;	/* [85:84] : iBF desired Nrow = 1 ~ 4 */
-		uint32_t u2Reserved5: 10;/* [95:86] : Reserved */
+		uint32_t u2SmartAnt       : 24;
+		/* [23:0]    : Smart Ant config */
+		uint32_t ucSEIdx          : 5;
+		/* [28:24]   : SE index */
+		uint32_t ucReserved       : 3;
+		/* [31:29]   : Reserved */
+		uint32_t ucReserved1      : 8;
+		/* [39:32]   : Reserved */
+		uint32_t ucRMSDThd        : 3;
+		/* [42:40]   : RMSD Threshold */
+		uint32_t ucReserved2      : 5;
+		/* [47:43]   : Reserved */
+		uint32_t uciBfTimeOut     : 8;
+		/* [55:48]   : iBF timeout limit */
+		uint32_t ucReserved3      : 8;
+		/* [63:56]   : Reserved */
+		uint32_t ucReserved4      : 16;
+		/* [79:64]   : Reserved */
+		uint32_t uciBfDBW         : 2;
+		/* [81:80]   : iBF desired DBW 0/1/2/3 : BW20/40/80/160NC */
+		uint32_t uciBfNcol        : 3;
+		/* [84:82]   : iBF desired Ncol = 1 ~ 8 */
+		uint32_t uciBfNrow        : 3;
+		/* [87:85]   : iBF desired Nrow = 1 ~ 8 */
+		uint32_t uciBfRu          : 8;
+		/* [95:88]   : Desired RX packet RU index, only for HE profile
+		 *		(OFDMA data RU index, not V matrix RU index)
+		 */
+		uint32_t ucMobDeltaT      : 8;
+		/* [103:96]  : Mobility detection delta T value.
+		 *		Resolution: 1ms. Max = 255ms.
+		 */
+		uint32_t ucMobLQResult    : 7;
+		/* [110:104] : Mobility detection calculation result. U1.6 */
+		uint32_t ucReserved5      : 1;
+		/* [111]     : Reserved */
+		uint32_t ucReserved6      : 16;
+		/* [127:112] : Reserved */
 	} rField;
-	uint32_t au4RawData[3];
+
+	struct {
+		uint32_t u2SmartAnt	  : 24;
+		/* [23:0]    : Smart Ant config */
+		uint32_t ucSEIdx	  : 5;
+		/* [28:24]   : SE index */
+		uint32_t ucReserved0	  : 3;
+		/* [31:29]   : Reserved */
+		uint32_t ucReserved1	  : 16;
+		/* [47:32]   : Reserved */
+		uint32_t uciBfTimeOut	  : 8;
+		/* [55:48]   : iBF timeout limit */
+		uint32_t ucReserved2	  : 8;
+		/* [63:56]   : Reserved */
+		uint32_t uciBfDBW	  : 3;
+		/* [66:64]   : iBF desired DBW 0/1/2/3/4 : BW20/40/80/160/320 */
+		uint32_t uciBfNcol	  : 3;
+		/* [69:67]   : iBF desired Ncol = 1 ~ 8 */
+		uint32_t uciBfNrow	  : 3;
+		/* [72:70]   : iBF desired Nrow = 1 ~ 8 */
+		uint32_t uciBfRu	  : 9;
+		/* [81:73]   : Desired RX packet RU index */
+		uint32_t ucReserved3	  : 14;
+		/* [95:82]   : Reserved */
+		uint32_t ucMobDeltaT	  : 8;
+		/* [103:96]  : Mobility detection delta T value.
+		 *                            Resolution: 1ms. Max = 255ms.
+		 */
+		uint32_t ucMobLQResult	  : 7;
+		/* [110:104] : Mobility detection calculation result. U1.6 */
+		uint32_t ucReserved4	  : 1;
+		/* [111]     : Reserved */
+		uint32_t ucReserved5	  : 16;
+		/* [127:112] : Reserved */
+	} rFieldv2; /* For CONNAC 3.0 */
+
+	uint32_t au4RawData[7];
+};
+
+struct TXBF_LOW_SEG_ANGEL {
+	/* DATA 0 */
+	uint32_t u2Phi11          : 9;
+	uint32_t ucPsi21          : 7;
+	uint32_t u2Phi21          : 9;
+	uint32_t ucPsi31          : 7;
+
+	/* DATA 1*/
+	uint32_t u2Phi31          : 9;
+	uint32_t ucPsi41          : 7;
+	uint32_t u2Phi41          : 9;
+	uint32_t ucPsi51          : 7;
+
+	/* DATA 2*/
+	uint32_t u2Phi51          : 9;
+	uint32_t ucPsi61          : 7;
+	uint32_t u2Phi61          : 9;
+	uint32_t ucPsi71          : 7;
+
+	/* DATA 3*/
+	uint32_t u2Phi71          : 9;
+	uint32_t ucPsi81          : 7;
+	uint32_t u2Phi22          : 9;
+	uint32_t ucPsi32          : 7;
+
+	/* DATA 4*/
+	uint32_t u2Phi32          : 9;
+	uint32_t ucPsi42          : 7;
+	uint32_t u2Phi42          : 9;
+	uint32_t ucPsi52          : 7;
+
+	/* DATA 5*/
+	uint32_t u2Phi52          : 9;
+	uint32_t ucPsi62          : 7;
+	uint32_t u2Phi62          : 9;
+	uint32_t ucPsi72          : 7;
+
+	/* DATA 6*/
+	uint32_t u2Phi72          : 9;
+	uint32_t ucPsi82          : 7;
+	uint32_t u2Phi33          : 9;
+	uint32_t ucPsi43          : 7;
+
+	/* DATA 7*/
+	uint32_t u2Phi43          : 9;
+	uint32_t ucPsi53          : 7;
+	uint32_t u2Phi53          : 9;
+	uint32_t ucPsi63          : 7;
+
+	/* DATA 8*/
+	uint32_t u2Phi63          : 9;
+	uint32_t ucPsi73          : 7;
+	uint32_t u2Phi73          : 9;
+	uint32_t ucPsi83          : 7;
+
+	/* DATA 9*/
+	uint32_t u2Phi44          : 9;
+	uint32_t ucPsi54          : 7;
+	uint32_t u2Phi54          : 9;
+	uint32_t ucPsi64          : 7;
+
+	/* DATA 10*/
+	uint32_t u2Phi64          : 9;
+	uint32_t ucPsi74          : 7;
+	uint32_t u2Phi74          : 9;
+	uint32_t ucPsi84          : 7;
+
+	/* DATA 11*/
+	uint32_t u2Phi55          : 9;
+	uint32_t ucPsi65          : 7;
+	uint32_t u2Phi65          : 9;
+	uint32_t ucPsi75          : 7;
+
+	/* DATA 12*/
+	uint32_t u2Phi75          : 9;
+	uint32_t ucPsi85          : 7;
+	uint32_t u2Phi66          : 9;
+	uint32_t ucPsi76          : 7;
+
+	/* DATA 13*/
+	uint32_t u2Phi76          : 9;
+	uint32_t ucPsi86          : 7;
+	uint32_t u2Phi77          : 9;
+	uint32_t ucPsi87          : 7;
+};
+
+struct TXBF_HIGH_SEG_ANGEL {
+	/* DATA 14 */
+	uint32_t u2Phi11          : 9;
+	uint32_t ucPsi21          : 7;
+	uint32_t u2Phi21          : 9;
+	uint32_t ucPsi31          : 7;
+
+	/* DATA 15*/
+	uint32_t u2Phi31          : 9;
+	uint32_t ucPsi41          : 7;
+	uint32_t u2Phi41          : 9;
+	uint32_t ucPsi51          : 7;
+
+	/* DATA 16*/
+	uint32_t u2Phi51          : 9;
+	uint32_t ucPsi61          : 7;
+	uint32_t u2Phi61          : 9;
+	uint32_t ucPsi71          : 7;
+
+	/* DATA 17*/
+	uint32_t u2Phi71          : 9;
+	uint32_t ucPsi81          : 7;
+	uint32_t u2Phi22          : 9;
+	uint32_t ucPsi32          : 7;
+
+	/* DATA 18*/
+	uint32_t u2Phi32          : 9;
+	uint32_t ucPsi42          : 7;
+	uint32_t u2Phi42          : 9;
+	uint32_t ucPsi52          : 7;
+
+	/* DATA 19*/
+	uint32_t u2Phi52          : 9;
+	uint32_t ucPsi62          : 7;
+	uint32_t u2Phi62          : 9;
+	uint32_t ucPsi72          : 7;
+
+	/* DATA 20*/
+	uint32_t u2Phi72          : 9;
+	uint32_t ucPsi82          : 7;
+	uint32_t u2Phi33          : 9;
+	uint32_t ucPsi43          : 7;
+
+	/* DATA 21*/
+	uint32_t u2Phi43          : 9;
+	uint32_t ucPsi53          : 7;
+	uint32_t u2Phi53          : 9;
+	uint32_t ucPsi63          : 7;
+
+	/* DATA 22*/
+	uint32_t u2Phi63          : 9;
+	uint32_t ucPsi73          : 7;
+	uint32_t u2Phi73          : 9;
+	uint32_t ucPsi83          : 7;
+
+	/* DATA 23*/
+	uint32_t u2Phi44          : 9;
+	uint32_t ucPsi54          : 7;
+	uint32_t u2Phi54          : 9;
+	uint32_t ucPsi64          : 7;
+
+	/* DATA 24*/
+	uint32_t u2Phi64          : 9;
+	uint32_t ucPsi74          : 7;
+	uint32_t u2Phi74          : 9;
+	uint32_t ucPsi84          : 7;
+
+	/* DATA 25*/
+	uint32_t u2Phi55          : 9;
+	uint32_t ucPsi65          : 7;
+	uint32_t u2Phi65          : 9;
+	uint32_t ucPsi75          : 7;
+
+	/* DATA 26*/
+	uint32_t u2Phi75          : 9;
+	uint32_t ucPsi85          : 7;
+	uint32_t u2Phi66          : 9;
+	uint32_t ucPsi76          : 7;
+
+	/* DATA 27*/
+	uint32_t u2Phi76          : 9;
+	uint32_t ucPsi86          : 7;
+	uint32_t u2Phi77          : 9;
+	uint32_t ucPsi87          : 7;
+};
+
+struct TXBF_BFEE_LOW_SEG_SNR {
+	/* DATA 28 */
+	uint32_t u2dSNR00        : 10;
+	uint32_t u2dSNR01        : 10;
+	uint32_t u2dSNR02        : 10;
+	uint32_t u2dSNR03        : 2;
+
+	/* DATA 29 */
+	uint32_t u2dSNR03_MSB    : 8;
+	uint32_t u2dSNR04        : 10;
+	uint32_t u2dSNR05        : 10;
+	uint32_t u2dSNR06        : 4;
+
+	/* DATA 30 */
+	uint32_t u2dSNR06_MSB    : 6;
+	uint32_t u2dSNR07        : 10;
+	uint32_t reserved        : 16;
+};
+
+struct TXBF_BFEE_HIGH_SEG_SNR {
+	/* DATA 30 */
+	uint32_t reserved        : 16;
+	uint32_t u2dSNR00        : 10;
+	uint32_t u2dSNR01        : 6;
+
+	/* DATA 31 */
+	uint32_t u2dSNR01_MSB    : 4;
+	uint32_t u2dSNR02        : 10;
+	uint32_t u2dSNR03        : 10;
+	uint32_t u2dSNR04        : 8;
+
+	/* DATA 32 */
+	uint32_t u2dSNR04_MSB    : 2;
+	uint32_t u2dSNR05        : 10;
+	uint32_t u2dSNR06        : 10;
+	uint32_t u2dSNR07        : 10;
 };
 
 union PFMU_DATA {
+	struct {
+		struct TXBF_LOW_SEG_ANGEL rLowSegAng;
+		struct TXBF_HIGH_SEG_ANGEL rHighSegAng;
+		struct TXBF_BFEE_LOW_SEG_SNR rLowSegSnr;
+		struct TXBF_BFEE_HIGH_SEG_SNR rHighSegSnr;
+	} rField;
+	uint32_t au4RawData[33];
+};
+
+union ORIGIN_PFMU_DATA {
 	struct {
 		uint32_t u2Phi11: 9;
 		uint32_t ucPsi21: 7;
@@ -1073,26 +1626,57 @@ union PFMU_DATA {
 	uint32_t au4RawData[5];
 };
 
+struct PFMU_HE_INFO {
+	uint32_t u4Config;
+	uint8_t fgSU_MU;
+	uint8_t u1RuStartIdx;
+	uint8_t u1RuEndIdx;
+	uint8_t fgTriggerSu;
+	uint8_t fgTriggerMu;
+	uint8_t fgNg16Su;
+	uint8_t fgNg16Mu;
+	uint8_t fgCodebook42Su;
+	uint8_t fgCodebook75Mu;
+	uint8_t u1HeLtf;
+	uint8_t uciBfNcol;
+	uint8_t uciBfNrow;
+	uint8_t ucNrBw160;
+	uint8_t ucNcBw160;
+};
+
+enum PFMU_HE_MANUAL_CONF {
+	MANUAL_HE_SU_MU = 0,
+	MANUAL_HE_RU_RANGE,
+	MANUAL_HE_TRIGGER,
+	MANUAL_HE_NG16,
+	MANUAL_HE_CODEBOOK,
+	MANUAL_HE_LTF,
+	MANUAL_HE_IBF,
+	MANUAL_HE_BW160
+};
+
 struct PROFILE_TAG_READ {
 	uint8_t ucTxBfCategory;
 	uint8_t ucProfileIdx;
-	u_int8_t fgBfer;
-	uint8_t ucRsv;
+	uint8_t fgBfer;
+	uint8_t ucBandIdx;
 };
 
 struct PROFILE_TAG_WRITE {
 	uint8_t ucTxBfCategory;
 	uint8_t ucPfmuId;
-	uint8_t ucBuffer[28];
+	uint8_t fgBFer;
+	uint8_t ucBandIdx;
+	uint8_t ucBuffer[64];
 };
 
 struct PROFILE_DATA_READ {
 	uint8_t ucTxBfCategory;
 	uint8_t ucPfmuIdx;
-	u_int8_t fgBFer;
-	uint8_t ucReserved[3];
-	uint8_t ucSubCarrIdxLsb;
-	uint8_t ucSubCarrIdxMsb;
+	uint8_t fgBFer;
+	uint8_t ucBandIdx;
+	uint8_t ucReserved[2];
+	uint16_t u2SubCarIdx;
 };
 
 struct PROFILE_DATA_WRITE {
@@ -1100,7 +1684,7 @@ struct PROFILE_DATA_WRITE {
 	uint8_t ucPfmuIdx;
 	uint8_t u2SubCarrIdxLsb;
 	uint8_t u2SubCarrIdxMsb;
-	union PFMU_DATA rTxBfPfmuData;
+	union ORIGIN_PFMU_DATA rTxBfPfmuData;
 };
 
 struct PROFILE_PN_READ {
@@ -1120,56 +1704,29 @@ enum BF_SOUNDING_MODE {
 	SU_SOUNDING = 0,
 	MU_SOUNDING,
 	SU_PERIODIC_SOUNDING,
-	MU_PERIODIC_SOUNDING
+	MU_PERIODIC_SOUNDING,
+	AUTO_SU_PERIODIC_SOUNDING,
+	TXCMD_NONTB_SU_SOUNDING,
+	TXCMD_VHT_MU_SOUNDING,
+	TXCMD_TB_PER_BRP_SOUNDING,
+	TXCMD_TB_SOUNDING,
+	SOUNDING_MAX
 };
 
-struct EXT_CMD_ETXBf_SND_PERIODIC_TRIGGER_CTRL {
-	uint8_t ucCmdCategoryID;
-	uint8_t ucSuMuSndMode;
-	uint8_t ucWlanIdx;
-	uint32_t u4SoundingInterval;	/* By ms */
-};
-
-struct EXT_CMD_ETXBf_MU_SND_PERIODIC_TRIGGER_CTRL {
-	uint8_t ucCmdCategoryID;
-	uint8_t ucSuMuSndMode;
-	uint8_t ucWlanId[4];
-	uint8_t ucStaNum;
-	uint32_t u4SoundingInterval;	/* By ms */
-};
-
-/* Device information (Tag0) */
-struct CMD_DEVINFO_ACTIVE {
-	uint16_t u2Tag;		/* Tag = 0x00 */
-	uint16_t u2Length;
-	uint8_t ucActive;
-	uint8_t ucBandNum;
-	uint8_t aucOwnMacAddr[6];
-	uint8_t aucReserve[4];
-};
-
-struct BSSINFO_BASIC {
-	/* Basic BSS information (Tag1) */
-	uint16_t u2Tag;		/* Tag = 0x01 */
-	uint16_t u2Length;
-	uint32_t u4NetworkType;
-	uint8_t ucActive;
-	uint8_t ucReserve0;
-	uint16_t u2BcnInterval;
-	uint8_t aucBSSID[6];
-	uint8_t ucWmmIdx;
-	uint8_t ucDtimPeriod;
-	uint8_t ucBcMcWlanidx;	/* indicate which wlan-idx used for MC/BC
-				 * transmission.
-				 */
-	uint8_t ucCipherSuit;
-	uint8_t acuReserve[6];
+enum BF_CBW {
+	BF_CBW20 = 0,
+	BF_CBW40,
+	BF_CBW80,
+	BF_CBW160,
+	BF_CBW320,
 };
 
 struct TXBF_PFMU_STA_INFO {
 	uint16_t u2PfmuId;	/* 0xFFFF means no access right for PFMU */
 	uint8_t fgSU_MU;		/* 0 : SU, 1 : MU */
-	uint8_t fgETxBfCap;	/* 0 : ITxBf, 1 : ETxBf */
+	uint8_t u1TxBfCap;      /* BIT(0) = 1 if ETxBf is supported :
+				 * BIT(1) = 1 if ITxBf is supported
+				 */
 	uint8_t ucSoundingPhy;	/* 0: legacy, 1: OFDM, 2: HT, 4: VHT */
 	uint8_t ucNdpaRate;
 	uint8_t ucNdpRate;
@@ -1190,11 +1747,22 @@ struct TXBF_PFMU_STA_INFO {
 	uint8_t ucMemCol3;
 	uint16_t u2SmartAnt;
 	uint8_t ucSEIdx;
+	uint8_t ucAutoSoundingCtrl;
 	uint8_t uciBfTimeOut;
 	uint8_t uciBfDBW;
 	uint8_t uciBfNcol;
 	uint8_t uciBfNrow;
-	uint8_t aucReserved[3];
+	uint8_t u1NrBw160;
+	uint8_t u1NcBw160;
+	uint8_t u1RuStartIdx;
+	uint8_t u1RuEndIdx;
+	uint8_t fgTriggerSu;
+	uint8_t fgTriggerMu;
+	uint8_t fgNg16Su;
+	uint8_t fgNg16Mu;
+	uint8_t fgCodebook42Su;
+	uint8_t fgCodebook75Mu;
+	uint8_t u1HeLtf;
 };
 
 struct STA_REC_UPD_ENTRY {
@@ -1204,18 +1772,6 @@ struct STA_REC_UPD_ENTRY {
 	uint8_t ucRsv;
 };
 
-struct STAREC_COMMON {
-	/* Basic STA record (Group0) */
-	uint16_t u2Tag;		/* Tag = 0x00 */
-	uint16_t u2Length;
-	uint32_t u4ConnectionType;
-	uint8_t ucConnectionState;
-	uint8_t ucIsQBSS;
-	uint16_t u2AID;
-	uint8_t aucPeerMacAddr[6];
-	uint16_t u2Reserve1;
-};
-
 struct CMD_STAREC_BF {
 	uint16_t u2Tag;		/* Tag = 0x02 */
 	uint16_t u2Length;
@@ -1223,37 +1779,14 @@ struct CMD_STAREC_BF {
 	uint8_t ucReserved[3];
 };
 
-/* QA tool: maunal assoc */
-struct CMD_MANUAL_ASSOC_STRUCT {
-	/*
-	 *	uint8_t              ucBssIndex;
-	 *	uint8_t              ucWlanIdx;
-	 *	uint16_t             u2TotalElementNum;
-	 *	uint32_t             u4Reserve;
-	 */
-	/* extension */
-	uint16_t u2Tag;		/* Tag = 0x05 */
-	uint16_t u2Length;
-	uint8_t aucMac[MAC_ADDR_LEN];
-	uint8_t ucType;
-	uint8_t ucWtbl;
-	uint8_t ucOwnmac;
-	uint8_t ucMode;
-	uint8_t ucBw;
-	uint8_t ucNss;
-	uint8_t ucPfmuId;
-	uint8_t ucMarate;
-	uint8_t ucSpeIdx;
-	uint8_t ucaid;
-};
 
 struct TX_BF_SOUNDING_START {
-	union {
-		struct EXT_CMD_ETXBf_SND_PERIODIC_TRIGGER_CTRL
-			rExtCmdExtBfSndPeriodicTriggerCtrl;
-		struct EXT_CMD_ETXBf_MU_SND_PERIODIC_TRIGGER_CTRL
-			rExtCmdExtBfMuSndPeriodicTriggerCtrl;
-	} rTxBfSounding;
+	uint8_t ucTxBfCategory;
+	uint8_t ucSuMuSndMode;
+	uint8_t ucStaNum;
+	uint8_t ucReserved;
+	uint8_t ucWlanId[4];
+	uint32_t u4SoundingInterval;	/* By ms */
 };
 
 struct TX_BF_SOUNDING_STOP {
@@ -1293,6 +1826,7 @@ struct TX_BF_PROFILE_SW_TAG_WRITE {
 	uint8_t ucBw;
 	uint8_t ucCodebook;
 	uint8_t ucgroup;
+	uint8_t ucTxBf;
 	uint8_t ucReserved;
 };
 #endif
@@ -1344,6 +1878,72 @@ struct PARAM_CUSTOM_PFMU_TAG_READ_STRUCT {
 	union PFMU_PROFILE_TAG1 ru4TxBfPFMUTag1;
 	union PFMU_PROFILE_TAG2 ru4TxBfPFMUTag2;
 };
+#endif /* CFG_SUPPORT_TX_BF */
+
+#if CFG_SUPPORT_QA_TOOL
+struct PARAM_CUSTOM_SET_TX_TARGET_POWER {
+	int8_t cTxPwr2G4Cck;	/* signed, in unit of 0.5dBm */
+	int8_t cTxPwr2G4Dsss;	/* signed, in unit of 0.5dBm */
+	uint8_t ucTxTargetPwr;	/* Tx target power base for all*/
+	uint8_t ucReserved;
+
+	int8_t cTxPwr2G4OFDM_BPSK;
+	int8_t cTxPwr2G4OFDM_QPSK;
+	int8_t cTxPwr2G4OFDM_16QAM;
+	int8_t cTxPwr2G4OFDM_Reserved;
+	int8_t cTxPwr2G4OFDM_48Mbps;
+	int8_t cTxPwr2G4OFDM_54Mbps;
+
+	int8_t cTxPwr2G4HT20_BPSK;
+	int8_t cTxPwr2G4HT20_QPSK;
+	int8_t cTxPwr2G4HT20_16QAM;
+	int8_t cTxPwr2G4HT20_MCS5;
+	int8_t cTxPwr2G4HT20_MCS6;
+	int8_t cTxPwr2G4HT20_MCS7;
+
+	int8_t cTxPwr2G4HT40_BPSK;
+	int8_t cTxPwr2G4HT40_QPSK;
+	int8_t cTxPwr2G4HT40_16QAM;
+	int8_t cTxPwr2G4HT40_MCS5;
+	int8_t cTxPwr2G4HT40_MCS6;
+	int8_t cTxPwr2G4HT40_MCS7;
+
+	int8_t cTxPwr5GOFDM_BPSK;
+	int8_t cTxPwr5GOFDM_QPSK;
+	int8_t cTxPwr5GOFDM_16QAM;
+	int8_t cTxPwr5GOFDM_Reserved;
+	int8_t cTxPwr5GOFDM_48Mbps;
+	int8_t cTxPwr5GOFDM_54Mbps;
+
+	int8_t cTxPwr5GHT20_BPSK;
+	int8_t cTxPwr5GHT20_QPSK;
+	int8_t cTxPwr5GHT20_16QAM;
+	int8_t cTxPwr5GHT20_MCS5;
+	int8_t cTxPwr5GHT20_MCS6;
+	int8_t cTxPwr5GHT20_MCS7;
+
+	int8_t cTxPwr5GHT40_BPSK;
+	int8_t cTxPwr5GHT40_QPSK;
+	int8_t cTxPwr5GHT40_16QAM;
+	int8_t cTxPwr5GHT40_MCS5;
+	int8_t cTxPwr5GHT40_MCS6;
+	int8_t cTxPwr5GHT40_MCS7;
+};
+
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
+struct PARAM_CUSTOM_ACCESS_RX_STAT {
+	uint32_t u4SeqNum;
+	uint32_t u4TotalNum;
+};
+#else
+struct PARAM_CUSTOM_ACCESS_RX_STAT {
+	uint16_t u2SeqNum;
+	uint8_t ucDbdcIdx;
+	/* bit[0] in event structure will tell new / old firmware format */
+	uint8_t	ucData;
+	uint32_t u4TotalNum;
+};
+#endif
 
 #if CFG_SUPPORT_MU_MIMO
 struct PARAM_CUSTOM_SHOW_GROUP_TBL_ENTRY_STRUCT {
@@ -1530,7 +2130,31 @@ struct PARAM_CUSTOM_MUMIMO_ACTION_STRUCT {
 	} unMuMimoParam;
 };
 #endif /* CFG_SUPPORT_MU_MIMO */
-#endif /* CFG_SUPPORT_TX_BF */
+
+/* QA tool: maunal assoc */
+struct CMD_MANUAL_ASSOC_STRUCT {
+	/*
+	 *	uint8_t              ucBssIndex;
+	 *	uint8_t              ucWlanIdx;
+	 *	uint16_t             u2TotalElementNum;
+	 *	uint32_t             u4Reserve;
+	 */
+	/* extension */
+	uint16_t u2Tag;		/* Tag = 0x05 */
+	uint16_t u2Length;
+	uint8_t aucMac[MAC_ADDR_LEN];
+	uint8_t ucType;
+	uint8_t ucWtbl;
+	uint8_t ucOwnmac;
+	uint8_t ucMode;
+	uint8_t ucBw;
+	uint8_t ucNss;
+	uint8_t ucPfmuId;
+	uint8_t ucMarate;
+	uint8_t ucSpeIdx;
+	uint8_t ucaid;
+};
+
 #endif /* CFG_SUPPORT_QA_TOOL */
 
 struct PARAM_CUSTOM_MEM_DUMP_STRUCT {
@@ -1548,17 +2172,30 @@ struct PARAM_CUSTOM_SW_CTRL_STRUCT {
 	uint32_t u4Data;
 };
 
-#if (CFG_SUPPORT_ICS == 1)
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
 struct PARAM_CUSTOM_ICS_SNIFFER_INFO_STRUCT {
 	/* Include system all and PSSniffer */
 	uint8_t ucModule;
 	uint8_t ucAction;
 	uint8_t ucFilter;
 	uint8_t ucOperation;
-	uint16_t ucCondition[6];
-	uint8_t  aucPadding0[64];
+	uint16_t ucCondition[7];
+	uint8_t aucPadding0[62];
 };
 #endif /* CFG_SUPPORT_ICS */
+#if (CFG_SUPPORT_PHY_ICS == 1)
+struct PARAM_CUSTOM_PHYICS_EVENT_STRUCT {
+	uint8_t ucBandIdx;
+	uint8_t ucPartition;
+	uint16_t u2EventGroup;
+	uint32_t u4EventID;
+};
+
+struct PARAM_CUSTOM_PHYICS_START_STRUCT {
+	uint16_t u2Action;
+	uint16_t u2Timer;
+};
+#endif
 
 struct PARAM_CUSTOM_CHIP_CONFIG_STRUCT {
 	uint16_t u2Id;
@@ -1633,6 +2270,13 @@ struct PARAM_CUSTOM_UAPSD_PARAM_STRUCT {
 struct PARAM_CUSTOM_P2P_SET_STRUCT {
 	uint32_t u4Enable;
 	uint32_t u4Mode;
+};
+
+struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT {
+	uint32_t u4Enable;
+	uint32_t u4Mode;
+	uint8_t fgIsRtnlLockAcquired;
+	u_int8_t fgIsWiphyLockHeld;
 };
 
 #define MAX_NUMBER_OF_ACL 20
@@ -1781,6 +2425,10 @@ enum ENUM_STATS_LLS_TLV_TAG_ID {
 	STATS_LLS_TAG_LLS_DATA           = 0,
 	STATS_LLS_TAG_PPDU_LATENCY       = 1,
 	STATS_LLS_TAG_CURRENT_TX_RATE    = 2,
+	STATS_LLS_TAG_SET_WFD_TX_BITRATE_MONTR    = 3,
+	STATS_LLS_TAG_GET_WFD_PRED_TX_BITRATE     = 4,
+	STATS_LLS_TAG_BSS_CURRENT_TX_RATE     = 7,
+	STATS_LLS_TAG_GET_WFD_BSS_PRED_TX_BITRATE     = 8,
 	STATS_LLS_TAG_MAX_NUM
 };
 
@@ -1815,15 +2463,139 @@ struct EVENT_STATS_LLS_TX_RATE_INFO {
 	struct _STATS_LLS_TX_RATE_INFO arTxRateInfo[BSSID_NUM];
 };
 
+struct EVENT_STATS_LLS_TX_BIT_RATE {
+	uint32_t au4CurrentBitrate[BSSID_NUM];
+	uint32_t au4PredictBitrate[BSSID_NUM];
+};
+
+struct STATS_LLS_TX_BIT_RATE {
+	uint32_t u4CurrentBitrate;
+	uint32_t u4PredictBitrate;
+};
 #endif /* CFG_SUPPORT_LLS */
 
+struct PARAM_QUERY_STA_RX_INFO {
+	struct STA_RECORD *prStaRec;
+	uint32_t *pu4CurRate;
+	uint32_t *pu4MaxRate;
+	struct RxRateInfo *prRxRateInfo;
+	int32_t *pu4Rssi;
+};
+
+#if CFG_SUPPORT_MBRAIN_BIGDATA
+#define IPI_HIST_LEVEL_NUM 11
+
+struct BIG_DATA_BSS_CNT_T {
+	uint32_t u4RtsFail;
+	uint32_t u4RtsTx;
+	uint32_t u4BaseRtsFail;
+	uint32_t u4BaseRtsTx;
+	uint8_t ucCuAll;
+	uint8_t ucCuNotMe;
+	uint8_t rsvd[10];
+};
+
+struct BIG_DATA_ABT_CNT {
+	uint32_t u4TmacAbt;
+	uint32_t u4AggAbt;
+	uint32_t u4ArbAbt;
+	uint32_t u4PtaAbt;
+	uint32_t u4CcaAbt;
+	uint32_t u4MloAbt;
+};
+
+struct BIG_DATA_PHY_CNT {
+	uint32_t u4CckPd;
+	uint32_t u4OfdmPd;
+	uint32_t u4CckSfdErr;
+	uint32_t u4CckSigErr;
+	uint32_t u4OfdmTaqErr;
+	uint32_t u4OfdmSigErr;
+	uint32_t u4CckFcsErr;
+	uint32_t u4OfdmFcsErr;
+	uint32_t u4CckMdrdy;
+	uint32_t u4OfdmMdrdy;
+	uint32_t u4CckRxOk;
+	uint32_t u4OfdmRxOk;
+	uint32_t u4CckTx;
+	uint32_t u4OfdmTx;
+	uint32_t u4Pop;
+	uint32_t au4IPIHist[MAX_ANTENNA_NUM][IPI_HIST_LEVEL_NUM];
+	uint8_t ucNbiPwr;
+	uint16_t u2NbiFreq;
+	uint8_t ucRsvd;
+};
+
+#define BIG_DATA_MAX_STA_NUM 10
+struct BIG_DATA_STA_INFO {
+	uint16_t u2WtblIdx;
+	uint8_t fgValid;
+	uint8_t reserved;
+#if CFG_SUPPORT_STA_INFO
+	uint32_t u4RxBmcMgmtCnt;
+#endif
+	uint8_t aucMacAddr[MAC_ADDR_LEN];
+	uint16_t u2TxLinkSpeed; //Unit: 100Kbps
+	uint8_t aucSnr[MAX_ANTENNA_NUM];
+	uint8_t aucRespRcpi[MAX_ANTENNA_NUM];
+	uint8_t aucRsvd1[12];
+};
+
+struct PARAM_QUERY_STA_BIG_DATA {
+	uint8_t ucWlanIdx;
+	uint8_t aucMacAddr[MAC_ADDR_LEN];
+	uint8_t ucRsvd;
+	uint8_t aucSnr[MAX_ANTENNA_NUM];
+	uint8_t aucRespRcpi[MAX_ANTENNA_NUM];
+	uint16_t u2TxLinkSpeed; //Unit: 100Kbps
+#if CFG_SUPPORT_STA_INFO
+	uint32_t u4RxBmcMgmtCnt;
+#endif
+};
+
+struct PARAM_QUERY_TRX_LATENCY_BIG_DATA {
+	struct BIG_DATA_ABT_CNT rAbtCnt;
+	uint32_t u4RtsFailRate;
+	uint32_t au4IPIHist[MAX_ANTENNA_NUM][IPI_HIST_LEVEL_NUM];
+	union {
+		struct {
+			int16_t pwr;
+			uint16_t freq;
+		} fields;
+		uint32_t u4Nbi;
+	};
+	uint8_t ucCuAll;
+	uint8_t ucCuNotMe;
+	uint8_t ucPhyRxPer;
+	uint8_t rsvd;
+};
+#endif /* CFG_SUPPORT_MBRAIN_BIGDATA */
+
+struct TX_LAT_MONTR_PARAM_STRUCT {
+	bool fgEnabled;
+	uint32_t u4Intvl;
+	uint32_t u4DriverCrit;
+	uint32_t u4MacCrit;
+	bool fgIsAvg;
+};
+
+struct CMD_RDD_ON_OFF_CTRL_T {
+	uint8_t ucDfsCtrl;
+	uint8_t ucRddIdx;
+	uint8_t ucRddRxSel;
+	uint8_t ucSetVal;
+	uint8_t aucReserved[4];
+};
+
+__KAL_ATTRIB_PACKED_FRONT__
 struct PARAM_MTK_WIFI_TEST_STRUCT {
 	uint32_t u4FuncIndex;
 	uint32_t u4FuncData;
-};
+}__KAL_ATTRIB_PACKED__;
 
+#define MAX_IQ_ARRAY_WF_CNT 4
 struct _RBIST_IQ_DATA_T {
-	int32_t u4IQArray[4][2]; /* IQ_Array[WF][IQ] */
+	int32_t u4IQArray[MAX_IQ_ARRAY_WF_CNT][2]; /* IQ_Array[WF][IQ] */
 };
 
 struct RECAL_DATA_T {
@@ -1960,7 +2732,11 @@ struct RBIST_DUMP_IQ_T {
 	uint32_t u4IQType;
 	uint32_t u4IcapCnt; /*IQ Sample Count*/
 	uint32_t u4IcapDataLen;
+#if (CFG_SUPPORT_ICAP_SOLICITED_EVENT == 1)
+	int32_t *pIcapData;
+#else
 	uint8_t *pucIcapData;
+#endif
 };
 
 
@@ -1969,7 +2745,9 @@ struct RBIST_DUMP_RAW_DATA_T {
 	uint32_t u4AddrOffset;
 	uint32_t u4Bank;
 	uint32_t u4BankSize;/* Uint:Kbytes */
-	uint32_t u4Reserved[8];
+	uint32_t u4WFNum;
+	uint32_t u4IQType;
+	uint32_t u4Reserved[6];
 };
 
 /* FuncIndex */
@@ -1990,7 +2768,10 @@ enum FUNC_IDX {
 	SET_RX_GAIN = 0x0E,
 	SET_TTG = 0x0F,
 	TTG_ON_OFF = 0x10,
-	GET_ICAP_RAW_DATA = 0x11
+	GET_ICAP_RAW_DATA = 0x11,
+	SET_TX_TONE_GAIN_OFFSET = 0x12,
+	GET_TX_TONE_GAIN_OFFSET = 0x13,
+	GET_PHY_ICS_RAW_DATA = 0x14
 };
 
 struct PARAM_MTK_WIFI_TEST_STRUCT_EXT_T {
@@ -2004,24 +2785,12 @@ struct PARAM_MTK_WIFI_TEST_STRUCT_EXT_T {
 		struct TX_TONE_POWER_GAIN_T rTxToneGainParam;
 		struct RBIST_CAP_START_T rICapInfo;
 		struct RBIST_DUMP_RAW_DATA_T rICapDump;
-		struct EXT_CMD_RDD_ON_OFF_CTRL_T rRDDParam;
+		struct CMD_RDD_ON_OFF_CTRL_T rRDDParam;
 		struct SET_ADC_T rSetADC;
 		struct SET_RX_GAIN_T rSetRxGain;
 		struct SET_TTG_T rSetTTG;
 		struct TTG_ON_OFF_T rTTGOnOff;
 	} Data;
-};
-
-/* 802.11 Media stream constraints */
-enum ENUM_MEDIA_STREAM_MODE {
-	ENUM_MEDIA_STREAM_OFF,
-	ENUM_MEDIA_STREAM_ON
-};
-
-/* for NDIS 5.1 Media Streaming Change */
-struct PARAM_MEDIA_STREAMING_INDICATION {
-	struct PARAM_STATUS_INDICATION rStatus;
-	enum ENUM_MEDIA_STREAM_MODE eMediaStreamMode;
 };
 
 #define PARAM_PROTOCOL_ID_DEFAULT       0x00
@@ -2052,78 +2821,26 @@ struct PARAM_NETWORK_ADDRESS {
 	uint16_t u2AddressType;	/* type of this address
 				 * (PARAM_PROTOCOL_ID_XXX above)
 				 */
-	uint8_t aucAddress[1];	/* actually AddressLength bytes long */
+	uint8_t aucAddress[];	/* actually AddressLength bytes long */
 };
 
 /* The following is used with OID_GEN_NETWORK_LAYER_ADDRESSES to set network
  * layer addresses on an interface
  */
-
 struct PARAM_NETWORK_ADDRESS_LIST {
 	uint8_t ucBssIdx;
-	uint32_t u4AddressCount;/* number of addresses following */
 	uint16_t u2AddressType;	/* type of this address
 				 * (NDIS_PROTOCOL_ID_XXX above)
 				 */
-	struct PARAM_NETWORK_ADDRESS
-		arAddress[1];	/* actually AddressCount elements long */
+	uint32_t u4AddressCount;/* number of addresses following */
+
+	/**
+	 * Followed by one or more flexible size struct PARAM_NETWORK_ADDRESS,
+	 * the original structure struct PARAM_NETWORK_ADDRESS aucAddress[];
+	 * was removed since declaring a flexible array member here will cause
+	 * arrays of objects containing zero-size array.
+	 */
 };
-
-#if CFG_SLT_SUPPORT
-
-#define FIXED_BW_LG20       0x0000
-#define FIXED_BW_UL20       0x2000
-#define FIXED_BW_DL40       0x3000
-
-#define FIXED_EXT_CHNL_U20  0x4000	/* For AGG register. */
-#define FIXED_EXT_CHNL_L20  0xC000	/* For AGG regsiter. */
-
-enum ENUM_MTK_LP_TEST_MODE {
-	ENUM_MTK_LP_TEST_NORMAL,
-	ENUM_MTK_LP_TEST_GOLDEN_SAMPLE,
-	ENUM_MTK_LP_TEST_DUT,
-	ENUM_MTK_LP_TEST_MODE_NUM
-};
-
-enum ENUM_MTK_SLT_FUNC_IDX {
-	ENUM_MTK_SLT_FUNC_DO_NOTHING,
-	ENUM_MTK_SLT_FUNC_INITIAL,
-	ENUM_MTK_SLT_FUNC_RATE_SET,
-	ENUM_MTK_SLT_FUNC_LP_SET,
-	ENUM_MTK_SLT_FUNC_NUM
-};
-
-struct PARAM_MTK_SLT_LP_TEST_STRUCT {
-	enum ENUM_MTK_LP_TEST_MODE rLpTestMode;
-	uint32_t u4BcnRcvNum;
-};
-
-struct PARAM_MTK_SLT_TR_TEST_STRUCT {
-	enum ENUM_PARAM_NETWORK_TYPE
-	rNetworkType;	/* Network Type OFDM5G or OFDM2.4G */
-	uint32_t u4FixedRate;	/* Fixed Rate including BW */
-};
-
-struct PARAM_MTK_SLT_INITIAL_STRUCT {
-	uint8_t aucTargetMacAddr[PARAM_MAC_ADDR_LEN];
-	uint16_t u2SiteID;
-};
-
-struct PARAM_MTK_SLT_TEST_STRUCT {
-	enum ENUM_MTK_SLT_FUNC_IDX rSltFuncIdx;
-	uint32_t u4Length;	/* Length of structure, */
-	/* including myself */
-	uint32_t u4FuncInfoLen;	/* Include following content */
-	/* field and myself */
-	union {
-		struct PARAM_MTK_SLT_INITIAL_STRUCT rMtkInitTest;
-		struct PARAM_MTK_SLT_LP_TEST_STRUCT rMtkLpTest;
-		struct PARAM_MTK_SLT_TR_TEST_STRUCT rMtkTRTest;
-	} unFuncInfoContent;
-
-};
-
-#endif
 
 #if CFG_SUPPORT_MSP
 /* Should by chip */
@@ -2273,6 +2990,25 @@ struct PARAM_HW_WLAN_INFO {
 	struct PARAM_PEER_TX_COUNTER_ALL rWtblTxCounter;
 };
 
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+struct MIB_INFO {
+	uint32_t u4Counter;
+	uint64_t u8Data;
+};
+
+struct PARAM_HW_MIB_INFO {
+	uint16_t u2Index;
+	uint16_t u2TagCount;
+	/* Declair a bitmap to indicate which mib CR are required
+	 * au4TagBitmap[0]: mibIdx 0~31
+	 * au4TagBitmap[1]: mibIdx 32~63
+	 * au4TagBitmap[2]: mibIdx 64~95
+	 * ...
+	 */
+	DECLARE_BITS(au4TagBitmap, MAX_UNI_CMD_MIB_NUM);
+	struct MIB_INFO arMibInfo[MAX_MIB_TAG_CNT];
+};
+#else
 struct HW_TX_AMPDU_METRICS {
 	uint32_t u4TxSfCnt;
 	uint32_t u4TxAckSfCnt;
@@ -2346,7 +3082,66 @@ struct PARAM_HW_MIB_INFO {
 	struct HW_TX_AMPDU_METRICS	rHwTxAmpduMts;
 };
 #endif
+#endif
 
+struct PARAM_SET_TX_AGG_LIMIT_INFO {
+	uint16_t u2TxAmpduNum;
+	uint8_t ucSet;
+};
+
+struct PARAM_SET_TX_AMSDU_NUM_LIMIT_INFO {
+	uint8_t ucTxAmsduNum;
+	uint8_t ucSet;
+	uint8_t aucReserved[2];
+};
+
+#if CFG_WIFI_TXPWR_TBL_DUMP
+struct PARAM_CMD_GET_TXPWR_TBL {
+	uint8_t ucDbdcIdx;
+	uint8_t ucCenterCh;
+	struct POWER_LIMIT tx_pwr_tbl[TXPWR_TBL_NUM];
+};
+
+enum ENUM_TXPWR_TYPE {
+	DSSS = 0,
+	OFDM_24G,
+	OFDM_5G,
+	HT20,
+	HT40,
+	VHT20,
+	VHT40,
+	VHT80,
+	VHT160,
+#if (CFG_WIFI_TXPWR_TBL_DUMP_HE == 1)
+	HE26,
+	HE52,
+	HE106,
+	HE242,
+	HE484,
+	HE996,
+	HE996X2,
+#endif
+	TXPWR_TYPE_NUM,
+};
+
+enum ENUM_STREAM_MODE {
+	STREAM_SISO,
+	STREAM_CDD,
+	STREAM_MIMO,
+	STREAM_NUM
+};
+
+struct txpwr_table_entry {
+	char mcs[STREAM_NUM][8];
+	unsigned int idx;
+};
+
+struct txpwr_table {
+	char phy_mode[8];
+	struct txpwr_table_entry *tables;
+	int n_tables;
+};
+#endif /* CFG_WIFI_TXPWR_TBL_DUMP */
 
 /*--------------------------------------------------------------*/
 /*! \brief For Fixed Rate Configuration (Registry)              */
@@ -2454,24 +3249,30 @@ struct PARAM_SCAN_REQUEST_EXT {
 };
 
 struct PARAM_SCAN_REQUEST_ADV {
+	uint8_t fgNeedMloScan;
+	uint8_t fgIsRrm;
+	uint8_t aucBSSID[MAC_ADDR_LEN];
+	uint16_t u2ChannelDwellTime;
+	uint16_t u2ChannelMinDwellTime;
 	uint8_t ucShortSsidNum;
 	uint32_t u4SsidNum;
 	struct PARAM_SSID rSsid[CFG_SCAN_SSID_MAX_NUM];
 	uint8_t ucScanType;
+	uint8_t ucSSIDType;
 	uint32_t u4IELength;
-	uint8_t *pucIE;
+	uint8_t aucIEBuf[MAX_IE_LENGTH];
 	uint32_t u4ChannelNum;
-	struct RF_CHANNEL_INFO
-		arChannel[MAXIMUM_OPERATION_CHANNEL_LIST];
+	struct RF_CHANNEL_INFO arChannel[MAXIMUM_OPERATION_CHANNEL_LIST];
 	uint8_t ucScnFuncMask;
+	uint32_t u4ScnFuncMaskExtend;
 	uint8_t aucRandomMac[MAC_ADDR_LEN];
 	uint8_t ucBssIndex;
 	uint32_t u4Flags;
-	uint8_t aucBssid[CFG_SCAN_OOB_MAX_NUM][MAC_ADDR_LEN];
-	/* For 6G OOB discovery*/
+	uint8_t aucExtBssid[CFG_SCAN_OOB_MAX_NUM][MAC_ADDR_LEN];
+	/* For OOB discovery*/
 	uint8_t ucBssidMatchCh[CFG_SCAN_OOB_MAX_NUM];
 	uint8_t ucBssidMatchSsidInd[CFG_SCAN_OOB_MAX_NUM];
-	u_int8_t fg6gOobRnrParseEn;
+	u_int8_t fgOobRnrParseEn;
 };
 
 /*--------------------------------------------------------------*/
@@ -2540,7 +3341,6 @@ struct PARAM_CHN_RANK_INFO {
 };
 
 struct PARAM_GET_CHN_INFO {
-	uint8_t ucRoleIndex;
 	struct LTE_SAFE_CHN_INFO rLteSafeChnList;
 	struct PARAM_CHN_LOAD_INFO rEachChnLoad[MAX_CHN_NUM];
 	struct PARAM_CHN_RANK_INFO rChnRankList[MAX_CHN_NUM];
@@ -2551,38 +3351,6 @@ struct PARAM_PREFER_CHN_INFO {
 	uint8_t ucChannel;
 	uint8_t aucReserved[3];
 	uint32_t u4Dirtiness;
-};
-
-struct UMAC_STAT2_GET {
-	uint16_t	u2PleRevPgHif0Group0;
-	uint16_t	u2PleRevPgCpuGroup2;
-
-	uint16_t	u2PseRevPgHif0Group0;
-	uint16_t	u2PseRevPgHif1Group1;
-	uint16_t	u2PseRevPgCpuGroup2;
-	uint16_t	u2PseRevPgLmac0Group3;
-	uint16_t	u2PseRevPgLmac1Group4;
-	uint16_t	u2PseRevPgLmac2Group5;
-	uint16_t	u2PseRevPgPleGroup6;
-
-	uint16_t	u2PleSrvPgHif0Group0;
-	uint16_t	u2PleSrvPgCpuGroup2;
-
-	uint16_t	u2PseSrvPgHif0Group0;
-	uint16_t	u2PseSrvPgHif1Group1;
-	uint16_t	u2PseSrvPgCpuGroup2;
-	uint16_t	u2PseSrvPgLmac0Group3;
-	uint16_t	u2PseSrvPgLmac1Group4;
-	uint16_t	u2PseSrvPgLmac2Group5;
-	uint16_t	u2PseSrvPgPleGroup6;
-
-	uint16_t	u2PleTotalPageNum;
-	uint16_t	u2PleFreePageNum;
-	uint16_t	u2PleFfaNum;
-
-	uint16_t	u2PseTotalPageNum;
-	uint16_t	u2PseFreePageNum;
-	uint16_t	u2PseFfaNum;
 };
 
 struct CNM_STATUS {
@@ -2603,14 +3371,6 @@ struct EXT_CMD_SER_T {
 	uint8_t aucReserve[1];
 };
 
-enum ENUM_TXPOWER_BAND {
-	ENUM_TXPOWER_BAND_0,
-#if (CFG_TXPOWR_SUPPORT_DBDC == 1)
-	ENUM_TXPOWER_BAND_1,
-#endif
-	ENUM_TXPOWER_BAND_NUM,
-};
-
 #if (CFG_SUPPORT_TXPOWER_INFO == 1)
 struct HAL_FRAME_POWER_SET_T {
 	int8_t icFramePowerDbm;
@@ -2618,7 +3378,7 @@ struct HAL_FRAME_POWER_SET_T {
 
 struct FRAME_POWER_CONFIG_INFO_T {
 	struct HAL_FRAME_POWER_SET_T
-		aicFramePowerConfig[TXPOWER_RATE_NUM][ENUM_TXPOWER_BAND_NUM];
+		aicFramePowerConfig[TXPOWER_RATE_NUM][ENUM_BAND_NUM];
 };
 
 struct PARAM_TXPOWER_ALL_RATE_POWER_INFO_T {
@@ -2678,7 +3438,7 @@ struct PARAM_WIFI_LOG_LEVEL {
 };
 
 struct PARAM_GET_WIFI_TYPE {
-	struct net_device *prNetDev;
+	void *prNetDev;
 	uint8_t arWifiTypeName[8];
 };
 
@@ -2691,6 +3451,7 @@ enum ENUM_WIFI_LOG_LEVEL_T {
 	ENUM_WIFI_LOG_LEVEL_DEFAULT = 0,
 	ENUM_WIFI_LOG_LEVEL_MORE,
 	ENUM_WIFI_LOG_LEVEL_EXTREME,
+	ENUM_WIFI_LOG_LEVEL_UV,
 	ENUM_WIFI_LOG_LEVEL_NUM
 };
 
@@ -2706,7 +3467,7 @@ enum ENUM_WIFI_LOG_LEVEL_SUPPORT_T {
 	ENUM_WIFI_LOG_LEVEL_SUPPORT_NUM
 };
 
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
 struct PARAM_GET_LINK_QUALITY_INFO {
 	uint8_t ucBssIdx;
 	struct WIFI_LINK_QUALITY_INFO *prLinkQualityInfo;
@@ -2716,21 +3477,78 @@ struct PARAM_GET_LINK_QUALITY_INFO {
 #if CFG_SUPPORT_MBO
 struct PARAM_BSS_DISALLOWED_LIST {
 	uint32_t u4NumBssDisallowed;
-	/* MAX_FW_ROAMING_BLACKLIST_SIZE */
+	/* MAX_FW_ROAMING_BLOCKLIST_SIZE */
 	uint8_t aucList[MAC_ADDR_LEN * 16];
 };
 #endif
 
-struct PARAM_AX_BLACKLIST {
+#if (CFG_WIFI_GET_MCS_INFO == 1)
+struct PARAM_TX_MCS_INFO {
+	uint8_t   ucStaIndex;
+	uint16_t  au2TxRateCode[MCS_INFO_SAMPLE_CNT];
+	uint8_t   aucTxBw[MCS_INFO_SAMPLE_CNT];
+	uint8_t   aucTxSgi[MCS_INFO_SAMPLE_CNT];
+	uint8_t   aucTxLdpc[MCS_INFO_SAMPLE_CNT];
+	uint8_t   aucTxRatePer[MCS_INFO_SAMPLE_CNT];
+};
+#endif
+
+#if CFG_SUPPORT_LLW_SCAN
+struct PARAM_LLW_SCAN {
+	uint8_t ucDfsChDwellTimeMs;
+	uint8_t ucNonDfsChDwellTimeMs;
+	uint16_t u2OpChStayTimeMs;
+	uint16_t u2OpChAwayTimeMs;
+	uint8_t ucPerScanChannelCnt;
+};
+#endif
+
+#if CFG_SUPPORT_MANIPULATE_TID
+struct PARAM_MANIUPLATE_TID {
+	/* 0:default; others:enable */
+	uint8_t ucMode;
+	uint8_t ucTid;
+	uint32_t u4Uid;
+};
+#endif
+
+#define MAX_AX_BLOCKLIST_ENTRIES 16
+struct PARAM_AX_BLOCKLIST {
 	uint8_t ucType;
 	uint8_t ucCount;
-	uint8_t aucList[MAC_ADDR_LEN * 16];
+	uint8_t aucList[MAX_AX_BLOCKLIST_ENTRIES][MAC_ADDR_LEN];
 };
 
-enum ENUM_AX_BLACKLIST_TYPE {
-	BLACKLIST_AX_TO_AC = 0,
-	BLACKLIST_DIS_HE_HTC = 1,
-	BLACKLIST_NUM
+struct PARAM_CUS_BLOCKLIST {
+	uint8_t ucType;
+
+	struct PARAM_SSID rSSID;
+	uint8_t aucBSSID[MAC_ADDR_LEN];
+	uint32_t u4Frequency;
+	enum ENUM_BAND eBand;
+
+	uint8_t ucLimitReason;
+	uint8_t ucLimitType;
+	uint32_t u4LimitTimeout;
+};
+
+struct PARAM_STBC_MRC {
+	uint8_t ucType; /* 0: STBC, 1: MRC */
+	uint8_t ucBssIndex;
+	uint8_t fgEnable;
+};
+
+enum ENUM_AX_BLOCKLIST_TYPE {
+	BLOCKLIST_AX_TO_AC = 0,
+	BLOCKLIST_DIS_HE_HTC = 1,
+	BLOCKLIST_NUM
+};
+
+struct PARAM_MULTICAST_LIST {
+	uint8_t ucBssIdx;
+	uint8_t ucAddrNum;
+	uint8_t aucMcAddrList[MAX_NUM_GROUP_ADDR][MAC_ADDR_LEN];
+	u_int8_t fgIsOid;
 };
 
 #if (CFG_SUPPORT_PKT_OFLD == 1)
@@ -2745,7 +3563,458 @@ struct PARAM_OFLD_INFO {
 	uint32_t u4BufLen;
 	uint8_t aucBuf[PKT_OFLD_BUF_SIZE];
 };
+
+struct PARAM_APF_INFO {
+	uint8_t ucBssIdx;
+	uint8_t ucAisIdx;
+	uint32_t u4ApfVer;
+	uint32_t u4ApfBufSize;
+};
+
 #endif /* CFG_SUPPORT_PKT_OFLD */
+
+#define COEX_CTRL_BUF_LEN 460
+#define COEX_INFO_LEN 115
+
+/* CMD_COEX_CTRL & EVENT_COEX_CTRL */
+/************************************************/
+/*  UINT_32 u4SubCmd : Coex Ctrl Sub Command    */
+/*  UINT_8 aucBuffer : Reserve for Sub Command  */
+/*                        Data Structure        */
+/************************************************/
+struct PARAM_COEX_HANDLER {
+	uint32_t u4SubCmd;
+	uint8_t  aucBuffer[COEX_CTRL_BUF_LEN];
+};
+
+#if (CFG_WIFI_ISO_DETECT == 1)
+/* Isolation Structure */
+/************************************************/
+/*  UINT_32 u4IsoPath : BITS[7:0]:WF Path (WF0/WF1)*/
+/*                      BITS[15:8]:BT Path (BT0/BT1)*/
+/*  UINT_32 u4Channel : WF Channel*/
+/*  UINT_32 u4Isolation  : Isolation value     */
+/************************************************/
+struct PARAM_COEX_ISO_DETECT {
+	uint32_t u4IsoPath;
+	uint32_t u4Channel;
+	uint32_t u4Isolation;
+};
+#endif
+
+/* Coex Info Structure */
+/************************************************/
+/*  char   cCoexInfo[];                        */
+/************************************************/
+struct PARAM_COEX_GET_INFO {
+	uint32_t   u4CoexInfo[COEX_INFO_LEN];
+};
+
+#if (CFG_WIFI_GET_DPD_CACHE == 1)
+struct PARAM_GET_DPD_CACHE {
+	uint8_t		ucDpdCacheNum;
+	uint8_t		ucReserved[3];
+	uint32_t	u4DpdCacheCh[PER_CH_CAL_CACHE_NUM];
+	uint8_t		ucDpdCachePath[PER_CH_CAL_CACHE_NUM];
+};
+#endif
+
+#if CFG_AP_80211KVR_INTERFACE
+struct T_MULTI_AP_BSS_METRICS_RESP {
+	uint32_t uIfIndex;
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint8_t u8Channel;
+	uint16_t u16AssocStaNum;
+	uint8_t u8ChanUtil;
+	int32_t iChanNoise;
+};
+
+struct T_MULTI_AP_STA_ASSOC_METRICS_RESP {
+	uint32_t uIfIndex;
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint8_t mStaMac[MAC_ADDR_LEN];
+	uint64_t uBytesSent;
+	uint64_t uBytesRecv;
+	uint64_t uPktsSent;
+	uint64_t uPktsRecv;
+	uint64_t uPktsTxError;
+	uint32_t uPktsRxError;
+	uint32_t uRetransCnt;
+	int32_t iRssi;
+	uint32_t uPhyTxRate;
+	uint32_t uPhyRxRate;
+	uint32_t uAssocRate;
+	uint32_t uDeltaTime;
+};
+
+ /* TODO: check this value in user-space */
+#define STA_CAP_LEN_MAX 512
+__KAL_ATTRIB_PACKED_FRONT__
+struct T_MULTI_AP_STA_EVENT_NOTIFY {
+	uint8_t mStaMac[MAC_ADDR_LEN];
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint8_t	u8Status;
+	uint32_t uCapLen;
+	uint8_t u8Cap[STA_CAP_LEN_MAX];
+} __KAL_ATTRIB_PACKED__;
+
+#define SAP_HTCAP_TXSTREAMNUM_OFFSET 0
+#define SAP_HTCAP_RXSTREAMNUM_OFFSET 2
+#define SAP_HTCAP_SGIFOR20M_OFFSET   4
+#define SAP_HTCAP_SGIFOR40M_OFFSET   5
+#define SAP_HTCAP_HTFOR40M_OFFSET    6
+#define SAP_HTCAP_RESERVED       BIT(7)
+
+#define SAP_VHTCAP_TXSTREAMNUM_OFFSET   0
+#define SAP_VHTCAP_RXSTREAMNUM_OFFSET   3
+#define SAP_VHTCAP_SGIFOR80M_OFFSET     6
+#define SAP_VHTCAP_SGIFOR160M_OFFSET    7
+#define SAP_VHTCAP_VHTFORDUAL80M_OFFSET 8
+#define SAP_VHTCAP_VHTFOR160M_OFFSET    9
+#define SAP_VHTCAP_SUBEAMFORMER_OFFSET  10
+#define SAP_VHTCAP_MUBEAMFORMER_OFFSET  11
+#define SAP_VHTCAP_RESERVED     BITS(12, 15)
+
+#define SAP_HECAP_TXSTREAMNUM_OFFSET   0
+#define SAP_HECAP_RXSTREAMNUM_OFFSET   3
+#define SAP_HECAP_HEFORDUAL80M_OFFSET  6
+#define SAP_HECAP_HEFOR160M_OFFSET     7
+#define SAP_HECAP_SUBEAMFORMER_OFFSET  8
+#define SAP_HECAP_MUBEAMFORMER_OFFSET  9
+#define SAP_HECAP_ULMUMIMO_OFFSET      10
+#define SAP_HECAP_ULMUMIMOOFDMA_OFFSET 11
+#define SAP_HECAP_DLMUMIMOOFDMA_OFFSET 12
+#define SAP_HECAP_ULOFDMA_OFFSET       13
+#define SAP_HECAP_DLOFDMA_OFFSET       14
+#define SAP_HECAP_RESERVED         BIT(15)
+
+#define SAP_UNASSOC_METRICS_STA_MAX 16
+
+__KAL_ATTRIB_PACKED_FRONT__
+struct T_MULTI_AP_BSS_STATUS_REPORT {
+	uint32_t uIfIndex;
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint32_t uStatus;
+	uint8_t u8Channel;
+	uint8_t u8OperClass;
+	uint8_t u8Txpower;
+	uint32_t uBand;
+	uint8_t uHtCap;
+	uint16_t u16VhtTxMcs;
+	uint16_t u16VhtRxMcs;
+	uint16_t u16VhtCap;
+	uint8_t u8HeMcsNum;
+	uint8_t u8HeMcs[16];
+	uint16_t u16HeCap;
+} __KAL_ATTRIB_PACKED__;
+
+struct T_MULTI_AP_STA_UNASSOC_METRICS {
+	uint8_t mStaMac[MAC_ADDR_LEN];
+	uint32_t uTime;
+	int32_t iRssi;
+	uint8_t u8Channel;
+};
+
+struct T_MULTI_AP_STA_UNASSOC_METRICS_RESP {
+	uint32_t uIfIndex;
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint8_t u8StaNum;
+	struct T_MULTI_AP_STA_UNASSOC_METRICS
+		tMetrics[SAP_UNASSOC_METRICS_STA_MAX];
+};
+#endif /* CFG_AP_80211KVR_INTERFACE */
+
+#if CFG_AP_80211K_SUPPORT
+#define ELEM_LEN_MAX 1024
+struct T_MULTI_AP_BEACON_METRICS_RESP {
+	uint8_t mStaMac[MAC_ADDR_LEN];
+	uint8_t u8ElemNum;
+	uint32_t uElemLen;
+	uint8_t uElem[ELEM_LEN_MAX];
+};
+
+struct PARAM_CUSTOM_BCN_REP_REQ_STRUCT {
+	uint8_t aucPeerMac[MAC_ADDR_LEN];
+	uint16_t u2Repetition;
+	uint16_t u2MeasureDuration;
+	uint8_t ucOperClass;
+	uint8_t aucBssid[MAC_ADDR_LEN];
+	uint8_t aucSsid[PARAM_MAX_LEN_SSID + 1];
+	uint8_t ucChannel;
+	uint16_t u2RandomInterval;
+	uint8_t ucMeasurementMode;
+	uint8_t ucReportCondition;
+	uint8_t ucReportReference;
+	uint8_t ucReportingDetail;
+	uint8_t ucNumberOfRequest;
+	uint8_t ucRequestElemList[ELEM_LEN_MAX];
+	uint8_t ucNumberOfAPChanReport;
+	uint8_t ucChanList[MAX_CHN_NUM];
+};
+
+struct PARAM_CUSTOM_CU_REP_REQ_STRUCT {
+	uint8_t ucBssIdx;
+	uint8_t ucUnitNum;
+	uint8_t aucPeerMac[MAC_ADDR_LEN];
+	uint16_t u2Repetition;
+	uint16_t u2MeasureDuration;
+	enum ENUM_BAND eBand;
+	uint16_t u2RandomInterval;
+	uint8_t ucMeasurementMode;
+	uint8_t ucChanList[MAX_CHN_NUM];
+};
+
+#endif /* CFG_AP_80211K_SUPPORT */
+
+#if CFG_AP_80211V_SUPPORT
+struct T_MAC_CHAN {
+	uint8_t mMac[MAC_ADDR_LEN];
+	uint32_t u4BSSIDInfo;
+	uint8_t ucOperClass;
+	uint8_t ucChannel;
+	uint8_t ucPhyType;
+	uint8_t ucPreference;
+};
+
+#define BCN_REQ_PARAM_REQUESTMODE_OFFSET 0
+#define BCN_REQ_PARAM_DISIMMINENT_OFFSET 1
+#define BCN_REQ_PARAM_ABRIDGED_OFFSET    2
+#define BCN_REQ_PARAM_RESERVED     BITS(3, 7)
+
+#define STEER_STA_NUM_MAX 32
+#define DEST_BSSID_NUM_MAX 32
+
+struct T_MULTI_AP_STA_STEERING_REQ {
+	uint32_t uIfindex;
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint8_t tReqParam;
+	uint16_t u16OpptyWin;
+	uint16_t u16DisassocTimer;
+	uint8_t u8StaNum;
+	uint8_t tStaList[MAC_ADDR_LEN][STEER_STA_NUM_MAX];
+	uint8_t u8BssidNum;
+	struct T_MAC_CHAN tBssidList[DEST_BSSID_NUM_MAX];
+};
+
+struct T_MULTI_AP_STA_STEERING_REPORT {
+	uint8_t mStaMac[MAC_ADDR_LEN];
+	uint8_t mBssid[MAC_ADDR_LEN];
+	uint8_t u8Status;
+	uint8_t mDestBssid[MAC_ADDR_LEN];
+};
+
+struct PARAM_CUSTOM_BTM_REQ_STRUCT {
+	uint8_t aucPeerMac[MAC_ADDR_LEN];
+	uint8_t ucEssImm;
+	uint16_t u2DisassocTimer;
+	uint8_t ucAbridged;
+	uint8_t ucValidityInterval;
+	uint8_t ucTargetBSSIDCnt;
+	uint8_t aucSessionUrl[256];
+	struct T_MAC_CHAN ucTargetBSSIDList[DEST_BSSID_NUM_MAX];
+};
+#endif /* CFG_AP_80211V_SUPPORT */
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct MLO_AGC_DISP_PARAM_TX {
+	uint8_t u1AgcStateTx;
+	uint8_t au1DispPolTx[MAX_MLO_MGMT_SUPPORT_AC_NUM];
+	uint8_t u1DispRatioTx;
+	uint8_t u1DispOrderTx;
+	uint16_t u2DispMgfTx;
+};
+
+struct MLO_AGC_DISP_PARAM_TRIG {
+	uint8_t u1AgcStateTrig;
+	uint8_t au1DispPolTrig[MAX_MLO_MGMT_SUPPORT_AC_NUM];
+	uint8_t u1DispRatioTrig;
+	uint8_t u1DispMuLenTrig;
+	uint16_t u2DispMgfTrig;
+};
+
+struct MLO_OVLP_RPT_CNT {
+	uint16_t u2Corr0;
+	uint16_t u2Corr1;
+	uint16_t u2InCorr0;
+	uint16_t u2InCorr1;
+};
+
+struct MLD_RECORD_LINK {
+	u_int8_t fgActive;
+	u_int8_t fgSuspend;
+	uint8_t u1ParentMldRecIdx; /* Parent MLD Record Index */
+	uint8_t u1Band;
+	uint16_t u2WlanIdx;
+	struct MLO_AGC_DISP_PARAM_TX rAgcDispParamTx;
+	struct MLO_AGC_DISP_PARAM_TRIG rAgcDispParamTrig;
+	struct MLO_OVLP_RPT_CNT arOvlpRptCntTx[MAX_MLO_MGMT_SUPPORT_AC_NUM];
+	struct MLO_OVLP_RPT_CNT arOvlpRptCntTrig[MAX_MLO_MGMT_SUPPORT_AC_NUM];
+};
+
+/* UNI_CMD_MLD_REC(Tag=0x02) */
+struct PARAM_MLD_REC {
+	uint8_t u1MldRecState;
+	uint8_t u1MldRecIdx;
+	uint16_t u2MldIdx;
+	uint16_t u2PrimaryMldId;
+	uint16_t u2SecondMldId;
+	u_int8_t fgAllStrLinks;
+	uint8_t u1StrBmp;
+	uint8_t u1EmlsrBmp;
+	uint8_t u1ActiveLinkNum;
+	uint8_t u1ActiveLinkBmp;
+	u_int8_t fgAgcAggressiveMode[2]; /* Trig:0 Tx:1 */
+	struct MLD_RECORD_LINK arMldRecLink[MLD_LINK_MAX];
+};
+
+struct PARAM_EML_DEBUG_INFO {
+	uint32_t u4TimeoutMs;
+	uint16_t u2StaRecMldIdx;
+	uint8_t ucEmlsrBitMap;
+	/* protocol link index to band index */
+	uint8_t auMldLinkIdx[3];
+	/* same with ENUM_EML_STATE_T */
+	uint8_t ucCurrentState;
+	/* AP MLD responded the EML notification frame */
+	uint8_t ucEmlNegotiated;
+};
+
+#if (CFG_SUPPORT_MLC == 1)
+
+struct PARAM_MLC_REQ {
+	enum ENUM_MLC_MODE eMlcMode;
+	uint32_t u4Data1;
+	uint32_t u4Data2;
+};
+
+enum ENUM_MLC_STATUS {
+	MLC_STATUS_SUCCESS = 0,
+	MLC_STATUS_ERROR = 1,
+	MLC_STATUS_BUSY = 2,
+};
+
+struct PARAM_MLC_LINK_INFO {
+	uint8_t ucLinkId;
+	uint8_t ucLinkState;
+	uint32_t u4FreqInMHz;
+};
+
+struct PARAM_MLC_QUERY_LINK_STATE {
+	enum ENUM_MLC_MODE eMlcMode;
+	uint8_t ucLinkNum;
+	struct PARAM_MLC_LINK_INFO arLinkInfo[MLD_LINK_MAX];
+};
+
+struct PARAM_MLC_QUERY_INFO {
+	uint32_t u4AvailablePlanBmap;
+	uint8_t ucCurrentPlan;
+	uint8_t ucCurrentUser;
+};
+
+union PARAM_MLC {
+	struct PARAM_MLC_REQ rReq;
+	struct PARAM_MLC_QUERY_LINK_STATE rQueryLinkState;
+	struct PARAM_MLC_QUERY_INFO rQueryInfo;
+};
+
+#endif /* CFG_SUPPORT_MLC */
+
+#if (CFG_SUPPORT_ML_CHNL_CONDITION == 1)
+struct PARAM_QUERY_ML_CHNL_COND {
+	uint32_t u4Status;
+};
+#endif /* CFG_SUPPORT_ML_CHNL_CONDITION */
+#endif /* CFG_SUPPORT_802_11BE_MLO */
+
+#if (CFG_SUPPORT_ML_RECONFIG == 1)
+struct PARAM_LR_REQUEST {
+	uint16_t u2DelLinkIdBitmap;
+	uint16_t u2AddLinkIdBitmap;
+};
+#endif /* CFG_SUPPORT_ML_RECONFIG */
+
+/* This structure is a replication of struct EXT_EVENT_SER_T.
+ * Thus, we are able to simply do memory copy from EXT_EVENT_SER_T to
+ * PARAM_SER_INFO_T when receiving EXT_EVENT_ID_SER.
+ */
+struct PARAM_SER_INFO_T {
+/* Represents the current supporting EXT_EVENT_ID_SER version in driver.
+ * Each time we extend this structure in the future, we shall increment
+ * EXT_EVENT_SER_VER.
+ */
+#ifdef EXT_EVENT_SER_VER
+#undef EXT_EVENT_SER_VER
+#endif
+#define EXT_EVENT_SER_VER        0
+
+/* Don't change these constants.
+ * We define these definitions for readability, not for flexibility.
+ * For example, if RAM_BAND_NUM changes from 2 to 3 in future project,
+ * then we shall add new structure members (ex: uint8_t ucSerL2RecoverCntBand2;)
+ * and increment EXT_EVENT_SER_VER for compatibility, but shall not simply
+ * change EXT_EVENT_SER_RAM_BAND_NUM from 2 to 3.
+ */
+#ifdef EXT_EVENT_SER_RAM_BAND_NUM
+#undef EXT_EVENT_SER_RAM_BAND_NUM
+#endif
+#define EXT_EVENT_SER_RAM_BAND_NUM        2    /* RAM_BAND_NUM */
+#ifdef EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER
+#undef EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER
+#endif
+/* MAX_HW_ERROR_INT_NUMBER */
+#define EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER        32
+
+	/* DWORD_0 - Common Part */
+	/* if the structure size is changed, the ucEvtVer shall be increased. */
+	uint8_t  ucEvtVer;
+	uint8_t  aucPadding0[1];
+	/* event size including common part and body. */
+	uint16_t u2EvtLen;
+
+	/* ucEvtVer = 0 definition BEGIN */
+
+	/* DWORD_1 - Body */
+	uint8_t  ucEnableSER;
+	uint8_t  ucSerL1RecoverCnt;
+	uint8_t  ucSerL2RecoverCnt;
+	uint8_t  ucSerL3BfRecoverCnt;
+
+	/* DWORD_2 */
+	uint8_t  ucSerL3RxAbortCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+	uint8_t  ucSerL3TxAbortCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+
+	/* DWORD_3 */
+	uint8_t  ucSerL3TxDisableCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+	uint8_t  ucSerL4RecoverCnt[EXT_EVENT_SER_RAM_BAND_NUM];
+
+	/* DWORD_4 ~ DWORD_35 */
+	uint16_t u2LMACError6Cnt[EXT_EVENT_SER_RAM_BAND_NUM]
+				[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_36 ~ DWORD_67 */
+	uint16_t u2LMACError7Cnt[EXT_EVENT_SER_RAM_BAND_NUM]
+				[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_68 ~ DWORD_83 */
+	uint16_t u2PSEErrorCnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_84 ~ DWORD_99 */
+	uint16_t u2PSEError1Cnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_100 ~ DWORD_115 */
+	uint16_t u2PLEErrorCnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_116 ~ DWORD_131 */
+	uint16_t u2PLEError1Cnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* DWORD_132 ~ DWORD_147 */
+	uint16_t u2PLEErrorAmsduCnt[EXT_EVENT_SER_MAX_HW_ERROR_INT_NUMBER];
+
+	/* ucEvtVer = 0 definition END */
+
+	/* ucEvtVer = 1 definition BEGIN */
+	/* ... */
+};
 
 #if CFG_SUPPORT_LOWLATENCY_MODE
 struct PARAM_LOWLATENCY_DATA {
@@ -2758,6 +4027,25 @@ struct PARAM_LOWLATENCY_DATA {
 	uint32_t u4SupportProtocol;
 };
 #endif /* CFG_SUPPORT_LOWLATENCY_MODE */
+
+struct PARAM_SLEEP_CNT_INFO {
+	uint32_t au4LmacSlpCnt[2];
+	uint32_t u4WfsysSlpCnt;
+	uint32_t u4CbinfraSlpCnt;
+	uint32_t u4ChipSlpCnt;
+};
+
+struct MSG_ADD_DEL_MLD_LINK {
+	uint8_t ucAction; /* 0: del, 1: add */
+	uint8_t ucMldBssIdx;
+	uint8_t ucRoleIdx;
+	uint32_t u4LinkId;
+	enum ENUM_IFTYPE eIftype;
+	uint8_t aucMldAddr[MAC_ADDR_LEN];
+	uint8_t aucLinkAddr[MAC_ADDR_LEN];
+	void *prNetDevice;
+	void *prWdev;
+};
 
 /*******************************************************************************
  *                            P U B L I C   D A T A
@@ -2783,674 +4071,783 @@ struct PARAM_LOWLATENCY_DATA {
 /*--------------------------------------------------------------*/
 /***** Routines in wlan_oid.c *****/
 uint32_t
-wlanoidQueryNetworkTypesSupported(IN struct ADAPTER *prAdapter,
-				  OUT void *pvQueryBuffer,
-				  IN uint32_t u4QueryBufferLen,
-				  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryNetworkTypesSupported(struct ADAPTER *prAdapter,
+				  void *pvQueryBuffer,
+				  uint32_t u4QueryBufferLen,
+				  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryNetworkTypeInUse(IN struct ADAPTER *prAdapter,
-			     OUT void *pvQueryBuffer,
-			     IN uint32_t u4QueryBufferLen,
-			     OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryNetworkTypeInUse(struct ADAPTER *prAdapter,
+			     void *pvQueryBuffer,
+			     uint32_t u4QueryBufferLen,
+			     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetNetworkTypeInUse(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetNetworkTypeInUse(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryBssid(IN struct ADAPTER *prAdapter,
-		  OUT void *pvQueryBuffer,
-		  IN uint32_t u4QueryBufferLen,
-		  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryBssid(struct ADAPTER *prAdapter,
+		  void *pvQueryBuffer,
+		  uint32_t u4QueryBufferLen,
+		  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetBssidListScan(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryLinkBssInfo(struct ADAPTER *prAdapter,
+		  void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+		  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetBssidListScanExt(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetBssidListScanAdv(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetBssidListScanAdv(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryBssidList(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryBssidList(IN struct ADAPTER *prAdapter,
-		      OUT void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetBssid(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetBssid(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidSetConnect(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetConnect(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidUpdateConnect(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidUpdateConnect(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidSetSsid(struct ADAPTER *prAdapter,
+	       void *pvSetBuffer,
+	       uint32_t u4SetBufferLen,
+	       uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetSsid(IN struct ADAPTER *prAdapter,
-	       IN void *pvSetBuffer,
-	       IN uint32_t u4SetBufferLen,
-	       OUT uint32_t *pu4SetInfoLen);
+wlanoidQuerySsid(struct ADAPTER *prAdapter,
+		 void *pvQueryBuffer,
+		 uint32_t u4QueryBufferLen,
+		 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQuerySsid(IN struct ADAPTER *prAdapter,
-		 OUT void *pvQueryBuffer,
-		 IN uint32_t u4QueryBufferLen,
-		 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryInfrastructureMode(struct ADAPTER *prAdapter,
+			       void *pvQueryBuffer,
+			       uint32_t u4QueryBufferLen,
+			       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryInfrastructureMode(IN struct ADAPTER *prAdapter,
-			       OUT void *pvQueryBuffer,
-			       IN uint32_t u4QueryBufferLen,
-			       OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetInfrastructureMode(struct ADAPTER *prAdapter,
+			     void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetInfrastructureMode(IN struct ADAPTER *prAdapter,
-			     IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryAuthMode(struct ADAPTER *prAdapter,
+		     void *pvQueryBuffer,
+		     uint32_t u4QueryBufferLen,
+		     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryAuthMode(IN struct ADAPTER *prAdapter,
-		     OUT void *pvQueryBuffer,
-		     IN uint32_t u4QueryBufferLen,
-		     OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetAuthMode(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetAuthMode(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidSetAuthorized(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAuthorized(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 
 #if 0
 uint32_t
-wlanoidQueryPrivacyFilter(IN struct ADAPTER *prAdapter,
-			  OUT void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen,
-			  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryPrivacyFilter(struct ADAPTER *prAdapter,
+			  void *pvQueryBuffer,
+			  uint32_t u4QueryBufferLen,
+			  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetPrivacyFilter(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidSetPrivacyFilter(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 #endif
 
 uint32_t
-wlanoidSetEncryptionStatus(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetEncryptionStatus(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryEncryptionStatus(IN struct ADAPTER *prAdapter,
-			     IN void *pvQueryBuffer,
-			     IN uint32_t u4QueryBufferLen,
-			     OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryEncryptionStatus(struct ADAPTER *prAdapter,
+			     void *pvQueryBuffer,
+			     uint32_t u4QueryBufferLen,
+			     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetAddWep(IN struct ADAPTER *prAdapter,
-		 IN void *pvSetBuffer,
-		 IN uint32_t u4SetBufferLen,
-		 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAddWep(struct ADAPTER *prAdapter,
+		 void *pvSetBuffer,
+		 uint32_t u4SetBufferLen,
+		 uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetRemoveWep(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer,
-		    IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
+wlanoidSetRemoveWep(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		    uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetAddKey(IN struct ADAPTER *prAdapter,
-		 IN void *pvSetBuffer,
-		 IN uint32_t u4SetBufferLen,
-		 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAddKey(struct ADAPTER *prAdapter,
+		 void *pvSetBuffer,
+		 uint32_t u4SetBufferLen,
+		 uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetRemoveKey(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer,
-		    IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
+wlanSetAddKey(struct ADAPTER *prAdapter, void *pvSetBuffer,
+		 uint32_t u4SetBufferLen, uint32_t *pu4SetInfoLen,
+		 uint8_t fgIsOID);
 
 uint32_t
-wlanSetRemoveKey(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen, IN uint8_t fgIsOid);
+wlanoidSetRemoveKey(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		    uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetReloadDefaults(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanSetRemoveKey(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer, uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen, uint8_t fgIsOid);
 
 uint32_t
-wlanoidQueryCapability(IN struct ADAPTER *prAdapter,
-		       OUT void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryCapability(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryFrequency(IN struct ADAPTER *prAdapter,
-		      OUT void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryFrequency(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetFrequency(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer,
-		    IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
+wlanoidSetFrequency(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		    uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryAtimWindow(IN struct ADAPTER *prAdapter,
-		       OUT void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryAtimWindow(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetAtimWindow(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAtimWindow(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetChannel(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidSetChannel(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidRssiMonitor(IN struct ADAPTER *prAdapter,
-		   OUT void *pvQueryBuffer,
-		   IN uint32_t u4QueryBufferLen,
-		   OUT uint32_t *pu4QueryInfoLen);
+wlanoidRssiMonitor(struct ADAPTER *prAdapter,
+		   void *pvQueryBuffer,
+		   uint32_t u4QueryBufferLen,
+		   uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryRssi(IN struct ADAPTER *prAdapter,
-		 OUT void *pvQueryBuffer,
-		 IN uint32_t u4QueryBufferLen,
-		 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRssi(struct ADAPTER *prAdapter,
+		 void *pvQueryBuffer,
+		 uint32_t u4QueryBufferLen,
+		 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryRssiTrigger(IN struct ADAPTER *prAdapter,
-			OUT void *pvQueryBuffer,
-			IN uint32_t u4QueryBufferLen,
-			OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRssiTrigger(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer,
+			uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetRssiTrigger(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetRssiTrigger(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryRtsThreshold(IN struct ADAPTER *prAdapter,
-			 OUT void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRtsThreshold(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetRtsThreshold(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidSetRtsThreshold(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQuery802dot11PowerSaveProfile(IN struct ADAPTER
+wlanoidQuery802dot11PowerSaveProfile(struct ADAPTER
 				     *prAdapter,
-				     IN void *pvQueryBuffer,
-				     IN uint32_t u4QueryBufferLen,
-				     OUT uint32_t *pu4QueryInfoLen);
+				     void *pvQueryBuffer,
+				     uint32_t u4QueryBufferLen,
+				     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSet802dot11PowerSaveProfile(IN struct ADAPTER
+wlanoidSet802dot11PowerSaveProfile(struct ADAPTER
 				   *prAdapter,
-				   IN void *prSetBuffer,
-				   IN uint32_t u4SetBufferLen,
-				   OUT uint32_t *pu4SetInfoLen);
+				   void *prSetBuffer,
+				   uint32_t u4SetBufferLen,
+				   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetPmkid(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidSet802dot11PowerSaveProfileImpl(struct ADAPTER
+				   *prAdapter,
+				   void *prSetBuffer,
+				   uint32_t u4SetBufferLen,
+				   uint32_t *pu4SetInfoLen,
+				   u_int8_t fgIsOid);
 
 uint32_t
-wlanoidDelPmkid(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidSetPmkid(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidFlushPmkid(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidDelPmkid(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQuerySupportedRates(IN struct ADAPTER *prAdapter,
-			   OUT void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
+wlanoidFlushPmkid(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryDesiredRates(IN struct ADAPTER *prAdapter,
-			 OUT void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQuerySupportedRates(struct ADAPTER *prAdapter,
+			   void *pvQueryBuffer,
+			   uint32_t u4QueryBufferLen,
+			   uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetDesiredRates(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryPermanentAddr(struct ADAPTER *prAdapter,
+			  void *pvQueryBuf,
+			  uint32_t u4QueryBufLen,
+			  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryPermanentAddr(IN struct ADAPTER *prAdapter,
-			  IN void *pvQueryBuf,
-			  IN uint32_t u4QueryBufLen,
-			  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryCurrentAddr(struct ADAPTER *prAdapter,
+			void *pvQueryBuf,
+			uint32_t u4QueryBufLen,
+			uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryCurrentAddr(IN struct ADAPTER *prAdapter,
-			IN void *pvQueryBuf,
-			IN uint32_t u4QueryBufLen,
-			OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryPermanentAddr(struct ADAPTER *prAdapter,
+			  void *pvQueryBuf,
+			  uint32_t u4QueryBufLen,
+			  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryPermanentAddr(IN struct ADAPTER *prAdapter,
-			  IN void *pvQueryBuf,
-			  IN uint32_t u4QueryBufLen,
-			  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryMaxLinkSpeed(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryMaxLinkSpeed(IN struct ADAPTER *prAdapter,
-		      IN void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryLinkSpeed(struct ADAPTER *prAdapter,
+			  void *pvQueryBuffer,
+			  uint32_t u4QueryBufferLen,
+			  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryLinkSpeed(IN struct ADAPTER *prAdapter,
-		      IN void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetTxLatMontrParam(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
-uint32_t
-wlanQueryLinkSpeed(IN struct ADAPTER *prAdapter,
-		       IN void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen,
-		       IN uint8_t fgIsOid);
-
-uint32_t
-wlanoidQueryLinkSpeedEx(IN struct ADAPTER *prAdapter,
-			  IN void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen,
-			  OUT uint32_t *pu4QueryInfoLen);
-
-#if CFG_SUPPORT_QA_TOOL
 #if CFG_SUPPORT_BUFFER_MODE
-uint32_t wlanoidSetEfusBufferMode(IN struct ADAPTER
+uint32_t wlanoidSetEfusBufferMode(struct ADAPTER
 				  *prAdapter,
-				  IN void *pvSetBuffer,
-				  IN uint32_t u4SetBufferLen,
-				  OUT uint32_t *pu4SetInfoLen);
+				  void *pvSetBuffer,
+				  uint32_t u4SetBufferLen,
+				  uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidConnacSetEfusBufferMode(IN struct ADAPTER
+uint32_t wlanoidConnacSetEfusBufferMode(struct ADAPTER
 					*prAdapter,
-					IN void *pvSetBuffer,
-					IN uint32_t u4SetBufferLen,
-					OUT uint32_t *pu4SetInfoLen);
+					void *pvSetBuffer,
+					uint32_t u4SetBufferLen,
+					uint32_t *pu4SetInfoLen);
+
+uint32_t wlanoidConnacSetEfuseBufferRD(struct ADAPTER
+					*prAdapter,
+					void *pvSetBuffer,
+					uint32_t u4SetBufferLen,
+					uint32_t *pu4SetInfoLen);
 
 /* #if (CFG_EEPROM_PAGE_ACCESS == 1) */
 uint32_t
-wlanoidQueryProcessAccessEfuseRead(IN struct ADAPTER
+wlanoidQueryProcessAccessEfuseRead(struct ADAPTER
 				   *prAdapter,
-				   IN void *pvSetBuffer,
-				   IN uint32_t u4SetBufferLen,
-				   OUT uint32_t *pu4SetInfoLen);
+				   void *pvSetBuffer,
+				   uint32_t u4SetBufferLen,
+				   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryProcessAccessEfuseWrite(IN struct ADAPTER
+wlanoidQueryProcessAccessEfuseWrite(struct ADAPTER
 				    *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryEfuseFreeBlock(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryEfuseFreeBlock(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryGetTxPower(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryGetTxPower(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 /*#endif*/
 
 #endif /* CFG_SUPPORT_BUFFER_MODE */
+
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
 uint32_t
-wlanoidQueryRxStatistics(IN struct ADAPTER *prAdapter,
-			 IN void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidBssInfoBasicUnify(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer, uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
+#endif
 
 uint32_t
-wlanoidBssInfoBasic(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer,
-		    IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
+wlanoidBssInfoBasic(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		    uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidBssInfoConOwnDev(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		    uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidDevInfoActive(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidDevInfoActive(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidManualAssoc(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidInitAisFsm(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+
+
+uint32_t
+wlanoidUninitAisFsm(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+
+#if CFG_SUPPORT_QA_TOOL
+uint32_t
+wlanoidQueryRxStatistics(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryRxStatTlv(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidManualAssoc(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+
+uint32_t wlanoidMuMimoAction(struct ADAPTER *prAdapter,
+			     void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_QA_TOOL */
 
 #if CFG_SUPPORT_TX_BF
 uint32_t
-wlanoidTxBfAction(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidTxBfAction(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidMuMimoAction(IN struct ADAPTER *prAdapter,
-			     IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidStaRecUpdate(struct ADAPTER *prAdapter,
+			     void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidStaRecUpdate(IN struct ADAPTER *prAdapter,
-			     IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidStaRecBFUpdate(struct ADAPTER *prAdapter,
+			       void *pvSetBuffer,
+			       uint32_t u4SetBufferLen,
+			       uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidStaRecBFUpdate(IN struct ADAPTER *prAdapter,
-			       IN void *pvSetBuffer,
-			       IN uint32_t u4SetBufferLen,
-			       OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidStaRecBFRead(struct ADAPTER *prAdapter,
+			       void *pvSetBuffer,
+			       uint32_t u4SetBufferLen,
+			       uint32_t *pu4SetInfoLen);
+
 #endif /* CFG_SUPPORT_TX_BF */
-#endif /* CFG_SUPPORT_QA_TOOL */
-
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-uint32_t
-wlanoidSendCalBackupV2Cmd(IN struct ADAPTER *prAdapter,
-			  IN void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen);
-
-uint32_t
-wlanoidSetCalBackup(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer,
-		    IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryCalBackupV2(IN struct ADAPTER *prAdapter,
-			IN void *pvQueryBuffer,
-			IN uint32_t u4QueryBufferLen,
-			OUT uint32_t *pu4QueryInfoLen);
-#endif
 
 #if CFG_SUPPORT_SMART_GEAR
 uint32_t
-wlandioSetSGStatus(IN struct ADAPTER *prAdapter,
-			IN uint8_t ucSGEnable,
-			IN uint8_t ucSGSpcCmd,
-			IN uint8_t ucNSS);
+wlandioSetSGStatus(struct ADAPTER *prAdapter,
+			uint8_t ucSGEnable,
+			uint8_t ucSGSpcCmd,
+			uint8_t ucNSS);
 #endif
 
 uint32_t
-wlanoidQueryMcrRead(IN struct ADAPTER *prAdapter,
-		    IN void *pvQueryBuffer,
-		    IN uint32_t u4QueryBufferLen,
-		    OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryMcrRead(struct ADAPTER *prAdapter,
+		    void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen,
+		    uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetMcrWrite(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetMcrWrite(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+
+#if CFG_SUPPORT_WIFI_ICCM
+uint32_t
+wlanoidSetIccm(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+#endif
+
+#if CFG_SUPPORT_WIFI_POWER_METRICS
+uint32_t
+wlanoidSetPowerMetrics(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+#endif
 
 uint32_t
-wlanoidQueryDrvMcrRead(IN struct ADAPTER *prAdapter,
-		       IN void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryDrvMcrRead(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetDrvMcrWrite(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetDrvMcrWrite(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+#if CFG_SUPPORT_WED_PROXY
+uint32_t
+wlanoidQueryDrvMcrReadDirectly(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQuerySwCtrlRead(IN struct ADAPTER *prAdapter,
-		       IN void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetDrvMcrWriteDirectly(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+#endif
 
 uint32_t
-wlanoidSetSwCtrlWrite(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryEmiMcrRead(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetChipConfig(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryUhwMcrRead(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanSetChipConfig(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen,
-		     IN uint8_t fgIsOid);
+wlanoidSetUhwMcrWrite(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer, uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
-#if (CFG_SUPPORT_ICS == 1)
 uint32_t
-wlanoidSetIcsSniffer(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidQuerySwCtrlRead(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidSetSwCtrlWrite(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetFixRate(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+
+uint32_t
+wlanoidSetAutoRate(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+uint32_t
+wlanoidSetMloAgcTx(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidGetMldRec(struct ADAPTER *prAdapter,
+		    void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen,
+		    uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidGetMlChnlCond(struct ADAPTER
+				  *prAdapter,
+				  void *pvQueryBuffer,
+				  uint32_t u4QueryBufferLen,
+				  uint32_t *pu4QueryInfoLen);
+#endif
+#endif
+
+uint32_t
+wlanoidSetPpCap(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetPpAlgCtrl(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetHmAlg(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetChipConfig(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanSetChipConfig(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen,
+		     uint8_t fgIsOid);
+
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+uint32_t
+wlanSetIcsSniffer(struct ADAPTER *prAdapter,
+			void *pvSetBuffer, uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen, u_int8_t isOid);
+
+uint32_t
+wlanoidSetIcsSniffer(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer, uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 #endif /* CFG_SUPPORT_ICS */
 
+#if (CFG_SUPPORT_PHY_ICS == 1)
 uint32_t
-wlanoidQueryChipConfig(IN struct ADAPTER *prAdapter,
-		       IN void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetPhyIcsEventOn(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer, uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetKeyCfg(IN struct ADAPTER *prAdapter,
-		 IN void *pvSetBuffer,
-		 IN uint32_t u4SetBufferLen,
-		 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetPhyIcsStart(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer, uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+
+#endif /* CFG_SUPPORT_PHY_ICS */
 
 uint32_t
-wlanoidQueryEepromRead(IN struct ADAPTER *prAdapter,
-		       IN void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryChipConfig(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetEepromWrite(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetKeyCfg(struct ADAPTER *prAdapter,
+		 void *pvSetBuffer,
+		 uint32_t u4SetBufferLen,
+		 uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryRfTestRxStatus(IN struct ADAPTER *prAdapter,
-			   IN void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryEepromRead(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryRfTestTxStatus(IN struct ADAPTER *prAdapter,
-			   IN void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetEepromWrite(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryOidInterfaceVersion(IN struct ADAPTER
+wlanoidQueryRfTestRxStatus(struct ADAPTER *prAdapter,
+			   void *pvQueryBuffer,
+			   uint32_t u4QueryBufferLen,
+			   uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryRfTestTxStatus(struct ADAPTER *prAdapter,
+			   void *pvQueryBuffer,
+			   uint32_t u4QueryBufferLen,
+			   uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryOidInterfaceVersion(struct ADAPTER
 				*prAdapter,
-				IN void *pvQueryBuffer,
-				IN uint32_t u4QueryBufferLen,
-				OUT uint32_t *pu4QueryInfoLen);
+				void *pvQueryBuffer,
+				uint32_t u4QueryBufferLen,
+				uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryVendorId(IN struct ADAPTER *prAdapter,
-		     OUT void *pvQueryBuffer,
-		     IN uint32_t u4QueryBufferLen,
-		     OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryVendorId(struct ADAPTER *prAdapter,
+		     void *pvQueryBuffer,
+		     uint32_t u4QueryBufferLen,
+		     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryMulticastList(IN struct ADAPTER *prAdapter,
-			  OUT void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen,
-			  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryMulticastList(struct ADAPTER *prAdapter,
+			  void *pvQueryBuffer,
+			  uint32_t u4QueryBufferLen,
+			  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetMulticastList(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidSetMulticastList(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 
 #if CFG_SUPPORT_NAN
-uint32_t wlanoidSetNANMulticastList(IN struct ADAPTER *prAdapter,
-				    uint8_t ucBssIdx, IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetNANMulticastList(struct ADAPTER *prAdapter,
+				    uint8_t ucBssIdx, void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 #endif
 
 uint32_t
-wlanoidQueryRcvError(IN struct ADAPTER *prAdapter,
-		     IN void *pvQueryBuffer,
-		     IN uint32_t u4QueryBufferLen,
-		     OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRcvError(struct ADAPTER *prAdapter,
+		     void *pvQueryBuffer,
+		     uint32_t u4QueryBufferLen,
+		     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryRcvNoBuffer(IN struct ADAPTER *prAdapter,
-			IN void *pvQueryBuffer,
-			IN uint32_t u4QueryBufferLen,
-			OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRcvNoBuffer(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer,
+			uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryRcvCrcError(IN struct ADAPTER *prAdapter,
-			IN void *pvQueryBuffer,
-			IN uint32_t u4QueryBufferLen,
-			OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRcvCrcError(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer,
+			uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryStatistics(IN struct ADAPTER *prAdapter,
-		       IN void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryStatistics(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryBugReport(IN struct ADAPTER *prAdapter,
-		      IN void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryBugReport(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 #ifdef LINUX
 
 uint32_t
-wlanoidQueryStatisticsForLinux(IN struct ADAPTER *prAdapter,
-			       IN void *pvQueryBuffer,
-			       IN uint32_t u4QueryBufferLen,
-			       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryStatisticsForLinux(struct ADAPTER *prAdapter,
+			       void *pvQueryBuffer,
+			       uint32_t u4QueryBufferLen,
+			       uint32_t *pu4QueryInfoLen);
 
 #endif
 
 uint32_t
-wlanoidQueryMediaStreamMode(IN struct ADAPTER *prAdapter,
-			    IN void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryRcvOk(struct ADAPTER *prAdapter,
+		  void *pvQueryBuffer,
+		  uint32_t u4QueryBufferLen,
+		  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetMediaStreamMode(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryXmitOk(struct ADAPTER *prAdapter,
+		   void *pvQueryBuffer,
+		   uint32_t u4QueryBufferLen,
+		   uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryRcvOk(IN struct ADAPTER *prAdapter,
-		  IN void *pvQueryBuffer,
-		  IN uint32_t u4QueryBufferLen,
-		  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryXmitError(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryXmitOk(IN struct ADAPTER *prAdapter,
-		   IN void *pvQueryBuffer,
-		   IN uint32_t u4QueryBufferLen,
-		   OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryXmitOneCollision(struct ADAPTER *prAdapter,
+			     void *pvQueryBuffer,
+			     uint32_t u4QueryBufferLen,
+			     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryXmitError(IN struct ADAPTER *prAdapter,
-		      IN void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryXmitMoreCollisions(struct ADAPTER *prAdapter,
+			       void *pvQueryBuffer,
+			       uint32_t u4QueryBufferLen,
+			       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryXmitOneCollision(IN struct ADAPTER *prAdapter,
-			     IN void *pvQueryBuffer,
-			     IN uint32_t u4QueryBufferLen,
-			     OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryXmitMaxCollisions(struct ADAPTER *prAdapter,
+			      void *pvQueryBuffer,
+			      uint32_t u4QueryBufferLen,
+			      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryXmitMoreCollisions(IN struct ADAPTER *prAdapter,
-			       IN void *pvQueryBuffer,
-			       IN uint32_t u4QueryBufferLen,
-			       OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidQueryXmitMaxCollisions(IN struct ADAPTER *prAdapter,
-			      IN void *pvQueryBuffer,
-			      IN uint32_t u4QueryBufferLen,
-			      OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetCurrentPacketFilter(IN struct ADAPTER *prAdapter,
-			      IN void *pvSetBuffer,
-			      IN uint32_t u4SetBufferLen,
-			      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetCurrentPacketFilter(struct ADAPTER *prAdapter,
+			      void *pvSetBuffer,
+			      uint32_t u4SetBufferLen,
+			      uint32_t *pu4SetInfoLen);
 
 uint32_t wlanoidSetPacketFilter(struct ADAPTER *prAdapter,
 				void *pvPacketFiltr,
@@ -3459,869 +4856,781 @@ uint32_t wlanoidSetPacketFilter(struct ADAPTER *prAdapter,
 				uint32_t u4SetBufferLen);
 
 uint32_t
-wlanoidQueryCurrentPacketFilter(IN struct ADAPTER
+wlanoidQueryCurrentPacketFilter(struct ADAPTER
 				*prAdapter,
-				IN void *pvQueryBuffer,
-				IN uint32_t u4QueryBufferLen,
-				OUT uint32_t *pu4QueryInfoLen);
+				void *pvQueryBuffer,
+				uint32_t u4QueryBufferLen,
+				uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetAcpiDevicePowerState(IN struct ADAPTER *prAdapter,
-			       IN void *pvSetBuffer,
-			       IN uint32_t u4SetBufferLen,
-			       OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAcpiDevicePowerState(struct ADAPTER *prAdapter,
+			       void *pvSetBuffer,
+			       uint32_t u4SetBufferLen,
+			       uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryAcpiDevicePowerState(IN struct ADAPTER
+wlanoidQueryAcpiDevicePowerState(struct ADAPTER
 				 *prAdapter,
-				 IN void *pvQueryBuffer,
-				 IN uint32_t u4QueryBufferLen,
-				 OUT uint32_t *pu4QueryInfoLen);
+				 void *pvQueryBuffer,
+				 uint32_t u4QueryBufferLen,
+				 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetDisassociate(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidSetDisassociate(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryFragThreshold(IN struct ADAPTER *prAdapter,
-			  OUT void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen,
-			  OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryFragThreshold(struct ADAPTER *prAdapter,
+			  void *pvQueryBuffer,
+			  uint32_t u4QueryBufferLen,
+			  uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetFragThreshold(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidSetFragThreshold(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryAdHocMode(IN struct ADAPTER *prAdapter,
-		      OUT void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryAdHocMode(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetAdHocMode(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer,
-		    IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAdHocMode(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		    uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryBeaconInterval(IN struct ADAPTER *prAdapter,
-			   OUT void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryBeaconInterval(struct ADAPTER *prAdapter,
+			   void *pvQueryBuffer,
+			   uint32_t u4QueryBufferLen,
+			   uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetBeaconInterval(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetBeaconInterval(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetCurrentAddr(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetCurrentAddr(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
 #if CFG_TCP_IP_CHKSUM_OFFLOAD
 uint32_t
-wlanoidSetCSUMOffload(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetCSUMOffload(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 #endif /* CFG_TCP_IP_CHKSUM_OFFLOAD */
 
 uint32_t
-wlanoidSetNetworkAddress(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetNetworkAddress(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 /* fos_change begin */
 #if CFG_SUPPORT_SET_IPV6_NETWORK
 uint32_t
-wlanoidSetIPv6NetworkAddress(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetIPv6NetworkAddress(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 #endif /* fos_change end */
 
 
 uint32_t
-wlanoidQueryMaxFrameSize(IN struct ADAPTER *prAdapter,
-			 OUT void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryMaxFrameSize(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryMaxTotalSize(IN struct ADAPTER *prAdapter,
-			 OUT void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryMaxTotalSize(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetCurrentLookahead(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetCurrentLookahead(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 /* RF Test related APIs */
 uint32_t
-wlanoidRftestSetTestMode(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidRftestSetTestMode(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
+#if CFG_SUPPORT_XONVRAM
+uint32_t
+wlanoidRftestDoXOCal(struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
+#endif /* CFG_SUPPORT_XONVRAM */
+
+#if CFG_SUPPORT_PLCAL
+uint32_t
+wlanoidRftestDoPlCal(struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
+#endif /* CFG_SUPPORT_PLCAL */
 
 uint32_t
-wlanoidRftestSetTestIcapMode(IN struct ADAPTER *prAdapter,
-			     IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+wlanoidRftestSetTestIcapMode(struct ADAPTER *prAdapter,
+			     void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidRftestSetAbortTestMode(IN struct ADAPTER *prAdapter,
-			      IN void *pvSetBuffer,
-			      IN uint32_t u4SetBufferLen,
-			      OUT uint32_t *pu4SetInfoLen);
+wlanoidRftestSetAbortTestMode(struct ADAPTER *prAdapter,
+			      void *pvSetBuffer,
+			      uint32_t u4SetBufferLen,
+			      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidRftestQueryAutoTest(IN struct ADAPTER *prAdapter,
-			   OUT void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
+wlanoidRftestQueryAutoTest(struct ADAPTER *prAdapter,
+			   void *pvQueryBuffer,
+			   uint32_t u4QueryBufferLen,
+			   uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidRftestSetAutoTest(IN struct ADAPTER *prAdapter,
-			 OUT void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidRftestSetAutoTest(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 uint32_t
-wlanoidExtRfTestICapStart(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
+wlanoidExtRfTestICapStart(struct ADAPTER *prAdapter,
+			  void *pvSetBuffer,
+			  uint32_t u4SetBufferLen,
+			  uint32_t *pu4SetInfoLen);
 uint32_t
-wlanoidExtRfTestICapStatus(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidExtRfTestICapStatus(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
-void wlanoidRfTestICapRawDataProc(IN struct ADAPTER *prAdapter,
+void wlanoidRfTestICapRawDataProc(struct ADAPTER *prAdapter,
 				  uint32_t u4CapStartAddr,
 				  uint32_t u4TotalBufferSize);
 
+#if (CFG_SUPPORT_ICAP_SOLICITED_EVENT == 1)
+uint32_t
+wlanoidRfTestICapCopyDataToQA(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
+#endif
+
 #if CFG_SUPPORT_WAPI
 uint32_t
-wlanoidSetWapiMode(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetWapiMode(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetWapiAssocInfo(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidSetWapiAssocInfo(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetWapiKey(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidSetWapiKey(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
 #endif
+
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+uint32_t
+wlanoidSetFilsConnInfo(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
 
 #if CFG_ENABLE_WAKEUP_ON_LAN
 uint32_t
-wlanoidSetAddWakeupPattern(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAddWakeupPattern(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetRemoveWakeupPattern(IN struct ADAPTER *prAdapter,
-			      IN void *pvSetBuffer,
-			      IN uint32_t u4SetBufferLen,
-			      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetRemoveWakeupPattern(struct ADAPTER *prAdapter,
+			      void *pvSetBuffer,
+			      uint32_t u4SetBufferLen,
+			      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryEnableWakeup(IN struct ADAPTER *prAdapter,
-			 OUT void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *u4QueryInfoLen);
+wlanoidQueryEnableWakeup(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *u4QueryInfoLen);
 
 uint32_t
-wlanoidSetEnableWakeup(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidSetEnableWakeup(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 #endif
 
 uint32_t
-wlanoidSetWiFiWmmPsTest(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidSetWiFiWmmPsTest(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetTxAmpdu(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidSetTxAmpdu(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetAddbaReject(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidSetTxAggLimit(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryNvramRead(IN struct ADAPTER *prAdapter,
-		      OUT void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetTxAmsduNumLimit(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetNvramWrite(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetAddbaReject(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryCfgSrcType(IN struct ADAPTER *prAdapter,
-		       OUT void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryNvramRead(struct ADAPTER *prAdapter,
+		      void *pvQueryBuffer,
+		      uint32_t u4QueryBufferLen,
+		      uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryEepromType(IN struct ADAPTER *prAdapter,
-		       OUT void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetNvramWrite(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetCountryCode(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryCfgSrcType(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetScanMacOui(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryEepromType(struct ADAPTER *prAdapter,
+		       void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen,
+		       uint32_t *pu4QueryInfoLen);
 
-#if CFG_SLT_SUPPORT
-
+#if CFG_SUPPORT_LLW_SCAN
 uint32_t
-wlanoidQuerySLTStatus(IN struct ADAPTER *prAdapter,
-		      OUT void *pvQueryBuffer,
-		      IN uint32_t u4QueryBufferLen,
-		      OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidUpdateSLTMode(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
-
+wlanoidSetLatency(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 #endif
 
 uint32_t
-wlanoidQueryWlanInfo(IN struct ADAPTER *prAdapter,
-		     OUT void *pvQueryBuffer,
-		     IN uint32_t u4QueryBufferLen,
-		     OUT uint32_t *pu4QueryInfoLen);
+wlanoidSetCountryCode(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer,
+		      uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanQueryWlanInfo(IN struct ADAPTER *prAdapter,
-		     OUT void *pvQueryBuffer,
-		     IN uint32_t u4QueryBufferLen,
-		     OUT uint32_t *pu4QueryInfoLen,
-		     IN uint8_t fgIsOid);
+wlanoidSetScanMacOui(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryMibInfo(IN struct ADAPTER *prAdapter,
-		    OUT void *pvQueryBuffer,
-		    IN uint32_t u4QueryBufferLen,
-		    OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryWlanInfo(struct ADAPTER *prAdapter,
+		     void *pvQueryBuffer,
+		     uint32_t u4QueryBufferLen,
+		     uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanQueryMibInfo(IN struct ADAPTER *prAdapter,
-		 IN void *pvQueryBuffer,
-		 IN uint32_t u4QueryBufferLen,
-		 OUT uint32_t *pu4QueryInfoLen,
-		 IN uint8_t fgIsOid);
+wlanQueryWlanInfo(struct ADAPTER *prAdapter,
+		     void *pvQueryBuffer,
+		     uint32_t u4QueryBufferLen,
+		     uint32_t *pu4QueryInfoLen,
+		     uint8_t fgIsOid);
 
 uint32_t
-wlanoidSetFwLog2Host(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryMibInfo(struct ADAPTER *prAdapter,
+		    void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen,
+		    uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanQueryMibInfo(struct ADAPTER *prAdapter,
+		 void *pvQueryBuffer,
+		 uint32_t u4QueryBufferLen,
+		 uint32_t *pu4QueryInfoLen,
+		 uint8_t fgIsOid);
+
+uint32_t
+wlanoidSetFwLog2Host(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetPhyCtrl(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 
 #if 0
 uint32_t
-wlanoidSetNoaParam(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetNoaParam(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetOppPsParam(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetOppPsParam(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetUApsdParam(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetUApsdParam(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 #endif
 
 /*----------------------------------------------------------------------------*/
 uint32_t
-wlanoidSetBT(IN struct ADAPTER *prAdapter,
-	     IN void *pvSetBuffer,
-	     IN uint32_t u4SetBufferLen,
-	     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetBT(struct ADAPTER *prAdapter,
+	     void *pvSetBuffer,
+	     uint32_t u4SetBufferLen,
+	     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryBT(IN struct ADAPTER *prAdapter,
-	       OUT void *pvQueryBuffer,
-	       IN uint32_t u4QueryBufferLen,
-	       OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryBT(struct ADAPTER *prAdapter,
+	       void *pvQueryBuffer,
+	       uint32_t u4QueryBufferLen,
+	       uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetTxPower(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidSetTxPower(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
 
 #if 0
 uint32_t
 wlanoidQueryBtSingleAntenna(
-	IN  struct ADAPTER *prAdapter,
-	OUT void *pvQueryBuffer,
-	IN  uint32_t u4QueryBufferLen,
-	OUT uint32_t *pu4QueryInfoLen);
+	struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
 
 uint32_t
 wlanoidSetBtSingleAntenna(
-	IN  struct ADAPTER *prAdapter,
-	IN  void *pvSetBuffer,
-	IN  uint32_t u4SetBufferLen,
-	OUT uint32_t *pu4SetInfoLen);
+	struct ADAPTER *prAdapter,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen,
+	uint32_t *pu4SetInfoLen);
 
 uint32_t
 wlanoidSetPta(
-	IN  struct ADAPTER *prAdapter,
-	IN  void *pvSetBuffer,
-	IN  uint32_t u4SetBufferLen,
-	OUT uint32_t *pu4SetInfoLen);
+	struct ADAPTER *prAdapter,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen,
+	uint32_t *pu4SetInfoLen);
 
 uint32_t
 wlanoidQueryPta(
-	IN  struct ADAPTER *prAdapter,
-	OUT void *pvQueryBuffer,
-	IN  uint32_t u4QueryBufferLen,
-	OUT uint32_t *pu4QueryInfoLen);
+	struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
 #endif
 
 #if CFG_ENABLE_WIFI_DIRECT
 uint32_t
-wlanoidSetP2pMode(IN struct ADAPTER *prAdapter,
-		  IN void *pvSetBuffer,
-		  IN uint32_t u4SetBufferLen,
-		  OUT uint32_t *pu4SetInfoLen);
+wlanoidSetP2pMode(struct ADAPTER *prAdapter,
+		  void *pvSetBuffer,
+		  uint32_t u4SetBufferLen,
+		  uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidP2pDelIface(
+	struct ADAPTER *prAdapter,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen,
+	uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidP2pDelIfaceDone(
+	struct ADAPTER *prAdapter,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen,
+	uint32_t *pu4SetInfoLen);
 #endif
 
 #if CFG_SUPPORT_NAN
-uint32_t wlanoidSetNANMode(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetNANMode(struct ADAPTER *prAdapter, void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 #endif
 
 uint32_t
-wlanoidSetDefaultKey(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetDefaultKey(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetGtkRekeyData(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidSetGtkRekeyData(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 
 #if CFG_SUPPORT_SCHED_SCAN
 uint32_t
-wlanoidSetStartSchedScan(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetStartSchedScan(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetStopSchedScan(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidSetStopSchedScan(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 #endif /* CFG_SUPPORT_SCHED_SCAN */
-
-#if CFG_M0VE_BA_TO_DRIVER
-uint32_t wlanoidResetBAScoreboard(IN struct ADAPTER *prAdapter,
-				  IN void *pvSetBuffer,
-				  IN uint32_t u4SetBufferLen);
-#endif
-
-#if CFG_SUPPORT_BATCH_SCAN
-uint32_t
-wlanoidSetBatchScanReq(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryBatchScanResult(IN struct ADAPTER *prAdapter,
-			    OUT void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
-#endif
 
 #if CFG_SUPPORT_PASSPOINT
 uint32_t
-wlanoidSetHS20Info(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetHS20Info(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer,
+		   uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 #endif /* CFG_SUPPORT_PASSPOINT */
 
 uint32_t
-wlanoidNotifyFwSuspend(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidNotifyFwSuspend(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 
 uint32_t
 wlanoidQueryCnm(
-	IN struct ADAPTER *prAdapter,
-	IN void *pvQueryBuffer,
-	IN uint32_t u4QueryBufferLen,
-	OUT uint32_t *pu4QueryInfoLen);
+	struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidPacketKeepAlive(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidPacketKeepAlive(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 
 #if CFG_SUPPORT_DBDC
 uint32_t
-wlanoidSetDbdcEnable(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetDbdcEnable(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 #endif /*#if CFG_SUPPORT_DBDC*/
 
+#if CFG_SUPPORT_QA_TOOL
 uint32_t
-wlanoidQuerySetTxTargetPower(IN struct ADAPTER *prAdapter,
-			     IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+wlanoidQuerySetTxTargetPower(struct ADAPTER *prAdapter,
+			     void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
+#endif
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 uint32_t
-wlanoidQuerySetRddReport(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidQuerySetRddReport(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQuerySetRadarDetectMode(IN struct ADAPTER *prAdapter,
-			       IN void *pvSetBuffer,
-			       IN uint32_t u4SetBufferLen,
-			       OUT uint32_t *pu4SetInfoLen);
+wlanoidQuerySetRadarDetectMode(struct ADAPTER *prAdapter,
+			       void *pvSetBuffer,
+			       uint32_t u4SetBufferLen,
+			       uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidInitRddLog(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetRddStart(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetRddStop(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidQueryRddLog(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidQueryRddLogContent(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
 #endif
 
 uint32_t
-wlanoidLinkDown(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidLinkDown(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
+
+#if CFG_WIFI_TXPWR_TBL_DUMP
+uint32_t
+wlanoidGetTxPwrTbl(struct ADAPTER *prAdapter,
+		void *pvQueryBuffer,
+		uint32_t u4QueryBufferLen,
+		uint32_t *pu4QueryInfoLen);
+#endif
 
 uint32_t
-wlanoidDisableTdlsPs(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidAisPreSuspend(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidSetSer(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+#if CFG_SUPPORT_CSI
+uint32_t
+wlanoidSetCSIControl(
+	struct ADAPTER *prAdapter,
+	void *pvSetBuffer,
+	uint32_t u4SetBufferLen,
+	uint32_t *pu4SetInfoLen);
+#endif
 
-uint32_t wlanoidSerExtCmd(IN struct ADAPTER *prAdapter,
+uint32_t
+wlanoidDisableTdlsPs(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+
+uint32_t wlanoidSetSer(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
+
+uint32_t wlanoidSerExtCmd(struct ADAPTER *prAdapter,
 			  uint8_t ucAction,
 			  uint8_t ucSerSet,
 			  uint8_t ucDbdcIdx);
 
-#if CFG_SUPPORT_NCHO
-#define NCHO_CMD_MAX_LENGTH	128
-
 uint32_t
-wlanoidSetNchoRoamTrigger(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
+wlanoidAbortScan(struct ADAPTER *prAdapter,
+		 void *pvQueryBuffer,
+		 uint32_t u4QueryBufferLen,
+		 uint32_t *pu4QueryInfoLen);
 
-uint32_t
-wlanoidQueryNchoRoamTrigger(IN struct ADAPTER *prAdapter,
-			    OUT void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoRoamDelta(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoRoamDelta(IN struct ADAPTER *prAdapter,
-			  OUT void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen,
-			  OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoRoamScnPeriod(IN struct ADAPTER *prAdapter,
-			    IN void *pvSetBuffer,
-			    IN uint32_t u4SetBufferLen,
-			    OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoRoamScnPeriod(IN struct ADAPTER *prAdapter,
-			      OUT void *pvQueryBuffer,
-			      IN uint32_t u4QueryBufferLen,
-			      OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoRoamScnChnl(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidAddNchoRoamScnChnl(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoRoamScnChnl(IN struct ADAPTER *prAdapter,
-			    OUT void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoRoamScnCtrl(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoRoamScnCtrl(IN struct ADAPTER *prAdapter,
-			    OUT void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoScnChnlTime(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoScnChnlTime(IN struct ADAPTER *prAdapter,
-			    OUT void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoScnHomeTime(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoScnHomeTime(IN struct ADAPTER *prAdapter,
-			    OUT void *pvQueryBuffer,
-			    IN uint32_t u4QueryBufferLen,
-			    OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoScnHomeAwayTime(IN struct ADAPTER *prAdapter,
-			      IN void *pvSetBuffer,
-			      IN uint32_t u4SetBufferLen,
-			      OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoScnHomeAwayTime(IN struct ADAPTER
-				*prAdapter,
-				OUT void *pvQueryBuffer,
-				IN uint32_t u4QueryBufferLen,
-				OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoScnNprobes(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoScnNprobes(IN struct ADAPTER *prAdapter,
-			   OUT void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidGetNchoReassocInfo(IN struct ADAPTER *prAdapter,
-			  OUT void *pvQueryBuffer,
-			  IN uint32_t u4QueryBufferLen,
-			  OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSendNchoActionFrameStart(IN struct ADAPTER *prAdapter,
-				IN void *pvSetBuffer,
-				IN uint32_t u4SetBufferLen,
-				OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidSendNchoActionFrameEnd(IN struct ADAPTER *prAdapter,
-			      IN void *pvSetBuffer,
-			      IN uint32_t u4SetBufferLen,
-			      OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidSetNchoWesMode(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoWesMode(IN struct ADAPTER *prAdapter,
-			OUT void *pvQueryBuffer,
-			IN uint32_t u4QueryBufferLen,
-			OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoBand(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer,
-		   IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoBand(IN struct ADAPTER *prAdapter,
-		     OUT void *pvQueryBuffer,
-		     IN uint32_t u4QueryBufferLen,
-		     OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoDfsScnMode(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoDfsScnMode(IN struct ADAPTER *prAdapter,
-			   OUT void *pvQueryBuffer,
-			   IN uint32_t u4QueryBufferLen,
-			   OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t
-wlanoidSetNchoEnable(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidQueryNchoEnable(IN struct ADAPTER *prAdapter,
-		       OUT void *pvQueryBuffer,
-		       IN uint32_t u4QueryBufferLen,
-		       OUT uint32_t *pu4QueryInfoLen);
-
-#endif /* CFG_SUPPORT_NCHO */
-
-uint32_t
-wlanoidAddRoamScnChnl(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
-
-uint32_t
-wlanoidAbortScan(IN struct ADAPTER *prAdapter,
-		 OUT void *pvQueryBuffer,
-		 IN uint32_t u4QueryBufferLen,
-		 OUT uint32_t *pu4QueryInfoLen);
-
-uint32_t wlanoidSetDrvSer(IN struct ADAPTER *prAdapter,
-			  IN void *pvSetBuffer,
-			  IN uint32_t u4SetBufferLen,
-			  OUT uint32_t *pu4SetInfoLen);
-uint32_t wlanoidSetAmsduNum(IN struct ADAPTER *prAdapter,
-			    IN void *pvSetBuffer,
-			    IN uint32_t u4SetBufferLen,
-			    OUT uint32_t *pu4SetInfoLen);
-uint32_t wlanoidSetAmsduSize(IN struct ADAPTER *prAdapter,
-			     IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetDrvSer(struct ADAPTER *prAdapter,
+			  void *pvSetBuffer,
+			  uint32_t u4SetBufferLen,
+			  uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetAmsduNum(struct ADAPTER *prAdapter,
+			    void *pvSetBuffer,
+			    uint32_t u4SetBufferLen,
+			    uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetAmsduSize(struct ADAPTER *prAdapter,
+			     void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
 
 /* Show Consys debug information*/
 uint32_t
-wlanoidShowPdmaInfo(IN struct ADAPTER *prAdapter,
-		    IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		    OUT uint32_t *pu4SetInfoLen);
+wlanoidShowPdmaInfo(struct ADAPTER *prAdapter,
+		    void *pvSetBuffer, uint32_t u4SetBufferLen,
+		    uint32_t *pu4SetInfoLen);
 uint32_t
-wlanoidShowPseInfo(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidShowPseInfo(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 uint32_t
-wlanoidShowPleInfo(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidShowPleInfo(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 uint32_t
-wlanoidShowCsrInfo(IN struct ADAPTER *prAdapter,
-		   IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		   OUT uint32_t *pu4SetInfoLen);
+wlanoidShowCsrInfo(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
 uint32_t
-wlanoidShowDmaschInfo(IN struct ADAPTER *prAdapter,
-		      IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-		      OUT uint32_t *pu4SetInfoLen);
+wlanoidShowDmaschInfo(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer, uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
 /* end Show Consys debug information*/
 
+#if (CFG_PCIE_GEN_SWITCH == 1)
 uint32_t
-wlanoidSetTxPowerByRateManual(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetMddpGenSwitch(struct ADAPTER *prAdapter,
+		      void *pvSetBuffer, uint32_t u4SetBufferLen,
+		      uint32_t *pu4SetInfoLen);
+#endif /* CFG_PCIE_GEN_SWITCH */
+
+uint32_t
+wlanoidShowAhdbgInfo(struct ADAPTER *prAdapter,
+		   void *pvSetBuffer, uint32_t u4SetBufferLen,
+		   uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetTxPowerByRateManual(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer, uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 #if (CFG_SUPPORT_TXPOWER_INFO == 1)
 uint32_t
-wlanoidQueryTxPowerInfo(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryTxPowerInfo(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 #endif
 
 #if CFG_SUPPORT_LLS
 uint32_t
-wlanQueryLinkStats(IN struct ADAPTER *prAdapter,
-		IN void *pvQueryBuffer, IN uint32_t u4QueryBufferLen,
-		OUT uint32_t *pu4QueryInfoLen);
+wlanQueryLinkStats(struct ADAPTER *prAdapter,
+		void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+		uint32_t *pu4QueryInfoLen);
 #endif
 
 #if CFG_SUPPORT_MBO
-uint32_t wlanoidBssDisallowedList(IN struct ADAPTER
+uint32_t wlanoidBssDisallowedList(struct ADAPTER
 				    *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 
 #endif
 
-uint32_t wlanoidSetDrvRoamingPolicy(IN struct ADAPTER
+#if CFG_SUPPORT_ROAMING
+uint32_t wlanoidSetDrvRoamingPolicy(struct ADAPTER
 				    *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
+#endif
+
+uint32_t wlanoidSetMultiStaPrimaryInterface(struct ADAPTER
+				    *prAdapter,
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 
 #if (CFG_SUPPORT_ANDROID_DUAL_STA == 1)
-uint32_t wlanoidSetMultiStaPrimaryInterface(IN struct ADAPTER
+uint32_t wlanoidSetMultiStaUseCase(struct ADAPTER
 				    *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
-
-uint32_t wlanoidSetMultiStaUseCase(IN struct ADAPTER
-				    *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 #endif
 
 #if CFG_SUPPORT_OSHARE
 uint32_t
-wlanoidSetOshareMode(IN struct ADAPTER *prAdapter,
-		     IN void *pvSetBuffer,
-		     IN uint32_t u4SetBufferLen,
-		     OUT uint32_t *pu4SetInfoLen);
+wlanoidSetOshareMode(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
 #endif
 
 uint32_t
-wlanoidQueryWifiLogLevelSupport(IN struct ADAPTER *prAdapter,
-				IN void *pvQueryBuffer,
-				IN uint32_t u4QueryBufferLen,
-				OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryWifiLogLevelSupport(struct ADAPTER *prAdapter,
+				void *pvQueryBuffer,
+				uint32_t u4QueryBufferLen,
+				uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidQueryWifiLogLevel(IN struct ADAPTER *prAdapter,
-			 IN void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryWifiLogLevel(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
 
 uint32_t
-wlanoidSetWifiLogLevel(IN struct ADAPTER *prAdapter,
-		       IN void *pvSetBuffer,
-		       IN uint32_t u4SetBufferLen,
-		       OUT uint32_t *pu4SetInfoLen);
+wlanoidSetWifiLogLevel(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
 
 #if CFG_SUPPORT_LOWLATENCY_MODE
 uint32_t
-wlanoidSetLowLatencyMode(IN struct ADAPTER *prAdapter,
-			 IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen,
-			 OUT uint32_t *pu4SetInfoLen);
+wlanoidSetLowLatencyMode(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer,
+			 uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
 #endif /* CFG_SUPPORT_LOWLATENCY_MODE */
 
 #if CFG_SUPPORT_ANT_SWAP
-uint32_t wlanoidQueryAntennaSwap(IN struct ADAPTER *prAdapter,
-				OUT void *pvQueryBuffer,
-				IN uint32_t u4QueryBufferLen,
-				OUT uint32_t *pu4QueryInfoLen);
+uint32_t wlanoidQueryAntennaSwap(struct ADAPTER *prAdapter,
+				void *pvQueryBuffer,
+				uint32_t u4QueryBufferLen,
+				uint32_t *pu4QueryInfoLen);
 #endif
 
 
 #if CFG_SUPPORT_EASY_DEBUG
-uint32_t wlanoidSetFwParam(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer,
-			   IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetFwParam(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer,
+			   uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 #endif /* CFG_SUPPORT_EASY_DEBUG */
 
-uint32_t wlanoidUpdateFtIes(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
-			    IN uint32_t u4SetBufferLen,
-			    OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidUpdateFtIes(struct ADAPTER *prAdapter, void *pvSetBuffer,
+			    uint32_t u4SetBufferLen,
+			    uint32_t *pu4SetInfoLen);
 
 #ifdef CFG_SUPPORT_SNIFFER_RADIOTAP
-uint32_t wlanoidSetMonitor(IN struct ADAPTER *prAdapter,
-				IN void *pvSetBuffer,
-				IN uint32_t u4SetBufferLen,
-				OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSetMonitor(struct ADAPTER *prAdapter,
+				void *pvSetBuffer,
+				uint32_t u4SetBufferLen,
+				uint32_t *pu4SetInfoLen);
 #endif
 
-uint32_t wlanoidSync11kCapabilities(IN struct ADAPTER *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+#if (CFG_SUPPORT_802_11BE_EPCS == 1)
+uint32_t wlanoidSendEpcs(struct ADAPTER *prAdapter,
+			void *pvSetBuffer, uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_802_11BE_EPCS */
 
-uint32_t wlanoidSendNeighborRequest(IN struct ADAPTER *prAdapter,
-				    IN void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSendNeighborRequest(struct ADAPTER *prAdapter,
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidSendBTMQuery(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
-			     IN uint32_t u4SetBufferLen,
-			     OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSendBTMQuery(struct ADAPTER *prAdapter, void *pvSetBuffer,
+			     uint32_t u4SetBufferLen,
+			     uint32_t *pu4SetInfoLen);
 
 uint32_t wlanoidPktProcessIT(struct ADAPTER *prAdapter, void *pvBuffer,
 			     uint32_t u4BufferLen, uint32_t *pu4InfoLen);
@@ -4329,79 +5638,431 @@ uint32_t wlanoidPktProcessIT(struct ADAPTER *prAdapter, void *pvBuffer,
 uint32_t wlanoidFwEventIT(struct ADAPTER *prAdapter, void *pvBuffer,
 			  uint32_t u4BufferLen, uint32_t *pu4InfoLen);
 
-uint32_t wlanoidTspecOperation(IN struct ADAPTER *prAdapter, IN void *pvBuffer,
-			       IN uint32_t u4BufferLen,
-			       OUT uint32_t *pu4InfoLen);
+uint32_t wlanoidTspecOperation(struct ADAPTER *prAdapter, void *pvBuffer,
+			       uint32_t u4BufferLen,
+			       uint32_t *pu4InfoLen);
 
 uint32_t wlanoidDumpUapsdSetting(struct ADAPTER *prAdapter, void *pvBuffer,
 				 uint32_t u4BufferLen, uint32_t *pu4InfoLen);
 
-uint32_t wlanoidGetWifiType(IN struct ADAPTER *prAdapter,
-			    IN void *pvSetBuffer,
-			    IN uint32_t u4SetBufferLen,
-			    OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidGetWifiType(struct ADAPTER *prAdapter,
+			    void *pvSetBuffer,
+			    uint32_t u4SetBufferLen,
+			    uint32_t *pu4SetInfoLen);
 
-uint32_t wlanoidRfTestICapGetIQData(IN struct ADAPTER *prAdapter,
-				    OUT void *pvSetBuffer,
-				    IN uint32_t u4SetBufferLen,
-				    OUT uint32_t *pu4SetInfoLen);
+uint32_t wlanoidRfTestICapGetIQData(struct ADAPTER *prAdapter,
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
 
 
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-uint32_t wlanoidGetLinkQualityInfo(IN struct ADAPTER *prAdapter,
-				   IN void *pvSetBuffer,
-				   IN uint32_t u4SetBufferLen,
-				   OUT uint32_t *pu4SetInfoLen);
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+uint32_t wlanoidGetLinkQualityInfo(struct ADAPTER *prAdapter,
+				   void *pvSetBuffer,
+				   uint32_t u4SetBufferLen,
+				   uint32_t *pu4SetInfoLen);
 #endif /* CFG_SUPPORT_LINK_QUALITY_MONITOR */
 
-#if CFG_SUPPORT_DYNAMIC_PWR_LIMIT
-/* dynamic tx power control */
-uint32_t wlanoidTxPowerControl(IN struct ADAPTER *prAdapter,
-			       IN void *pvSetBuffer,
-			       IN uint32_t u4SetBufferLen,
-			       OUT uint32_t *pu4SetInfoLen);
+#if (CFG_SUPPORT_STATS_ONE_CMD == 1)
+uint32_t
+wlanoidQueryStatsOneCmd(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 #endif
 
 uint32_t
-wlanoidExternalAuthDone(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryStaLastRxRssi(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
+
+#if CFG_SUPPORT_MBRAIN_BIGDATA
 uint32_t
-wlanoidIndicateBssInfo(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryStaBigDataByWidx(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
+uint32_t
+wlanoidQueryTrxLatBigData(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
+#endif /* CFG_SUPPORT_MBRAIN_BIGDATA */
+
+#if CFG_SUPPORT_DYNAMIC_PWR_LIMIT
+/* dynamic tx power control */
+uint32_t wlanoidTxPowerControl(struct ADAPTER *prAdapter,
+			       void *pvSetBuffer,
+			       uint32_t u4SetBufferLen,
+			       uint32_t *pu4SetInfoLen);
+#endif
+uint32_t wlanoidCountryTxPowerControl(struct ADAPTER *prAdapter,
+			       void *pvSetBuffer,
+			       uint32_t u4SetBufferLen,
+			       uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidExternalAuthDone(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidIndicateBssInfo(struct ADAPTER *prAdapter,
+			void *pvSetBuffer, uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidSetAxBlacklist(IN struct ADAPTER *prAdapter,
-		IN void *pvSetBuffer,
-		IN uint32_t u4SetBufferLen,
-		OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryRoamScnChnl(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer,
+			uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
 
-#if (CFG_SUPPORT_POWER_THROTTLING == 1)
 uint32_t
-wlanoidThermalProtectAct(IN struct ADAPTER *prAdapter,
-			IN void *pvSetBuffer,
-			IN uint32_t u4SetBufferLen,
-			OUT uint32_t *pu4SetInfoLen);
+wlanoidAddRoamScnChnl(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetAxBlocklist(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
+
+#if (CFG_WIFI_AUTO_RECOVER == 1)
+enum {
+	MTK_ACTION_SER_CHIP_RESET,
+	MTK_ACTION_SER_WIFISYS_RESET,
+	MTK_ACTION_SER_L1,
+	MTK_ACTION_SER_L3,
+	MTK_ACTION_DEL_BA,
+	MTK_ACTION_ALL,
+};
+uint32_t
+wlanoidMtkAction(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidMtkActionQuery(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+#endif
+
+uint32_t
+wlanoidSetCusBlocklist(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidForceStbcMrc(struct ADAPTER *prAdapter,
+		void *pvSetBuffer,
+		uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+uint32_t
+wlanoidPresetLinkId(struct ADAPTER *prAdapter, void *pvSetBuffer,
+	uint32_t u4SetBufferLen, uint32_t *pu4SetInfoLen);
+
+#if (CFG_SUPPORT_802_11BE_T2LM_NEGO == 1)
+uint32_t
+wlanoidSendT2LMRequest(struct ADAPTER *
+		prAdapter, void *pvSetBuffer,
+		uint32_t u4SetBufferLen, uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSendT2LMTeardown(struct ADAPTER *
+		prAdapter, void *pvSetBuffer,
+		uint32_t u4SetBufferLen, uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_802_11BE_T2LM_NEGO */
+
+#if (CFG_SUPPORT_MLC == 1)
+uint32_t
+wlanoidSetMlcMode(struct ADAPTER *prAdapter, void *pvSetBuffer,
+	uint32_t u4SetBufferLen, uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidQueryMlcLinkState(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryMlcInfo(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+#endif /* CFG_SUPPORT_MLC */
+#endif /* CFG_SUPPORT_802_11BE_MLO */
+
+uint32_t
+wlanoidThermalProtectAct(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetMdvt(struct ADAPTER *prAdapter,
+			void *pvSetBuffer, uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+
+#if CFG_WOW_SUPPORT
+#if CFG_SUPPORT_MDNS_OFFLOAD
+uint32_t wlanoidSetMdnsCmdToFw(struct ADAPTER *prAdapter,
+				void *pvSetBuffer,
+				uint32_t u4SetBufferLen,
+				uint32_t *pu4SetInfoLen);
+
+uint32_t wlanoidGetMdnsHitMiss(struct ADAPTER *prAdapter,
+				void *pvSetBuffer,
+				uint32_t u4SetBufferLen,
+				uint32_t *pu4SetInfoLen);
+#endif
+#endif
+#if (CFG_SUPPORT_TSF_SYNC == 1)
+uint32_t
+wlanoidLatchTSF(struct ADAPTER *prAdapter,
+		    void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+		    uint32_t *pu4QueryInfoLen);
 #endif
 
 #if (CFG_SUPPORT_PKT_OFLD == 1)
 uint32_t
-wlanoidSetOffloadInfo(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidSetOffloadInfo(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer, uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
 
 uint32_t
-wlanoidQueryOffloadInfo(IN struct ADAPTER *prAdapter,
-			   IN void *pvSetBuffer, IN uint32_t u4SetBufferLen,
-			   OUT uint32_t *pu4SetInfoLen);
+wlanoidQueryOffloadInfo(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer, uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidQueryApfInfo(struct ADAPTER *prAdapter,
+			void *pvSetBuffer, uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
 
 #endif /* CFG_SUPPORT_PKT_OFLD */
 
+#if (CFG_WIFI_ISO_DETECT == 1)
 uint32_t
-wlanoidListMode(IN struct ADAPTER *prAdapter,
-			 IN void *pvQueryBuffer,
-			 IN uint32_t u4QueryBufferLen,
-			 OUT uint32_t *pu4QueryInfoLen);
+wlanoidQueryCoexIso(struct ADAPTER *prAdapter,
+		    void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen,
+		    uint32_t *pu4QueryInfoLen);
+#endif
+
+#if (CFG_WIFI_GET_DPD_CACHE == 1)
+uint32_t
+wlanoidQueryDpdCache(struct ADAPTER *prAdapter,
+		 void *pvQueryBuffer,
+		 uint32_t u4QueryBufferLen,
+		 uint32_t *pu4QueryInfoLen);
+#endif
+
+#if (CFG_WIFI_GET_MCS_INFO == 1)
+uint32_t
+wlanoidTxQueryMcsInfo(struct ADAPTER *prAdapter,
+		 void *pvQueryBuffer,
+		 uint32_t u4QueryBufferLen,
+		 uint32_t *pu4QueryInfoLen);
+#endif
+
+#if CFG_AP_80211K_SUPPORT
+uint32_t wlanoidSendBeaconReportRequest(struct ADAPTER *prAdapter,
+					void *pvSetBuffer,
+					uint32_t u4SetBufferLen,
+					uint32_t *pu4SetInfoLen);
+uint32_t wlanoidSendCuReportRequest(struct ADAPTER *prAdapter,
+				    void *pvSetBuffer,
+				    uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
+#endif /* CFG_AP_80211K_SUPPORT */
+
+#if CFG_AP_80211V_SUPPORT
+uint32_t wlanoidSendBTMRequest(struct ADAPTER *prAdapter,
+				    void *pvSetBuffer, uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
+#endif /* CFG_AP_80211V_SUPPORT */
+
+uint32_t wlanoidEnableVendorSpecifiedRpt(struct ADAPTER *prAdapter,
+				    void *pvSetBuffer, uint32_t u4SetBufferLen,
+				    uint32_t *pu4SetInfoLen);
+
+uint32_t wlanoidQuerySerInfo(struct ADAPTER *prAdapter,
+			     void *pvQueryBuffer,
+			     uint32_t u4QueryBufferLen,
+			     uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryThermalAdieTemp(struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryThermalDdieTemp(struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
+
+uint32_t
+wlanoidQueryThermalAdcTemp(struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
+
+uint32_t wlanoidGetRttCapabilities(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
+
+uint32_t wlanoidHandleRttRequest(struct ADAPTER *prAdapter,
+			 void *pvSetBuffer, uint32_t u4SetBufferLen,
+			 uint32_t *pu4SetInfoLen);
+
+#if (CONFIG_WLAN_SERVICE == 1)
+uint32_t
+wlanoidListMode(struct ADAPTER *prAdapter,
+			 void *pvQueryBuffer,
+			 uint32_t u4QueryBufferLen,
+			 uint32_t *pu4QueryInfoLen);
+#endif
+
+uint32_t wlanoidGetSleepCntInfo(struct ADAPTER *prAdapter,
+			void *pvGetBuffer,
+			uint32_t u4GetBufferLen,
+			uint32_t *pu4GetInfoLen);
+
+uint32_t wlanoidSetLpKeepPwrCtrl(struct ADAPTER *prAdapter,
+			void *pvSetBuffer,
+			uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+
+#if CFG_SUPPORT_MANIPULATE_TID
+uint32_t
+wlanoidManipulateTid(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_MANIPULATE_TID */
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+uint32_t
+wlanoidQueryEmlInfo(struct ADAPTER *prAdapter,
+			  void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			  uint32_t *pu4QueryInfoLen);
+#endif
+
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+uint32_t
+wlanoidSet6GPwrMode(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer, uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_WIFI_6G_PWR_MODE */
+
+
+#if (CFG_SUPPORT_PWR_LMT_EMI == 1)
+uint32_t
+wlanoidSendPwrLimitToEmi(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+#endif
+
+uint32_t
+wlanoidSetATXOP(struct ADAPTER *prAdapter,
+			   void *pvSetBuffer, uint32_t u4SetBufferLen,
+			   uint32_t *pu4SetInfoLen);
+
+#if CFG_SUPPORT_WED_PROXY
+uint32_t
+wlanoidWedAttachWarp(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidWedDetachWarp(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidWedSuspend(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidWedResume(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+uint32_t
+wlanoidWedRecoveryStatus(struct ADAPTER *prAdapter,
+		     void *pvSetBuffer,
+		     uint32_t u4SetBufferLen,
+		     uint32_t *pu4SetInfoLen);
+#endif
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+uint32_t
+wlanoidAddDelMldLink(struct ADAPTER *prAdapter,
+		void *pvSetBuffer, uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
+#endif
+
+#if CFG_ENABLE_WIFI_DIRECT
+uint32_t
+wlanoidQueryLteSafeChannel(struct ADAPTER *prAdapter,
+			void *pvQueryBuffer, uint32_t u4QueryBufferLen,
+			uint32_t *pu4QueryInfoLen);
+
+#if (CFG_SUPPORT_SAP_BCN_PROT == 1)
+uint32_t
+wlanoidGetTxTsc(struct ADAPTER *prAdapter,
+		void *pvSetBuffer, uint32_t u4SetBufferLen,
+		uint32_t *pu4SetInfoLen);
+
+uint32_t
+wlanoidSetDefaultBcnKey(struct ADAPTER *prAdapter,
+			void *pvSetBuffer, uint32_t u4SetBufferLen,
+			uint32_t *pu4SetInfoLen);
+#endif /* CFG_SUPPORT_SAP_BCN_PROT */
+#endif /* CFG_ENABLE_WIFI_DIRECT */
+
+#if (CFG_PCIE_GEN_SWITCH == 1)
+uint32_t
+wlandioStopPcieStatus(struct ADAPTER *prAdapter,
+		uint8_t ucPcieStatus);
+#endif
+#if (CFG_EAP_PCIE_GEN_SWITCH == 1)
+uint32_t
+wlanoidSetPcieMode(struct ADAPTER *prAdapter,
+		       void *pvSetBuffer,
+		       uint32_t u4SetBufferLen,
+		       uint32_t *pu4SetInfoLen);
+#endif /*CFG_EAP_PCIE_GEN_SWITCH*/
+
+uint32_t
+wlanoidCcmRetrigger(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+uint32_t wlanoidBtCoreDumpCtrl(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+		       uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+#endif /* CFG_SUPPORT_WF_DUMP_BT_COREDUMP */
+#if CFG_SUPPORT_NAN
+uint32_t
+wlanoidGetNanDeviceInfo(struct ADAPTER *prAdapter,
+	void *pvQueryBuffer,
+	uint32_t u4QueryBufferLen,
+	uint32_t *pu4QueryInfoLen);
+#endif
+
+#if CFG_SUPPORT_FIPS
+uint32_t
+wlanoidFipsTc(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+uint32_t
+wlanoidFipsGetStatus(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+uint32_t
+wlanoidFipsGetResult(struct ADAPTER *prAdapter, void *pvQueryBuffer,
+		    uint32_t u4QueryBufferLen, uint32_t *pu4QueryInfoLen);
+#endif
+
 #endif /* _WLAN_OID_H */

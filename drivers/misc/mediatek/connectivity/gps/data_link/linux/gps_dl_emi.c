@@ -26,6 +26,7 @@
 #include "gps_dl_log.h"
 #include "gps_dl_linux_reserved_mem.h"
 #include "gps_dl_emi.h"
+#include "gps_dl_config.h"
 
 /******************************************************************************
  * Definition
@@ -58,6 +59,12 @@ char gps_icap_local_buf[GPS_ICAP_BUF_SIZE];
 long gps_icap_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	int retval = 0;
+#if GPS_DL_CONNAC3
+	struct gps_mcudl_emi_region_item gps_legacy_region;
+	unsigned int offset = 0;
+	unsigned int tmp_add = 0;
+#endif
+
 #if 0
 	unsigned int *tmp;
 #endif
@@ -85,7 +92,24 @@ long gps_icap_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned long 
 		if (copy_to_user((unsigned int __user *)arg, tmp, sizeof(unsigned int)))
 			retval = -1;
 #endif
+
+#if GPS_DL_CONNAC3
+		(void)gps_mcudl_get_emi_region_info(GDL_EMI_REGION_LEGACY, &gps_legacy_region);
+		if (!gps_legacy_region.valid) {
+			retval = -EINVAL;
+			GDL_LOGW("IOCTL_ADC_CAPTURE_ADDR_GET,(%d),no valid info", retval);
+			break;
+		}
+		offset = gps_legacy_region.offset;
+		tmp_add = 0xF0000000 + offset - 0x78000000;/*for address trans*/
+		GDL_LOGW("gps_emi:offset (%x)\n", offset);
+		GDL_LOGW("gps_emi:tmp_add  (%x)\n", tmp_add);
+		if (copy_to_user((unsigned int __user *)arg, &tmp_add, sizeof(unsigned int)))
+			retval = -1;
 		GDL_LOGW("IOCTL_ADC_CAPTURE_ADDR_GET,(%d)", retval);
+#else
+		GDL_LOGW("NO NEED GET ADC_CAPTURE_ADDR");
+#endif
 		break;
 
 	default:
@@ -174,7 +198,7 @@ void gps_icap_probe(void)
 {
 	int ret = 0, err = 0;
 
-	GDL_LOGI("start");
+	GDL_LOGD("start");
 
 	gps_icap_dev_ptr = kzalloc(sizeof(*gps_icap_dev_ptr), GFP_KERNEL);
 	if (gps_icap_dev_ptr == NULL) {
@@ -190,7 +214,7 @@ void gps_icap_probe(void)
 		err = -ENOMEM;
 		goto err_out;
 	} else
-		GDL_LOGI("major: %d, minor: %d",
+		GDL_LOGD("major: %d, minor: %d",
 			MAJOR(gps_icap_dev_ptr->devno), MINOR(gps_icap_dev_ptr->devno));
 
 	cdev_init(&gps_icap_dev_ptr->chdev, &gps_icap_fops);
@@ -201,7 +225,11 @@ void gps_icap_probe(void)
 		goto err_out;
 	}
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	gps_icap_dev_ptr->cls = class_create("gpsemi");
+#else
+	gps_icap_dev_ptr->cls = class_create(THIS_MODULE, "gpsemi");
+#endif
 	if (IS_ERR(gps_icap_dev_ptr->cls)) {
 		GDL_LOGE("unable to create class, err = %d\n", (int)PTR_ERR(gps_icap_dev_ptr->cls));
 		goto err_out;

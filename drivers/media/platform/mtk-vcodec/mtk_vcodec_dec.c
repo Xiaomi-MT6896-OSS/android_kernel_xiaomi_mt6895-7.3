@@ -19,6 +19,7 @@
 #include "mtk_vcodec_dec_pm.h"
 #include "mtk_vcodec_dec_pm_plat.h"
 #include "vdec_drv_if.h"
+#include "mtk-v4l2-controls.h"
 
 #define MTK_VDEC_MIN_W  64U
 #define MTK_VDEC_MIN_H  64U
@@ -175,12 +176,16 @@ static struct mtk_video_fmt *mtk_vdec_find_format(struct mtk_vcodec_ctx *ctx,
 {
 	struct mtk_video_fmt *fmt;
 	unsigned int k;
+	u32 pixel_format = f->fmt.pix_mp.pixelformat;
 
 	mtk_v4l2_debug(3, "[%d] fourcc %d", ctx->id, f->fmt.pix_mp.pixelformat);
+	if (pixel_format == V4L2_PIX_FMT_HEVC)
+		pixel_format = V4L2_PIX_FMT_H265;
+
 	for (k = 0; k < MTK_MAX_DEC_CODECS_SUPPORT &&
 		 mtk_video_formats[k].fourcc != 0; k++) {
 		fmt = &mtk_video_formats[k];
-		if (fmt->fourcc == f->fmt.pix_mp.pixelformat &&
+		if (fmt->fourcc == pixel_format &&
 			mtk_video_formats[k].type == t)
 			return fmt;
 	}
@@ -1839,13 +1844,22 @@ static int vidioc_enum_framesizes(struct file *file, void *priv,
 	struct v4l2_frmsizeenum *fsize)
 {
 	int i = 0;
+	u32 pixel_format = fsize->pixel_format;
 
 	if (fsize->index != 0)
 		return -EINVAL;
 
+	/*
+	 * The old MTK firmware/framesize table uses MTK's H265 fourcc, while
+	 * newer C2 blobs query HEVC profile/level with the standard V4L2 HEVC
+	 * fourcc. Treat them as the same coded format.
+	 */
+	if (pixel_format == V4L2_PIX_FMT_HEVC)
+		pixel_format = V4L2_PIX_FMT_H265;
+
 	for (i = 0; i < MTK_MAX_DEC_CODECS_SUPPORT &&
 		 mtk_vdec_framesizes[i].fourcc != 0; ++i) {
-		if (fsize->pixel_format != mtk_vdec_framesizes[i].fourcc)
+		if (pixel_format != mtk_vdec_framesizes[i].fourcc)
 			continue;
 
 		fsize->type = V4L2_FRMSIZE_TYPE_STEPWISE;
@@ -2857,16 +2871,6 @@ static int mtk_vdec_g_v_ctrl(struct v4l2_ctrl *ctrl)
 			ctrl->val = 0;
 		}
 		break;
-	case V4L2_CID_MPEG_MTK_FRAME_INTERVAL:
-		if (vdec_if_get_param(ctx,
-			GET_PARAM_FRAME_INTERVAL, &value) != 0) {
-			mtk_v4l2_err("[%d] Error!! Cannot get param", ctx->id);
-			ret = -EINVAL;
-		}
-		ctrl->p_new.p_u32 = &value;
-		mtk_v4l2_debug(2, "V4L2_CID_MPEG_MTK_FRAME_INTERVAL val = %u",
-					   *(ctrl->p_new.p_u32));
-		break;
 	case V4L2_CID_MPEG_MTK_COLOR_DESC:
 		color_desc = (struct mtk_color_desc *)ctrl->p_new.p_u32;
 		if (vdec_if_get_param(ctx, GET_PARAM_COLOR_DESC, color_desc)
@@ -2875,6 +2879,22 @@ static int mtk_vdec_g_v_ctrl(struct v4l2_ctrl *ctrl)
 			ret = -EINVAL;
 		}
 		break;
+	case V4L2_CID_MTK_VIDEO_COLOR_DESC: {
+		struct v4l2_mtk_color_desc *desc =
+			(struct v4l2_mtk_color_desc *)ctrl->p_new.p_u32;
+		struct mtk_color_desc legacy_desc;
+
+		memset(&legacy_desc, 0, sizeof(legacy_desc));
+		if (vdec_if_get_param(ctx, GET_PARAM_COLOR_DESC,
+				     &legacy_desc) != 0) {
+			mtk_v4l2_err("[%d] Error!! Cannot get param", ctx->id);
+			ret = -EINVAL;
+		} else {
+			memset(desc, 0, sizeof(*desc));
+			memcpy(desc, &legacy_desc, sizeof(legacy_desc));
+		}
+		break;
+	}
 	case V4L2_CID_MPEG_MTK_ASPECT_RATIO:
 		if (vdec_if_get_param(ctx, GET_PARAM_ASPECT_RATIO, &ctrl->val)
 		    != 0) {
@@ -3029,18 +3049,6 @@ int mtk_vcodec_dec_ctrls_setup(struct mtk_vcodec_ctx *ctx)
 		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
 
 	memset(&cfg, 0, sizeof(cfg));
-	cfg.id = V4L2_CID_MPEG_MTK_FRAME_INTERVAL;
-	cfg.type = V4L2_CTRL_TYPE_INTEGER;
-	cfg.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE;
-	cfg.name = "Video frame interval";
-	cfg.min = 16666;
-	cfg.max = 41719;
-	cfg.step = 1;
-	cfg.def = 33333;
-	cfg.ops = ops;
-	mtk_vcodec_dec_custom_ctrls_check(handler, &cfg, NULL);
-
-	memset(&cfg, 0, sizeof(cfg));
 	cfg.id = V4L2_CID_MPEG_MTK_ASPECT_RATIO;
 	cfg.type = V4L2_CTRL_TYPE_INTEGER;
 	cfg.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE;
@@ -3101,7 +3109,7 @@ int mtk_vcodec_dec_ctrls_setup(struct mtk_vcodec_ctx *ctx)
 	mtk_vcodec_dec_custom_ctrls_check(handler, &cfg, NULL);
 
 	memset(&cfg, 0, sizeof(cfg));
-	cfg.id = V4L2_CID_MPEG_MTK_COLOR_DESC;
+	cfg.id = V4L2_CID_MTK_VIDEO_COLOR_DESC;
 	cfg.type = V4L2_CTRL_TYPE_U32;
 	cfg.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE;
 	cfg.name = "MTK vdec Color Description for HDR";
@@ -3110,7 +3118,7 @@ int mtk_vcodec_dec_ctrls_setup(struct mtk_vcodec_ctx *ctx)
 	cfg.step = 1;
 	cfg.def = 0;
 	cfg.ops = ops;
-	cfg.dims[0] = (sizeof(struct mtk_color_desc)/sizeof(u32));
+	cfg.dims[0] = (sizeof(struct v4l2_mtk_color_desc)/sizeof(u32));
 	mtk_vcodec_dec_custom_ctrls_check(handler, &cfg, NULL);
 
 	/* s_ctrl */

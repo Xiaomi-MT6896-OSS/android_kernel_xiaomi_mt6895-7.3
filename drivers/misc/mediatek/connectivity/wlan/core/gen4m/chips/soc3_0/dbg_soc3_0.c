@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /******************************************************************************
  *[File]             dbg_soc3_0.c
  *[Version]          v1.0
@@ -82,9 +36,6 @@
 #include "wf_ple.h"
 #include "hal_dmashdl_soc3_0.h"
 #include "soc3_0.h"
-#if CFG_MTK_MDDP_SUPPORT
-#include "mddp.h"
-#endif
 /*******************************************************************************
  *                              C O N S T A N T S
  *******************************************************************************
@@ -999,8 +950,8 @@ struct wfdma_group_info wfmda_wm_rx_group_driver_base[] = {
  *******************************************************************************
  */
 
-void soc3_0_show_wfdma_dbg_probe_info(IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+void soc3_0_show_wfdma_dbg_probe_info(struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	uint32_t i = 0, u4DbgIdxAddr = 0, u4DbgProbeAddr = 0, u4DbgIdxValue = 0,
 		u4DbgProbeValue = 0;
@@ -1020,7 +971,7 @@ void soc3_0_show_wfdma_dbg_probe_info(IN struct ADAPTER *prAdapter,
 		u4DbgIdxValue = 0x100 + i;
 		HAL_MCR_WR(prAdapter, u4DbgIdxAddr, u4DbgIdxValue);
 		HAL_MCR_RD(prAdapter, u4DbgProbeAddr, &u4DbgProbeValue);
-		DBGLOG(HAL, INFO, "\t Write(0x%2x) DBG_PROBE[0x%X]=0x%08X\n",
+		DBGLOG(HAL, DEBUG, "\t Write(0x%2x) DBG_PROBE[0x%X]=0x%08X\n",
 			u4DbgIdxValue, u4DbgProbeAddr, u4DbgProbeValue);
 	}
 }
@@ -1046,7 +997,7 @@ static void DumpPPDebugCr(struct ADAPTER *prAdapter)
 	ReadRegValue[3] = 0x820CC100;
 	HAL_MCR_RD(prAdapter, ReadRegValue[3], &u4Value[3]);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"PP[0x%08x]=0x%08x,[0x%08x]=0x%08x,[0x%08x]=0x%08x,[0x%08x]=0x%08x,",
 		ReadRegValue[0], u4Value[0],
 		ReadRegValue[1], u4Value[1],
@@ -1055,9 +1006,9 @@ static void DumpPPDebugCr(struct ADAPTER *prAdapter)
 }
 
 static void dump_wfdma_dbg_value(
-	IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
-	IN uint32_t wfdma_idx)
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t wfdma_idx)
 {
 #define BUF_SIZE 1024
 
@@ -1099,21 +1050,21 @@ static void dump_wfdma_dbg_value(
 			get_debug_value,
 			set_debug_flag_value == 0x112 ? "\n" : "; ");
 	}
-	DBGLOG(HAL, INFO, "%s", buf);
+	DBGLOG(HAL, DEBUG, "%s", buf);
 	kalMemFree(buf, VIR_MEM_TYPE, BUF_SIZE);
 }
 
 void show_wfdma_dbg_flag_log(
-	IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	dump_wfdma_dbg_value(prAdapter, enum_wfdma_type, 0);
 	dump_wfdma_dbg_value(prAdapter, enum_wfdma_type, 1);
 }
 
 void show_wfdma_dbg_log(
-	IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	/* Dump Host WFMDA info */
 	DBGLOG(HAL, TRACE, "WFMDA Configuration:\n");
@@ -1122,7 +1073,7 @@ void show_wfdma_dbg_log(
 	connac2x_show_wfdma_ring_info(prAdapter, enum_wfdma_type);
 }
 
-void soc3_0_show_wfdma_info(IN struct ADAPTER *prAdapter)
+void soc3_0_show_wfdma_info(struct ADAPTER *prAdapter)
 {
 	struct mt66xx_chip_info *prChipInfo;
 	struct BUS_INFO *prBusInfo;
@@ -1144,14 +1095,10 @@ void soc3_0_show_wfdma_info(IN struct ADAPTER *prAdapter)
 	show_wfdma_dbg_flag_log(prAdapter, WFDMA_TYPE_WM);
 
 	DumpPPDebugCr(prAdapter);
-
-#if CFG_MTK_MDDP_SUPPORT
-	mddpNotifyDumpDebugInfo();
-#endif
 }
 
-void soc3_0_show_wfdma_info_by_type(IN struct ADAPTER *prAdapter,
-	IN bool bShowWFDMA_type)
+void soc3_0_show_wfdma_info_by_type(struct ADAPTER *prAdapter,
+	bool bShowWFDMA_type)
 {
 	if (bShowWFDMA_type) {
 		show_wfdma_dbg_log(prAdapter, WFDMA_TYPE_WM);
@@ -1162,7 +1109,7 @@ void soc3_0_show_wfdma_info_by_type(IN struct ADAPTER *prAdapter,
 	}
 }
 
-void soc3_0_show_dmashdl_info(IN struct ADAPTER *prAdapter)
+void soc3_0_show_dmashdl_info(struct ADAPTER *prAdapter)
 {
 	uint32_t value = 0;
 	uint8_t idx;
@@ -1176,17 +1123,17 @@ void soc3_0_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 	uint32_t ple_upg_hif;
 	uint8_t is_mismatch = FALSE;
 
-	DBGLOG(HAL, INFO, "DMASHDL info:\n");
+	DBGLOG(HAL, DEBUG, "DMASHDL info:\n");
 
 	asicConnac2xDmashdlGetRefill(prAdapter);
 	asicConnac2xDmashdlGetPktMaxPage(prAdapter);
 
 	HAL_MCR_RD(prAdapter, WF_HIF_DMASHDL_TOP_ERROR_FLAG_CTRL_ADDR, &value);
-	DBGLOG(HAL, INFO, "DMASHDL ERR FLAG CTRL(0x%08x): 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "DMASHDL ERR FLAG CTRL(0x%08x): 0x%08x\n",
 		WF_HIF_DMASHDL_TOP_ERROR_FLAG_CTRL_ADDR, value);
 
 	for (idx = 0; idx < ENUM_DMASHDL_GROUP_2; idx++) {
-		DBGLOG(HAL, INFO, "Group %d info:\n", idx);
+		DBGLOG(HAL, DEBUG, "Group %d info:\n", idx);
 		asicConnac2xDmashdlGetGroupControl(prAdapter, idx);
 		rsv_cnt = asicConnac2xDmashdlGetRsvCount(prAdapter, idx);
 		src_cnt = asicConnac2xDmashdlGetSrcCount(prAdapter, idx);
@@ -1200,57 +1147,57 @@ void soc3_0_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 	free_pg_cnt = (value &
 		WF_HIF_DMASHDL_TOP_STATUS_RD_FREE_PAGE_CNT_MASK) >>
 		WF_HIF_DMASHDL_TOP_STATUS_RD_FREE_PAGE_CNT_SHFT;
-	DBGLOG(HAL, INFO, "\tDMASHDL Status_RD(0x%08x): 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "\tDMASHDL Status_RD(0x%08x): 0x%08x\n",
 		WF_HIF_DMASHDL_TOP_STATUS_RD_ADDR, value);
-	DBGLOG(HAL, INFO, "\tfree page cnt = 0x%03x, ffa cnt = 0x%03x\n",
+	DBGLOG(HAL, DEBUG, "\tfree page cnt = 0x%03x, ffa cnt = 0x%03x\n",
 		free_pg_cnt, ffa_cnt);
 
-	DBGLOG(HAL, INFO, "\nDMASHDL Counter Check:\n");
+	DBGLOG(HAL, DEBUG, "\nDMASHDL Counter Check:\n");
 	HAL_MCR_RD(prAdapter, WF_PLE_TOP_HIF_PG_INFO_ADDR, &value);
 	ple_rpg_hif = (value & WF_PLE_TOP_HIF_PG_INFO_HIF_RSV_CNT_MASK) >>
 		  WF_PLE_TOP_HIF_PG_INFO_HIF_RSV_CNT_SHFT;
 	ple_upg_hif = (value & WF_PLE_TOP_HIF_PG_INFO_HIF_SRC_CNT_MASK) >>
 		  WF_PLE_TOP_HIF_PG_INFO_HIF_SRC_CNT_SHFT;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tPLE:The used/reserved pages of PLE HIF group=0x%03x/0x%03x\n",
 		 ple_upg_hif, ple_rpg_hif);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tDMASHDL:The total used pages of group0~14=0x%03x\n",
 		total_src_cnt);
 
 	if (ple_upg_hif != total_src_cnt) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tPLE used pages & total used pages mismatch!\n");
 		is_mismatch = TRUE;
 	}
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total reserved pages of group0~14=0x%03x\n",
 		total_rsv_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total ffa pages of group0~14=0x%03x\n",
 		ffa_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total free pages of group0~14=0x%03x\n",
 		free_pg_cnt);
 
 	if (free_pg_cnt != total_rsv_cnt + ffa_cnt) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tmismatch(total_rsv_cnt + ffa_cnt in DMASHDL)\n");
 		is_mismatch = TRUE;
 	}
 
 	if (free_pg_cnt != ple_rpg_hif) {
-		DBGLOG(HAL, INFO, "\tmismatch(reserved pages in PLE)\n");
+		DBGLOG(HAL, DEBUG, "\tmismatch(reserved pages in PLE)\n");
 		is_mismatch = TRUE;
 	}
 
 
 	if (!is_mismatch)
-		DBGLOG(HAL, INFO, "DMASHDL: no counter mismatch\n");
+		DBGLOG(HAL, DEBUG, "DMASHDL: no counter mismatch\n");
 }
 
-void soc3_0_dump_mac_info(IN struct ADAPTER *prAdapter)
+void soc3_0_dump_mac_info(struct ADAPTER *prAdapter)
 {
 #define BUF_SIZE 1024
 #define CR_COUNT 12
@@ -1289,28 +1236,28 @@ void soc3_0_dump_mac_info(IN struct ADAPTER *prAdapter)
 
 	char *buf = (char *) kalMemAlloc(BUF_SIZE, VIR_MEM_TYPE);
 
-	DBGLOG(HAL, INFO, "Dump for band0\n");
+	DBGLOG(HAL, DEBUG, "Dump for band0\n");
 	HAL_MCR_WR(prAdapter, 0x7C006100, 0x1F);
 	HAL_MCR_WR(prAdapter, 0x7C006104, 0x07070707);
 	HAL_MCR_WR(prAdapter, 0x7C006108, 0x0D0D0C0C);
 	HAL_MCR_RD(prAdapter, 0x820D0000, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820D0000 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820D0000 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820E3080, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820E3080 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820E3080 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820C0028, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820C0028 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820C0028 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820C8028, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820C8028 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820C8028 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820C8030, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820C8030 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820C8030 = 0x%08x\n", value);
 	/* Band 0 TXV_C and TXV_P */
 	for (i = 0x820E412C; i < 0x820E4160; i += 4) {
 		HAL_MCR_RD(prAdapter, i, &value);
-		DBGLOG(HAL, INFO, "Dump CR: 0x%08x = 0x%08x\n", i, value);
+		DBGLOG(HAL, DEBUG, "Dump CR: 0x%08x = 0x%08x\n", i, value);
 		kalMdelay(1);
 	}
 	HAL_MCR_RD(prAdapter, 0x820E206C, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820E206C = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820E206C = 0x%08x\n", value);
 
 	if (buf) {
 		kalMemZero(buf, BUF_SIZE);
@@ -1321,34 +1268,34 @@ void soc3_0_dump_mac_info(IN struct ADAPTER *prAdapter)
 					"0x%08x = 0x%08x%s", cr_band0[j], value,
 					j == CR_COUNT - 1 ? ";" : ",");
 			}
-			DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+			DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 			pos = 0;
 			kalMdelay(1);
 		}
 	}
 
-	DBGLOG(HAL, INFO, "Dump for band1\n");
+	DBGLOG(HAL, DEBUG, "Dump for band1\n");
 	HAL_MCR_WR(prAdapter, 0x7C006400, 0x1F);
 	HAL_MCR_WR(prAdapter, 0x7C006404, 0x07070707);
 	HAL_MCR_WR(prAdapter, 0x7C006408, 0x0D0D0C0C);
 	HAL_MCR_RD(prAdapter, 0x820D0000, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820D0000 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820D0000 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820F3080, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820F3080 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820F3080 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820C0028, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820C0028 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820C0028 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820C8028, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820C8028 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820C8028 = 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, 0x820C8030, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820C8030 = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820C8030 = 0x%08x\n", value);
 	/* Band 0 TXV_C and TXV_P */
 	for (i = 0x820F412C; i < 0x820F4160; i += 4) {
 		HAL_MCR_RD(prAdapter, i, &value);
-		DBGLOG(HAL, INFO, "Dump CR: 0x%08x = 0x%08x\n", i, value);
+		DBGLOG(HAL, DEBUG, "Dump CR: 0x%08x = 0x%08x\n", i, value);
 		kalMdelay(1);
 	}
 	HAL_MCR_RD(prAdapter, 0x820F206C, &value);
-	DBGLOG(HAL, INFO, "Dump CR: 0x820F206C = 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "Dump CR: 0x820F206C = 0x%08x\n", value);
 
 	if (buf) {
 		kalMemZero(buf, BUF_SIZE);
@@ -1359,7 +1306,7 @@ void soc3_0_dump_mac_info(IN struct ADAPTER *prAdapter)
 					"0x%08x = 0x%08x%s", cr_band1[j], value,
 					j == CR_COUNT - 1 ? ";" : ",");
 			}
-			DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+			DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 			pos = 0;
 			kalMdelay(1);
 		}
@@ -1371,7 +1318,7 @@ void soc3_0_dump_mac_info(IN struct ADAPTER *prAdapter)
 
 #if WFSYS_SUPPORT_BUS_HANG_READ_FROM_DRIVER_BASE
 void show_wfdma_interrupt_info_without_adapter(
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	uint32_t idx;
 	uint32_t u4hostBaseCrAddr = 0;
@@ -1408,7 +1355,7 @@ void show_wfdma_interrupt_info_without_adapter(
 			&u4RegValueByWFDMA[idx]);
 	}
 
-	DBGLOG(INIT, INFO,
+	DBGLOG(INIT, DEBUG,
 	"G_INT_S(0x%08x):0x%08x,W_%d(0x%08x):0x%08x, W_%d(0x%08x):0x%08x\n",
 		u4DmaCfgCrAddr, u4RegValue,
 		0, u4DmaCfgCrAddrByWFDMA[0], u4RegValueByWFDMA[0],
@@ -1444,7 +1391,7 @@ void show_wfdma_interrupt_info_without_adapter(
 			&u4RegValueByWFDMA[idx]);
 	}
 
-	DBGLOG(INIT, INFO,
+	DBGLOG(INIT, DEBUG,
 	"G_INT_E(0x%08x):0x%08x,W_%d(0x%08x):0x%08x, W_%d(0x%08x):0x%08x\n",
 		u4DmaCfgCrAddr, u4RegValue,
 		0, u4DmaCfgCrAddrByWFDMA[0], u4RegValueByWFDMA[0],
@@ -1452,7 +1399,7 @@ void show_wfdma_interrupt_info_without_adapter(
 }
 
 void show_wfdma_glo_info_without_adapter(
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	uint32_t idx;
 	uint32_t u4hostBaseCrAddr = 0;
@@ -1474,7 +1421,7 @@ void show_wfdma_glo_info_without_adapter(
 
 		wf_ioremap_read(u4DmaCfgCrAddr, &GloCfgValue.word);
 
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 		"WFDMA_%d GLO(0x%08x):0x%08x,EN T/R=(%d/%d), Busy T/R=(%d/%d)\n",
 			idx, u4DmaCfgCrAddr, GloCfgValue.word,
 			GloCfgValue.field_conn2x.tx_dma_en,
@@ -1486,7 +1433,7 @@ void show_wfdma_glo_info_without_adapter(
 }
 
 void show_wfdma_ring_info_without_adapter(
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 
 	uint32_t idx = 0;
@@ -1529,7 +1476,7 @@ void show_wfdma_ring_info_without_adapter(
 			(u4_hw_cidx_value - u4_hw_didx_value) :
 			(u4_hw_cidx_value - u4_hw_didx_value + u4_hw_cnt_value);
 
-		DBGLOG(HAL, INFO, "%4d %16s %8x %10x %6x %6x %6x %6x\n",
+		DBGLOG(HAL, DEBUG, "%4d %16s %8x %10x %6x %6x %6x %6x\n",
 					idx,
 					group->name,
 					u4DmaCfgCrAddr, u4_hw_desc_base_value,
@@ -1569,7 +1516,7 @@ void show_wfdma_ring_info_without_adapter(
 			(u4_hw_didx_value - u4_hw_cidx_value
 			+ u4_hw_cnt_value - 1);
 
-		DBGLOG(HAL, INFO, "%4d %16s %8x %10x %6x %6x %6x %6x\n",
+		DBGLOG(HAL, DEBUG, "%4d %16s %8x %10x %6x %6x %6x %6x\n",
 					idx,
 					group->name,
 					u4DmaCfgCrAddr, u4_hw_desc_base_value,
@@ -1580,9 +1527,9 @@ void show_wfdma_ring_info_without_adapter(
 }
 
 static void dump_dbg_value_without_adapter(
-	IN uint32_t pdma_base_cr,
-	IN uint32_t set_value,
-	IN uint32_t isMandatoryDump)
+	uint32_t pdma_base_cr,
+	uint32_t set_value,
+	uint32_t isMandatoryDump)
 {
 	uint32_t set_debug_cr = 0;
 	uint32_t get_debug_cr = 0;
@@ -1595,7 +1542,7 @@ static void dump_dbg_value_without_adapter(
 	wf_ioremap_read(get_debug_cr, &get_debug_value);
 
 	if (isMandatoryDump == 1) {
-		DBGLOG(INIT, INFO, "set(0x%08x):0x%08x, get(0x%08x):0x%08x,",
+		DBGLOG(INIT, DEBUG, "set(0x%08x):0x%08x, get(0x%08x):0x%08x,",
 						set_debug_cr, set_value,
 						get_debug_cr, get_debug_value);
 	} else {
@@ -1606,9 +1553,9 @@ static void dump_dbg_value_without_adapter(
 }
 
 static void dump_wfdma_dbg_value_without_adapter(
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
-	IN uint32_t wfdma_idx,
-	IN uint32_t isMandatoryDump)
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t wfdma_idx,
+	uint32_t isMandatoryDump)
 {
 	uint32_t pdma_base_cr = 0;
 	uint32_t set_debug_flag_value = 0;
@@ -1684,8 +1631,8 @@ static void dump_wfdma_dbg_value_without_adapter(
 }
 
 static void show_wfdma_dbg_flag_log_without_adapter(
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
-	IN uint32_t isMandatoryDump)
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t isMandatoryDump)
 {
 	dump_wfdma_dbg_value_without_adapter(
 		enum_wfdma_type, 0, isMandatoryDump);
@@ -1694,7 +1641,7 @@ static void show_wfdma_dbg_flag_log_without_adapter(
 }
 
 static void show_wfdma_dbg_log_without_adapter(
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	/* Dump Host WFMDA info */
 	DBGLOG(HAL, TRACE, "WFMDA Configuration:\n");
@@ -1705,7 +1652,7 @@ static void show_wfdma_dbg_log_without_adapter(
 
 /* bIsHostDMA = 1 (how Host PDMA) else (WM PDMA) */
 void soc3_0_show_wfdma_info_by_type_without_adapter(
-	IN bool bShowWFDMA_type)
+	bool bShowWFDMA_type)
 {
 	if (bShowWFDMA_type) {
 		show_wfdma_dbg_log_without_adapter(WFDMA_TYPE_WM);

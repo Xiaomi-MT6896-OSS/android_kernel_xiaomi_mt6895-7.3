@@ -1,29 +1,35 @@
-/* SPDX-License-Identifier: GPL-2.0 */  
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2016,2017 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef _BTMTK_UART_H_
 #define _BTMTK_UART_H_
 #include "btmtk_define.h"
 #include "btmtk_main.h"
-#include "btmtk_buffer_mode.h"
 #include "btmtk_woble.h"
 #include "btmtk_chip_reset.h"
+#include "btmtk_chip_common.h"
 
 #include <linux/tty.h>
 #include <linux/tty_driver.h>
 #include <linux/serial.h>
+#include <linux/of.h>
 #include <linux/of_device.h>
+#include <linux/of_gpio.h>
 #include <linux/regulator/consumer.h>
 #include <linux/gpio/consumer.h>
 #include <linux/pinctrl/consumer.h>
+#include <linux/regulator/consumer.h>
 #include <linux/clk.h>
 #include <linux/suspend.h>
+#if (USE_DEVICE_NODE == 1)
+#include "btmtk_proj_sp.h"
+#endif
 
 #define HCI_HEADER_LEN	4
 
-struct mtk_stp_hdr {
+struct btmtk_stp_hdr {
 	u8	prefix;
 	__be16	dlen;
 	u8	cs;
@@ -33,13 +39,6 @@ struct mtk_stp_hdr {
 #define STP_HEADER_CRC_LEN	2
 
 #define BTMTKUART_FLAG_STANDALONE_HW	 BIT(0)
-
-/* CMD&Event sent by driver */
-#define READ_REGISTER_CMD_LEN		16
-#define READ_REGISTER_EVT_HDR_LEN		11
-
-#define WRITE_REGISTER_CMD_LEN		24
-#define WRITE_REGISTER_EVT_HDR_LEN		11
 
 /* MCU address offset */
 #define MCU_ADDRESS_OFFSET_CMD 12
@@ -61,25 +60,24 @@ struct mtk_stp_hdr {
 #define BT_REG_VALUE_LEN 4
 
 /* MCU baud define */
+#define BT_HUB_CRC_RHW_OFFSET 13
 #define BT_FLOWCTRL_OFFSET 12
 #define BT_NONE_FC 0x00
 #define BT_HW_FC 0x40
 #define BT_SW_FC 0x80
-#define BT_MTK_SW_FC 0xC0
 
 /**
  * Send cmd dispatch evt
  */
 #define HCI_EV_VENDOR			0xff
 
-#define READ_ADDRESS_EVT_HDR_LEN 7
 #define READ_ADDRESS_EVT_PAYLOAD_OFFSET 7
 #define WOBLE_DEBUG_EVT_TYPE 0xE8
 
 #define LD_PATCH_CMD_LEN 10
 #define LD_PATCH_EVT_LEN 8
 
-#define SETBAUD_CMD_LEN 13
+#define SETBAUD_CMD_LEN 14
 #define SETBAUD_EVT_LEN 9
 
 #define GETBAUD_CMD_LEN 9
@@ -89,9 +87,20 @@ struct mtk_stp_hdr {
 #define WAKEUP_CMD_LEN 5
 #define WAKEUP_EVT_LEN 9
 
-#define FWOWN_CMD_LEN 9
-#define DRVOWN_CMD_LEN 9
-#define OWNTYPE_EVT_LEN 9
+#define FWOWN_CMD_LEN 10
+#define DRVOWN_CMD_LEN 1
+#define OWNTYPE_EVT_LEN 10
+
+#define BTMTK_MAX_SEND_RETRY 10000
+#if (USE_DEVICE_NODE == 1)
+#define BTMTK_MAX_WAIT_RETRY 400
+#define BTMTK_MAX_WAKEUP_RETRY 4
+#else
+#define BTMTK_MAX_WAIT_RETRY 30000
+#define BTMTK_MAX_WAKEUP_RETRY 2
+#endif
+#define BTMTK_MAX_RECV_ERR_CNT 3
+#define BTMTK_MAX_WAIT_UART_RESUME_CNT 1500
 
 #define BT_UART_DEFAULT_BAUD 115200
 
@@ -100,6 +109,12 @@ struct mtk_stp_hdr {
 
 /* Delay time after write data to io_buf */
 #define IO_BUF_DELAY_TIME 50
+
+/* Time bound for flush tty: 100ms */
+#define TIMT_BOUND_OF_CHARS_WAIT 40
+#define TIME_BOUND_OF_TTY_FLUSH 100
+#define TIME_BOUND_OF_FW_PKG_DL 2000
+#define TIME_DUMP_OF_FW_PKG_DL 50
 
 typedef int (*pdwnc_func) (u8 fgReset);
 typedef int (*reset_func_ptr2) (unsigned int gpio, int init_value);
@@ -126,6 +141,34 @@ struct btmtk_uart_data {
 	const char *fwname;
 };
 
+struct btmtk_uart_settings {
+	u32	max_baudrate;
+	u8	query_status;
+	union {
+		u8	setting_byte;
+			struct {
+				u8	crc_bypass : 1;			// bit[0] : CRC bypass
+				u8	rhw_bypass : 1;			// bit[1] : RHW bypass
+				u8	inband_en : 1;			// bit[2] : inband enable
+				u8	wakeup_enh_en : 1;		// bit[3] : wakeup enhance enable
+				u8	hub_mode_en : 1;		// bit[4] : hub mode enable
+				u8	hw_mode_bypass : 1;		// bit[5] : hw mode bypass
+				u8	picus_fc_en : 1;		// bit[6] : picus flow control enable
+				u8	inband_picus_fc_en : 1;		// bit[7] : inband picus flow control
+			} detail;
+		};
+};
+
+struct btmtk_tx_debug {
+	struct timer_list debug_timer;
+	atomic_t wakeup_count;
+	atomic_t process_count;
+	ktime_t last_wakeup_time;
+	ktime_t last_process_time;
+	bool timer_active;
+	spinlock_t debug_lock;
+};
+
 struct btmtk_uart_dev {
 	struct hci_dev	   *hdev;
 	struct tty_struct *tty;
@@ -135,7 +178,9 @@ struct btmtk_uart_dev {
 	struct sk_buff_head	tx_queue;
 	spinlock_t		tx_lock;
 	struct task_struct	*tx_task;
+	atomic_t		thread_status;
 	unsigned long		tx_state;
+	struct btmtk_tx_debug tx_debug;
 
 	/* For rx queue */
 	struct sk_buff		*rx_skb;
@@ -153,7 +198,58 @@ struct btmtk_uart_dev {
 	u16	stp_dlen;
 
 	struct UART_CONFIG	uart_cfg;
-	struct btmtk_woble	bt_woble;
+	struct st_woble	bt_woble;
+
+	/* config form dts*/
+	u32			baudrate;
+	u32			hub_en;
+	u32			sleep_en;
+	u32			flush_en;
+	u8			hub_bypass_only;
+	u32			assert_state;
+	phys_addr_t		base;
+	size_t			size;
+
+	/* fw download state */
+	u8			fw_dl_ready;
+
+	/* For uart setting */
+	struct btmtk_uart_settings	fw_cfg;
+	struct btmtk_uart_settings	ap_cfg;
+
+	/* wakeup enhance feature, used to replace 0xff wakeup */
+	u8			uart_wakeup_cb_en;
+
+	/* driver,fw own */
+	bool			no_fw_own;
+	atomic_t		own_state;
+	struct timer_list	fw_own_timer;
+	atomic_t		fw_own_timer_flag;
+	atomic_t		need_drv_own;
+	atomic_t		fw_wake;
+
+	atomic_t		need_assert;
+
+	u32			rhw_fail_cnt;
+
+	/* sempaphore to compare event */
+	struct semaphore	evt_comp_sem;
+	/* sempaphore to tty flush & write operation */
+	struct semaphore	tty_flush_sem;
+
+#if (USE_DEVICE_NODE == 1)
+	/* dynamic tx power control */
+	struct btmtk_dypwr_st dy_pwr;
+
+	/* pre-cal flag */
+	bool 		is_pre_cal;
+
+	bool		is_pre_on_done;
+
+	/* identify bt sleep flow hw mech */
+	int		sleep_flow_hw_mech_en;
+
+#endif
 };
 
 #define btmtk_uart_is_standalone(bdev)	\
@@ -177,7 +273,20 @@ struct btmtk_uart_dev {
 #define HCIUARTLOADPATCH _IOW('U', 204, int)
 #define HCIUARTSETWAKEUP _IOW('U', 205, int)
 #define HCIUARTINIT _IOW('U', 206, int)
+#define HCIUARTDEINIT _IOW('U', 207, int)
+#if (USE_DEVICE_NODE == 1)
+#define HCIUARTXOPARAM _IOW('U', 208, CONNXO_CFG_PARAM_STRUCT)
+#endif
+/**
+ * parameter settings
+ */
+#define BTMTK_HUB_EN		(1 << 0)
+#define BTMTK_SLEEP_EN		(1 << 1)
+#define BTMTK_UARTHUB_BYPASS_ONLY	(1 << 2)
+
+struct platform_device *btmtk_get_uart_device(void);
+int btmtk_uart_set_tty_termios(struct btmtk_dev *bdev, int baudrate, enum UART_FC fc);
+int btmtk_uart_set_ap_fw_uart_cfg(struct btmtk_dev *bdev, struct UART_CONFIG *uart_cfg);
 
 //int btmtk_cif_send_calibration(struct hci_dev *hdev);
 #endif
-

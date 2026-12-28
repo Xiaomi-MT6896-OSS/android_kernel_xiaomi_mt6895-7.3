@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*
  *        os/none/include/gl_p2p_ioctl.h#9
  */
@@ -276,13 +230,13 @@ struct iw_p2p_cmd_send_sd_response {
 	uint8_t fgNeedTxDoneIndication;
 	uint8_t ucSeqNum;
 	uint16_t u2PacketLength;
-	uint8_t aucPacketContent[0];	/*native 802.11 */
+	uint8_t aucPacketContent[];	/*native 802.11 */
 };
 
 struct iw_p2p_cmd_get_sd_request {
 	uint8_t rTransmitterAddr[PARAM_MAC_ADDR_LEN];
 	uint16_t u2PacketLength;
-	uint8_t aucPacketContent[0];	/*native 802.11 */
+	uint8_t aucPacketContent[];	/*native 802.11 */
 };
 
 struct iw_p2p_cmd_send_service_discovery_request {
@@ -290,13 +244,13 @@ struct iw_p2p_cmd_send_service_discovery_request {
 	uint8_t fgNeedTxDoneIndication;
 	uint8_t ucSeqNum;
 	uint16_t u2PacketLength;
-	uint8_t aucPacketContent[0];	/*native 802.11 */
+	uint8_t aucPacketContent[];	/*native 802.11 */
 };
 
 struct iw_p2p_cmd_get_sd_response {
 	uint8_t rTransmitterAddr[PARAM_MAC_ADDR_LEN];
 	uint16_t u2PacketLength;
-	uint8_t aucPacketContent[0];	/*native 802.11 */
+	uint8_t aucPacketContent[];	/*native 802.11 */
 };
 
 struct iw_p2p_cmd_terminate_sd_phase {
@@ -370,6 +324,15 @@ mtk_p2p_cfg80211_change_iface(struct wiphy *wiphy,
 
 int mtk_p2p_cfg80211_del_iface(struct wiphy *wiphy,
 		struct wireless_dev *wdev);
+
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_802_11BE_MLO == 1)
+int mtk_p2p_cfg80211_add_intf_link(struct wiphy *wiphy,
+	struct wireless_dev *wdev, unsigned int link_id);
+
+void mtk_p2p_cfg80211_del_intf_link(struct wiphy *wiphy,
+	struct wireless_dev *wdev, unsigned int link_id);
+#endif
 
 int
 mtk_p2p_cfg80211_add_key(struct wiphy *wiphy,
@@ -545,21 +508,22 @@ int mtk_p2p_cfg80211_mgmt_tx_cancel_wait(struct wiphy *wiphy,
 		u64 cookie);
 
 int mtk_p2p_cfg80211_stop_ap(struct wiphy *wiphy,
-		struct net_device *dev);
+		struct net_device *dev,
+		unsigned int link_id);
 
 int mtk_p2p_cfg80211_set_channel(struct wiphy *wiphy,
 		struct cfg80211_chan_def *chandef);
 
-void mtk_p2p_cfg80211_mgmt_frame_register(IN struct wiphy *wiphy,
+void mtk_p2p_cfg80211_mgmt_frame_register(struct wiphy *wiphy,
 		struct wireless_dev *wdev,
-		IN u16 frame_type,
-		IN bool reg);
+		u16 frame_type,
+		bool reg);
 
 int
-mtk_p2p_cfg80211_set_bitrate_mask(IN struct wiphy *wiphy,
-		IN struct net_device *dev,
-		IN const u8 *peer,
-		IN const struct cfg80211_bitrate_mask *mask);
+mtk_p2p_cfg80211_set_bitrate_mask(struct wiphy *wiphy,
+		struct net_device *dev,
+		const u8 *peer,
+		const struct cfg80211_bitrate_mask *mask);
 
 #ifdef CONFIG_NL80211_TESTMODE
 #if KERNEL_VERSION(3, 12, 0) <= CFG80211_VERSION_CODE
@@ -572,33 +536,33 @@ int mtk_p2p_cfg80211_testmode_cmd(struct wiphy *wiphy,
 		void *data,
 		int len);
 #endif
-int mtk_p2p_cfg80211_testmode_p2p_sigma_pre_cmd(IN struct wiphy *wiphy,
-		IN void *data,
-		IN int len);
+int mtk_p2p_cfg80211_testmode_p2p_sigma_pre_cmd(struct wiphy *wiphy,
+		void *data,
+		int len);
 
-int mtk_p2p_cfg80211_testmode_p2p_sigma_cmd(IN struct wiphy *wiphy,
-		IN void *data,
-		IN int len);
+int mtk_p2p_cfg80211_testmode_p2p_sigma_cmd(struct wiphy *wiphy,
+		void *data,
+		int len);
 
 #if CFG_SUPPORT_WFD
-int mtk_p2p_cfg80211_testmode_wfd_update_cmd(IN struct wiphy *wiphy,
-		IN void *data,
-				IN int len);
+int mtk_p2p_cfg80211_testmode_wfd_update_cmd(struct wiphy *wiphy,
+		void *data,
+				int len);
 #endif
 
-int mtk_p2p_cfg80211_testmode_hotspot_block_list_cmd(IN struct wiphy *wiphy,
-		IN void *data,
-		IN int len);
+int mtk_p2p_cfg80211_testmode_hotspot_block_list_cmd(struct wiphy *wiphy,
+		void *data,
+		int len);
 
 #if CFG_AUTO_CHANNEL_SEL_SUPPORT
-int mtk_p2p_cfg80211_testmode_get_best_channel(IN struct wiphy *wiphy,
-		IN void *data,
-		IN int len);
+int mtk_p2p_cfg80211_testmode_get_best_channel(struct wiphy *wiphy,
+		void *data,
+		int len);
 #endif
 
-int mtk_p2p_cfg80211_testmode_hotspot_config_cmd(IN struct wiphy *wiphy,
-		IN void *data,
-		IN int len);
+int mtk_p2p_cfg80211_testmode_hotspot_config_cmd(struct wiphy *wiphy,
+		void *data,
+		int len);
 
 #else
 /* IGNORE KERNEL DEPENCY ERRORS*/
@@ -616,222 +580,222 @@ int mtk_p2p_cfg80211_testmode_hotspot_config_cmd(IN struct wiphy *wiphy,
  */
 #if 0
 int
-mtk_p2p_wext_get_priv(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_priv(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_reconnect(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_reconnect(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_auth(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_auth(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_key(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_key(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_mlme_handler(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_mlme_handler(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_powermode(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_powermode(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_get_powermode(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_powermode(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 /* Private Wireless I/O Controls takes use of iw_handler */
 int
-mtk_p2p_wext_set_local_dev_info(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_local_dev_info(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_provision_complete(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_provision_complete(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_start_stop_discovery(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_start_stop_discovery(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_discovery_results(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_discovery_results(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_wsc_ie(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_wsc_ie(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_connect_disconnect(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_connect_disconnect(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_password_ready(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_password_ready(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_request_dev_info(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_request_dev_info(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_invitation_indicate(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_invitation_indicate(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_invitation_status(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_invitation_status(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_pm_param(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_pm_param(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_ps_profile(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_ps_profile(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_network_address(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_network_address(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_int(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_int(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 /* Private Wireless I/O Controls for IOC_SET_STRUCT/IOC_GET_STRUCT */
 int
-mtk_p2p_wext_set_struct(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_struct(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_get_struct(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_struct(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 /* IOC_SET_STRUCT/IOC_GET_STRUCT: Service Discovery */
 int
-mtk_p2p_wext_get_service_discovery_request(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_service_discovery_request(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_get_service_discovery_response(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_service_discovery_response(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_send_service_discovery_request(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_send_service_discovery_request(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_send_service_discovery_response(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_send_service_discovery_response(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_terminate_service_discovery_phase(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_terminate_service_discovery_phase(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 #if CFG_SUPPORT_ANTI_PIRACY
 int
-mtk_p2p_wext_set_sec_check_request(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_sec_check_request(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_get_sec_check_response(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_sec_check_response(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 #endif
 
 int
-mtk_p2p_wext_set_noa_param(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_noa_param(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_oppps_param(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_oppps_param(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_set_p2p_version(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_set_p2p_version(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 int
-mtk_p2p_wext_get_p2p_version(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_p2p_version(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
-void mtk_p2p_wext_set_Multicastlist(IN struct GLUE_INFO *prGlueInfo);
+void mtk_p2p_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo);
 
 #if CFG_SUPPORT_P2P_RSSI_QUERY
 int
-mtk_p2p_wext_get_rssi(IN struct net_device *prDev,
-		IN struct iw_request_info *info,
-		IN OUT union iwreq_data *wrqu,
-		IN OUT char *extra);
+mtk_p2p_wext_get_rssi(struct net_device *prDev,
+		struct iw_request_info *info,
+		union iwreq_data *wrqu,
+		char *extra);
 
 struct iw_statistics *mtk_p2p_wext_get_wireless_stats(
 		struct net_device *prDev);
@@ -839,9 +803,9 @@ struct iw_statistics *mtk_p2p_wext_get_wireless_stats(
 #endif
 
 int
-mtk_p2p_wext_set_txpow(IN struct net_device *prDev,
-		IN struct iw_request_info *prIwrInfo,
-		IN OUT union iwreq_data *prTxPow,
-		IN char *pcExtra);
+mtk_p2p_wext_set_txpow(struct net_device *prDev,
+		struct iw_request_info *prIwrInfo,
+		union iwreq_data *prTxPow,
+		char *pcExtra);
 #endif
 #endif /* _GL_P2P_IOCTL_H */

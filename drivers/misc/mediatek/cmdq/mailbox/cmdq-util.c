@@ -498,6 +498,15 @@ void cmdq_util_mminfra_cmd(const u8 type)
 }
 EXPORT_SYMBOL(cmdq_util_mminfra_cmd);
 
+void cmdq_util_set_mml_aid_selmode(void)
+{
+	/*
+	 * The GCE firmware/secure monitor on this 5.10-derived CMDQ stack does
+	 * not provide the newer MML AID selection command.
+	 */
+}
+EXPORT_SYMBOL(cmdq_util_set_mml_aid_selmode);
+
 void cmdq_util_enable_dbg(u32 id)
 {
 	if ((id < CMDQ_HW_MAX) && (atomic_cmpxchg(&cmdq_dbg_ctrl[id], 0, 1) == 0)) {

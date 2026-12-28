@@ -1,72 +1,26 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 #include "precomp.h"
 #include "p2p_dev_state.h"
 #if CFG_ENABLE_WIFI_DIRECT
 
 #if 1
-/*lint -save -e64 Type mismatch */
-static uint8_t *apucDebugP2pDevState[P2P_DEV_STATE_NUM] = {
-	(uint8_t *) DISP_STRING("P2P_DEV_STATE_IDLE"),
-	(uint8_t *) DISP_STRING("P2P_DEV_STATE_SCAN"),
-	(uint8_t *) DISP_STRING("P2P_DEV_STATE_REQING_CHANNEL"),
-	(uint8_t *) DISP_STRING("P2P_DEV_STATE_CHNL_ON_HAND"),
-	(uint8_t *) DISP_STRING("P2P_DEV_STATE_OFF_CHNL_TX")
+static const char * const apucDebugP2pDevState[P2P_DEV_STATE_NUM] = {
+	"P2P_DEV_STATE_IDLE",
+	"P2P_DEV_STATE_SCAN",
+	"P2P_DEV_STATE_REQING_CHANNEL",
+	"P2P_DEV_STATE_CHNL_ON_HAND",
+	"P2P_DEV_STATE_OFF_CHNL_TX",
+	"P2P_DEV_STATE_LISTEN_OFFLOAD",
 };
 
 /*lint -restore */
 #endif /* DBG */
 
-uint8_t p2pDevFsmInit(IN struct ADAPTER *prAdapter)
+uint8_t p2pDevFsmInit(struct ADAPTER *prAdapter, uint8_t aucIntfMac[])
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -82,6 +36,14 @@ uint8_t p2pDevFsmInit(IN struct ADAPTER *prAdapter)
 		prP2pDevFsmInfo = prAdapter->rWifiVar.prP2pDevFsmInfo;
 
 		ASSERT_BREAK(prP2pDevFsmInfo != NULL);
+		if (prP2pDevFsmInfo->fgInitialied == TRUE) {
+			DBGLOG(P2P, TRACE,
+				"p2p dev %u already initialized.\n",
+				prP2pDevFsmInfo->ucBssIndex);
+			prP2pBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+				prP2pDevFsmInfo->ucBssIndex);
+			break;
+		}
 
 		kalMemZero(prP2pDevFsmInfo, sizeof(struct P2P_DEV_FSM_INFO));
 
@@ -89,16 +51,33 @@ uint8_t p2pDevFsmInit(IN struct ADAPTER *prAdapter)
 
 		cnmTimerInitTimer(prAdapter,
 			&(prP2pDevFsmInfo->rP2pFsmTimeoutTimer),
-			(PFN_MGMT_TIMEOUT_FUNC) p2pDevFsmRunEventTimeout,
-			(unsigned long) prP2pDevFsmInfo);
+			p2pDevFsmRunEventTimeout,
+			(uintptr_t)prP2pDevFsmInfo);
 
-		prP2pBssInfo =
-			cnmGetBssInfoAndInit(prAdapter, NETWORK_TYPE_P2P, TRUE);
+#if (CFG_DBDC_SW_FOR_P2P_LISTEN == 1)
+		prP2pDevFsmInfo->fgIsP2pListening = FALSE;
+		cnmTimerInitTimer(prAdapter,
+			&(prP2pDevFsmInfo->rP2pListenDbdcTimer),
+			p2pDevDbdcSwDelayTimeout,
+			(uintptr_t)prP2pDevFsmInfo);
+#endif
+		prP2pBssInfo = cnmGetBssInfoAndInit(prAdapter,
+			NETWORK_TYPE_P2P, TRUE, INVALID_OMAC_IDX);
 
 		if (prP2pBssInfo != NULL) {
+			BSS_INFO_INIT(prAdapter, prP2pBssInfo);
+#if (CFG_TC10_FEATURE == 1)
 			COPY_MAC_ADDR(prP2pBssInfo->aucOwnMacAddr,
-					prAdapter->rWifiVar.aucDeviceAddress);
-			DBGLOG(INIT, INFO, "Set p2p dev mac to " MACSTR "\n",
+				      prAdapter->rWifiVar.aucP2pDeviceAddress[0]
+				      );
+			COPY_MAC_ADDR(prP2pBssInfo->aucBSSID,
+				      prAdapter->rWifiVar.aucP2pDeviceAddress[0]
+				      );
+#else
+			COPY_MAC_ADDR(prP2pBssInfo->aucOwnMacAddr, aucIntfMac);
+			COPY_MAC_ADDR(prP2pBssInfo->aucBSSID, aucIntfMac);
+#endif
+			DBGLOG(INIT, TRACE, "Set p2p dev mac to " MACSTR "\n",
 					MAC2STR(prP2pBssInfo->aucOwnMacAddr));
 
 			prP2pDevFsmInfo->ucBssIndex = prP2pBssInfo->ucBssIndex;
@@ -108,15 +87,7 @@ uint8_t p2pDevFsmInit(IN struct ADAPTER *prAdapter)
 			prP2pBssInfo->u2HwDefaultFixedRateCode = RATE_OFDM_6M;
 
 			prP2pBssInfo->eBand = BAND_2G4;
-#if (CFG_HW_WMM_BY_BSS == 1)
 			prP2pBssInfo->ucWmmQueSet = MAX_HW_WMM_INDEX;
-#else
-			if (prAdapter->rWifiVar.eDbdcMode
-				== ENUM_DBDC_MODE_DISABLED)
-				prP2pBssInfo->ucWmmQueSet = DBDC_5G_WMM_INDEX;
-			else
-				prP2pBssInfo->ucWmmQueSet = DBDC_2G_WMM_INDEX;
-#endif
 
 #if CFG_SUPPORT_VHT_IE_IN_2G
 			if (prAdapter->rWifiVar.ucVhtIeIn2g)
@@ -164,98 +135,16 @@ uint8_t p2pDevFsmInit(IN struct ADAPTER *prAdapter)
 		p2pDevFsmStateTransition(prAdapter,
 			prP2pDevFsmInfo,
 			P2P_DEV_STATE_IDLE);
+		prP2pDevFsmInfo->fgInitialied = TRUE;
 	} while (FALSE);
 
 	if (prP2pBssInfo)
 		return prP2pBssInfo->ucBssIndex;
 	else
-		return prAdapter->ucP2PDevBssIdx + 1;
-
-#if 0
-	do {
-		ASSERT_BREAK(prAdapter != NULL);
-
-		prP2pFsmInfo = prAdapter->rWifiVar.prP2pFsmInfo;
-		prP2pBssInfo =
-		&(prAdapter->rWifiVar.arBssInfo[NETWORK_TYPE_P2P_INDEX]);
-
-		ASSERT_BREAK(prP2pFsmInfo != NULL);
-
-		LINK_INITIALIZE(&(prP2pFsmInfo->rMsgEventQueue));
-
-		prP2pFsmInfo->eCurrentState =
-			prP2pFsmInfo->ePreviousState = P2P_STATE_IDLE;
-
-		prP2pFsmInfo->prTargetBss = NULL;
-
-		cnmTimerInitTimer(prAdapter,
-			&(prP2pFsmInfo->rP2pFsmTimeoutTimer),
-			(PFN_MGMT_TIMEOUT_FUNC) p2pFsmRunEventFsmTimeout,
-			(unsigned long) prP2pFsmInfo);
-
-		/* 4 <2> Initiate BSS_INFO_T - common part */
-		BSS_INFO_INIT(prAdapter, NETWORK_TYPE_P2P_INDEX);
-
-		/* 4 <2.1> Initiate BSS_INFO_T - Setup HW ID */
-		prP2pBssInfo->ucConfigAdHocAPMode = AP_MODE_11G_P2P;
-		prP2pBssInfo->ucHwDefaultFixedRateCode = RATE_OFDM_6M;
-
-		prP2pBssInfo->ucNonHTBasicPhyType = (uint8_t)
-		    rNonHTApModeAttributes[prP2pBssInfo->ucConfigAdHocAPMode]
-			.ePhyTypeIndex;
-
-		prP2pBssInfo->u2BSSBasicRateSet =
-		    rNonHTApModeAttributes[prP2pBssInfo->ucConfigAdHocAPMode]
-			.u2BSSBasicRateSet;
-
-		prP2pBssInfo->u2OperationalRateSet =
-		    rNonHTPhyAttributes[prP2pBssInfo->ucNonHTBasicPhyType]
-			.u2SupportedRateSet;
-
-		rateGetDataRatesFromRateSet(prP2pBssInfo->u2OperationalRateSet,
-			prP2pBssInfo->u2BSSBasicRateSet,
-			prP2pBssInfo->aucAllSupportedRates,
-			&prP2pBssInfo->ucAllSupportedRatesLen);
-
-		prP2pBssInfo->prBeacon = cnmMgtPktAlloc(prAdapter,
-			OFFSET_OF(struct WLAN_BEACON_FRAME, aucInfoElem[0]) +
-			MAX_IE_LENGTH);
-
-		if (prP2pBssInfo->prBeacon) {
-			prP2pBssInfo->prBeacon->eSrc = TX_PACKET_MGMT;
-			/* NULL STA_REC */
-			prP2pBssInfo->prBeacon->ucStaRecIndex = 0xFF;
-			prP2pBssInfo->prBeacon->ucNetworkType =
-				NETWORK_TYPE_P2P_INDEX;
-		} else {
-			/* Out of memory. */
-			ASSERT(FALSE);
-		}
-
-		prP2pBssInfo->eCurrentOPMode = OP_MODE_NUM;
-
-		prP2pBssInfo->rPmProfSetupInfo.ucBmpDeliveryAC = PM_UAPSD_ALL;
-		prP2pBssInfo->rPmProfSetupInfo.ucBmpTriggerAC = PM_UAPSD_ALL;
-		prP2pBssInfo->rPmProfSetupInfo.ucUapsdSp = WMM_MAX_SP_LENGTH_2;
-		prP2pBssInfo->ucPrimaryChannel = P2P_DEFAULT_LISTEN_CHANNEL;
-		prP2pBssInfo->eBand = BAND_2G4;
-		prP2pBssInfo->eBssSCO = CHNL_EXT_SCN;
-
-		if (IS_FEATURE_ENABLED(prAdapter->rWifiVar.ucQoS))
-			prP2pBssInfo->fgIsQBSS = TRUE;
-		else
-			prP2pBssInfo->fgIsQBSS = FALSE;
-
-		SET_NET_PWR_STATE_IDLE(prAdapter, NETWORK_TYPE_P2P_INDEX);
-
-		p2pFsmStateTransition(prAdapter, prP2pFsmInfo, P2P_STATE_IDLE);
-	} while (FALSE);
-
-	return;
-#endif
+		return MAX_BSSID_NUM + 1;
 }				/* p2pDevFsmInit */
 
-void p2pDevFsmUninit(IN struct ADAPTER *prAdapter)
+void p2pDevFsmUninit(struct ADAPTER *prAdapter)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -265,6 +154,7 @@ void p2pDevFsmUninit(IN struct ADAPTER *prAdapter)
 		ASSERT_BREAK(prAdapter != NULL);
 
 		prP2pDevFsmInfo = prAdapter->rWifiVar.prP2pDevFsmInfo;
+		prP2pDevFsmInfo->fgInitialied = FALSE;
 
 		ASSERT_BREAK(prP2pDevFsmInfo != NULL);
 
@@ -285,12 +175,15 @@ void p2pDevFsmUninit(IN struct ADAPTER *prAdapter)
 			P2P_DEV_STATE_IDLE);
 		p2pDevFsmRunEventAbort(prAdapter, prP2pDevFsmInfo);
 
+#if (CFG_DBDC_SW_FOR_P2P_LISTEN == 1)
+		cnmTimerStopTimer(prAdapter,
+			&(prP2pDevFsmInfo->rP2pListenDbdcTimer));
+#endif
+
 		SET_NET_PWR_STATE_IDLE(prAdapter, prP2pBssInfo->ucBssIndex);
 
 		/* Clear CmdQue */
 		kalClearMgmtFramesByBssIdx(prAdapter->prGlueInfo,
-			prP2pBssInfo->ucBssIndex);
-		kalClearSecurityFramesByBssIdx(prAdapter->prGlueInfo,
 			prP2pBssInfo->ucBssIndex);
 		/* Clear PendingCmdQue */
 		wlanReleasePendingCMDbyBssIdx(prAdapter,
@@ -300,8 +193,6 @@ void p2pDevFsmUninit(IN struct ADAPTER *prAdapter)
 			prP2pBssInfo->ucBssIndex, MSDU_REMOVE_BY_BSS_INDEX);
 
 		/* Deactivate BSS. */
-		UNSET_NET_ACTIVE(prAdapter, prP2pBssInfo->ucBssIndex);
-
 		nicDeactivateNetwork(prAdapter, prP2pBssInfo->ucBssIndex);
 
 		cnmFreeBssInfo(prAdapter, prP2pBssInfo);
@@ -314,7 +205,6 @@ void p2pDevFsmUninit(IN struct ADAPTER *prAdapter)
 	do {
 		ASSERT_BREAK(prAdapter != NULL);
 
-		DEBUGFUNC("p2pFsmUninit()");
 		DBGLOG(P2P, INFO, "->p2pFsmUninit()\n");
 
 		prP2pFsmInfo = prAdapter->rWifiVar.prP2pFsmInfo;
@@ -362,9 +252,9 @@ void p2pDevFsmUninit(IN struct ADAPTER *prAdapter)
 }				/* p2pDevFsmUninit */
 
 void
-p2pDevFsmStateTransition(IN struct ADAPTER *prAdapter,
-		IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo,
-		IN enum ENUM_P2P_DEV_STATE eNextState)
+p2pDevFsmStateTransition(struct ADAPTER *prAdapter,
+		struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo,
+		enum ENUM_P2P_DEV_STATE eNextState)
 {
 	u_int8_t fgIsLeaveState = (u_int8_t) FALSE;
 
@@ -374,7 +264,6 @@ p2pDevFsmStateTransition(IN struct ADAPTER *prAdapter,
 		return;
 	}
 
-	ASSERT(prP2pDevFsmInfo->ucBssIndex == prAdapter->ucP2PDevBssIdx);
 	if (prP2pDevFsmInfo->ucBssIndex != prAdapter->ucP2PDevBssIdx) {
 		log_dbg(P2P, ERROR,
 			"prP2pDevFsmInfo->ucBssIndex %d should be prAdapter->ucP2PDevBssIdx(%d)!\n",
@@ -387,8 +276,6 @@ p2pDevFsmStateTransition(IN struct ADAPTER *prAdapter,
 			prAdapter->aprBssInfo[prP2pDevFsmInfo->ucBssIndex])) {
 			if (!cnmP2PIsPermitted(prAdapter))
 				return;
-
-			SET_NET_ACTIVE(prAdapter, prP2pDevFsmInfo->ucBssIndex);
 			nicActivateNetwork(prAdapter,
 				prP2pDevFsmInfo->ucBssIndex);
 		}
@@ -397,12 +284,11 @@ p2pDevFsmStateTransition(IN struct ADAPTER *prAdapter,
 
 		if (!fgIsLeaveState) {
 			/* Print log with state changed */
-			if (prP2pDevFsmInfo->eCurrentState != eNextState)
-				DBGLOG(P2P, STATE,
-					"[P2P_DEV]TRANSITION: [%s] -> [%s]\n",
-					apucDebugP2pDevState
-					[prP2pDevFsmInfo->eCurrentState],
-					apucDebugP2pDevState[eNextState]);
+			DBGLOG(P2P, STATE,
+				"[P2P_DEV]TRANSITION: [%s] -> [%s]\n",
+				apucDebugP2pDevState
+				[prP2pDevFsmInfo->eCurrentState],
+				apucDebugP2pDevState[eNextState]);
 
 			/* Transition into current state. */
 			prP2pDevFsmInfo->eCurrentState = eNextState;
@@ -474,6 +360,22 @@ p2pDevFsmStateTransition(IN struct ADAPTER *prAdapter,
 					eNextState);
 			}
 			break;
+		case P2P_DEV_STATE_LISTEN_OFFLOAD:
+			if (!fgIsLeaveState) {
+				fgIsLeaveState =
+					p2pDevStateInit_LISTEN_OFFLOAD(
+					prAdapter,
+					prP2pDevFsmInfo,
+					&(prP2pDevFsmInfo->rLoInfo),
+					&eNextState);
+			} else {
+				p2pDevStateAbort_LISTEN_OFFLOAD(
+					prAdapter,
+					prP2pDevFsmInfo,
+					&(prP2pDevFsmInfo->rLoInfo),
+					eNextState);
+			}
+			break;
 		default:
 			/* Unexpected state. */
 			ASSERT(FALSE);
@@ -482,8 +384,8 @@ p2pDevFsmStateTransition(IN struct ADAPTER *prAdapter,
 	} while (fgIsLeaveState);
 }				/* p2pDevFsmStateTransition */
 
-void p2pDevFsmRunEventAbort(IN struct ADAPTER *prAdapter,
-		IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo)
+void p2pDevFsmRunEventAbort(struct ADAPTER *prAdapter,
+		struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo)
 {
 	do {
 		ASSERT_BREAK((prAdapter != NULL)
@@ -501,8 +403,8 @@ void p2pDevFsmRunEventAbort(IN struct ADAPTER *prAdapter,
 	} while (FALSE);
 }				/* p2pDevFsmRunEventAbort */
 
-void p2pDevFsmRunEventTimeout(IN struct ADAPTER *prAdapter,
-		IN unsigned long ulParamPtr)
+void p2pDevFsmRunEventTimeout(struct ADAPTER *prAdapter,
+		uintptr_t ulParamPtr)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) ulParamPtr;
@@ -522,7 +424,8 @@ void p2pDevFsmRunEventTimeout(IN struct ADAPTER *prAdapter,
 				break;
 			}
 			if (p2pFuncNeedWaitRsp(prAdapter,
-					prAdapter->prP2pInfo->eConnState)) {
+					prAdapter->prP2pInfo->eConnState) ||
+			    prAdapter->prP2pInfo->prWaitTxDoneMsdu) {
 				DBGLOG(P2P, INFO,
 					"P2P: re-enter CHNL_ON_HAND with state: %d\n",
 					prAdapter->prP2pInfo->eConnState);
@@ -540,6 +443,10 @@ void p2pDevFsmRunEventTimeout(IN struct ADAPTER *prAdapter,
 			p2pDevFsmStateTransition(prAdapter, prP2pDevFsmInfo,
 					P2P_DEV_STATE_OFF_CHNL_TX);
 			break;
+		case P2P_DEV_STATE_LISTEN_OFFLOAD:
+			p2pDevFsmStateTransition(prAdapter, prP2pDevFsmInfo,
+					P2P_DEV_STATE_LISTEN_OFFLOAD);
+			break;
 		default:
 			ASSERT(FALSE);
 			log_dbg(P2P, ERROR,
@@ -551,8 +458,8 @@ void p2pDevFsmRunEventTimeout(IN struct ADAPTER *prAdapter,
 }				/* p2pDevFsmRunEventTimeout */
 
 /*================ Message Event =================*/
-void p2pDevFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventScanRequest(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_P2P_SCAN_REQUEST *prP2pScanReqMsg =
 		(struct MSG_P2P_SCAN_REQUEST *) NULL;
@@ -646,6 +553,10 @@ void p2pDevFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,
 
 		prScanReqInfo->u4BufLength = prP2pScanReqMsg->u4IELen;
 
+		/* bssid */
+		COPY_MAC_ADDR(prScanReqInfo->aucBSSID,
+			prP2pScanReqMsg->aucBSSID);
+
 		p2pDevFsmStateTransition(prAdapter,
 			prP2pDevFsmInfo,
 			P2P_DEV_STATE_SCAN);
@@ -655,8 +566,8 @@ void p2pDevFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,
 		cnmMemFree(prAdapter, prMsgHdr);
 }				/* p2pDevFsmRunEventScanRequest */
 
-void p2pDevFsmRunEventScanAbort(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx)
+void p2pDevFsmRunEventScanAbort(struct ADAPTER *prAdapter,
+		uint8_t ucBssIdx)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -683,9 +594,9 @@ void p2pDevFsmRunEventScanAbort(IN struct ADAPTER *prAdapter,
 }				/* p2pDevFsmRunEventScanAbort */
 
 void
-p2pDevFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr,
-		IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo)
+p2pDevFsmRunEventScanDone(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr,
+		struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo)
 {
 	struct MSG_SCN_SCAN_DONE *prScanDoneMsg =
 		(struct MSG_SCN_SCAN_DONE *) prMsgHdr;
@@ -708,7 +619,7 @@ p2pDevFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
 		if (prScanDoneMsg->ucSeqNum
 			!= prP2pScanReqInfo->ucSeqNumOfScnMsg) {
 			DBGLOG(P2P, TRACE,
-				"P2P Scan Done SeqNum:%d  <->   P2P Dev FSM Scan SeqNum:%d",
+				"P2P Scan Done SeqNum:%d  <->   P2P Dev FSM Scan SeqNum:%d\n",
 				prScanDoneMsg->ucSeqNum,
 				prP2pScanReqInfo->ucSeqNumOfScnMsg);
 			break;
@@ -729,8 +640,8 @@ p2pDevFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
 		cnmMemFree(prAdapter, prMsgHdr);
 }				/* p2pDevFsmRunEventScanDone */
 
-void p2pDevFsmRunEventChannelRequest(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventChannelRequest(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -751,11 +662,6 @@ void p2pDevFsmRunEventChannelRequest(IN struct ADAPTER *prAdapter,
 		prChnlReqInfo = &(prP2pDevFsmInfo->rChnlReqInfo);
 
 		DBGLOG(P2P, TRACE, "p2pDevFsmRunEventChannelRequest\n");
-
-		/* printk(
-		 * "p2pDevFsmRunEventChannelRequest check cookie =%lld\n",
-		 * prChnlReqInfo->u8Cookie);
-		 */
 
 		if (!LINK_IS_EMPTY(&prChnlReqInfo->rP2pChnlReqLink)) {
 			struct LINK_ENTRY *prLinkEntry =
@@ -823,8 +729,8 @@ void p2pDevFsmRunEventChannelRequest(IN struct ADAPTER *prAdapter,
 		cnmMemFree(prAdapter, prMsgHdr);
 }				/* p2pDevFsmRunEventChannelRequest */
 
-void p2pDevFsmRunEventChannelAbort(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventChannelAbort(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -942,9 +848,9 @@ void p2pDevFsmRunEventChannelAbort(IN struct ADAPTER *prAdapter,
 }				/* p2pDevFsmRunEventChannelAbort */
 
 void
-p2pDevFsmRunEventChnlGrant(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr,
-		IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo)
+p2pDevFsmRunEventChnlGrant(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr,
+		struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo)
 {
 	struct MSG_CH_GRANT *prMsgChGrant = (struct MSG_CH_GRANT *) NULL;
 	struct P2P_CHNL_REQ_INFO *prChnlReqInfo =
@@ -973,8 +879,6 @@ p2pDevFsmRunEventChnlGrant(IN struct ADAPTER *prAdapter,
 			== prChnlReqInfo->ucReqChnlNum);
 		ASSERT(prMsgChGrant->eReqType
 			== prChnlReqInfo->eChnlReqType);
-		ASSERT(prMsgChGrant->u4GrantInterval
-			== prChnlReqInfo->u4MaxInterval);
 
 		prChnlReqInfo->u4MaxInterval = prMsgChGrant->u4GrantInterval;
 
@@ -997,9 +901,9 @@ p2pDevFsmRunEventChnlGrant(IN struct ADAPTER *prAdapter,
 }				/* p2pDevFsmRunEventChnlGrant */
 
 static u_int8_t
-p2pDevChnlReqByOffChnl(IN struct ADAPTER *prAdapter,
-	IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo,
-	IN struct P2P_OFF_CHNL_TX_REQ_INFO *prOffChnlTxReq)
+p2pDevChnlReqByOffChnl(struct ADAPTER *prAdapter,
+	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo,
+	struct P2P_OFF_CHNL_TX_REQ_INFO *prOffChnlTxReq)
 {
 	struct MSG_P2P_CHNL_REQUEST *prMsgChnlReq =
 			(struct MSG_P2P_CHNL_REQUEST *) NULL;
@@ -1033,9 +937,9 @@ p2pDevChnlReqByOffChnl(IN struct ADAPTER *prAdapter,
 }				/* p2pDevChnlReqByOffChnl */
 
 static void
-p2pDevAbortChlReqIfNeed(IN struct ADAPTER *prAdapter,
-		IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo,
-		IN struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
+p2pDevAbortChlReqIfNeed(struct ADAPTER *prAdapter,
+		struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo,
+		struct P2P_CHNL_REQ_INFO *prChnlReqInfo)
 {
 	struct MSG_P2P_CHNL_ABORT *prMsgChnlAbort =
 			(struct MSG_P2P_CHNL_ABORT *) NULL;
@@ -1063,8 +967,8 @@ p2pDevAbortChlReqIfNeed(IN struct ADAPTER *prAdapter,
 }
 
 static void
-p2pDevAdjustChnlTime(IN struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg,
-	IN struct P2P_OFF_CHNL_TX_REQ_INFO *prOffChnlTxReq)
+p2pDevAdjustChnlTime(struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg,
+	struct P2P_OFF_CHNL_TX_REQ_INFO *prOffChnlTxReq)
 {
 	enum ENUM_P2P_CONNECT_STATE eP2pActionFrameType = P2P_CNN_NORMAL;
 	uint32_t u4ExtendedTime = 0;
@@ -1108,10 +1012,10 @@ p2pDevAdjustChnlTime(IN struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg,
 }				/* p2pDevAdjustChnlTime */
 
 static u_int8_t
-p2pDevAddTxReq2Queue(IN struct ADAPTER *prAdapter,
-		IN struct P2P_MGMT_TX_REQ_INFO *prP2pMgmtTxReqInfo,
-		IN struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg,
-		OUT struct P2P_OFF_CHNL_TX_REQ_INFO **pprOffChnlTxReq)
+p2pDevAddTxReq2Queue(struct ADAPTER *prAdapter,
+		struct P2P_MGMT_TX_REQ_INFO *prP2pMgmtTxReqInfo,
+		struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg,
+		struct P2P_OFF_CHNL_TX_REQ_INFO **pprOffChnlTxReq)
 {
 	struct P2P_OFF_CHNL_TX_REQ_INFO *prTmpOffChnlTxReq =
 			(struct P2P_OFF_CHNL_TX_REQ_INFO *) NULL;
@@ -1147,8 +1051,8 @@ p2pDevAddTxReq2Queue(IN struct ADAPTER *prAdapter,
 }
 
 static void
-p2pDevHandleOffchnlTxReq(IN struct ADAPTER *prAdapter,
-		IN struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg)
+p2pDevHandleOffchnlTxReq(struct ADAPTER *prAdapter,
+		struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 			(struct P2P_DEV_FSM_INFO *) NULL;
@@ -1226,19 +1130,22 @@ error:
 }				/* p2pDevHandleOffchnlTxReq */
 
 static u_int8_t
-p2pDevNeedOffchnlTx(IN struct ADAPTER *prAdapter,
-		IN struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg)
+p2pDevNeedOffchnlTx(struct ADAPTER *prAdapter,
+		struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 			(struct P2P_DEV_FSM_INFO *) NULL;
 	struct P2P_CHNL_REQ_INFO *prChnlReqInfo =
 			(struct P2P_CHNL_REQ_INFO *) NULL;
 	struct WLAN_MAC_HEADER *prWlanHdr = (struct WLAN_MAC_HEADER *) NULL;
+	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo = NULL;
+	struct BSS_INFO *prP2pDevBssInfo = NULL;
+	uint8_t i;
+	enum ENUM_P2P_CONNECT_STATE eCNNState;
+	uint64_t *pu8GlCookie = (uint64_t *) NULL;
+	enum ENUM_MBMC_BN eHwBandIdx;
 
 	if (prAdapter == NULL || prMgmtTxMsg == NULL)
-		return FALSE;
-
-	if (!prMgmtTxMsg->fgIsOffChannel)
 		return FALSE;
 
 	prP2pDevFsmInfo = prAdapter->rWifiVar.prP2pDevFsmInfo;
@@ -1249,22 +1156,68 @@ p2pDevNeedOffchnlTx(IN struct ADAPTER *prAdapter,
 		return FALSE;
 
 	prWlanHdr = (struct WLAN_MAC_HEADER *)
-			((unsigned long) prMgmtTxMsg->prMgmtMsduInfo->prPacket +
+			((uintptr_t) prMgmtTxMsg->prMgmtMsduInfo->prPacket +
 					MAC_TX_RESERVED_FIELD);
 	/* Probe response can only be sent during roc channel or op channel */
 	if ((prWlanHdr->u2FrameCtrl & MASK_FRAME_TYPE) == MAC_FRAME_PROBE_RSP)
 		return FALSE;
 
-	if (prP2pDevFsmInfo->eCurrentState == P2P_DEV_STATE_CHNL_ON_HAND &&
+	if ((prP2pDevFsmInfo->eCurrentState == P2P_DEV_STATE_CHNL_ON_HAND ||
+	     prP2pDevFsmInfo->eCurrentState == P2P_DEV_STATE_OFF_CHNL_TX) &&
 			p2pFuncCheckOnRocChnl(&(prMgmtTxMsg->rChannelInfo),
 					prChnlReqInfo))
+		return FALSE;
+
+	pu8GlCookie =
+		(uint64_t *) ((uintptr_t)
+			prMgmtTxMsg->prMgmtMsduInfo->prPacket +
+			(uintptr_t)
+			prMgmtTxMsg->prMgmtMsduInfo->u2FrameLength +
+			MAC_TX_RESERVED_FIELD);
+
+	eCNNState = p2pFuncTagMgmtFrame(prMgmtTxMsg->prMgmtMsduInfo,
+		*pu8GlCookie);
+
+	/* return False and when GO hold the channel to allow p2p dev
+	 * tx provion resp instead of waiting GO to released the channel
+	 * which would cause connection failed when need to tx provision
+	 * resp in autoGO scenario
+	 */
+	for (i = 0; i < KAL_P2P_NUM; i++) {
+		if (!p2pFuncIsDevUseDirectTx(prAdapter,
+					    prMgmtTxMsg->prMgmtMsduInfo))
+			break;
+		prP2pRoleFsmInfo =
+			P2P_ROLE_INDEX_2_ROLE_FSM_INFO(prAdapter, i);
+		if (!prP2pRoleFsmInfo)
+			continue;
+
+		if (p2pRoleFsmExtendChnlTimer(prAdapter,
+			prP2pRoleFsmInfo,
+			prMgmtTxMsg->rChannelInfo.ucChannelNum,
+			&eHwBandIdx)){
+			prP2pDevBssInfo = GET_BSS_INFO_BY_INDEX(
+					prAdapter,
+					prP2pDevFsmInfo->ucBssIndex);
+			if (!prP2pDevBssInfo)
+				continue;
+			prP2pDevBssInfo->eHwBandIdx = eHwBandIdx;
+			DBGLOG(P2P, TRACE,
+				"Tx dev mgmt frame on state:%d, Bss:%d\n",
+				prP2pDevFsmInfo->eCurrentState,
+				prP2pRoleFsmInfo->ucBssIndex);
+			return FALSE;
+		}
+	}
+
+	if (!prMgmtTxMsg->fgIsOffChannel)
 		return FALSE;
 
 	return TRUE;
 }				/* p2pDevNeedOffchnlTx */
 
-void p2pDevFsmRunEventMgmtTx(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventMgmtTx(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg =
 			(struct MSG_MGMT_TX_REQUEST *) NULL;
@@ -1273,7 +1226,7 @@ void p2pDevFsmRunEventMgmtTx(IN struct ADAPTER *prAdapter,
 	prMgmtTxMsg = (struct MSG_MGMT_TX_REQUEST *) prMsgHdr;
 
 	fgNeedOffchnlTx = p2pDevNeedOffchnlTx(prAdapter, prMgmtTxMsg);
-	DBGLOG(P2P, INFO, "fgNeedOffchnlTx: %d\n", fgNeedOffchnlTx);
+	DBGLOG(P2P, TRACE, "fgNeedOffchnlTx: %d\n", fgNeedOffchnlTx);
 
 	if (!fgNeedOffchnlTx)
 		p2pFuncTxMgmtFrame(prAdapter,
@@ -1287,9 +1240,9 @@ void p2pDevFsmRunEventMgmtTx(IN struct ADAPTER *prAdapter,
 }				/* p2pDevFsmRunEventMgmtTx */
 
 uint32_t
-p2pDevFsmRunEventMgmtFrameTxDone(IN struct ADAPTER *prAdapter,
-		IN struct MSDU_INFO *prMsduInfo,
-		IN enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+p2pDevFsmRunEventMgmtFrameTxDone(struct ADAPTER *prAdapter,
+		struct MSDU_INFO *prMsduInfo,
+		enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
 	u_int8_t fgIsSuccess = FALSE;
 	uint64_t *pu8GlCookie = (uint64_t *) NULL;
@@ -1304,8 +1257,8 @@ p2pDevFsmRunEventMgmtFrameTxDone(IN struct ADAPTER *prAdapter,
 		}
 
 		pu8GlCookie =
-			(uint64_t *) ((unsigned long) prMsduInfo->prPacket +
-				(unsigned long) prMsduInfo->u2FrameLength +
+			(uint64_t *) ((uintptr_t) prMsduInfo->prPacket +
+				(uintptr_t) prMsduInfo->u2FrameLength +
 				MAC_TX_RESERVED_FIELD);
 
 		if (rTxDoneStatus != TX_RESULT_SUCCESS) {
@@ -1319,6 +1272,9 @@ p2pDevFsmRunEventMgmtFrameTxDone(IN struct ADAPTER *prAdapter,
 				*pu8GlCookie);
 		}
 
+		if (prAdapter->prP2pInfo->prWaitTxDoneMsdu == prMsduInfo)
+			prAdapter->prP2pInfo->prWaitTxDoneMsdu = NULL;
+
 		kalP2PIndicateMgmtTxStatus(prAdapter->prGlueInfo,
 			prMsduInfo,
 			fgIsSuccess);
@@ -1329,7 +1285,7 @@ p2pDevFsmRunEventMgmtFrameTxDone(IN struct ADAPTER *prAdapter,
 				prMsduInfo->ucBssIndex);
 			struct WLAN_MAC_HEADER *prWlanHdr =
 				(struct WLAN_MAC_HEADER *)
-				((unsigned long) prMsduInfo->prPacket +
+				((uintptr_t) prMsduInfo->prPacket +
 				MAC_TX_RESERVED_FIELD);
 
 			/* Redirect to assoc rsp tx done */
@@ -1349,8 +1305,8 @@ p2pDevFsmRunEventMgmtFrameTxDone(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }				/* p2pDevFsmRunEventMgmtFrameTxDone */
 
-void p2pDevFsmRunEventMgmtFrameRegister(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventMgmtFrameRegister(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	/* TODO: RX Filter Management. */
 
@@ -1358,8 +1314,8 @@ void p2pDevFsmRunEventMgmtFrameRegister(IN struct ADAPTER *prAdapter,
 		cnmMemFree(prAdapter, prMsgHdr);
 }				/* p2pDevFsmRunEventMgmtFrameRegister */
 
-void p2pDevFsmRunEventActiveDevBss(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventUpdateDevBss(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 		(struct P2P_DEV_FSM_INFO *) NULL;
@@ -1382,10 +1338,10 @@ void p2pDevFsmRunEventActiveDevBss(IN struct ADAPTER *prAdapter,
 
 	if (prMsgHdr)
 		cnmMemFree(prAdapter, prMsgHdr);
-}				/* p2pDevFsmRunEventActiveDevBss */
+}				/* p2pDevFsmRunEventUpdateDevBss */
 
 void
-p2pDevFsmNotifyP2pRx(IN struct ADAPTER *prAdapter, uint8_t p2pFrameType,
+p2pDevFsmNotifyP2pRx(struct ADAPTER *prAdapter, uint8_t p2pFrameType,
 		u_int8_t *prFgBufferFrame)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
@@ -1401,19 +1357,16 @@ p2pDevFsmNotifyP2pRx(IN struct ADAPTER *prAdapter, uint8_t p2pFrameType,
 		return;
 	}
 
-	if (prAdapter->prP2pInfo->eConnState != P2P_CNN_NORMAL)
-		return;
-
+	prAdapter->prP2pInfo->eConnState = p2pFrameType + 1;
 	if (fgNeedWaitRspFrame) {
 		DBGLOG(P2P, INFO,
 			"Extend channel duration, p2pFrameType: %d.\n",
 			p2pFrameType);
-		prAdapter->prP2pInfo->eConnState = p2pFrameType + 1;
 	}
 }
 
-void p2pDevFsmRunEventTxCancelWait(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pDevFsmRunEventTxCancelWait(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
 			(struct P2P_DEV_FSM_INFO *) NULL;
@@ -1461,4 +1414,140 @@ exit:
 		cnmMemFree(prAdapter, prMsgHdr);
 } /* p2pDevFsmRunEventTxCancelWait */
 
+#if (CFG_DBDC_SW_FOR_P2P_LISTEN == 1)
+void p2pDevDbdcSwDelayTimeout(struct ADAPTER *prAdapter,
+		uintptr_t ulParamPtr)
+{
+	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo =
+		(struct P2P_DEV_FSM_INFO *) ulParamPtr;
+
+	if (prP2pDevFsmInfo &&
+			prP2pDevFsmInfo->fgIsP2pListening) {
+
+		prP2pDevFsmInfo->fgIsP2pListening = FALSE;
+		DBGLOG(P2P, INFO,
+				"p2p listen stop and do dbdc decision\n");
+		cnmDbdcRuntimeCheckDecision(prAdapter,
+				prAdapter->ucP2PDevBssIdx, FALSE);
+	}
+}
+#endif
+
+void p2pDevFsmListenOffloadStart(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr)
+{
+	struct MSG_P2P_LISTEN_OFFLOAD *prMsg =
+		(struct MSG_P2P_LISTEN_OFFLOAD *) NULL;
+
+	prMsg = (struct MSG_P2P_LISTEN_OFFLOAD *)
+		prMsgHdr;
+
+	do {
+		struct P2P_DEV_FSM_INFO *fsm =
+			(struct P2P_DEV_FSM_INFO *) NULL;
+
+		if (!prAdapter)
+			break;
+
+		fsm = prAdapter->rWifiVar.prP2pDevFsmInfo;
+		if (!fsm)
+			break;
+
+		kalMemCopy(&fsm->rLoInfo,
+			&prMsg->rInfo,
+			sizeof(struct P2P_LISTEN_OFFLOAD_INFO));
+
+		p2pDevFsmStateTransition(prAdapter,
+			fsm,
+			P2P_DEV_STATE_LISTEN_OFFLOAD);
+	} while (FALSE);
+
+	cnmMemFree(prAdapter, prMsgHdr);
+}
+
+void p2pDevFsmListenOffloadStopImpl(
+	struct ADAPTER *prAdapter,
+	uint32_t event)
+{
+	do {
+		struct P2P_DEV_FSM_INFO *fsm =
+			(struct P2P_DEV_FSM_INFO *) NULL;
+
+		if (!prAdapter)
+			break;
+
+		fsm = prAdapter->rWifiVar.prP2pDevFsmInfo;
+		if (!fsm)
+			break;
+#ifdef LINUX
+		if (event !=
+			P2P_LO_STOPPED_REASON_NOT_SUPPORTED)
+			kalP2pIndicateListenOffloadEvent(
+				prAdapter->prGlueInfo,
+				event);
+#endif
+		p2pDevFsmRunEventAbort(prAdapter, fsm);
+	} while (FALSE);
+}
+
+void p2pDevFsmListenOffloadStop(
+	struct ADAPTER *prAdapter,
+	struct MSG_HDR *prMsgHdr)
+{
+	p2pDevFsmListenOffloadStopImpl(
+		prAdapter,
+		P2P_LO_STOPPED_REASON_RECV_STOP_CMD);
+
+	cnmMemFree(prAdapter, prMsgHdr);
+}
+
+void p2pDevListenOffloadStopHandler(
+	struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent)
+{
+	struct EVENT_P2P_LO_STOP_T *lostop;
+
+	if (!prAdapter || !prEvent)
+		return;
+
+	lostop = (struct EVENT_P2P_LO_STOP_T *)
+		&prEvent->aucBuffer;
+
+	p2pDevFsmListenOffloadStopImpl(
+		prAdapter,
+		lostop->u4Reason);
+}
+
+void p2pDevFsmNotifyGoState(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, u_int8_t fgIsGoStarted)
+{
+	struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo = NULL;
+
+	DBGLOG(P2P, TRACE, "Update GO Bss[%u] isStart[%u]\n",
+		ucBssIndex, fgIsGoStarted);
+
+	prP2pDevFsmInfo =
+		prAdapter->rWifiVar.prP2pDevFsmInfo;
+
+	/* Since P2P Device has to received PROVISION
+	 * DISCOVERY frame from GO's operating channel,
+	 * DEV need re-activate after GO started to
+	 * make sure DEV OMAC set on the same band with GO.
+	 */
+	if (fgIsGoStarted == TRUE) {
+		if (prP2pDevFsmInfo->eCurrentState !=
+			P2P_DEV_STATE_IDLE) {
+			p2pDevFsmRunEventAbort(prAdapter,
+				prP2pDevFsmInfo);
+		}
+
+		prP2pDevFsmInfo->ucGoStartedBitmap |= BIT(ucBssIndex);
+		p2pDevFsmStateTransition(prAdapter,
+			prP2pDevFsmInfo,
+			P2P_DEV_STATE_IDLE);
+	} else {
+		prP2pDevFsmInfo->ucGoStartedBitmap &= ~BIT(ucBssIndex);
+	}
+}
 #endif /* CFG_ENABLE_WIFI_DIRECT */

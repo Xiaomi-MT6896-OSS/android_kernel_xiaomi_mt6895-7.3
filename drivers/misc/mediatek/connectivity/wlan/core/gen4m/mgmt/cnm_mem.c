@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/mgmt/cnm_mem.c#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "cnm_mem.c"
@@ -96,7 +46,10 @@
 static uint8_t *apucStaRecType[STA_TYPE_INDEX_NUM] = {
 	(uint8_t *) "LEGACY",
 	(uint8_t *) "P2P",
-	(uint8_t *) "BOW"
+	(uint8_t *) "BOW",
+#if CFG_SUPPORT_NAN
+	(uint8_t *) "NAN",
+#endif
 };
 
 static uint8_t *apucStaRecRole[STA_ROLE_INDEX_NUM] = {
@@ -224,8 +177,10 @@ struct MSDU_INFO *cnmPktAllocX(struct ADAPTER *prAdapter, uint32_t u4Length,
 struct MSDU_INFO *cnmPktAlloc(struct ADAPTER *prAdapter, uint32_t u4Length)
 #endif
 {
-	struct MSDU_INFO *prMsduInfo;
+	struct MSDU_INFO *prMsduInfo = NULL;
 	struct QUE *prQueList;
+	uint32_t u4TxHeadRoomSize = 0;
+	uint8_t *prHead;
 
 	KAL_SPIN_LOCK_DECLARATION();
 
@@ -237,46 +192,60 @@ struct MSDU_INFO *cnmPktAlloc(struct ADAPTER *prAdapter, uint32_t u4Length)
 	QUEUE_REMOVE_HEAD(prQueList, prMsduInfo, struct MSDU_INFO *);
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_TX_MSDU_INFO_LIST);
 
-	if (prMsduInfo) {
-		if (u4Length) {
+	if (!prMsduInfo)
+		goto exit;
+
+	kalMemZero(prMsduInfo, sizeof(struct MSDU_INFO));
+
+	if (u4Length) {
+		u4TxHeadRoomSize = NIC_TX_DESC_AND_PADDING_LENGTH +
+			prAdapter->chip_info->txd_append_size;
 #if CFG_DBG_MGT_BUF
-			prMsduInfo->prPacket = cnmMemAllocX(prAdapter,
-				RAM_TYPE_BUF, u4Length, fileAndLine);
+		prHead = cnmMemAllocX(prAdapter,
+			RAM_TYPE_BUF, u4Length + u4TxHeadRoomSize,
+			fileAndLine);
 #else
-			prMsduInfo->prPacket = cnmMemAlloc(prAdapter,
-				RAM_TYPE_BUF, u4Length);
+		prHead = cnmMemAlloc(prAdapter,
+			RAM_TYPE_BUF, u4Length + u4TxHeadRoomSize);
 #endif
-			prMsduInfo->eSrc = TX_PACKET_MGMT;
-			prMsduInfo->ucControlFlag = 0;
-
-			if (prMsduInfo->prPacket == NULL) {
-				KAL_ACQUIRE_SPIN_LOCK(prAdapter,
-					SPIN_LOCK_TX_MSDU_INFO_LIST);
-				QUEUE_INSERT_TAIL(prQueList,
-					&prMsduInfo->rQueEntry);
-				KAL_RELEASE_SPIN_LOCK(prAdapter,
-					SPIN_LOCK_TX_MSDU_INFO_LIST);
-				prMsduInfo = NULL;
-			}
-		} else {
-			prMsduInfo->prPacket = NULL;
+		if (prHead == NULL) {
+			KAL_ACQUIRE_SPIN_LOCK(prAdapter,
+				SPIN_LOCK_TX_MSDU_INFO_LIST);
+			QUEUE_INSERT_TAIL(prQueList,
+				&prMsduInfo->rQueEntry);
+			KAL_RELEASE_SPIN_LOCK(prAdapter,
+				SPIN_LOCK_TX_MSDU_INFO_LIST);
+			prMsduInfo = NULL;
+			goto exit;
 		}
+		prMsduInfo->prHead = prHead;
+		prMsduInfo->prPacket = (uint8_t *)
+			((uintptr_t)prMsduInfo->prHead +
+			u4TxHeadRoomSize);
+		prMsduInfo->aucTxDescBuffer = prMsduInfo->prHead;
+		prMsduInfo->eSrc = TX_PACKET_MGMT;
+		prMsduInfo->u4Option = 0;
+		prMsduInfo->ucControlFlag = 0;
+		prMsduInfo->fgMgmtUseDataQ = FALSE;
+		prMsduInfo->fgIsPacketSkb = FALSE;
 	}
-#if DBG
-	if (prMsduInfo == NULL) {
-		log_dbg(MEM, WARN, "\n");
-		log_dbg(MEM, WARN, "MgtDesc#=%ld\n", prQueList->u4NumElem);
 
+	prMsduInfo->pfHifTxMsduDoneCb = nicHifTxMsduDoneCb;
+
+exit:
+	if (prMsduInfo == NULL) {
 #if CFG_DBG_MGT_BUF
-		log_dbg(MEM, WARN, "rMgtBufInfo: alloc#=%ld, free#=%ld, null#=%ld\n",
+		DBGLOG_LIMITED(MEM, WARN,
+			"MgtDesc#=%u rMgtBufInfo: alloc#=%u, free#=%u, null#=%u\n",
+			prQueList->u4NumElem,
 			prAdapter->rMgtBufInfo.u4AllocCount,
 			prAdapter->rMgtBufInfo.u4FreeCount,
 			prAdapter->rMgtBufInfo.u4AllocNullCount);
-#endif
-
-		log_dbg(MEM, WARN, "\n");
+#else /* CFG_DBG_MGT_BUF */
+		DBGLOG_LIMITED(MEM, WARN, "MgtDesc#=%u\n",
+			prQueList->u4NumElem);
+#endif /* CFG_DBG_MGT_BUF */
 	}
-#endif
 
 	return prMsduInfo;
 }
@@ -303,10 +272,12 @@ void cnmPktFree(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo)
 
 	prQueList = &prAdapter->rTxCtrl.rFreeMsduInfoList;
 
-	/* ASSERT(prMsduInfo->prPacket); */
-	if (prMsduInfo->prPacket) {
-		cnmMemFree(prAdapter, prMsduInfo->prPacket);
+	if (prMsduInfo->prHead) {
+		cnmMemFree(prAdapter, prMsduInfo->prHead);
+		prMsduInfo->prHead = NULL;
 		prMsduInfo->prPacket = NULL;
+		prMsduInfo->prTxP = NULL;
+		prMsduInfo->aucTxDescBuffer = NULL;
 	}
 
 	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_TX_MSDU_INFO_LIST);
@@ -362,11 +333,11 @@ void cnmMemInit(struct ADAPTER *prAdapter)
  */
 /*----------------------------------------------------------------------------*/
 #if CFG_DBG_MGT_BUF
-void *cnmMemAllocX(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
-	IN uint32_t u4Length, uint8_t *fileAndLine)
+void *cnmMemAllocX(struct ADAPTER *prAdapter, enum ENUM_RAM_TYPE eRamType,
+	uint32_t u4Length, uint8_t *fileAndLine)
 #else
-void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
-	IN uint32_t u4Length)
+void *cnmMemAlloc(struct ADAPTER *prAdapter, enum ENUM_RAM_TYPE eRamType,
+	uint32_t u4Length)
 #endif
 {
 	struct BUF_INFO *prBufInfo;
@@ -374,6 +345,9 @@ void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
 	uint32_t u4BlockNum;
 	uint32_t i, u4BlkSzInPower;
 	void *pvMemory;
+#ifdef UEFI
+	struct UEFI_CNM_MEM_SIZE_HEADER *p;
+#endif
 	enum ENUM_SPIN_LOCK_CATEGORY_E eLockBufCat;
 
 	KAL_SPIN_LOCK_DECLARATION();
@@ -444,8 +418,9 @@ void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
 				/* Return the start address of
 				 * allocated memory
 				 */
-				return (void *) (prBufInfo->pucBuf
+				pvMemory = (void *) (prBufInfo->pucBuf
 					+ (i << u4BlkSzInPower));
+				goto exit;
 			}
 
 			rRequiredBitmap <<= 1;
@@ -461,27 +436,77 @@ void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
 
 #ifdef LINUX
 #if CFG_DBG_MGT_BUF
-	pvMemory = (void *) kalMemAlloc(u4Length + sizeof(struct MEM_TRACK),
+	pvMemory = kalMemAlloc(u4Length + sizeof(struct MEM_TRACK),
 		PHY_MEM_TYPE);
 	if (pvMemory) {
-		struct MEM_TRACK *prMemTrack = (struct MEM_TRACK *)pvMemory;
+		struct MEM_TRACK *prMemTrack = pvMemory;
 
 		KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_MGT_BUF);
 		LINK_INSERT_TAIL(
 			&prAdapter->rMemTrackLink, &prMemTrack->rLinkEntry);
 		KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_MGT_BUF);
 		prMemTrack->pucFileAndLine = fileAndLine;
-		prMemTrack->u2CmdIdAndWhere = 0x0000;
-		pvMemory = (void *)(prMemTrack + 1);
-		kalMemZero(pvMemory, u4Length);
+		prMemTrack->ucCmdId = 0;
+		prMemTrack->ucWhere = 0;
+		pvMemory = prMemTrack->aucData;
+	} else {
+		DBGLOG(MEM, WARN,
+			"kalMemAlloc fail, type: %d sz: %lu\n",
+			eRamType, u4Length + sizeof(struct MEM_TRACK));
 	}
+#else
+#ifdef UEFI
+	p = (struct UEFI_CNM_MEM_SIZE_HEADER *)kalMemAlloc(u4Length
+				+ sizeof(struct UEFI_CNM_MEM_SIZE_HEADER),
+				PHY_MEM_TYPE);
+	if (!p)
+		DBGLOG(MEM, WARN,
+			"kalMemAlloc fail, type: %d sz: %u\n",
+			eRamType,
+			u4Length);
+
+	p->u4AllocatedSize = u4Length + sizeof(struct UEFI_CNM_MEM_SIZE_HEADER);
+	kalMemZero(p->aucData, u4Length);
+
+	return p->aucData;
+
+#else
+	pvMemory = kalMemAlloc(u4Length, PHY_MEM_TYPE);
+	if (!pvMemory)
+		DBGLOG(MEM, WARN,
+			"kalMemAlloc fail, type: %d sz: %u\n",
+			eRamType,
+			u4Length);
+#endif
+#endif
+#else
+	/*
+	 * For Windows, it is not supported because of no size argument
+	 * in windows cx it supports and common part has massive allocation
+	 */
+#ifdef UEFI
+
+	p = (struct UEFI_CNM_MEM_SIZE_HEADER *)kalMemAlloc(u4Length
+			+ sizeof(struct UEFI_CNM_MEM_SIZE_HEADER),
+			PHY_MEM_TYPE);
+	if (!p)
+		DBGLOG(MEM, WARN,
+			"kalMemAlloc fail, type: %d sz: %u\n",
+			eRamType,
+			u4Length);
+
+	p->u4AllocatedSize = u4Length + sizeof(struct UEFI_CNM_MEM_SIZE_HEADER);
+	kalMemZero(p->aucData, u4Length);
+
+	return p->aucData;
 #else
 	pvMemory = (void *) kalMemAlloc(u4Length, PHY_MEM_TYPE);
 	if (!pvMemory)
-		DBGLOG(MEM, WARN, "kmalloc fail: %u\n", u4Length);
+		DBGLOG(MEM, WARN,
+			"kalMemAlloc fail, type: %d sz: %u\n",
+			eRamType,
+			u4Length);
 #endif
-#else
-	pvMemory = (void *) NULL;
 #endif
 
 #if CFG_DBG_MGT_BUF
@@ -489,8 +514,11 @@ void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
 		GLUE_INC_REF_CNT(prAdapter->u4MemAllocDynamicCount);
 #endif
 
-	return pvMemory;
+exit:
+	if (pvMemory)
+		kalMemZero(pvMemory, u4Length);
 
+	return pvMemory;
 }	/* end of cnmMemAlloc() */
 
 /*----------------------------------------------------------------------------*/
@@ -502,11 +530,15 @@ void *cnmMemAlloc(IN struct ADAPTER *prAdapter, IN enum ENUM_RAM_TYPE eRamType,
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmMemFree(IN struct ADAPTER *prAdapter, IN void *pvMemory)
+void cnmMemFree(struct ADAPTER *prAdapter, void *pvMemory)
 {
 	struct BUF_INFO *prBufInfo;
 	uint32_t u4BlockIndex;
 	uint32_t rAllocatedBlocksBitmap;
+#ifdef UEFI
+	uint32_t freeSize;
+	struct UEFI_CNM_MEM_SIZE_HEADER *p;
+#endif
 	enum ENUM_RAM_TYPE eRamType;
 	enum ENUM_SPIN_LOCK_CATEGORY_E eLockBufCat;
 
@@ -518,33 +550,32 @@ void cnmMemFree(IN struct ADAPTER *prAdapter, IN void *pvMemory)
 		return;
 
 	/* Judge it belongs to which RAM type */
-	if (((unsigned long) pvMemory
-		>= (unsigned long)&prAdapter->aucMsgBuf[0])
-		&& ((unsigned long) pvMemory
-		<= (unsigned long)&prAdapter->aucMsgBuf[MSG_BUFFER_SIZE - 1])) {
+	if (((uintptr_t) pvMemory
+		>= (uintptr_t)&prAdapter->aucMsgBuf[0])
+		&& ((uintptr_t) pvMemory
+		<= (uintptr_t)&prAdapter->aucMsgBuf[MSG_BUFFER_SIZE - 1])) {
 
 		prBufInfo = &prAdapter->rMsgBufInfo;
-		u4BlockIndex = ((unsigned long) pvMemory
-			- (unsigned long) prBufInfo->pucBuf)
+		u4BlockIndex = ((uintptr_t) pvMemory
+			- (uintptr_t) prBufInfo->pucBuf)
 			>> MSG_BUF_BLOCK_SIZE_IN_POWER_OF_2;
-		ASSERT(u4BlockIndex < MAX_NUM_OF_BUF_BLOCKS);
 		eRamType = RAM_TYPE_MSG;
-	} else if (((unsigned long) pvMemory
-		>= (unsigned long) prAdapter->pucMgtBufCached)
-		&& ((unsigned long) pvMemory
-		<= ((unsigned long) prAdapter->pucMgtBufCached
+	} else if (((uintptr_t) pvMemory
+		>= (uintptr_t) prAdapter->pucMgtBufCached)
+		&& ((uintptr_t) pvMemory
+		<= ((uintptr_t) prAdapter->pucMgtBufCached
 		 + MGT_BUFFER_SIZE - 1))) {
 		prBufInfo = &prAdapter->rMgtBufInfo;
-		u4BlockIndex = ((unsigned long) pvMemory
-			- (unsigned long) prBufInfo->pucBuf)
+		u4BlockIndex = ((uintptr_t) pvMemory
+			- (uintptr_t) prBufInfo->pucBuf)
 			>> MGT_BUF_BLOCK_SIZE_IN_POWER_OF_2;
-		ASSERT(u4BlockIndex < MAX_NUM_OF_BUF_BLOCKS);
 		eRamType = RAM_TYPE_BUF;
 	} else {
 #ifdef LINUX
 #if CFG_DBG_MGT_BUF
-		struct MEM_TRACK *prTrack = (struct MEM_TRACK *)
-			((uint8_t *)pvMemory - sizeof(struct MEM_TRACK));
+		struct MEM_TRACK *prTrack =
+			CONTAINER_OF((uint8_t (*)[])pvMemory,
+				     struct MEM_TRACK, aucData);
 
 		KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_MGT_BUF);
 		LINK_REMOVE_KNOWN_ENTRY(
@@ -552,19 +583,57 @@ void cnmMemFree(IN struct ADAPTER *prAdapter, IN void *pvMemory)
 		KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_MGT_BUF);
 		kalMemFree(prTrack, PHY_MEM_TYPE, 0);
 #else
+
+#ifdef UEFI
+		/* For UEFI like environments, where memory availability is
+		 *	low, memory alloc and free starts happening
+		 *	dynamically from heap.
+		 */
+
+		p = CONTAINER_OF((uint8_t (*)[]) pvMemory,
+				struct UEFI_CNM_MEM_SIZE_HEADER, aucData);
+		freeSize = p->u4AllocatedSize;
+		kalMemFree(pvMemory, PHY_MEM_TYPE, freeSize);
+#else
 		/* For Linux, it is supported because size is not needed */
 		kalMemFree(pvMemory, PHY_MEM_TYPE, 0);
 #endif
+
+#endif
 #else
-		/* For Windows, it is not supported because of
-		 * no size argument
+
+#ifdef UEFI
+		/* For UEFI like environments, where memory availability is
+		 * low, memory alloc and free starts happening
+		 * dynamically from heap.
 		 */
-		ASSERT(0);
+
+		p = CONTAINER_OF((uint8_t (*)[]) pvMemory,
+			struct UEFI_CNM_MEM_SIZE_HEADER, aucData);
+		freeSize = p->u4AllocatedSize;
+		kalMemFree(pvMemory, PHY_MEM_TYPE, freeSize);
+#else
+		/*
+		 * For Windows, it is not supported because of no size argument
+		 * in windows cx it supports and
+		 * common part has massive allocation
+		 */
+		kalMemFree(pvMemory, PHY_MEM_TYPE, 0);
+#endif
+		/* ASSERT(0); */
 #endif
 
 #if CFG_DBG_MGT_BUF
 		GLUE_INC_REF_CNT(prAdapter->u4MemFreeDynamicCount);
 #endif
+		return;
+	}
+
+	if (u4BlockIndex >= MAX_NUM_OF_BUF_BLOCKS) {
+		DBGLOG(MEM, ERROR,
+			"u4BlockIndex %d>=[%d]\n",
+			u4BlockIndex, MAX_NUM_OF_BUF_BLOCKS);
+		ASSERT(0);
 		return;
 	}
 
@@ -632,31 +701,35 @@ void cnmStaRecInit(struct ADAPTER *prAdapter)
 struct STA_RECORD *cnmStaRecAlloc(struct ADAPTER *prAdapter,
 	enum ENUM_STA_TYPE eStaType, uint8_t ucBssIndex, uint8_t *pucMacAddr)
 {
-	struct STA_RECORD *prStaRec;
-	uint16_t i, k;
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec = NULL;
+	uint16_t i, k, j;
+	const uint8_t offset = pucMacAddr[5] % CFG_STA_REC_NUM;
+	uint8_t idx;
 
 	ASSERT(prAdapter);
 
 	for (i = 0; i < CFG_STA_REC_NUM; i++) {
-		prStaRec = &prAdapter->arStaRec[i];
+		/* A naive hash to find a free starec from offset */
+		idx = (i + offset) % CFG_STA_REC_NUM;
+		prStaRec = &prAdapter->arStaRec[idx];
 
 		if (!prStaRec->fgIsInUse) {
 			kalMemZero(prStaRec, sizeof(struct STA_RECORD));
-			prStaRec->ucIndex = (uint8_t) i;
+			prStaRec->ucIndex = (uint8_t) idx;
 			prStaRec->ucBssIndex = ucBssIndex;
 			prStaRec->fgIsInUse = TRUE;
-
 			prStaRec->eStaType = eStaType;
-			prStaRec->ucBssIndex = ucBssIndex;
+			prStaRec->u2StatusCode = STATUS_CODE_INVALID;
 
 			/* Initialize the SN caches for duplicate detection */
 			for (k = 0; k < TID_NUM + 1; k++) {
 				prStaRec->au2CachedSeqCtrl[k] = 0xFFFF;
 				prStaRec->afgIsIgnoreAmsduDuplicate[k] = FALSE;
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 				prStaRec->au2AmsduInvalidSN[k] = 0xFFFF;
 				prStaRec->afgIsAmsduInvalid[k] = FALSE;
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 			}
 
 			/* Initialize SW TX queues in STA_REC */
@@ -665,13 +738,20 @@ struct STA_RECORD *cnmStaRecAlloc(struct ADAPTER *prAdapter,
 
 			LINK_INITIALIZE(&prStaRec->rMscsMonitorList);
 			LINK_INITIALIZE(&prStaRec->rMscsTcpMonitorList);
-			DBGLOG(MEM, WARN, "LINK_INITIALIZE list: %p\n",
-						&prStaRec->rMscsMonitorList);
+			DBGLOG(MEM, WARN,
+				"LINK_INITIALIZE list=%p, BssIdx=%d, StaRecIdx=%d\n",
+				&prStaRec->rMscsMonitorList, ucBssIndex, idx);
 #if CFG_ENABLE_PER_STA_STATISTICS && CFG_ENABLE_PKT_LIFETIME_PROFILE
 			prStaRec->u4TotalTxPktsNumber = 0;
 			prStaRec->u4TotalTxPktsTime = 0;
 			prStaRec->u4TotalRxPktsNumber = 0;
 			prStaRec->u4MaxTxPktsTime = 0;
+#endif
+#if CFG_AP_80211KVR_INTERFACE
+			prStaRec->u8TotalTxBytes = 0;
+			prStaRec->u8TotalRxBytes = 0;
+			prStaRec->u8TotalRxPkts = 0;
+			prStaRec->u8GetDataRateTime = 0;
 #endif
 
 			for (k = 0; k < NUM_OF_PER_STA_TX_QUEUES; k++) {
@@ -679,6 +759,9 @@ struct STA_RECORD *cnmStaRecAlloc(struct ADAPTER *prAdapter,
 					&prStaRec->arTxQueue[k]);
 				QUEUE_INITIALIZE(
 					&prStaRec->arPendingTxQueue[k]);
+				/* Default should be no-TX.
+				 * Switch when allow to TX.
+				 */
 				prStaRec->aprTargetQueue[k]
 					= &prStaRec->arPendingTxQueue[k];
 			}
@@ -688,9 +771,30 @@ struct STA_RECORD *cnmStaRecAlloc(struct ADAPTER *prAdapter,
 			prStaRec->u4MaxMpduLen = 0;
 			prStaRec->u4MinMpduLen = 0;
 
-#if DSCP_SUPPORT
 			qosMapSetInit(prStaRec);
+
+			for (j = 0; j < RXV_RECORD_NUM; j++)
+				for (k = 0; k < RXV_NUM; k++)
+					prStaRec->au4RxVRecord[j][k] = 0xff;
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+			prStaRec->ucMldStaIndex = MLD_GROUP_NONE;
+			prStaRec->ucULTidBitmap = 0xff;
+			prStaRec->ucDLTidBitmap = 0xff;
 #endif
+
+#if CFG_SUPPORT_802_11W && CFG_ENABLE_WIFI_DIRECT
+			cnmTimerInitTimer(prAdapter,
+					  &prStaRec->rPmfCfg.rSAQueryTimer,
+					  rsnApStartSaQueryTimer,
+					  (uintptr_t)prStaRec);
+#endif /* CFG_SUPPORT_802_11W */
+
+			/* Default QM RX BA timeout */
+			qmSetRxReorderTimeoutByStaRec(prStaRec,
+				RX_REORDER_TIMEOUT_TYPE_DEFAULT,
+				prAdapter->rWifiVar.u4BaMissTimeoutMs);
+
 			break;
 		}
 	}
@@ -699,10 +803,13 @@ struct STA_RECORD *cnmStaRecAlloc(struct ADAPTER *prAdapter,
 	if (i < CFG_STA_REC_NUM) {
 		COPY_MAC_ADDR(prStaRec->aucMacAddr, pucMacAddr);
 		if (secPrivacySeekForEntry(prAdapter, prStaRec)) {
-			cnmStaSendUpdateCmd(prAdapter, prStaRec, NULL, FALSE);
 #if CFG_SUPPORT_LIMITED_PKT_PID
 			nicTxInitPktPID(prAdapter, prStaRec->ucWlanIndex);
 #endif /* CFG_SUPPORT_LIMITED_PKT_PID */
+			prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+							  ucBssIndex);
+			if (prBssInfo)
+				prBssInfo->u4StaRecUsedCnt++;
 		}
 #if DBG
 		else {
@@ -729,29 +836,51 @@ struct STA_RECORD *cnmStaRecAlloc(struct ADAPTER *prAdapter,
 /*----------------------------------------------------------------------------*/
 void cnmStaRecFree(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec)
 {
-	uint8_t ucStaRecIndex, ucBssIndex;
+	struct BSS_INFO *prBssInfo;
 
 	ASSERT(prAdapter);
 
 	if (!prStaRec)
 		return;
 
-	log_dbg(CNM, INFO, "cnmStaRecFree %d\n", prStaRec->ucIndex);
-
-	ucStaRecIndex = prStaRec->ucIndex;
-	ucBssIndex = prStaRec->ucBssIndex;
+	log_dbg(CNM, INFO, "BssIdx=%d, StaRecIdx=%d, InUse=%d\n",
+		prStaRec->ucBssIndex, prStaRec->ucIndex, prStaRec->fgIsInUse);
 
 	if (prStaRec->fgIsInUse) {
+#if CFG_SUPPORT_802_11W
+		if (timerPendingTimer(&(prStaRec->rPmfCfg.rSAQueryTimer)))
+			cnmTimerStopTimer(prAdapter,
+				&(prStaRec->rPmfCfg.rSAQueryTimer));
+#endif
+
 		nicFreePendingTxMsduInfo(prAdapter, prStaRec->ucWlanIndex,
 				MSDU_REMOVE_BY_WLAN_INDEX);
 
-		cnmStaRoutinesForAbort(prAdapter, prStaRec);
-
 		cnmStaSendRemoveCmd(prAdapter, STA_REC_CMD_ACTION_STA,
-			ucStaRecIndex, ucBssIndex);
+			prStaRec->ucIndex, prStaRec->ucBssIndex);
+
+		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+						  prStaRec->ucBssIndex);
+		if (prBssInfo && prBssInfo->u4StaRecUsedCnt > 0)
+			prBssInfo->u4StaRecUsedCnt--;
+
+		cnmStaRoutinesForAbort(prAdapter, prStaRec);
 	} else {
 		log_dbg(CNM, ERROR, "prStaRec is not in use\n");
 	}
+}
+
+uint32_t cnmStaRecGetUsedCntByBss(struct ADAPTER *prAdapter,
+				  uint8_t ucBssIdx)
+{
+	struct BSS_INFO *prBssInfo;
+	uint32_t u4Count = 0;
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
+	if (prBssInfo)
+		u4Count = prBssInfo->u4StaRecUsedCnt;
+
+	return u4Count;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -768,12 +897,23 @@ static void cnmStaRoutinesForAbort(struct ADAPTER *prAdapter,
 {
 	ASSERT(prAdapter);
 
-	if (!prStaRec)
+	if (!prStaRec || !prStaRec->fgIsInUse)
 		return;
+
+#if CFG_SUPPORT_802_11W && CFG_ENABLE_WIFI_DIRECT
+	cnmTimerStopTimer(prAdapter, &prStaRec->rPmfCfg.rSAQueryTimer);
+#endif /* CFG_SUPPORT_802_11W */
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	mldStarecUnregister(prAdapter, prStaRec);
+#endif
 
 	/* To do: free related resources, e.g. timers, buffers, etc */
 	cnmTimerStopTimer(prAdapter, &prStaRec->rTxReqDoneOrRxRespTimer);
 	cnmTimerStopTimer(prAdapter, &prStaRec->rDeauthTxDoneTimer);
+#if CFG_AP_80211V_SUPPORT
+	cnmTimerStopTimer(prAdapter, &prStaRec->rBTMReqDisassocTimer);
+#endif /* CFG_AP_80211V_SUPPORT */
 	prStaRec->fgTransmitKeyExist = FALSE;
 
 	prStaRec->fgSetPwrMgtBit = FALSE;
@@ -791,6 +931,14 @@ static void cnmStaRoutinesForAbort(struct ADAPTER *prAdapter,
 	secPrivacyFreeSta(prAdapter, prStaRec);
 
 	prStaRec->fgIsInUse = FALSE;
+
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+	if (prStaRec->prFilsInfo) {
+		kalMemZFree(prStaRec->prFilsInfo, VIR_MEM_TYPE,
+			sizeof(struct FILS_INFO));
+		prStaRec->prFilsInfo = NULL;
+	}
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
 }
 
 /*----------------------------------------------------------------------------*/
@@ -805,22 +953,42 @@ static void cnmStaRoutinesForAbort(struct ADAPTER *prAdapter,
 void cnmStaFreeAllStaByNetwork(struct ADAPTER *prAdapter, uint8_t ucBssIndex,
 	uint8_t ucStaRecIndexExcluded)
 {
-#if CFG_ENABLE_WIFI_DIRECT
 	struct BSS_INFO *prBssInfo;
-#endif
 	struct STA_RECORD *prStaRec;
 	uint16_t i;
 	enum ENUM_STA_REC_CMD_ACTION eAction;
 
-	if (ucBssIndex > prAdapter->ucHwBssIdNum)
+	if (ucBssIndex >= prAdapter->ucSwBssIdNum)
 		return;
+
+	log_dbg(CNM, INFO, "BssIdx=%d, StaRecIndexExcluded=%d\n",
+		ucBssIndex, ucStaRecIndexExcluded);
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
 
 	for (i = 0; i < CFG_STA_REC_NUM; i++) {
 		prStaRec = (struct STA_RECORD *) &prAdapter->arStaRec[i];
 
-		if (prStaRec->fgIsInUse && prStaRec->ucBssIndex == ucBssIndex
-			&& i != ucStaRecIndexExcluded)
+#if CFG_SUPPORT_RTT
+		if (IS_STA_RTT_TYPE(prStaRec)) {
+			log_dbg(CNM, INFO,
+				"Don't free StaRec for RTT, BssIdx=%d, StaRecIdx=%d, InUse=%d\n",
+				prStaRec->ucBssIndex,
+				prStaRec->ucIndex,
+				prStaRec->fgIsInUse);
+
+			ucStaRecIndexExcluded = prStaRec->ucIndex;
+			continue;
+		}
+#endif
+
+		if (prStaRec->fgIsInUse && prStaRec->ucBssIndex == ucBssIndex &&
+		    i != ucStaRecIndexExcluded) {
+			nicFreePendingTxMsduInfo(prAdapter,
+						 prStaRec->ucWlanIndex,
+						 MSDU_REMOVE_BY_WLAN_INDEX);
 			cnmStaRoutinesForAbort(prAdapter, prStaRec);
+		}
 	}	/* end of for loop */
 
 	if (ucStaRecIndexExcluded < CFG_STA_REC_NUM)
@@ -837,9 +1005,9 @@ void cnmStaFreeAllStaByNetwork(struct ADAPTER *prAdapter, uint8_t ucBssIndex,
 	 *        be invoked after state sync of STA_REC
 	 * Update system operation parameters for AP mode
 	 */
-	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
-	if (prAdapter->fgIsP2PRegistered
-		&& prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT) {
+	if (prAdapter->fgIsP2PRegistered &&
+	    prBssInfo &&
+	    prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT) {
 		rlmUpdateParamsForAP(prAdapter, prBssInfo, FALSE);
 	}
 #endif
@@ -885,31 +1053,59 @@ struct STA_RECORD *cnmGetStaRecByIndex(struct ADAPTER *prAdapter,
 
 /*----------------------------------------------------------------------------*/
 /*!
+ * @brief Get STA_RECORD_T by Peer Wlan Index
+ * \brief
+ *
+ * \param[in]
+ *
+ * \return none
+ */
+/*----------------------------------------------------------------------------*/
+struct STA_RECORD *cnmGetStaRecByWlanIndex(struct ADAPTER *prAdapter,
+	uint8_t ucWlanIndex)
+{
+	return cnmGetStaRecByIndex(prAdapter,
+		secGetStaIdxByWlanIdx(prAdapter, ucWlanIndex));
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
  * @brief Get STA_RECORD_T by Peer MAC Address(Usually TA).
  *
+ * @param[in] ucBssIndex	  Given BSS index, or
+ *				  ANY_BSS_INDEX if don't need to match BSS index
  * @param[in] pucPeerMacAddr      Given Peer MAC Address.
  *
  * @retval   Pointer to STA_RECORD_T, if found. NULL, if not found
  */
 /*----------------------------------------------------------------------------*/
 struct STA_RECORD *cnmGetStaRecByAddress(struct ADAPTER *prAdapter,
-	uint8_t ucBssIndex, uint8_t *pucPeerMacAddr)
+	uint8_t ucBssIndex, const uint8_t *pucPeerMacAddr)
 {
-	struct STA_RECORD *prStaRec;
+	struct STA_RECORD *prStaRec = NULL;
 	uint16_t i;
+	uint16_t offset;
+	uint8_t ucLastByte;
+	uint8_t idx;
 
 	ASSERT(prAdapter);
 
 	if (!pucPeerMacAddr)
 		return NULL;
 
-	for (i = 0; i < CFG_STA_REC_NUM; i++) {
-		prStaRec = &prAdapter->arStaRec[i];
+	/* A naive hash to find a match starec by peer MAC address */
+	ucLastByte = pucPeerMacAddr[5];
+	offset = ucLastByte % CFG_STA_REC_NUM;
 
-		if (prStaRec->fgIsInUse
-			&& prStaRec->ucBssIndex == ucBssIndex
-			&& EQUAL_MAC_ADDR(
-				prStaRec->aucMacAddr, pucPeerMacAddr)) {
+	for (i = 0; i < CFG_STA_REC_NUM; i++) {
+		idx = (i + offset) % CFG_STA_REC_NUM;
+		prStaRec = &prAdapter->arStaRec[idx];
+
+		if (prStaRec->fgIsInUse &&
+		    (ucBssIndex == ANY_BSS_INDEX ||
+		     prStaRec->ucBssIndex == ucBssIndex) &&
+		    prStaRec->aucMacAddr[5] == ucLastByte &&
+		    EQUAL_MAC_ADDR(prStaRec->aucMacAddr, pucPeerMacAddr)) {
 			break;
 		}
 	}
@@ -957,6 +1153,10 @@ void cnmStaRecChangeState(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec
 		return;
 	}
 
+#if CFG_SUPPORT_STA_INFO
+	prStaRec->u4RxRetryCnt = 0;
+#endif
+
 	fgNeedResp = FALSE;
 	if (ucNewState == STA_STATE_3) {
 		/* secFsmEventStart(prAdapter, prStaRec); */
@@ -980,17 +1180,45 @@ void cnmStaRecChangeState(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec
 	 *        be invoked after state sync of STA_REC
 	 * Update system operation parameters for AP mode
 	 */
-	if (prAdapter->fgIsP2PRegistered && (IS_STA_IN_P2P(prStaRec))) {
+	if (IS_BSS_INDEX_VALID(prStaRec->ucBssIndex) &&
+		prAdapter->fgIsP2PRegistered &&
+		(IS_STA_IN_P2P(prAdapter, prStaRec))) {
 		struct BSS_INFO *prBssInfo;
 
 		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
 			prStaRec->ucBssIndex);
 
-		if (prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT)
+		if (prBssInfo &&
+		    prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT)
 			rlmUpdateParamsForAP(prAdapter, prBssInfo, FALSE);
 	}
 #endif
 #endif
+}
+
+uint8_t *cnmStaRecAuthAddr(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec)
+{
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	if (mldIsMultiLinkFormed(prAdapter, prStaRec))
+		return prStaRec->aucMldAddr;
+#endif
+
+	return prStaRec->aucMacAddr;
+}
+
+uint8_t cnmStaRecIsActive(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec)
+{
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	struct MLD_STA_RECORD *mldSta;
+
+	mldSta = mldStarecGetByStarec(prAdapter, prStaRec);
+	if (mldSta)
+		return !!(mldSta->u8ActiveStaBitmap & BIT(prStaRec->ucIndex));
+#endif
+
+	return TRUE;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1012,9 +1240,7 @@ static void cnmStaRecHandleEventPkt(struct ADAPTER *prAdapter,
 	prStaRec = cnmGetStaRecByIndex(prAdapter, prEventContent->ucStaRecIdx);
 
 	if (prStaRec && prStaRec->ucStaState == STA_STATE_3 &&
-		!kalMemCmp(&prStaRec->aucMacAddr[0],
-			&prEventContent->aucMacAddr[0], MAC_ADDR_LEN)) {
-
+	    EQUAL_MAC_ADDR(prStaRec->aucMacAddr, prEventContent->aucMacAddr)) {
 		qmActivateStaRec(prAdapter, prStaRec);
 	}
 
@@ -1029,11 +1255,17 @@ static void cnmStaRecHandleEventPkt(struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
+#if CFG_SUPPORT_TX_BF
 void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 	struct TXBF_PFMU_STA_INFO *prTxBfPfmuStaInfo, u_int8_t fgNeedResp)
+#else
+void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+	 void *prTxBfPfmuStaInfo, u_int8_t fgNeedResp)
+#endif
 {
 	struct CMD_UPDATE_STA_RECORD *prCmdContent;
 	uint32_t rStatus;
+	struct BSS_DESC *prBssDesc = NULL;
 
 	if (!prAdapter)
 		return;
@@ -1071,11 +1303,12 @@ void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 	/* Reset command buffer */
 	kalMemZero(prCmdContent, sizeof(struct CMD_UPDATE_STA_RECORD));
 
+#if CFG_SUPPORT_TX_BF
 	if (prTxBfPfmuStaInfo) {
 		memcpy(&prCmdContent->u2PfmuId, prTxBfPfmuStaInfo,
 			sizeof(struct TXBF_PFMU_STA_INFO));
 	}
-
+#endif
 	prCmdContent->ucStaIndex = prStaRec->ucIndex;
 	prCmdContent->ucStaType = (uint8_t) prStaRec->eStaType;
 	kalMemCopy(&prCmdContent->aucMacAddr[0], &prStaRec->aucMacAddr[0],
@@ -1102,7 +1335,6 @@ void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 	prCmdContent->u2HtCapInfo = prStaRec->u2HtCapInfo;
 	prCmdContent->ucNeedResp = (uint8_t) fgNeedResp;
 
-#if !CFG_SLT_SUPPORT
 	if (prAdapter->rWifiVar.eRateSetting != FIXED_RATE_NONE) {
 		/* override rate configuration */
 		nicUpdateRateParams(prAdapter,
@@ -1114,7 +1346,6 @@ void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 			&(prCmdContent->ucSupMcs32),
 			&(prCmdContent->u2HtCapInfo));
 	}
-#endif
 
 	prCmdContent->ucIsQoS = prStaRec->fgIsQoS;
 	prCmdContent->ucIsUapsdSupported = prStaRec->fgIsUapsdSupported;
@@ -1200,8 +1431,37 @@ void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 			&= prAdapter->rWifiVar.ucHtAmsduInAmpduRx;
 	}
 
-	prCmdContent->u4TxMaxAmsduInAmpduLen
-		= prAdapter->rWifiVar.u4TxMaxAmsduInAmpduLen;
+	if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex))
+		prBssDesc = aisGetTargetBssDesc(prAdapter,
+			prStaRec->ucBssIndex);
+	else if (IS_BSS_INDEX_P2P(prAdapter, prStaRec->ucBssIndex))
+		prBssDesc = p2pGetTargetBssDesc(prAdapter,
+			prStaRec->ucBssIndex);
+
+	if (prBssDesc && bssIsIotAp(prAdapter, prBssDesc,
+		WLAN_IOT_AP_DIS_TX_AMSDU)) {
+		prCmdContent->ucTxAmsduInAmpdu = 0;
+		DBGLOG(NIC, INFO, "IoT AP: DISABLE AMSDU\n");
+	}
+
+#if CFG_SUPPORT_WED_PROXY
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	if (IS_MLD_STAREC_MULTI(mldStarecGetByStarec(
+			prAdapter, prStaRec)))
+		prCmdContent->ucRxAmsduInAmpdu = 0;
+#endif
+#endif
+	if ((prStaRec->ucDesiredPhyTypeSet & PHY_TYPE_SET_802_11BE) ||
+	    (prStaRec->ucDesiredPhyTypeSet & PHY_TYPE_SET_802_11AX))
+		prCmdContent->u4TxMaxAmsduInAmpduLen =
+			prAdapter->rWifiVar.u4TxMaxAmsduInAmpduLen;
+	else if (prStaRec->ucDesiredPhyTypeSet & PHY_TYPE_SET_802_11AC)
+		prCmdContent->u4TxMaxAmsduInAmpduLen =
+			prAdapter->rWifiVar.u4VhtTxMaxAmsduInAmpduLen;
+	else if (prStaRec->ucDesiredPhyTypeSet & PHY_TYPE_SET_802_11N)
+		prCmdContent->u4TxMaxAmsduInAmpduLen =
+			prAdapter->rWifiVar.u4HtTxMaxAmsduInAmpduLen;
+
 #if (CFG_SUPPORT_802_11BE == 1)
 	if (prStaRec->ucDesiredPhyTypeSet & PHY_TYPE_SET_802_11BE) {
 		prCmdContent->rBaSize.rEhtBaSize.u2RxBaSize =
@@ -1252,6 +1512,38 @@ void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 	cnmStaRecCmdEhtContentFill(prStaRec, prCmdContent);
 #endif
 
+#if CFG_SUPPORT_NAN
+	if (prStaRec->eStaType & STA_TYPE_NAN) {
+		prCmdContent->ucOtherWlanIndex = prStaRec->ucOtherWlanIndex;
+	}
+#endif
+
+#if CFG_SUPPORT_MLR
+	if (MLR_IS_BOTH_SUPPORT(prAdapter, prStaRec) &&
+	    mlrCanEnterMlrStart(prAdapter, prStaRec,
+	    MLR_GET_BAND(prAdapter, prStaRec))) {
+		prCmdContent->ucMlrMode = (prStaRec->ucMlrSupportBitmap &
+			prAdapter->u4MlrSupportBitmap);
+		prCmdContent->ucMlrState = MLR_STATE_START;
+	} else {
+		prCmdContent->ucMlrMode = (prStaRec->ucMlrSupportBitmap &
+			prAdapter->u4MlrSupportBitmap);
+		prCmdContent->ucMlrState = MLR_STATE_IDLE;
+	}
+
+	MLR_DBGLOG(prAdapter, REQ, DEBUG,
+		"MLR updatestarec StaRec[%u] WIDX[%u] ucStaState[%u] MLR[0x%04x, 0x%02x] ucMlrMode[0x%02x] ucMlrState[%u] RCPI=%d(RSSI=%d)\n",
+		prCmdContent->ucStaIndex,
+		prCmdContent->ucWlanIndex,
+		prCmdContent->ucStaState,
+		prAdapter->u4MlrSupportBitmap,
+		prStaRec->ucMlrSupportBitmap,
+		prCmdContent->ucMlrMode,
+		prCmdContent->ucMlrState,
+		prStaRec->ucRCPI,
+		RCPI_TO_dBm(prStaRec->ucRCPI));
+#endif
+
 	log_dbg(REQ, TRACE, "Update StaRec[%u] WIDX[%u] State[%u] Type[%u] BssIdx[%u] AID[%u]\n",
 		prCmdContent->ucStaIndex,
 		prCmdContent->ucWlanIndex,
@@ -1264,6 +1556,10 @@ void cnmStaSendUpdateCmd(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 		prCmdContent->ucStaIndex,
 		prCmdContent->ucIsQoS,
 		prCmdContent->ucIsUapsdSupported);
+
+#if CFG_SUPPORT_WED_PROXY
+	wedStaRecUpdate(prAdapter, prStaRec);
+#endif
 
 	rStatus = wlanSendSetQueryCmd(prAdapter,	/* prAdapter */
 		CMD_ID_UPDATE_STA_RECORD,		/* ucCID */
@@ -1341,6 +1637,10 @@ uint8_t *cnmStaRecGetTypeString(enum ENUM_STA_TYPE eStaType)
 		pucTypeString = apucStaRecType[STA_TYPE_P2P_INDEX];
 	if (eStaType & STA_TYPE_BOW_MASK)
 		pucTypeString = apucStaRecType[STA_TYPE_BOW_INDEX];
+#if CFG_SUPPORT_NAN
+	if (eStaType & STA_TYPE_NAN)
+		pucTypeString = apucStaRecType[STA_TYPE_NAN_INDEX];
+#endif
 
 	return pucTypeString;
 }
@@ -1369,6 +1669,160 @@ uint8_t *cnmStaRecGetRoleString(enum ENUM_STA_TYPE eStaType)
 	return pucRoleString;
 }
 
+int cnmShowBssInfo(struct ADAPTER *prAdapter, struct BSS_INFO *prBssInfo,
+	char *pcCommand, int i4TotalLen)
+{
+	int32_t i4BytesWritten = 0;
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tBSS[%d][RF_BAND=%d][OMAC="MACSTR"][LINK_ID=%u]:\n",
+		prBssInfo->ucBssIndex, prBssInfo->eBand,
+		MAC2STR(prBssInfo->aucOwnMacAddr),
+		prBssInfo->ucLinkId);
+#else
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tBSS[%d][RF_BAND=%d][OMAC="MACSTR"]:\n",
+		prBssInfo->ucBssIndex, prBssInfo->eBand,
+		MAC2STR(prBssInfo->aucOwnMacAddr));
+#endif
+
+	if (!prBssInfo->fgIsInUse) {
+		i4BytesWritten += kalSnprintf(
+			pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+			"\t[ERROR] NOT IN USE!!\n");
+		return i4BytesWritten;
+	}
+
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		 "\tHW_BAND/OMAC_IDX/WMM/BMC/NAF: %u/%u/%u/%u/%s\n",
+		prBssInfo->eHwBandIdx,
+		prBssInfo->ucOwnMacIndex,
+		prBssInfo->ucWmmQueSet,
+		prBssInfo->ucBMCWlanIndex,
+		prBssInfo->fgIsNetAbsent ? "ABSENT" : "PRESENT");
+
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tCHANNEL/WIDTH/S1/S2/BSSID: %u/%u/%u/%u/"MACSTR"\n",
+		prBssInfo->ucPrimaryChannel,
+		prBssInfo->ucVhtChannelWidth,
+		prBssInfo->ucVhtChannelFrequencyS1,
+		prBssInfo->ucVhtChannelFrequencyS2,
+		MAC2STR(prBssInfo->aucBSSID));
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tGRP_MLD_ID/OWN_MLD_ID: %u/%u\n",
+		prBssInfo->ucGroupMldId,
+		prBssInfo->ucOwnMldId);
+#endif
+
+	return i4BytesWritten;
+}
+
+int cnmShowStaRec(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+	char *pcCommand, int i4TotalLen)
+{
+	int32_t i4BytesWritten = 0;
+
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tSTA[%d][WIDX=%d][BSS_IDX=%d]:\n",
+		prStaRec->ucIndex,
+		prStaRec->ucWlanIndex,
+		prStaRec->ucBssIndex);
+
+	if (!prStaRec->fgIsInUse) {
+		i4BytesWritten += kalSnprintf(
+			pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+			"\t[ERROR] NOT IN USE!!\n");
+		return i4BytesWritten;
+	}
+
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tSTATE/RCPI/MAC: %u/%u/"MACSTR"\n",
+		prStaRec->ucStaState,
+		prStaRec->ucRCPI,
+		MAC2STR(prStaRec->aucMacAddr));
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	i4BytesWritten += kalSnprintf(
+		pcCommand + i4BytesWritten, i4TotalLen - i4BytesWritten,
+		"\tMLD_STA/LINK_ID/TID_BMAP/AP_RM: %u/%u/0x%x/%u\n",
+		prStaRec->ucMldStaIndex,
+		prStaRec->ucLinkId,
+		prStaRec->ucULTidBitmap,
+		prStaRec->fgApRemoval);
+#endif
+
+	return i4BytesWritten;
+}
+
+void cnmDumpBssInfo(struct ADAPTER *prAdapter, uint8_t ucBssIdx)
+{
+	struct BSS_INFO *prBssInfo;
+
+	prBssInfo = prAdapter->aprBssInfo[ucBssIdx];
+
+	if (!prBssInfo->fgIsInUse)
+		return;
+
+	log_dbg(MEM, DEBUG, "============= DUMP BSS[%u] ===========\n",
+		ucBssIdx);
+
+	/*
+	 * [1] BASIC [BSS_IDX, ACTIVE, TYPE, PRIVATE_DATA, OMAC_IDX, OMAC_ADDR, BMC_IDX, MODE]
+	 * [2] CONNECTION [STATE, BSSID, SSID, AID, BCN_INT, PHY_TYPE]
+	 * [3] RLM [BAND, CHANNEL, WIDTH, S1, S2]
+	 * [4] MLO [GROUP_IDX, OWN_MLD_ID]
+	 * [5] TRX [ABSENT, QBSS]
+	 */
+	log_dbg(MEM, DEBUG, "\tBASIC [%u %d %u %u %u %u " MACSTR " %u %u]\n",
+		prBssInfo->ucBssIndex,
+		prBssInfo->fgIsNetActive,
+		prBssInfo->eNetworkType,
+		prBssInfo->u4PrivateData,
+		prBssInfo->eHwBandIdx,
+		prBssInfo->ucOwnMacIndex,
+		MAC2STR(prBssInfo->aucOwnMacAddr),
+		prBssInfo->ucBMCWlanIndex,
+		prBssInfo->eCurrentOPMode);
+	log_dbg(MEM, DEBUG, "\tCONNECTION [%u " MACSTR " %u %s 0x%x %u 0x%x]\n",
+		prBssInfo->eConnectionState,
+		MAC2STR(prBssInfo->aucBSSID),
+		prBssInfo->ucSSIDLen,
+		prBssInfo->aucSSID,
+		prBssInfo->u2AssocId,
+		prBssInfo->u2BeaconInterval,
+		prBssInfo->ucPhyTypeSet);
+	log_dbg(MEM, DEBUG, "\tRLM [%u %u %u %u %u]\n",
+		prBssInfo->eBand,
+		prBssInfo->ucPrimaryChannel,
+		prBssInfo->ucVhtChannelWidth,
+		prBssInfo->ucVhtChannelFrequencyS1,
+		prBssInfo->ucVhtChannelFrequencyS2);
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	log_dbg(MEM, DEBUG, "\tMLO [%u %u]\n",
+		prBssInfo->ucGroupMldId,
+		prBssInfo->ucOwnMldId);
+#endif
+#if (CFG_SUPPORT_SAP_BCN_CRI_UPD == 1)
+	log_dbg(MEM, DEBUG, "\tBPCC[%u]\n",
+		prBssInfo->ucBPCC);
+#endif /* CFG_SUPPORT_SAP_BCN_CRI_UPD */
+	log_dbg(MEM, DEBUG, "\tTRX [%u %u]\n",
+		prBssInfo->fgIsNetAbsent,
+		prBssInfo->fgIsQBSS);
+
+	log_dbg(MEM, DEBUG, "============= DUMP END ===========\n");
+}
+
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief
@@ -1378,30 +1832,40 @@ uint8_t *cnmStaRecGetRoleString(enum ENUM_STA_TYPE eStaType)
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
+void cnmDumpStaRec(struct ADAPTER *prAdapter, uint8_t ucStaRecIdx)
 {
 	uint8_t ucWTEntry;
 	uint32_t i;
 	struct BSS_INFO *prBssInfo;
 	struct STA_RECORD *prStaRec;
-
-	DEBUGFUNC("cnmDumpStaRec");
+	uint8_t *prLogBuf;
+	int32_t i4Written = 0;
 
 	prStaRec = cnmGetStaRecByIndex(prAdapter, ucStaRecIdx);
 
 	if (!prStaRec) {
-		log_dbg(SW4, INFO, "Invalid StaRec index[%u], skip dump!\n",
+		log_dbg(SW4, DEBUG, "Invalid StaRec index[%u], skip dump!\n",
 			ucStaRecIdx);
 		return;
 	}
 
 	ucWTEntry = prStaRec->ucWlanIndex;
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
+	prLogBuf = (uint8_t *)
+		kalMemAlloc(DUMP_LOG_BUF_SIZE, VIR_MEM_TYPE);
+
+	if (!prLogBuf)
+		return;
+
+	kalMemZero(prLogBuf, DUMP_LOG_BUF_SIZE);
 
 	ASSERT(prBssInfo);
 
-	log_dbg(SW4, INFO, "============= DUMP STA[%u] ===========\n",
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"============= DUMP STA[%u] ===========\n",
 		ucStaRecIdx);
+
 	/* [1]STA_IDX                  [2]BSS_IDX
 	 * [3]MAC                      [4]TYPE
 	 * [5]WTBL                     [6]USED
@@ -1421,11 +1885,13 @@ void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
 	 * [33]KeyRdy                  [34]AMPDU
 	 * [35]TxQLEN TC               [36]BMP AC Delivery/Trigger
 	 * [37]FreeQuota:Total         [38]Delivery/NonDelivery
-	 * [39]aucRxMcsBitmask
+	 * [39]aucRxMcsBitmask         [40]IsPeerWithMtkOui
 	 */
 
-	log_dbg(SW4, INFO, "[1][%u],[2][%u],[3][" MACSTR
-			"],[4][%s %s],[5][%u],[6][%u],[7][%u],[8][%u],[9][%u/%u],[10][%u]\n",
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[1][%u],[2][%u],[3][" MACSTR
+		"],[4][%s %s],[5][%u],[6][%u],[7][%u],[8][%u],[9][%u/%u],[10][%u]",
 		prStaRec->ucIndex,
 		prStaRec->ucBssIndex,
 		MAC2STR(prStaRec->aucMacAddr),
@@ -1439,7 +1905,9 @@ void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
 			& PHY_TYPE_SET_802_11AC) ? TRUE : FALSE,
 		prStaRec->u2AssocId);
 
-	log_dbg(SW4, INFO, "[11][%u],[12][%u],[13][%u],[14][0x%x],[15][0x%x],[16][0x%x],[17][0x%x],[18][0x%x],[19][0x%x],[20][0x%x]\n",
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[11][%u],[12][%u],[13][%u],[14][0x%x],[15][0x%x],[16][0x%x],[17][0x%x],[18][0x%x],[19][0x%x],[20][0x%x]\n",
 		prStaRec->fgIsWmmSupported,
 		prStaRec->fgIsUapsdSupported,
 		secIsProtectedBss(prAdapter, prBssInfo),
@@ -1451,7 +1919,9 @@ void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
 		prStaRec->u2DesiredNonHTRateSet,
 		prStaRec->u2HwDefaultFixedRateCode);
 
-	log_dbg(SW4, INFO, "[21][0x%x],[22][0x%x],[23][0x%x],[24][0x%x],[25][%u],[26][0x%x],[27][0x%x],[28][0x%x],[29][0x%x],[30][%u]\n",
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[21][0x%x],[22][0x%x],[23][0x%x],[24][0x%x],[25][%u],[26][0x%x],[27][0x%x],[28][0x%x],[29][0x%x],[30][%u]",
 		prStaRec->u2HtCapInfo,
 		prStaRec->u2HtExtendedCap,
 		prStaRec->u4TxBeamformingCap,
@@ -1463,7 +1933,9 @@ void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
 		prStaRec->ucVhtOpMode,
 		prStaRec->ucRCPI);
 
-	log_dbg(SW4, INFO, "[31][%u],[32][%u],[33][%u],[34][%u/%u],[35][%u:%u:%u:%u],[36][%x/%x],[37][%u],[38][%u/%u],[39][0x%x][0x%x]\n",
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[31][%u],[32][%u],[33][%u],[34][%u/%u],[35][%u:%u:%u:%u],[36][%x/%x],[37][%u],[38][%u/%u],[39][0x%x][0x%x],40[%d]\n",
 		prStaRec->fgIsInPS,
 		prStaRec->fgIsTxAllowed,
 		prStaRec->fgIsTxKeyReady,
@@ -1479,11 +1951,67 @@ void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
 		prStaRec->ucFreeQuotaForDelivery,
 		prStaRec->ucFreeQuotaForNonDelivery,
 		prStaRec->aucRxMcsBitmask[0],
-		prStaRec->aucRxMcsBitmask[1]);
+		prStaRec->aucRxMcsBitmask[1],
+		prStaRec->fgIsPeerWithMtkOui);
+
+#if (CFG_SUPPORT_802_11AX == 1)
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		 "[HeMacCap][0x%04x%08x],[HePhyCap][0x%02x%04x%016llx]",
+		*(uint16_t *)(prStaRec->ucHeMacCapInfo + 4),
+		*(uint32_t *)(prStaRec->ucHeMacCapInfo),
+		*(uint8_t *)(prStaRec->ucHePhyCapInfo + 10),
+		*(uint16_t *)(prStaRec->ucHePhyCapInfo + 8),
+		*(uint64_t *)(prStaRec->ucHePhyCapInfo));
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[He6gBandCap][0x%02x]",
+		prStaRec->u2He6gBandCapInfo);
+#endif /* CFG_SUPPORT_WIFI_6G */
+#endif
+#if (CFG_SUPPORT_802_11BE == 1)
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[EhtMacCap][0x%04x],[EhtPhyCap][0x%016llx],[EhtPhyCapExt][0x%016llx]",
+		(*(uint16_t *)(prStaRec->ucEhtMacCapInfo)),
+		(*(uint64_t *)(prStaRec->ucEhtPhyCapInfo)),
+		(*(uint64_t *)(prStaRec->ucEhtPhyCapInfoExt)));
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[MldStaIndex][%u], [LinkIndex][%u], [TidBitmap][%u], [ApRm][%u], [MldAddr]["
+		MACSTR "]\n",
+		prStaRec->ucMldStaIndex,
+		prStaRec->ucLinkId,
+		prStaRec->ucULTidBitmap,
+		prStaRec->fgApRemoval,
+		MAC2STR(prStaRec->aucMldAddr));
+#endif
+#endif
+
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[CapInfo][0x%x],[SupOpClass][0x%x],[SupChnl2g][0x%x],[SupChnl5g_0][0x%x],[SupChnl5g_1][0x%x]",
+		prStaRec->u2CapInfo,
+		prStaRec->u4SupportedOpClassBits,
+		prStaRec->u2SupportedChnlBits_2g,
+		prStaRec->u4SupportedChnlBits_5g_0,
+		prStaRec->u2SupportedChnlBits_5g_1);
+
+#if (CFG_P2P2_SUPPORT == 1)
+	i4Written += kalSnprintf(prLogBuf + i4Written,
+		DUMP_LOG_BUF_SIZE - i4Written,
+		"[CapNotifSupp][%u], [CapGcCsaSupp][%u] ",
+		prStaRec->fgCapNotifSupp,
+		prStaRec->fgCapGcCsaSupp);
+#endif /* CFG_P2P2_SUPPORT */
 
 	for (i = 0; i < CFG_RX_MAX_BA_TID_NUM; i++) {
 		if (prStaRec->aprRxReorderParamRefTbl[i]) {
-			log_dbg(SW4, INFO, "TID[%u],Valid[%u],WinStart/End[%u/%u],WinSize[%u],ReOrderQueLen[%u],Bubble Exist[%u],SN[%u]\n",
+			i4Written += kalSnprintf(prLogBuf + i4Written,
+				DUMP_LOG_BUF_SIZE - i4Written,
+				"TID[%u],Valid[%u],WinStart/End[%u/%u],WinSize[%u],ReOrderQueLen[%u],Bubble Exist[%u],SN[%u] ",
 				prStaRec->aprRxReorderParamRefTbl[i]
 					->ucTid,
 				prStaRec->aprRxReorderParamRefTbl[i]
@@ -1502,11 +2030,14 @@ void cnmDumpStaRec(IN struct ADAPTER *prAdapter, IN uint8_t ucStaRecIdx)
 					->u2FirstBubbleSn);
 		}
 	}
-	log_dbg(SW4, INFO, "============= DUMP END ===========\n");
+	if (i4Written > 0)
+		DBGLOG(RSN, INFO, "%s", prLogBuf);
+	kalMemFree(prLogBuf, DUMP_LOG_BUF_SIZE, VIR_MEM_TYPE);
+
 }
 
-uint32_t cnmDumpMemoryStatus(IN struct ADAPTER *prAdapter, IN uint8_t *pucBuf,
-	IN uint32_t u4Max)
+uint32_t cnmDumpMemoryStatus(struct ADAPTER *prAdapter, uint8_t *pucBuf,
+	uint32_t u4Max)
 {
 	uint32_t u4Len = 0;
 #if CFG_DBG_MGT_BUF
@@ -1678,6 +2209,11 @@ cnmPeerUpdate(struct ADAPTER *prAdapter, void *pvSetBuffer,
 	uint8_t ucRate;
 	uint16_t i, j;
 
+#if CFG_SUPPORT_802_11AC
+	uint8_t ucRxNss = 1;
+	struct WIFI_VAR *prWifiVar;
+#endif /* CFG_SUPPORT_802_11AC */
+
 	/* sanity check */
 	if ((!prAdapter) || (!pvSetBuffer) || (!pu4SetInfoLen))
 		return TDLS_STATUS_FAIL;
@@ -1745,109 +2281,115 @@ cnmPeerUpdate(struct ADAPTER *prAdapter, void *pvSetBuffer,
 		}
 
 		prStaRec->u2OperationalRateSet = u2OperationalRateSet;
-		prStaRec->u2BSSBasicRateSet = prBssInfo->u2BSSBasicRateSet;
+	}
 
-		/* 4     <5> PHY type setting */
+	prStaRec->u2BSSBasicRateSet = prBssInfo->u2BSSBasicRateSet;
+	/* 4     <5> PHY type setting */
 
-		prStaRec->ucPhyTypeSet = 0;
+	prStaRec->ucPhyTypeSet = 0;
+	if (prBssInfo->eBand == BAND_2G4) {
+		if (prCmd->fgIsSupHt)
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HT;
 
-		if (prBssInfo->eBand == BAND_2G4) {
-			if (prCmd->fgIsSupHt)
-				prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HT;
+		/* if not 11n only */
+		if (!(prStaRec->u2BSSBasicRateSet
+			& RATE_SET_BIT_HT_PHY)) {
+			/* check if support 11g */
+			if ((prStaRec->u2OperationalRateSet
+				& RATE_SET_OFDM)) {
+				prStaRec->ucPhyTypeSet
+					|= PHY_TYPE_BIT_ERP;
+			}
 
-			/* if not 11n only */
+			/* if not 11g only */
 			if (!(prStaRec->u2BSSBasicRateSet
-				& RATE_SET_BIT_HT_PHY)) {
-				/* check if support 11g */
+				& RATE_SET_OFDM)) {
+				/* check if support 11b */
 				if ((prStaRec->u2OperationalRateSet
-					& RATE_SET_OFDM)) {
+					 & RATE_SET_HR_DSSS)) {
 					prStaRec->ucPhyTypeSet
-						|= PHY_TYPE_BIT_ERP;
-				}
-
-				/* if not 11g only */
-				if (!(prStaRec->u2BSSBasicRateSet
-					& RATE_SET_OFDM)) {
-					/* check if support 11b */
-					if ((prStaRec->u2OperationalRateSet
-						 & RATE_SET_HR_DSSS)) {
-						prStaRec->ucPhyTypeSet
-							|= PHY_TYPE_BIT_HR_DSSS;
-					}
+						|= PHY_TYPE_BIT_HR_DSSS;
 				}
 			}
-		} else {
-			if (prCmd->rVHtCap.u2CapInfo)
-				prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_VHT;
-
-			if (prCmd->fgIsSupHt)
-				prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HT;
-
-			/* if not 11n only */
-			if (!(prStaRec->u2BSSBasicRateSet
-				& RATE_SET_BIT_HT_PHY)) {
-				/* Support 11a definitely */
-				prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_OFDM;
-			}
 		}
+#if CFG_SUPPORT_TDLS_11AX
+		if (prCmd->fgIsSupHe)
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HE;
 
-		if (IS_STA_IN_AIS(prStaRec)) {
-			struct CONNECTION_SETTINGS *prConnSettings;
-			enum ENUM_WEP_STATUS eEncStatus;
+		if (prCmd->fgIsSupVht)
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_VHT;
+#endif
+	} else {
+#if CFG_SUPPORT_TDLS_11AX
+		if (prCmd->fgIsSupHe)
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HE;
+#endif
 
-			prConnSettings =
-				aisGetConnSettings(prAdapter,
-				prStaRec->ucBssIndex);
+		if (prCmd->fgIsSupVht)
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_VHT;
 
-			eEncStatus = prConnSettings->eEncStatus;
+		if (prCmd->fgIsSupHt)
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HT;
 
-			if (!((eEncStatus == ENUM_ENCRYPTION3_ENABLED)
-				|| (eEncStatus == ENUM_ENCRYPTION3_KEY_ABSENT)
-				|| (eEncStatus == ENUM_ENCRYPTION_DISABLED)
-			    )) {
-
-				prStaRec->ucPhyTypeSet &= ~PHY_TYPE_BIT_HT;
-			}
+		/* if not 11n only */
+		if (!(prStaRec->u2BSSBasicRateSet
+			& RATE_SET_BIT_HT_PHY)) {
+			/* Support 11a definitely */
+			prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_OFDM;
 		}
+	}
+	if (IS_STA_IN_AIS(prAdapter, prStaRec)) {
+		struct CONNECTION_SETTINGS *prConnSettings;
+		enum ENUM_WEP_STATUS eEncStatus;
 
-		prStaRec->ucDesiredPhyTypeSet = prStaRec->ucPhyTypeSet
-			& prAdapter->rWifiVar.ucAvailablePhyTypeSet;
-		ucNonHTPhyTypeSet = prStaRec->ucDesiredPhyTypeSet
-			& PHY_TYPE_SET_802_11ABG;
+		prConnSettings =
+			aisGetConnSettings(prAdapter,
+			prStaRec->ucBssIndex);
 
-		/* Check for Target BSS's non HT Phy Types */
-		if (ucNonHTPhyTypeSet) {
-			if (ucNonHTPhyTypeSet & PHY_TYPE_BIT_ERP)
-				prStaRec->ucNonHTBasicPhyType
-					= PHY_TYPE_ERP_INDEX;
-			else if (ucNonHTPhyTypeSet & PHY_TYPE_BIT_OFDM)
-				prStaRec->ucNonHTBasicPhyType
-					= PHY_TYPE_OFDM_INDEX;
-			else
-				prStaRec->ucNonHTBasicPhyType
+		eEncStatus = prConnSettings->eEncStatus;
+
+		if (!((eEncStatus == ENUM_ENCRYPTION3_ENABLED)
+			|| (eEncStatus == ENUM_ENCRYPTION3_KEY_ABSENT)
+			|| (eEncStatus == ENUM_ENCRYPTION_DISABLED)
+		    )) {
+
+			prStaRec->ucPhyTypeSet &= ~PHY_TYPE_BIT_HT;
+		}
+	}
+	prStaRec->ucDesiredPhyTypeSet = prStaRec->ucPhyTypeSet
+		& prAdapter->rWifiVar.ucAvailablePhyTypeSet;
+	ucNonHTPhyTypeSet = prStaRec->ucDesiredPhyTypeSet
+		& PHY_TYPE_SET_802_11ABG;
+
+	/* Check for Target BSS's non HT Phy Types */
+	if (ucNonHTPhyTypeSet) {
+		if (ucNonHTPhyTypeSet & PHY_TYPE_BIT_ERP)
+			prStaRec->ucNonHTBasicPhyType
+				= PHY_TYPE_ERP_INDEX;
+		else if (ucNonHTPhyTypeSet & PHY_TYPE_BIT_OFDM)
+			prStaRec->ucNonHTBasicPhyType
+				= PHY_TYPE_OFDM_INDEX;
+		else
+			prStaRec->ucNonHTBasicPhyType
+			= PHY_TYPE_HR_DSSS_INDEX;
+
+		prStaRec->fgHasBasicPhyType = TRUE;
+	} else {
+		/* Use mandatory for 11N only BSS */
+		ASSERT(prStaRec->ucPhyTypeSet & PHY_TYPE_SET_802_11N);
+		{
+			/* TODO(Kevin): which value should we set
+			 * for 11n ? ERP ?
+			 */
+			prStaRec->ucNonHTBasicPhyType
 				= PHY_TYPE_HR_DSSS_INDEX;
-
-			prStaRec->fgHasBasicPhyType = TRUE;
-		} else {
-			/* Use mandatory for 11N only BSS */
-			ASSERT(prStaRec->ucPhyTypeSet & PHY_TYPE_SET_802_11N);
-			{
-				/* TODO(Kevin): which value should we set
-				 * for 11n ? ERP ?
-				 */
-				prStaRec->ucNonHTBasicPhyType
-					= PHY_TYPE_HR_DSSS_INDEX;
-			}
-
-			prStaRec->fgHasBasicPhyType = FALSE;
 		}
 
+		prStaRec->fgHasBasicPhyType = FALSE;
 	}
 
 	/* ++HT capability */
-
 	if (prCmd->fgIsSupHt) {
-		prAdapter->rWifiVar.eRateSetting = FIXED_RATE_NONE;
 		prStaRec->ucDesiredPhyTypeSet |= PHY_TYPE_BIT_HT;
 		prStaRec->ucPhyTypeSet |= PHY_TYPE_BIT_HT;
 		prStaRec->u2HtCapInfo = prCmd->rHtCap.u2CapInfo;
@@ -1866,7 +2408,112 @@ cnmPeerUpdate(struct ADAPTER *prAdapter, void *pvSetBuffer,
 			prCmd->rHtCap.rMCS.arRxMask,
 			sizeof(prStaRec->aucRxMcsBitmask));
 	}
-	/* TODO ++VHT */
+
+#if CFG_SUPPORT_802_11AC
+	prWifiVar = &prAdapter->rWifiVar;
+	/* ++VHT capability */
+	if (prCmd->fgIsSupVht) {
+		prStaRec->u4VhtCapInfo = prCmd->rVHtCap.u4CapInfo;
+
+		/* Set Tx LDPC capability */
+		if (IS_FEATURE_FORCE_ENABLED(prWifiVar->ucTxLdpc))
+			prStaRec->u4VhtCapInfo |= VHT_CAP_INFO_RX_LDPC;
+		else if (IS_FEATURE_DISABLED(prWifiVar->ucTxLdpc))
+			prStaRec->u4VhtCapInfo &= ~VHT_CAP_INFO_RX_LDPC;
+
+		/* Set Tx STBC capability */
+		if (rlmCheckTxStbc(prAdapter,
+			prBssInfo->ucBssIndex, FEATURE_ENABLED))
+			prStaRec->u4VhtCapInfo |=
+				VHT_CAP_INFO_RX_STBC_MASK;
+		else if (rlmCheckTxStbc(prAdapter,
+			prBssInfo->ucBssIndex, FEATURE_DISABLED))
+			prStaRec->u4VhtCapInfo &=
+				~VHT_CAP_INFO_RX_STBC_MASK;
+
+		/* Set Tx TXOP PS capability */
+		if (IS_FEATURE_FORCE_ENABLED(prWifiVar->ucTxopPsTx))
+			prStaRec->u4VhtCapInfo |=
+				VHT_CAP_INFO_VHT_TXOP_PS;
+		else if (IS_FEATURE_DISABLED(prWifiVar->ucTxopPsTx))
+			prStaRec->u4VhtCapInfo &=
+				~VHT_CAP_INFO_VHT_TXOP_PS;
+
+		/* Set Tx Short GI capability */
+		if (IS_FEATURE_FORCE_ENABLED(prWifiVar->ucTxShortGI)) {
+			prStaRec->u4VhtCapInfo |=
+				VHT_CAP_INFO_SHORT_GI_80;
+			prStaRec->u4VhtCapInfo |=
+				VHT_CAP_INFO_SHORT_GI_160_80P80;
+		} else if (IS_FEATURE_DISABLED(
+					prWifiVar->ucTxShortGI)) {
+			prStaRec->u4VhtCapInfo &=
+				~VHT_CAP_INFO_SHORT_GI_80;
+			prStaRec->u4VhtCapInfo &=
+				~VHT_CAP_INFO_SHORT_GI_160_80P80;
+		}
+
+		prStaRec->u2VhtRxMcsMap = prCmd->rVHtCap.rVMCS.u2RxMcsMap;
+		prStaRec->u2VhtRxHighestSupportedDataRate =
+					prCmd->rVHtCap.rVMCS.u2RxHighest;
+
+		prStaRec->u2VhtTxMcsMap = prCmd->rVHtCap.rVMCS.u2TxMcsMap;
+		prStaRec->u2VhtTxHighestSupportedDataRate =
+					prCmd->rVHtCap.rVMCS.u2TxHighest;
+
+		prStaRec->ucVhtOpMode =
+			VHT_OP_MODE_CHANNEL_WIDTH_20 |
+			VHT_OP_MODE_CHANNEL_WIDTH_80;
+		/* no op mode IE, use HT/VHT cap to check BW */
+		if (prCmd->fgIsSupHt &&
+			prBssInfo->fg40mBwAllowed &&
+			(prCmd->rHtCap.u2CapInfo & HT_CAP_INFO_SUP_CHNL_WIDTH))
+			prStaRec->ucVhtOpMode |= VHT_OP_MODE_CHANNEL_WIDTH_40;
+		if ((prCmd->rVHtCap.u4CapInfo &
+			VHT_CAP_INFO_MAX_SUP_CHANNEL_WIDTH_SET_160) ||
+		    (prCmd->rVHtCap.u4CapInfo &
+			VHT_CAP_INFO_MAX_SUP_CHANNEL_WIDTH_SET_160_80P80))
+			prStaRec->ucVhtOpMode |=
+				VHT_OP_MODE_CHANNEL_WIDTH_160_80P80;
+
+		/* no op mode IE, use MCS set to check NSS */
+		if (((prCmd->rVHtCap.rVMCS.u2RxMcsMap &
+			VHT_CAP_INFO_MCS_2SS_MASK) >>
+			VHT_CAP_INFO_MCS_2SS_OFFSET)
+			!= VHT_CAP_INFO_MCS_NOT_SUPPORTED)
+			ucRxNss = 2;
+		prStaRec->ucVhtOpMode |=
+			((ucRxNss - 1)	<< VHT_OP_MODE_RX_NSS_OFFSET) &
+			VHT_OP_MODE_RX_NSS;
+	}
+#endif /* CFG_SUPPORT_802_11AC */
+
+#if CFG_SUPPORT_TDLS_11AX
+	/* ++HE capability */
+	if (prCmd->fgIsSupHe) {
+		kalMemCopy(prStaRec->ucHeMacCapInfo,
+			prCmd->rHeCap.ucHeMacCapInfo, HE_MAC_CAP_BYTE_NUM);
+		kalMemCopy(prStaRec->ucHePhyCapInfo,
+			prCmd->rHeCap.ucHePhyCapInfo, HE_PHY_CAP_BYTE_NUM);
+#if (CFG_SUPPORT_WIFI_6G == 1)
+		prStaRec->u2He6gBandCapInfo = HE_6G_CAP_INFO_DEFAULT_VAL;
+#endif
+
+		for (i = 0; i < 8; i++) {
+			uint8_t ucOffset = i * 2;
+			uint8_t ucMcsMap;
+
+			if (i < wlanGetSupportNss(prAdapter,
+				prBssInfo->ucBssIndex))
+				ucMcsMap = HE_CAP_INFO_MCS_MAP_MCS11;
+			else
+				ucMcsMap = HE_CAP_INFO_MCS_NOT_SUPPORTED;
+
+			prStaRec->u2HeRxMcsMapBW80 |= (ucMcsMap << ucOffset);
+			prStaRec->u2HeTxMcsMapBW80 |= (ucMcsMap << ucOffset);
+		}
+	}
+#endif
 
 	cnmStaRecChangeState(prAdapter, prStaRec, STA_STATE_3);
 
@@ -1885,7 +2532,7 @@ cnmPeerUpdate(struct ADAPTER *prAdapter, void *pvSetBuffer,
 struct STA_RECORD *cnmGetTdlsPeerByAddress(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex, uint8_t aucPeerMACAddress[])
 {
-	struct STA_RECORD *prStaRec;
+	struct STA_RECORD *prStaRec = NULL;
 	uint16_t i;
 
 	ASSERT(prAdapter);
@@ -1898,12 +2545,12 @@ struct STA_RECORD *cnmGetTdlsPeerByAddress(struct ADAPTER *prAdapter,
 				&& prStaRec->eStaType == STA_TYPE_DLS_PEER
 				&& EQUAL_MAC_ADDR(prStaRec->aucMacAddr,
 					aucPeerMACAddress)) {
-				break;
+				return prStaRec;
 			}
 		}
 	}
 
-	return prStaRec;
+	return NULL;
 }
 
 #endif
@@ -1944,6 +2591,16 @@ static void cnmStaRecCmdEhtContentFill(
 		EHT_MAC_CAP_BYTE_NUM);
 	memcpy(prCmdContent->ucEhtPhyCapInfo, prStaRec->ucEhtPhyCapInfo,
 		EHT_PHY_CAP_BYTE_NUM);
+	memcpy(prCmdContent->ucEhtPhyCapInfoExt, prStaRec->ucEhtPhyCapInfoExt,
+		EHT_PHY_CAP_BYTE_NUM);
+	memcpy(prCmdContent->aucMcsMap20MHzSta, prStaRec->aucMcsMap20MHzSta,
+		sizeof(prCmdContent->aucMcsMap20MHzSta));
+	memcpy(prCmdContent->aucMcsMap80MHz, prStaRec->aucMcsMap80MHz,
+		sizeof(prCmdContent->aucMcsMap80MHz));
+	memcpy(prCmdContent->aucMcsMap160MHz, prStaRec->aucMcsMap160MHz,
+		sizeof(prCmdContent->aucMcsMap160MHz));
+	memcpy(prCmdContent->aucMcsMap320MHz, prStaRec->aucMcsMap320MHz,
+		sizeof(prCmdContent->aucMcsMap320MHz));
 }
 #endif
 

@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   nic_connac2x_tx.h
 *    \brief  Functions that provide TX operation in NIC's point of view.
 *
@@ -286,7 +240,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW0, \
 CONNAC2X_TX_DESC_TX_BYTE_COUNT_MASK, CONNAC2X_TX_DESC_TX_BYTE_COUNT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_TX_BYTE_COUNT(_prHwMacTxD, _u2TxByteCount)\
-TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW0), ((uint16_t)_u2TxByteCount), \
+TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW0), (uint32_t)(_u2TxByteCount), \
 CONNAC2X_TX_DESC_TX_BYTE_COUNT_MASK, CONNAC2X_TX_DESC_TX_BYTE_COUNT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_ETHER_TYPE_OFFSET(_prHwMacTxDesc) \
@@ -295,7 +249,7 @@ CONNAC2X_TX_DESC_ETHER_TYPE_OFFSET_MASK, \
 CONNAC2X_TX_DESC_ETHER_TYPE_OFFSET_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_ETHER_TYPE_OFFSET(_prHwMacTxD, _ucEthTypOff)\
-TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW0), ((uint8_t)_ucEthTypOff), \
+TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW0), (uint32_t)(_ucEthTypOff), \
 CONNAC2X_TX_DESC_ETHER_TYPE_OFFSET_MASK, \
 CONNAC2X_TX_DESC_ETHER_TYPE_OFFSET_OFFSET)
 
@@ -322,7 +276,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW0,\
 CONNAC2X_TX_DESC_QUEUE_INDEX_MASK, CONNAC2X_TX_DESC_QUEUE_INDEX_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_QUEUE_INDEX(_prHwMacTxDesc, _ucQueueIndex) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW0), ((uint32_t)_ucQueueIndex), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW0), (uint32_t)(_ucQueueIndex), \
 CONNAC2X_TX_DESC_QUEUE_INDEX_MASK, CONNAC2X_TX_DESC_QUEUE_INDEX_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_WLAN_INDEX(_prHwMacTxDesc) \
@@ -330,7 +284,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW1,\
 CONNAC2X_TX_DESC_WLAN_INDEX_MASK, CONNAC2X_TX_DESC_WLAN_INDEX_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_WLAN_INDEX(_prHwMacTxDesc, _ucWlanIdx) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), ((uint8_t)_ucWlanIdx), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), (uint32_t)(_ucWlanIdx), \
 CONNAC2X_TX_DESC_WLAN_INDEX_MASK, CONNAC2X_TX_DESC_WLAN_INDEX_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_VTA(_prHwMacTxDesc) \
@@ -356,7 +310,7 @@ CONNAC2X_TX_DESC_HEADER_FORMAT_MASK, CONNAC2X_TX_DESC_HEADER_FORMAT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_HEADER_FORMAT(_prHwMacTxDesc, _ucHdrFormat) \
 TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), \
-((uint8_t)_ucHdrFormat), CONNAC2X_TX_DESC_HEADER_FORMAT_MASK,\
+(uint32_t)(_ucHdrFormat), CONNAC2X_TX_DESC_HEADER_FORMAT_MASK,\
 CONNAC2X_TX_DESC_HEADER_FORMAT_OFFSET)
 
 /* HF = 0x00, 802.11 normal mode */
@@ -411,7 +365,7 @@ CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_MASK, \
 CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_802_11_HEADER_LENGTH(_prHwMacTxD, _ucHdrLen)\
-TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW1), ((uint8_t)_ucHdrLen), \
+TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW1), (uint32_t)(_ucHdrLen), \
 CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_MASK, \
 CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_OFFSET)
 
@@ -420,7 +374,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW7, \
 CONNAC2X_TX_DESC_TXD_LENGTH_MASK, CONNAC2X_TX_DESC_TXD_LENGTH_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_TXD_LENGTH(_prHwMacTxDesc, _ucHdrPadding) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), ((uint8_t)_ucHdrPadding), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), (uint32_t)(_ucHdrPadding), \
 CONNAC2X_TX_DESC_TXD_LENGTH_MASK, CONNAC2X_TX_DESC_TXD_LENGTH_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_HEADER_PADDING(_prHwMacTxDesc) \
@@ -429,7 +383,7 @@ CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_MASK, \
 CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_HEADER_PADDING(_prHwMacTxD, _ucHdrPadding) \
-TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW1), ((uint8_t)_ucHdrPadding), \
+TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW1), (uint32_t)(_ucHdrPadding), \
 CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_MASK, \
 CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_OFFSET)
 
@@ -438,7 +392,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW1, \
 CONNAC2X_TX_DESC_TXD_UTXB_AMSDU_MASK, CONNAC2X_TX_DESC_TXD_UTXB_AMSDU_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_UTXB_AMSDU(_prHwMacTxDesc, _ucHdrPadding) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), ((uint8_t)_ucHdrPadding), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), (uint32_t)(_ucHdrPadding), \
 CONNAC2X_TX_DESC_TXD_UTXB_AMSDU_MASK, CONNAC2X_TX_DESC_TXD_UTXB_AMSDU_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_IS_HEADER_PADDING_IN_THE_HEAD(_prHwMacTxDesc) \
@@ -454,14 +408,14 @@ CONNAC2X_TX_DESC_TID_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_TID(_prHwMacTxDesc, _ucTID) \
 TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), \
-((uint8_t)_ucTID), CONNAC2X_TX_DESC_TID_MASK, CONNAC2X_TX_DESC_TID_OFFSET)
+(uint32_t)(_ucTID), CONNAC2X_TX_DESC_TID_MASK, CONNAC2X_TX_DESC_TID_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_PKT_FORMAT(_prHwMacTxDesc) \
 TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW0, \
 CONNAC2X_TX_DESC_PACKET_FORMAT_MASK, CONNAC2X_TX_DESC_PACKET_FORMAT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_PKT_FORMAT(_prHwMacTxDesc, _ucPktFormat) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW0), ((uint8_t)_ucPktFormat), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW0), (uint32_t)(_ucPktFormat), \
 CONNAC2X_TX_DESC_PACKET_FORMAT_MASK, CONNAC2X_TX_DESC_PACKET_FORMAT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_OWN_MAC_INDEX(_prHwMacTxDesc) \
@@ -469,7 +423,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW1, \
 CONNAC2X_TX_DESC_OWN_MAC_MASK, CONNAC2X_TX_DESC_OWN_MAC_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_OWN_MAC_INDEX(_prHwMacTxDesc, _ucOwnMacIdx) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), ((uint32_t)_ucOwnMacIdx), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW1), (uint32_t)(_ucOwnMacIdx), \
 CONNAC2X_TX_DESC_OWN_MAC_MASK, CONNAC2X_TX_DESC_OWN_MAC_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_SUB_TYPE(_prHwMacTxDesc) \
@@ -477,7 +431,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW2, \
 CONNAC2X_TX_DESC_SUB_TYPE_MASK, CONNAC2X_TX_DESC_SUB_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_SUB_TYPE(_prHwMacTxDesc, _ucSubType) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW2), ((uint8_t)_ucSubType), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW2), (uint32_t)(_ucSubType), \
 CONNAC2X_TX_DESC_SUB_TYPE_MASK, CONNAC2X_TX_DESC_SUB_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_TYPE(_prHwMacTxDesc) \
@@ -485,7 +439,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW2, CONNAC2X_TX_DESC_TYPE_MASK, \
 CONNAC2X_TX_DESC_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_TYPE(_prHwMacTxDesc, _ucType) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW2), ((uint8_t)_ucType), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW2), (uint32_t)(_ucType), \
 CONNAC2X_TX_DESC_TYPE_MASK, CONNAC2X_TX_DESC_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_IS_NDP(_prHwMacTxDesc) \
@@ -568,7 +522,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW2, CONNAC2X_TX_DESC_FRAGMENT_MASK, \
 CONNAC2X_TX_DESC_FRAGMENT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_FRAG_PACKET_POS(_prHwMacTxDesc, _ucFragPos)\
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW2), ((uint8_t)_ucFragPos), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW2), (uint32_t)(_ucFragPos), \
 CONNAC2X_TX_DESC_FRAGMENT_MASK, CONNAC2X_TX_DESC_FRAGMENT_OFFSET)
 
 /* For driver */
@@ -579,7 +533,7 @@ CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_MASK, \
 CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_REMAINING_LIFE_TIME(_prHwMacTxD, _LifeTime) \
-TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW2), ((uint8_t)_LifeTime), \
+TX_DESC_SET_FIELD(((_prHwMacTxD)->u4DW2), (uint32_t)(_LifeTime), \
 CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_MASK, \
 CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_OFFSET)
 
@@ -608,7 +562,7 @@ uint32_t u4LifeTimeInUnit = ((MSEC_TO_USEC(_LifeMs) / USEC_PER_TU) \
 			    >> CONNAC2X_TX_DESC_LIFE_TIME_UNIT_IN_POWER_OF_2); \
 if (u4LifeTimeInUnit >= BIT(7)) \
 	u4LifeTimeInUnit = BITS(0, 6); \
-else if ((u4LifeTimeInUnit != TX_DESC_TX_TIME_NO_LIMIT) \
+else if ((_LifeMs != TX_DESC_TX_TIME_NO_LIMIT) \
 	&& (u4LifeTimeInUnit == TX_DESC_TX_TIME_NO_LIMIT)) \
 	u4LifeTimeInUnit = 1; \
 HAL_MAC_CONNAC2X_TXD_SET_REMAINING_LIFE_TIME(_prHwTxD, \
@@ -620,7 +574,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW2, \
 CONNAC2X_TX_DESC_POWER_OFFSET_MASK, CONNAC2X_TX_DESC_POWER_OFFSET_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_POWER_OFFSET(_prHwTxD, _ucPowerOffset) \
-TX_DESC_SET_FIELD(((_prHwTxD)->u4DW2), ((uint8_t)_ucPowerOffset), \
+TX_DESC_SET_FIELD(((_prHwTxD)->u4DW2), (uint32_t)(_ucPowerOffset), \
 CONNAC2X_TX_DESC_POWER_OFFSET_MASK, CONNAC2X_TX_DESC_POWER_OFFSET_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_IS_CR_FIXED_RATE_MODE(_prHwMacTxDesc) \
@@ -685,7 +639,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW3, \
 CONNAC2X_TX_DESC_TX_COUNT_MASK, CONNAC2X_TX_DESC_TX_COUNT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_TX_COUNT(_prHwMacTxDesc, _ucTxCountLimit) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW3), ((uint8_t)_ucTxCountLimit), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW3), (uint32_t)(_ucTxCountLimit), \
 CONNAC2X_TX_DESC_TX_COUNT_MASK, CONNAC2X_TX_DESC_TX_COUNT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_REMAINING_TX_COUNT(_prHwMacTxDesc) \
@@ -694,7 +648,7 @@ CONNAC2X_TX_DESC_REMAINING_TX_COUNT_MASK, \
 CONNAC2X_TX_DESC_REMAINING_TX_COUNT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_REMAINING_TX_COUNT(_prHwTxD, _ucTxCntLimit) \
-TX_DESC_SET_FIELD(((_prHwTxD)->u4DW3), ((uint8_t)_ucTxCntLimit), \
+TX_DESC_SET_FIELD(((_prHwTxD)->u4DW3), (uint32_t)(_ucTxCntLimit), \
 CONNAC2X_TX_DESC_REMAINING_TX_COUNT_MASK, \
 CONNAC2X_TX_DESC_REMAINING_TX_COUNT_OFFSET)
 
@@ -705,7 +659,7 @@ CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_SEQUENCE_NUMBER(_prHwMacTxDesc, _u2SN) \
 TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW3), \
-((uint32_t)_u2SN), CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK, \
+(uint32_t)(_u2SN), CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK, \
 CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_IS_TXD_SN_VALID(_prHwMacTxDesc) \
@@ -762,7 +716,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u2DW5_0, \
 CONNAC2X_TX_DESC_PACKET_ID_MASK, CONNAC2X_TX_DESC_PACKET_ID_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_PID(_prHwMacTxDesc, _ucPID) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u2DW5_0), ((uint8_t)_ucPID), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u2DW5_0), (uint16_t)(_ucPID), \
 CONNAC2X_TX_DESC_PACKET_ID_MASK, CONNAC2X_TX_DESC_PACKET_ID_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_TXS_FORMAT(_prHwMacTxDesc) \
@@ -770,7 +724,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u2DW5_0, \
 CONNAC2X_TX_DESC_TX_STATUS_FORMAT, CONNAC2X_TX_DESC_TX_STATUS_FORMAT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_TXS_FORMAT(_prHwMacTxDesc, _ucTXSFormat) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u2DW5_0), ((uint8_t)_ucTXSFormat), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u2DW5_0), (uint16_t)(_ucTXSFormat), \
 CONNAC2X_TX_DESC_TX_STATUS_FORMAT, CONNAC2X_TX_DESC_TX_STATUS_FORMAT_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_IS_TXS_TO_MCU(_prHwMacTxDesc) \
@@ -805,23 +759,23 @@ CONNAC2X_TX_DESC_TX_STATUS_FORMAT, CONNAC2X_TX_DESC_TX_STATUS_FORMAT_OFFSET)
 ((_prHwMacTxDesc)->u4DW3 &= ~CONNAC2X_TX_DESC_POWER_MANAGEMENT_CONTROL)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_FR_BW(_prHwMacTxDesc, ucBw) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), ((uint8_t)ucBw), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), (uint32_t)(ucBw), \
 CONNAC2X_TX_DESC_BANDWIDTH_MASK, CONNAC2X_TX_DESC_BANDWIDTH_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_FR_DYNAMIC_BW_RTS(_prHwMacTxDesc) \
 ((_prHwMacTxDesc)->u4DW6 |= CONNAC2X_TX_DESC_DYNAMIC_BANDWIDTH)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_FR_ANTENNA_ID(_prHwMacTxDesc, _ucAntId) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), ((uint8_t)_ucAntId), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), (uint32_t)(_ucAntId), \
 CONNAC2X_TX_DESC_ANTENNA_INDEX_MASK, CONNAC2X_TX_DESC_ANTENNA_INDEX_OFFSET)
 #define HAL_MAC_CONNAC2X_TXD_SET_SPE_IDX_SEL(_prHwMacTxDesc, _ucSpeIdxSel) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), ((uint8_t)_ucSpeIdxSel), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), (uint32_t)(_ucSpeIdxSel), \
 CONNAC2X_TX_DESC_SPE_IDX_SEL, CONNAC2X_TX_DESC_SPE_IDX_SEL_OFFSET)
 #define HAL_MAC_CONNAC2X_TXD_SET_LDPC(_prHwMacTxDesc) \
 ((_prHwMacTxDesc)->u4DW6 |= CONNAC2X_TX_DESC_LDPC)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_HE_LTF(_prHwMacTxDesc, _ucHeLtf) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), ((uint8_t)_ucHeLtf), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), (uint32_t)(_ucHeLtf), \
 CONNAC2X_TX_DESC_HE_LTF_MASK, CONNAC2X_TX_DESC_HE_LTF_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_HE_LTF(_prHwMacTxDesc) \
@@ -829,7 +783,7 @@ TX_DESC_GET_FIELD(((_prHwMacTxDesc)->u4DW6), \
 CONNAC2X_TX_DESC_HE_LTF_MASK, CONNAC2X_TX_DESC_HE_LTF_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_GI_TYPE(_prHwMacTxDesc, _ucGIType) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), ((uint8_t)_ucGIType), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), (uint32_t)(_ucGIType), \
 CONNAC2X_TX_DESC_GI_TYPE, CONNAC2X_TX_DESC_GI_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_GET_GI_TYPE(_prHwMacTxDesc) \
@@ -837,26 +791,26 @@ TX_DESC_GET_FIELD(((_prHwMacTxDesc)->u4DW6), \
 CONNAC2X_TX_DESC_GI_TYPE, CONNAC2X_TX_DESC_GI_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_FR_RATE(_prHwMacTxDesc, _u2RatetoFixed) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), ((uint32_t)_u2RatetoFixed), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW6), (uint32_t)(_u2RatetoFixed), \
 CONNAC2X_TX_DESC_FIXDE_RATE_MASK, CONNAC2X_TX_DESC_FIXDE_RATE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_SET_SPE_IDX(_prHwMacTxDesc, _ucSpeIdx) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), ((uint16_t)_ucSpeIdx), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), (uint32_t)(_ucSpeIdx), \
 CONNAC2X_TX_DESC_SPE_EXT_IDX_MASK, CONNAC2X_TX_DESC_SPE_EXT_IDX_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD_IS_HW_AMSDU(_prHwMacTxDesc) \
-(((_prHwMacTxDesc)->u4DW7 & CONNAC2X_TX_DESC_HW_AMSDU)?TRUE:FALSE)
+	((_prHwMacTxDesc)->u4DW7 & CONNAC2X_TX_DESC_HW_AMSDU)
 #define HAL_MAC_CONNAC2X_TXD_SET_HW_AMSDU(_prHwMacTxDesc) \
-((_prHwMacTxDesc)->u4DW7 |= CONNAC2X_TX_DESC_HW_AMSDU)
+	((_prHwMacTxDesc)->u4DW7 |= CONNAC2X_TX_DESC_HW_AMSDU)
 #define HAL_MAC_CONNAC2X_TXD_UNSET_HW_AMSDU(_prHwMacTxDesc) \
-((_prHwMacTxDesc)->u4DW7 &= ~CONNAC2X_TX_DESC_HW_AMSDU)
+	((_prHwMacTxDesc)->u4DW7 &= ~CONNAC2X_TX_DESC_HW_AMSDU)
 
 #define HAL_MAC_CONNAC2X_TXD7_GET_SUB_TYPE(_prHwMacTxDesc) \
 TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW7, \
 CONNAC2X_TX_DESC7_SUB_TYPE_MASK, CONNAC2X_TX_DESC7_SUB_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD7_SET_SUB_TYPE(_prHwMacTxDesc, _ucSubType) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), ((uint8_t)_ucSubType), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), (uint32_t)(_ucSubType), \
 CONNAC2X_TX_DESC7_SUB_TYPE_MASK, CONNAC2X_TX_DESC7_SUB_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD7_GET_TYPE(_prHwMacTxDesc) \
@@ -864,7 +818,7 @@ TX_DESC_GET_FIELD((_prHwMacTxDesc)->u4DW7, \
 CONNAC2X_TX_DESC7_TYPE_MASK, CONNAC2X_TX_DESC7_TYPE_OFFSET)
 
 #define HAL_MAC_CONNAC2X_TXD7_SET_TYPE(_prHwMacTxDesc, _ucType) \
-TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), ((uint8_t)_ucType), \
+TX_DESC_SET_FIELD(((_prHwMacTxDesc)->u4DW7), (uint32_t)(_ucType), \
 CONNAC2X_TX_DESC7_TYPE_MASK, CONNAC2X_TX_DESC7_TYPE_OFFSET)
 
 /*******************************************************************************

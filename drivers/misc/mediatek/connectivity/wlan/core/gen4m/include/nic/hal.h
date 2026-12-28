@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   "hal.h"
  *  \brief  The declaration of hal functions
  *
@@ -75,6 +29,22 @@
  */
 #define WIFI_SER_SYNC_TIMER_TIMEOUT_IN_MS	(100)
 
+/**
+ * These static compile options have been moved to wifi.cfg controlled by
+ * "TRXDescDump" with bitmap settings:
+ *   TXP(0x04),        TXDMAD(0x02), TXD(0x01),
+ *   RXDSEGMENT(0x40), RXDMAD(0x20), RXD(0x10).
+ *
+ * #define CFG_DUMP_TXDMAD
+ * #define CFG_DUMP_RXDMAD
+ * #define CFG_DUMP_TXD
+ * #define CFG_DUMP_TXP
+ * #define CFG_DUMP_RXD
+ * #define CFG_DUMP_RXD_SEGMENT
+ */
+
+#define WIFI_SER_L1_RST_DONE_TIMEOUT    100 /* in unit of ms */
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
@@ -87,13 +57,69 @@ enum ERR_RECOVERY_STATE {
 	ERR_RECOV_STATE_NUM
 };
 
+enum ENUM_TX_RING_IDX {
+	TX_RING_DATA0 = 0,
+	TX_RING_DATA1,
+	TX_RING_DATA2,
+	TX_RING_DATA3,
+	TX_RING_DATA_PRIO,
+	TX_RING_DATA_ALTX,
+	TX_RING_CMD,
+	TX_RING_FWDL,
+	TX_RING_WA_CMD,
+	TX_RING_MAX,
+};
+
+enum ENUM_RX_RING_IDX {
+	RX_RING_DATA0 = 0,
+	RX_RING_EVT,
+	RX_RING_DATA1,
+	RX_RING_TXDONE0,
+	RX_RING_TXDONE1,
+	RX_RING_DATA2,
+	RX_RING_TXDONE2,
+	RX_RING_WAEVT0,
+	RX_RING_WAEVT1,
+	RX_RING_DATA3,
+	RX_RING_DATA4,
+	RX_RING_DATA5,
+	RX_RING_EVT1,
+	RX_RING_EVT2,
+	RX_RING_MAX,
+};
+
+#if (CFG_SUPPORT_HOST_OFFLOAD == 1)
+#define RX_RRO_DATA 31
+
+enum ENUM_RRO_IND_REASON {
+	RRO_STEP_ONE = 0,
+	RRO_REPEAT,
+	RRO_OLDPKT,
+	RRO_WITHIN,
+	RRO_SURPASS,
+	RRO_SURPASS_BY_BAR,
+	RRO_SURPASS_BIG_SN,
+	RRO_DISCONNECT,
+	RRO_NOT_RRO_PKT,
+	RRO_TIMEOUT_STEP_ONE,
+	RRO_TIMEOUT_FLUSH_ALL,
+	RRO_BUF_RUN_OUT,
+	RRO_COUNTER_NUM
+};
+#endif /* CFG_SUPPORT_HOST_OFFLOAD == 1 */
+
+#if CFG_PCIE_LTR_UPDATE
+enum ENUM_PCIE_LTR_STATE {
+	PCIE_LTR_STATE_TX_START = 0,
+	PCIE_LTR_STATE_TX_END,
+	PCIE_LTR_STATE_NUM
+};
+#endif
+
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
  */
-#if defined(_HIF_USB)
-extern struct TIMER rSerSyncTimer;
-#endif
 
 /*******************************************************************************
  *                           P R I V A T E   D A T A
@@ -111,6 +137,36 @@ extern struct TIMER rSerSyncTimer;
 #define HAL_TEST_FLAG(_M, _F)            ((_M)->u4HwFlags & (_F))
 #define HAL_TEST_FLAGS(_M, _F)           (((_M)->u4HwFlags & (_F)) == (_F))
 
+#if CFG_MTK_WIFI_SW_EMI_RING
+#define HAL_MCR_EMI_RD(_prAdapter, _u4Offset, _pu4Value, _puRet) { \
+	struct ADAPTER *_A = _prAdapter; \
+	if (_A) { \
+		*_puRet = kalDevRegReadByEmi( \
+			_A->prGlueInfo, _u4Offset, _pu4Value); \
+	} else { \
+		*_puRet = FALSE; \
+	} \
+}
+
+#define HAL_MCR_EMI_RD8(_prAdapter, _u4Offset, _pu4Low, _pu4High, _puRet) { \
+	struct ADAPTER *_A = _prAdapter; \
+	if (_A) { \
+		*_puRet = kalDevRegReadByEmi8( \
+			_A->prGlueInfo, _u4Offset, _pu4Low, _pu4High); \
+	} else { \
+		*_puRet = FALSE; \
+	} \
+}
+#else
+#define HAL_MCR_EMI_RD(_prAdapter, _u4Offset, _pu4Value, _puRet) { \
+	*_puRet = FALSE; \
+}
+
+#define HAL_MCR_EMI_RD8(_prAdapter, _u4Offset, _pu4Value, _puRet) {	\
+	*_puRet = FALSE; \
+}
+#endif /* CFG_MTK_WIFI_SW_EMI_RING */
+
 #if defined(_HIF_SDIO)
 #define HAL_MCR_RD(_prAdapter, _u4Offset, _pu4Value) \
 do { \
@@ -119,20 +175,19 @@ do { \
 			ASSERT(0); \
 		} \
 		if (_u4Offset > 0xFFFF) { \
-			if (kalDevRegRead_mac(_prAdapter->prGlueInfo, \
-				_u4Offset, _pu4Value) == FALSE) {\
-				HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-				fgIsBusAccessFailed = TRUE; \
-				DBGLOG(HAL, ERROR, \
-				"HAL_MCR_RD (MAC) access fail! 0x%x: 0x%x\n", \
+			if (!_prAdapter->fgMBAccessFail) { \
+				if (kalDevRegRead_mac(_prAdapter->prGlueInfo, \
+					_u4Offset, _pu4Value) == FALSE) {\
+					_prAdapter->fgMBAccessFail = TRUE; \
+					DBGLOG(HAL, ERROR, \
+					"MailBox access fail! 0x%x:0x%x\n", \
 					(uint32_t) (_u4Offset), \
 					*((uint32_t *) (_pu4Value))); \
+				} \
 			} \
 		} else { \
 			if (kalDevRegRead(_prAdapter->prGlueInfo, \
 				_u4Offset, _pu4Value) == FALSE) {\
-				HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-				fgIsBusAccessFailed = TRUE; \
 				DBGLOG(HAL, ERROR, \
 				"HAL_MCR_RD (SDIO) access fail! 0x%x: 0x%x\n", \
 					(uint32_t) (_u4Offset), \
@@ -145,6 +200,8 @@ do { \
 	} \
 } while (0)
 
+#define HAL_RMCR_RD(_RSN, _A, _R, _V)	HAL_MCR_RD(_A, _R, _V)
+
 #define HAL_MCR_WR(_prAdapter, _u4Offset, _u4Value) \
 do { \
 	if (HAL_TEST_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR) == FALSE) { \
@@ -152,20 +209,19 @@ do { \
 			ASSERT(0); \
 		} \
 		if (_u4Offset > 0xFFFF) { \
-			if (kalDevRegWrite_mac(_prAdapter->prGlueInfo, \
-				_u4Offset, _u4Value) == FALSE) {\
-				HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-				fgIsBusAccessFailed = TRUE; \
-				DBGLOG(HAL, ERROR, \
-				"HAL_MCR_WR (MAC) access fail! 0x%x: 0x%x\n", \
+			if (!_prAdapter->fgMBAccessFail) { \
+				if (kalDevRegWrite_mac(_prAdapter->prGlueInfo, \
+					_u4Offset, _u4Value) == FALSE) {\
+					_prAdapter->fgMBAccessFail = TRUE; \
+					DBGLOG(HAL, ERROR, \
+					"MailBox access fail! 0x%x:0x%x\n", \
 					(uint32_t) (_u4Offset), \
 					(uint32_t) (_u4Value)); \
+				} \
 			} \
 		} else { \
 			if (kalDevRegWrite(_prAdapter->prGlueInfo, \
 				_u4Offset, _u4Value) == FALSE) {\
-				HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-				fgIsBusAccessFailed = TRUE; \
 				DBGLOG(HAL, ERROR, \
 				"HAL_MCR_WR (SDIO) access fail! 0x%x: 0x%x\n", \
 					(uint32_t) (_u4Offset), \
@@ -186,9 +242,9 @@ do { \
 	} \
 	if (HAL_TEST_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR) == FALSE) { \
 		if (kalDevPortRead(_prAdapter->prGlueInfo, _u4Port, _u4Len, \
-			_pucBuf, _u4ValidBufSize) == FALSE) {\
+			_pucBuf, _u4ValidBufSize, FALSE) == FALSE) { \
 			HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-			fgIsBusAccessFailed = TRUE; \
+			wlanUpdateBusAccessStatus(TRUE); \
 			DBGLOG(HAL, ERROR, "HAL_PORT_RD access fail! 0x%x\n", \
 				(uint32_t) (_u4Port)); \
 		} \
@@ -210,7 +266,7 @@ do { \
 		if (kalDevPortWrite(_prAdapter->prGlueInfo, _u4Port, \
 			_u4Len, _pucBuf, _u4ValidBufSize) == FALSE) {\
 			HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-			fgIsBusAccessFailed = TRUE; \
+			wlanUpdateBusAccessStatus(TRUE); \
 			DBGLOG(HAL, ERROR, "HAL_PORT_WR access fail! 0x%x\n", \
 				(uint32_t) (_u4Port)); \
 		} \
@@ -231,7 +287,7 @@ do { \
 		if (kalDevWriteWithSdioCmd52(_prAdapter->prGlueInfo, \
 				_u4Port, _ucBuf) == FALSE) {\
 			HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-			fgIsBusAccessFailed = TRUE; \
+			wlanUpdateBusAccessStatus(TRUE); \
 			DBGLOG(HAL, ERROR, "HAL_BYTE_WR access fail! 0x%x\n", \
 				(uint32_t)(_u4Port)); \
 		} \
@@ -255,7 +311,7 @@ do { \
 		if (kalDevReadAfterWriteWithSdioCmd52(_prAdapter->prGlueInfo, \
 				MCR_WHLPCR_BYTE1, &ucBuf, 1) == FALSE) {\
 			HAL_SET_FLAG(_prAdapter, ADAPTER_FLAG_HW_ERR); \
-			fgIsBusAccessFailed = TRUE; \
+			wlanUpdateBusAccessStatus(TRUE); \
 			DBGLOG(HAL, ERROR, \
 			"kalDevReadAfterWriteWithSdioCmd52 access fail!\n"); \
 		} \
@@ -270,27 +326,148 @@ do { \
 }
 
 #else /* #if defined(_HIF_SDIO) */
-#define HAL_MCR_RD(_prAdapter, _u4Offset, _pu4Value) \
+#define L1_REMAP_OFFSET_MASK (0xffff)
+#define GET_L1_REMAP_OFFSET(p) (((p) & L1_REMAP_OFFSET_MASK))
+#define L1_REMAP_BASE_MASK (0xffff << 16)
+#define GET_L1_REMAP_BASE(p) (((p) & L1_REMAP_BASE_MASK) >> 16)
+
+#define CONN_INFRA_ON_ADDR_START	0x20000000
+#define CONN_INFRA_ON_ADDR_END		0x20ffffff
+#define CONN_INFRA_PHY_ADDR_START	0x18000000
+#define CONN_INFRA_PHY_ADDR_END		0x183fffff
+#define WFSYS_PHY_ADDR_START		0x18400000
+#define WFSYS_PHY_ADDR_END		0x187fffff
+#define BGFSYS_PHY_ADDR_START		0x18800000
+#define BGFSYS_PHY_ADDR_END		0x18bfffff
+#define CBTOP1_PHY_ADDR_START		0x70000000
+#define CBTOP1_PHY_ADDR_END		0x77ffffff
+#define CBTOP2_PHY_ADDR_START		0xf0000000
+#define CBTOP2_PHY_ADDR_END		0xffffffff
+
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+#define WF_MCUSYS_VDNR_GEN_BUS_U_DEBUG_CTRL_START 0x810f0000
+#define WF_MCUSYS_VDNR_GEN_BUS_U_DEBUG_CTRL_END 0x810f043c
+#define CONN_MCU_BUS_CR_START 0x830c1000
+#define CONN_MCU_BUS_CR_END 0x830c10ff
+#define CONN_MCU_BUS_CR_BASE_ADDR	0x830c0000
+#define CONN_MCU_CONFG_CFG_DBG1_ADDR_START	0x88000000
+#define CONN_MCU_CONFG_CFG_DBG1_ADDR_END	0x8800000f
+#define AP2WF_FIXED_REMAP_OFFSET	(0x88000000 - 0x7c4f0000)
+#define AP2WF_DYNAMIC_REMAP_NO_1	0x7c400124
+#define AP2WF_DYNAMIC_REMAP_NO_1_BASE_ADDR	0x7c700000
+#endif
+
+#define CONN_INFRA_MCU_ADDR_START	0x7c000000
+#define CONN_INFRA_MCU_ADDR_END		0x7cffffff
+#define CONN_INFRA_MCU_TO_PHY_ADDR_OFFSET \
+	(CONN_INFRA_MCU_ADDR_START - CONN_INFRA_PHY_ADDR_START)
+#define CONN_INFRA_ON_ADDR_OFFSET \
+	(CONN_INFRA_ON_ADDR_START - CONN_INFRA_PHY_ADDR_START)
+
+#define IS_CONN_INFRA_ON_ADDR(_reg) \
+	((_reg) >= CONN_INFRA_ON_ADDR_START && (_reg) \
+		<= CONN_INFRA_ON_ADDR_END)
+#define IS_CONN_INFRA_PHY_ADDR(_reg) \
+	((_reg) >= CONN_INFRA_PHY_ADDR_START && (_reg) \
+		<= CONN_INFRA_PHY_ADDR_END)
+#define IS_WFSYS_PHY_ADDR(_reg) \
+	((_reg) >= WFSYS_PHY_ADDR_START && (_reg) <= WFSYS_PHY_ADDR_END)
+#define IS_BGFSYS_PHY_ADDR(_reg) \
+	((_reg) >= BGFSYS_PHY_ADDR_START && (_reg) <= BGFSYS_PHY_ADDR_END)
+#define IS_CBTOP_PHY_ADDR(_reg) \
+	(((_reg) >= CBTOP1_PHY_ADDR_START && (_reg) <= CBTOP1_PHY_ADDR_END) || \
+	((_reg) >= CBTOP2_PHY_ADDR_START && (_reg) <= CBTOP2_PHY_ADDR_END))
+#define IS_PHY_ADDR(_reg) \
+	(IS_CONN_INFRA_PHY_ADDR(_reg) || IS_WFSYS_PHY_ADDR(_reg) \
+		|| IS_BGFSYS_PHY_ADDR(_reg) || IS_CBTOP_PHY_ADDR(_reg))
+
+#define IS_CONN_INFRA_MCU_ADDR(_reg) \
+	((_reg) >= CONN_INFRA_MCU_ADDR_START && (_reg) \
+			<= CONN_INFRA_MCU_ADDR_END)
+
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+#define IS_WF_MCUSYS_VDNR_ADDR(_reg) \
+	((_reg) >= WF_MCUSYS_VDNR_GEN_BUS_U_DEBUG_CTRL_START && (_reg) \
+			<= WF_MCUSYS_VDNR_GEN_BUS_U_DEBUG_CTRL_END)
+#define IS_CONN_MCU_BUS_CR_ADDR(_reg) \
+	((_reg) >= CONN_MCU_BUS_CR_START && (_reg) \
+			<= CONN_MCU_BUS_CR_END)
+#define IS_CONN_MCU_CONFG_CFG_DBG1_ADDR(_reg) \
+	((_reg) >= CONN_MCU_CONFG_CFG_DBG1_ADDR_START && (_reg) \
+			<= CONN_MCU_CONFG_CFG_DBG1_ADDR_END)
+#endif
+
+#if (CFG_NEW_HIF_DEV_REG_IF == 1)
+#define HAL_RMCR_RD(_RSN, _A, _R, _V) \
 { \
-	if (_prAdapter == NULL) { \
-		kalDevRegRead(NULL, _u4Offset, _pu4Value); \
+	struct ADAPTER *_AD = _A; \
+	if (_AD == NULL) { \
+		kalDevRegRead( \
+			HIF_DEV_REG_##_RSN, NULL, _R, _V); \
 	} else { \
-		if (_prAdapter->rAcpiState == ACPI_STATE_D3) {	\
+		if (_AD->rAcpiState == ACPI_STATE_D3) \
 			ASSERT(0); \
-		} \
-		kalDevRegRead(_prAdapter->prGlueInfo, _u4Offset, _pu4Value); \
+		kalDevRegRead( \
+			HIF_DEV_REG_##_RSN, _AD->prGlueInfo, _R, _V); \
 	} \
 }
 
+#define HAL_RMCR_RD_RANGE(_RSN, _A, _R, _B, _S, _RET) \
+{ \
+	struct ADAPTER *_AD = _A; \
+	if (_AD == NULL) { \
+		_RET = kalDevRegReadRange( \
+			HIF_DEV_REG_##_RSN, NULL, _R, _B, _S); \
+	} else { \
+		if (_AD->rAcpiState == ACPI_STATE_D3) \
+			ASSERT(0); \
+		_RET = kalDevRegReadRange( \
+			HIF_DEV_REG_##_RSN, _AD->prGlueInfo, \
+			_R, _B, _S); \
+	} \
+	_RET; \
+}
+#else
+#define HAL_MCR_RD(_A, _R, _V) \
+{ \
+	struct ADAPTER *_AD = _A; \
+	if (_AD == NULL) { \
+		kalDevRegRead(NULL, _R, _V); \
+	} else { \
+		if (_AD->rAcpiState == ACPI_STATE_D3) \
+			ASSERT(0); \
+		kalDevRegRead(_AD->prGlueInfo, _R, _V); \
+	} \
+}
+
+#define HAL_MCR_RD_RANGE(_A, _R, _B, _S, _RET) \
+{ \
+	struct ADAPTER *_AD = _A; \
+	if (_AD == NULL) { \
+		_RET = kalDevRegReadRange(NULL, _R, _B, _S); \
+	} else { \
+		if (_AD->rAcpiState == ACPI_STATE_D3) \
+			ASSERT(0); \
+		_RET = kalDevRegReadRange(_AD->prGlueInfo, _R, _B, _S); \
+	} \
+	_RET; \
+}
+
+#define HAL_RMCR_RD(_RSN, _A, _R, _V)	HAL_MCR_RD(_A, _R, _V)
+#define HAL_RMCR_RD_RANGE(_RSN, _A, _R, _B, _S, _RET) \
+	HAL_MCR_RD_RANGE(_A, _R, _B, _S, _RET)
+#endif /* CFG_NEW_HIF_DEV_REG_IF */
+
 #define HAL_MCR_WR(_prAdapter, _u4Offset, _u4Value) \
 { \
-	if (_prAdapter == NULL) { \
+	struct ADAPTER *_AD = _prAdapter; \
+	if (_AD == NULL) { \
 		kalDevRegWrite(NULL, _u4Offset, _u4Value); \
 	} else { \
-		if (_prAdapter->rAcpiState == ACPI_STATE_D3) {	\
+		if (_AD->rAcpiState == ACPI_STATE_D3) {	\
 			ASSERT(0); \
 		} \
-		kalDevRegWrite(_prAdapter->prGlueInfo, _u4Offset, _u4Value); \
+		kalDevRegWrite(_AD->prGlueInfo, _u4Offset, _u4Value); \
 	} \
 }
 
@@ -300,7 +477,7 @@ do { \
 		ASSERT(0); \
 	} \
 	kalDevPortRead(_prAdapter->prGlueInfo, _u4Port, \
-		_u4Len, _pucBuf, _u4ValidBufSize); \
+		_u4Len, _pucBuf, _u4ValidBufSize, FALSE); \
 }
 
 #define HAL_PORT_WR(_prAdapter, _u4Port, _u4Len, _pucBuf, _u4ValidBufSize) \
@@ -319,6 +496,38 @@ do { \
 
 #endif /* #if defined(_HIF_SDIO) */
 
+#if (CFG_NEW_HIF_DEV_REG_IF == 1)
+#define HAL_MCR_WR_FIELD(_R, _A, _O, _u4FieldVal, _ucShft, _u4Mask) \
+{ \
+	uint32_t u4CrValue = 0; \
+	HAL_RMCR_RD(_R, _A, _O, &u4CrValue);	\
+	u4CrValue &= (~_u4Mask); \
+	u4CrValue |= ((_u4FieldVal << _ucShft) & _u4Mask); \
+	HAL_MCR_WR(_A, _O, u4CrValue); \
+}
+
+#define HAL_MCR_RD_FIELD(_R, _A, _O, _ucShft, _u4Mask, pu4Val) \
+{ \
+	HAL_RMCR_RD(_R, _A, _O, pu4Val); \
+	*pu4Val = ((*pu4Val & _u4Mask) >> _ucShft); \
+}
+#else
+#define HAL_MCR_WR_FIELD(_A, _O, _u4FieldVal, _ucShft, _u4Mask) \
+{ \
+	uint32_t u4CrValue = 0; \
+	HAL_MCR_RD(_A, _O, &u4CrValue);	\
+	u4CrValue &= (~_u4Mask); \
+	u4CrValue |= ((_u4FieldVal << _ucShft) & _u4Mask); \
+	HAL_MCR_WR(_A, _O, u4CrValue); \
+}
+
+#define HAL_MCR_RD_FIELD(_A, _O, _ucShft, _u4Mask, pu4Val) \
+{ \
+	HAL_MCR_RD(_A, _O, pu4Val); \
+	*pu4Val = ((*pu4Val & _u4Mask) >> _ucShft); \
+}
+#endif /* CFG_NEW_HIF_DEV_REG_IF */
+
 #define HAL_WRITE_TX_DATA(_prAdapter, _prMsduInfo) \
 { \
 	if (_prAdapter->rAcpiState == ACPI_STATE_D3) { \
@@ -335,17 +544,29 @@ do { \
 	kalDevKickData(_prAdapter->prGlueInfo); \
 }
 
-#define HAL_WRITE_TX_CMD(_prAdapter, _prCmdInfo, _ucTC) \
+#define HAL_WRITE_TX_CMD_SMART_SEQ(_prAdapter, _prCmdInfo, _ucTC) \
 { \
-	enum ENUM_CMD_TX_RESULT ret; \
 	if (_prAdapter->rAcpiState == ACPI_STATE_D3) { \
 		ASSERT(0); \
 	} \
+	kalDevWriteCmd(_prAdapter->prGlueInfo, _prCmdInfo, _ucTC); \
+}
+
+#define HAL_WRITE_TX_CMD(_prAdapter, _prCmdInfo, _ucTC) \
+{ \
+	enum ENUM_CMD_TX_RESULT ret; \
+	KAL_SPIN_LOCK_DECLARATION(); \
+	\
+	if (_prAdapter->rAcpiState == ACPI_STATE_D3) { \
+		ASSERT(0); \
+	} \
+	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING); \
 	ret = kalDevWriteCmd(_prAdapter->prGlueInfo, _prCmdInfo, _ucTC); \
 	if (ret == CMD_TX_RESULT_SUCCESS) { \
 		if (_prCmdInfo && _prCmdInfo->pfHifTxCmdDoneCb) \
 			_prCmdInfo->pfHifTxCmdDoneCb(_prAdapter, _prCmdInfo); \
 	} \
+	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_CMD_PENDING); \
 }
 
 #if defined(_HIF_PCIE) || defined(_HIF_AXI)
@@ -382,34 +603,102 @@ do { \
 	*pu2Version = (u4Value & PCIE_HIF_SYS_REV); \
 }
 
+#if (CFG_MTK_WIFI_ON_READ_BY_CFG_SPACE == 1) && defined(_HIF_PCIE)
+#define HAL_WIFI_FUNC_READY_CHECK(_prAdapter, _checkItem, _pfgResult) \
+do { \
+	uint32_t u4Value = 0; \
+	glReadPcieCfgSpace(PCIE_CFGSPACE_BASE_OFFSET, &u4Value); \
+	*_pfgResult = (((u4Value >> PCIE_CFGSPACE_FW_STATUS_SYNC_SHIFT) \
+		       & PCIE_CFGSPACE_FW_STATUS_SYNC_MASK) \
+		       == (PCIE_CFGSPACE_FW_STATUS_SYNC_MASK)) ? TRUE : FALSE; \
+} while (0)
+#else
 #define HAL_WIFI_FUNC_READY_CHECK(_prAdapter, _checkItem, _pfgResult) \
 do { \
 	struct mt66xx_chip_info *prChipInfo = NULL; \
 	uint32_t u4Value = 0; \
+	u_int8_t fgRet = FALSE; \
 	if (!_prAdapter->chip_info) \
 		ASSERT(0); \
 	*_pfgResult = FALSE; \
 	prChipInfo = _prAdapter->chip_info; \
-	HAL_MCR_RD(_prAdapter, prChipInfo->sw_sync0, &u4Value); \
+	HAL_MCR_EMI_RD(_prAdapter, prChipInfo->sw_sync0, &u4Value, &fgRet); \
+	if (!fgRet) \
+		HAL_RMCR_RD(ONOFF_READ, _prAdapter, \
+			       prChipInfo->sw_sync0, &u4Value);	\
 	if ((u4Value & (_checkItem << prChipInfo->sw_ready_bit_offset)) \
 	     == (_checkItem << prChipInfo->sw_ready_bit_offset)) \
 		*_pfgResult = TRUE; \
 } while (0)
+#endif /* CFG_MTK_WIFI_EN_SW_EMI_READ */
 
+#if (CFG_MTK_WIFI_SUPPORT_SW_SYNC_BY_EMI == 1)
 #define HAL_WIFI_FUNC_OFF_CHECK(_prAdapter, _checkItem, _pfgResult) \
 do { \
-	u_int8_t fgLpOwnResult; \
-	HAL_WIFI_FUNC_READY_CHECK(_prAdapter, _checkItem, _pfgResult); \
-	if (*_pfgResult) { \
-		HAL_LP_OWN_RD(_prAdapter, &fgLpOwnResult); \
-		if (fgLpOwnResult == FALSE) { \
-			DBGLOG(INIT, INFO, \
-				"HAL_LP_OWN_RD %d\n", fgLpOwnResult); \
-			HAL_LP_OWN_SET(prAdapter, &fgLpOwnResult); \
-			DBGLOG(INIT, INFO, \
-				"HAL_LP_OWN_SET %d\n", fgLpOwnResult); \
-		} \
+	struct mt66xx_chip_info *prChipInfo = NULL; \
+	uint32_t u4Value = _checkItem; \
+	int32_t i4Ret = -1; \
+	if (!_prAdapter->chip_info) \
+		ASSERT(0); \
+	*_pfgResult = FALSE; \
+	prChipInfo = _prAdapter->chip_info; \
+					\
+	if (!prChipInfo->sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].isValid) { \
+		DBGLOG(INIT, ERROR, \
+		"WiFi Off EMI is invalid, offset:[0x%08x].\n", \
+		prChipInfo->sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].offset);\
+		break; \
 	} \
+	i4Ret = emi_mem_read(prChipInfo, \
+			prChipInfo->\
+			sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].offset, \
+			&u4Value, \
+			sizeof(u4Value)); \
+	if (i4Ret != 0) {\
+		DBGLOG(INIT, ERROR, \
+		"Read WiFi off EMI offset:[0x%08x] failed.\n", \
+		prChipInfo->\
+		sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].offset); \
+	} else if (u4Value == prChipInfo->wifi_off_magic_num) { \
+		*_pfgResult = TRUE; \
+	} \
+} while (0)
+
+#define HAL_WIFI_FUNC_GET_STATUS(_prAdapter, _u4Result) \
+do { \
+	struct mt66xx_chip_info *prChipInfo = NULL; \
+	struct BUS_INFO *prBusInfo = NULL; \
+	uint32_t u4Value = 0; \
+	int32_t i4Ret = -1; \
+	if (!_prAdapter->chip_info || !_prAdapter->chip_info->bus_info) \
+		ASSERT(0); \
+	prChipInfo = _prAdapter->chip_info; \
+	prBusInfo = prChipInfo->bus_info; \
+	\
+	if (!prChipInfo->sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].isValid) { \
+		HAL_RMCR_RD(ONOFF_READ, _prAdapter, \
+		       prChipInfo->sw_sync0, &_u4Result); \
+	} else { \
+		i4Ret = emi_mem_read(prChipInfo, \
+			prChipInfo->\
+			sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].offset, \
+			&_u4Result, \
+			sizeof(_u4Result)); \
+		if (i4Ret != 0) \
+			DBGLOG(INIT, ERROR, \
+			"Read EMI offset: [0x%08x] failed.\n", \
+			prChipInfo->\
+			sw_sync_emi_info[SW_SYNC_ON_OFF_TAG].offset); \
+	} \
+	if (prBusInfo->getMailboxStatus) {	\
+		prBusInfo->getMailboxStatus(_prAdapter, &u4Value);	\
+		DBGLOG(INIT, DEBUG, "Mailbox: 0x%x\n", u4Value); \
+	} \
+} while (0)
+#else /* CFG_MTK_WIFI_SUPPORT_SW_SYNC_BY_EMI == 0 */
+#define HAL_WIFI_FUNC_OFF_CHECK(_prAdapter, _checkItem, _pfgResult) \
+do { \
+	HAL_WIFI_FUNC_READY_CHECK(_prAdapter, _checkItem, _pfgResult); \
 	*_pfgResult = !*_pfgResult; \
 } while (0)
 
@@ -422,12 +711,14 @@ do { \
 		ASSERT(0); \
 	prChipInfo = _prAdapter->chip_info; \
 	prBusInfo = prChipInfo->bus_info; \
-	HAL_MCR_RD(_prAdapter, prChipInfo->sw_sync0, &_u4Result); \
+	HAL_RMCR_RD(ONOFF_READ, _prAdapter, \
+		       prChipInfo->sw_sync0, &_u4Result);	\
 	if (prBusInfo->getMailboxStatus) {	\
 		prBusInfo->getMailboxStatus(_prAdapter, &u4Value);	\
-		DBGLOG(INIT, INFO, "Mailbox: 0x%x\n", u4Value); \
+		DBGLOG(INIT, DEBUG, "Mailbox: 0x%x\n", u4Value); \
 	} \
 } while (0)
+#endif /* CFG_MTK_WIFI_SUPPORT_SW_SYNC_BY_EMI */
 
 #define HAL_INTR_DISABLE(_prAdapter)
 
@@ -535,7 +826,7 @@ do { \
 		prBusInfo->devReadIntStatus(_prAdapter, _pu4IntStatus); \
 	else \
 		kalDevReadIntStatus(_prAdapter, _pu4IntStatus);\
-	if (_prAdapter->u4NoMoreRfb != 0) \
+	if (_prAdapter->ulNoMoreRfb != 0) \
 		*_pu4IntStatus |= WHISR_RX0_DONE_INT; \
 	if (!prHifInfo->fgIsBackupIntSta) { \
 		prHifInfo->fgIsBackupIntSta = true; \
@@ -563,28 +854,39 @@ do { \
 		ASSERT(0); \
 	} else {\
 		prChipInfo = _prAdapter->chip_info; \
-		HAL_MCR_RD(_prAdapter, prChipInfo->sw_sync0, &u4Value); \
+		HAL_RMCR_RD(LPOWN_READ, _prAdapter, \
+			       prChipInfo->sw_sync0, &u4Value); \
 		u4Value &= ~(WIFI_FUNC_DUMMY_REQ << \
 			prChipInfo->sw_ready_bit_offset);\
 		HAL_MCR_WR(prAdapter, prChipInfo->sw_sync0, u4Value);\
 	} \
 }
 
-#define HAL_IS_TX_DIRECT(_prAdapter) FALSE
+#define HAL_IS_TX_DIRECT(_prAdapter) \
+	((CFG_TX_DIRECT) ? TRUE : FALSE)
 
-#define HAL_IS_RX_DIRECT(_prAdapter) FALSE
+#define HAL_IS_RX_DIRECT(_prAdapter) \
+	((CFG_RX_DIRECT) ? TRUE : FALSE)
 
+#define HAL_UHW_RD(_prAdapter, _u4Offset, _pu4Value, _pucSts)
+
+#define HAL_UHW_WR(_prAdapter, _u4Offset, _u4Value, _pucSts)
+
+#if !CFG_WMT_RESET_API_SUPPORT
+#define HAL_CANCEL_TX_RX(_prAdapter) nicSerStopTxRx(_prAdapter)
+
+#define HAL_RESUME_TX_RX(_prAdapter) nicSerStartTxRx(_prAdapter)
+#else
+#define HAL_CANCEL_TX_RX(_prAdapter)
+
+#define HAL_RESUME_TX_RX(_prAdapter)
+#endif
+
+#define HAL_TOGGLE_WFSYS_RST(_prAdapter)    \
+	halToggleWfsysRst(_prAdapter)
 #endif
 
 #if defined(_HIF_SDIO)
-#define HIF_H2D_SW_INT_SHFT                 (16)
-/* bit16 */
-#define SDIO_MAILBOX_FUNC_READ_REG_IDX      (BIT(0) << HIF_H2D_SW_INT_SHFT)
-/* bit17 */
-#define SDIO_MAILBOX_FUNC_WRITE_REG_IDX     (BIT(1) << HIF_H2D_SW_INT_SHFT)
-/* bit18 */
-#define SDIO_MAILBOX_FUNC_CHECKSUN16_IDX    (BIT(2) << HIF_H2D_SW_INT_SHFT)
-
 #define HAL_READ_RX_PORT(prAdapter, u4PortId, u4Len, pvBuf, _u4ValidBufSize) \
 { \
 	ASSERT(u4PortId < 2); \
@@ -681,8 +983,13 @@ do { \
 	halPollDbgCr(_prAdapter, LP_DBGCR_POLL_ROUND); \
 } while (0)
 
+#if (defined(CFG_SDIO_MAILBOX_EXTENSION) && (CFG_SDIO_MAILBOX_EXTENSION == 1))
+#define HAL_WIFI_FUNC_GET_STATUS(_prAdapter, _u4Result) \
+	halGetMailbox(_prAdapter, ENUM_SDIO_MAILBOX_STATUS, &_u4Result)
+#else
 #define HAL_WIFI_FUNC_GET_STATUS(_prAdapter, _u4Result) \
 	halGetMailbox(_prAdapter, 0, &_u4Result)
+#endif
 
 #define HAL_INTR_DISABLE(_prAdapter) \
 	HAL_MCR_WR(_prAdapter, \
@@ -713,13 +1020,16 @@ do { \
 { \
 	uint32_t u4RegValue = 0; \
 	*_pfgResult = FALSE; \
-	HAL_MCR_WR(_prAdapter, \
-		MCR_WHLPCR, \
-		WHLPCR_FW_OWN_REQ_SET); \
-	HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
-	if (u4RegValue & WHLPCR_IS_DRIVER_OWN) { \
-		*_pfgResult = TRUE; \
-	} \
+	if (kalIsRstPreventFwOwn() == FALSE) { \
+		HAL_MCR_WR(_prAdapter, \
+			MCR_WHLPCR, \
+			WHLPCR_FW_OWN_REQ_SET); \
+		HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+		if (u4RegValue & WHLPCR_IS_DRIVER_OWN) { \
+			*_pfgResult = TRUE; \
+		} \
+	} else \
+		DBGLOG(INIT, DEBUG, "[SER][L0.5]skip set fw own\n"); \
 }
 
 #define HAL_LP_OWN_CLR(_prAdapter, _pfgResult) \
@@ -735,6 +1045,95 @@ do { \
 		*_pfgResult = TRUE; \
 	} \
 }
+
+#if (CFG_SUPPORT_SDIO_DB_DELAY == 1)
+
+#define HAL_LP_DB_DELAY_CLEAR(_prAdapter, _pfgResult) \
+{ \
+	uint32_t u4RegValue = 0; \
+	*_pfgResult = TRUE; \
+	HAL_MCR_RD(_prAdapter, \
+		MCR_WHLPCR, \
+		&u4RegValue); \
+	if ((u4RegValue & WHLPCR_REG_DB_DELAY_CNT_ENABLE) != 0) { \
+		u4RegValue &= WHLPCR_FORCE_DRV_OWN; \
+		HAL_MCR_WR(_prAdapter, \
+			MCR_WHLPCR, \
+			u4RegValue); \
+		HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+		if ((u4RegValue \
+			& WHLPCR_REG_DB_DELAY_CNT_ENABLE) != 0) { \
+			*_pfgResult = FALSE; \
+		} \
+	} \
+}
+
+#define HAL_LP_DB_DELAY_SET(_prAdapter, _pfgResult) \
+{ \
+	uint32_t u4RegValue = 0; \
+	*_pfgResult = FALSE; \
+	HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+	if ((u4RegValue & WHLPCR_REG_DB_DELAY_CNT_ENABLE) != 0) { \
+		*_pfgResult = TRUE; \
+	} else { \
+		u4RegValue &= WHLPCR_FORCE_DRV_OWN; \
+		u4RegValue |= WHLPCR_REG_DB_DELAY_CNT_ENABLE; \
+		u4RegValue |= (WHLPCR_REG_DB_DELAY_CNT_0x60 << \
+				WHLPCR_REG_DB_DELAY_CNT_SHIFT); \
+		HAL_MCR_WR(_prAdapter, \
+			MCR_WHLPCR, \
+			u4RegValue); \
+		HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+		if ((u4RegValue \
+			& WHLPCR_REG_DB_DELAY_CNT_ENABLE) != 0) { \
+			*_pfgResult = TRUE; \
+		} \
+	} \
+}
+
+#endif
+
+#if (CFG_SUPPORT_SDIO_FORCE_DRV_OWN == 1)
+#define HAL_LP_FORCE_DRV_OWN_SET(_prAdapter, _pfgResult) \
+{ \
+	uint32_t u4RegValue = 0; \
+	*_pfgResult = FALSE; \
+	/* Software set LP force driver own*/ \
+	HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+	if ((u4RegValue & \
+		(WHLPCR_FORCE_DRV_OWN | WHLPCR_IS_DRIVER_OWN)) != 0) { \
+		*_pfgResult = TRUE; \
+	} else { \
+		u4RegValue &= (WHLPCR_REG_DB_DELAY_CNT_MASK | \
+				WHLPCR_REG_DB_DELAY_CNT_ENABLE); \
+		u4RegValue |= WHLPCR_FORCE_DRV_OWN; \
+		HAL_MCR_WR(_prAdapter, MCR_WHLPCR, u4RegValue); \
+		HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+		if (((u4RegValue & WHLPCR_FORCE_DRV_OWN) != 0) && \
+			((u4RegValue & WHLPCR_IS_DRIVER_OWN) == 0)) { \
+			*_pfgResult = TRUE; \
+		} \
+	} \
+}
+
+#define HAL_LP_FORCE_DRV_OWN_CLR(_prAdapter, _pfgResult) \
+{ \
+	uint32_t u4RegValue = 0; \
+	*_pfgResult = TRUE; \
+	HAL_MCR_RD(_prAdapter, \
+		MCR_WHLPCR, \
+		&u4RegValue); \
+	if ((u4RegValue & WHLPCR_FORCE_DRV_OWN) != 0) { \
+		u4RegValue &= (WHLPCR_REG_DB_DELAY_CNT_MASK | \
+				WHLPCR_REG_DB_DELAY_CNT_ENABLE); \
+		HAL_MCR_WR(_prAdapter, MCR_WHLPCR, u4RegValue); \
+		HAL_MCR_RD(_prAdapter, MCR_WHLPCR, &u4RegValue); \
+		if ((u4RegValue & WHLPCR_FORCE_DRV_OWN) != 0) { \
+			*_pfgResult = FALSE; \
+		} \
+	} \
+}
+#endif
 
 #define HAL_GET_ABNORMAL_INTERRUPT_REASON_CODE(_prAdapter, pu4AbnormalReason) \
 { \
@@ -768,7 +1167,7 @@ do { \
 #define HAL_CFG_MAX_HIF_RX_LEN_NUM(_prAdapter, _ucNumOfRxLen) \
 { \
 	uint32_t u4Value = 0, ucNum; \
-	ucNum = ((_ucNumOfRxLen >= 16) ? 0 : _ucNumOfRxLen); \
+	ucNum = ((_ucNumOfRxLen >= HIF_RX_MAX_AGG_NUM) ? 0 : _ucNumOfRxLen); \
 	HAL_MCR_RD(_prAdapter, \
 		MCR_WHCR, \
 		&u4Value); \
@@ -814,34 +1213,26 @@ do { \
 		pvBuf, \
 		length)
 
+/* CR not continuous, so need to change base.
+ *	MCR_WTQCR0~7 & MCR_WTQCR8~15 is
+ *	continuous.
+ */
 #define HAL_READ_TX_RELEASED_COUNT(_prAdapter, au2TxReleaseCount) \
 { \
 	uint32_t *pu4Value = (uint32_t *)au2TxReleaseCount; \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR0, \
-		&pu4Value[0]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR1, \
-		&pu4Value[1]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR2, \
-		&pu4Value[2]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR3, \
-		&pu4Value[3]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR4, \
-		&pu4Value[4]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR5, \
-		&pu4Value[5]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR6, \
-		&pu4Value[6]); \
-	HAL_MCR_RD(_prAdapter, \
-		MCR_WTQCR7, \
-		&pu4Value[7]); \
+	uint8_t  i = 0; \
+	uint32_t u4CR = MCR_WTQCR0; \
+	for (i = 0; i < SDIO_TX_RESOURCE_REG_NUM; i++) { \
+		if (i == 8) { \
+			u4CR = MCR_WTQCR8; \
+		} \
+		HAL_MCR_RD(_prAdapter, \
+			u4CR, \
+			&pu4Value[i]); \
+		u4CR += 4; \
+	} \
 }
+
 
 #define HAL_READ_RX_LENGTH(prAdapter, pu2Rx0Len, pu2Rx1Len) \
 { \
@@ -902,6 +1293,17 @@ do { \
 #define HAL_IS_FW_OWNBACK_INTR(u4IntrStatus) \
 	((u4IntrStatus & WHISR_FW_OWN_BACK_INT) ? TRUE : FALSE)
 
+#if (defined(CFG_SDIO_MAILBOX_EXTENSION) && (CFG_SDIO_MAILBOX_EXTENSION == 1))
+#define HAL_PUT_MAILBOX(prAdapter, u4MboxId, u4Data) \
+{ \
+	halPutMailbox(prAdapter, u4MboxId, u4Data); \
+}
+
+#define HAL_GET_MAILBOX(prAdapter, u4MboxId, pu4Data) \
+{ \
+	halGetMailbox(prAdapter, u4MboxId, pu4Data); \
+}
+#else
 #define HAL_PUT_MAILBOX(prAdapter, u4MboxId, u4Data) \
 { \
 	ASSERT(u4MboxId < 2); \
@@ -917,6 +1319,7 @@ do { \
 		((u4MboxId == 0) ? MCR_D2HRM0R : MCR_D2HRM1R), \
 		pu4Data); \
 }
+#endif
 
 #define HAL_SET_MAILBOX_READ_CLEAR(prAdapter, fgEnableReadClear) \
 { \
@@ -953,6 +1356,15 @@ do { \
 
 #define HAL_IS_RX_DIRECT(_prAdapter) FALSE
 
+#define HAL_UHW_RD(_prAdapter, _u4Offset, _pu4Value, _pucSts)
+
+#define HAL_UHW_WR(_prAdapter, _u4Offset, _u4Value, _pucSts)
+
+#define HAL_CANCEL_TX_RX(_prAdapter) nicSerStopTxRx(_prAdapter)
+
+#define HAL_RESUME_TX_RX(_prAdapter) nicSerStartTxRx(_prAdapter)
+
+#define HAL_TOGGLE_WFSYS_RST(_prAdapter)  halToggleWfsysRst(_prAdapter)
 #endif
 
 #if defined(_HIF_USB)
@@ -1029,6 +1441,21 @@ do { \
 		*_pfgResult = TRUE; \
 } while (0)
 
+#define HAL_VDR_PWR_ON_READY_CHECK(_prAdapter, _pfgResult) \
+do { \
+	struct mt66xx_chip_info *prChipInfo = NULL; \
+	uint32_t u4Value = 0; \
+	if (!_prAdapter->chip_info) \
+		ASSERT(0); \
+	*_pfgResult = FALSE; \
+	prChipInfo = _prAdapter->chip_info; \
+	HAL_MCR_RD(_prAdapter, prChipInfo->vdr_pwr_on, &u4Value); \
+	if ((u4Value & prChipInfo->vdr_pwr_on_chk_bit) \
+		 == prChipInfo->vdr_pwr_on_chk_bit) \
+		*_pfgResult = TRUE; \
+} while (0)
+
+
 #define HAL_WIFI_FUNC_OFF_CHECK(_prAdapter, _checkItem, _pfgResult) \
 do { \
 	struct mt66xx_chip_info *prChipInfo = NULL; \
@@ -1093,11 +1520,63 @@ do { \
 }
 
 #define HAL_IS_TX_DIRECT(_prAdapter) \
-	((CFG_TX_DIRECT_USB) ? TRUE : FALSE)
+	((CFG_TX_DIRECT) ? TRUE : FALSE)
 
 #define HAL_IS_RX_DIRECT(_prAdapter) \
-	((CFG_RX_DIRECT_USB) ? TRUE : FALSE)
+	((CFG_RX_DIRECT) ? TRUE : FALSE)
 
+#define HAL_UHW_RD(_prAdapter, _u4Offset, _pu4Value, _pucSts)	\
+{ \
+	*_pucSts = FALSE;			       \
+	if (_prAdapter->rAcpiState == ACPI_STATE_D3) { \
+		ASSERT(0); \
+	} \
+	*_pucSts = kalDevUhwRegRead(_prAdapter->prGlueInfo, _u4Offset, \
+				    _pu4Value); \
+}
+
+#define HAL_UHW_WR(_prAdapter, _u4Offset, _u4Value, _pucSts)	\
+{ \
+	*_pucSts = FALSE;			       \
+	if (_prAdapter->rAcpiState == ACPI_STATE_D3) { \
+		ASSERT(0); \
+	} \
+	*_pucSts = kalDevUhwRegWrite(_prAdapter->prGlueInfo, _u4Offset, \
+				     _u4Value); \
+}
+
+#define HAL_UHW_WR_FIELD(_prAdapter, _u4Offset, _u4FieldVal, _ucShft, _u4Mask) \
+{ \
+	uint32_t u4CrValue = 0; \
+	kalDevUhwRegRead(_prAdapter->prGlueInfo, _u4Offset, &u4CrValue); \
+	u4CrValue &= (~_u4Mask); \
+	u4CrValue |= ((_u4FieldVal << _ucShft) & _u4Mask); \
+	kalDevUhwRegWrite(_prAdapter->prGlueInfo, _u4Offset, u4CrValue); \
+}
+
+#define HAL_UHW_RD_FIELD(_prAdapter, _u4Offset, _ucShft, _u4Mask, pu4Val) \
+{ \
+	kalDevUhwRegRead(_prAdapter->prGlueInfo, _u4Offset, pu4Val); \
+	*pu4Val = ((*pu4Val & _u4Mask) >> _ucShft); \
+}
+
+#define HAL_CANCEL_TX_RX(_prAdapter)    \
+{ \
+	glUsbSetStateSyncCtrl(&_prAdapter->prGlueInfo->rHifInfo, \
+			      USB_STATE_TRX_FORBID); \
+	nicSerStopTxRx(prAdapter); \
+	halCancelTxRx(_prAdapter); \
+}
+
+#define HAL_RESUME_TX_RX(_prAdapter)    \
+{ \
+	glUsbSetStateSyncCtrl(&_prAdapter->prGlueInfo->rHifInfo, \
+			      USB_STATE_LINK_UP); \
+	nicSerStartTxRx(prAdapter); \
+}
+
+#define HAL_TOGGLE_WFSYS_RST(_prAdapter)    \
+	halToggleWfsysRst(_prAdapter)
 #endif
 
 /*
@@ -1136,6 +1615,22 @@ do { \
 #define HAL_IS_TX_DIRECT(_prAdapter) FALSE
 
 #define HAL_IS_RX_DIRECT(_prAdapter) FALSE
+
+#define HAL_UHW_RD(_prAdapter, _u4Offset, _pu4Value, _pfgSts)	\
+	kal_virt_uhw_rd(_prAdapter, _u4Offset, _pu4Value, _pfgSts)
+
+#define HAL_UHW_WR(_prAdapter, _u4Offset, _u4Value, _pfgSts)	\
+	kal_virt_uhw_wr(_prAdapter, _u4Offset, _u4Value, _pfgSts)
+
+#define HAL_CANCEL_TX_RX(_prAdapter)    \
+	kal_virt_cancel_tx_rx(_prAdapter)
+
+#define HAL_RESUME_TX_RX(_prAdapter)    \
+	kal_virt_resume_tx_rx(_prAdapter)
+
+#define HAL_TOGGLE_WFSYS_RST(_prAdapter)    \
+	kal_virt_toggle_wfsys_rst(_prAdapter)
+
 #endif
 #define INVALID_VERSION 0xFFFF /* used by HW/FW version */
 /*******************************************************************************
@@ -1148,98 +1643,140 @@ do { \
  *******************************************************************************
  */
 
-u_int8_t halVerifyChipID(IN struct ADAPTER *prAdapter);
-uint32_t halGetChipHwVer(IN struct ADAPTER *prAdapter);
-uint32_t halGetChipSwVer(IN struct ADAPTER *prAdapter);
+u_int8_t halVerifyChipID(struct ADAPTER *prAdapter);
+uint32_t halGetChipHwVer(struct ADAPTER *prAdapter);
+uint32_t halGetChipSwVer(struct ADAPTER *prAdapter);
 
-uint32_t halRxWaitResponse(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucPortIdx, OUT uint8_t *pucRspBuffer,
-	IN uint32_t u4MaxRespBufferLen, OUT uint32_t *pu4Length,
-	IN uint32_t u4WaitingInterval, IN uint32_t u4TimeoutValue);
+uint32_t halRxWaitResponse(struct ADAPTER *prAdapter,
+	uint8_t ucPortIdx, uint8_t *pucRspBuffer,
+	uint32_t u4MaxRespBufferLen, uint32_t *pu4Length,
+	uint32_t u4WaitingInterval, uint32_t u4TimeoutValue);
 
-void halEnableInterrupt(IN struct ADAPTER *prAdapter);
-void halDisableInterrupt(IN struct ADAPTER *prAdapter);
+void halEnableInterrupt(struct ADAPTER *prAdapter);
+void halDisableInterrupt(struct ADAPTER *prAdapter);
 
-u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter);
-void halSetFWOwn(IN struct ADAPTER *prAdapter,
-	IN u_int8_t fgEnableGlobalInt);
+#if (CFG_MTK_WIFI_DRV_OWN_DEBUG_MODE == 1)
+uint32_t halSetDriverOwn(struct ADAPTER *prAdapter,
+	struct DRV_OWN_INFO *prDrvOwnInfo,
+	enum ENUM_DRV_OWN_SRC eDrvOwnSrc);
+void halSetFWOwn(struct ADAPTER *prAdapter,
+	u_int8_t fgEnableGlobalInt,
+	enum ENUM_DRV_OWN_SRC eDrvOwnSrc);
+uint32_t halUpdateDrvOwnInfo(struct ADAPTER *prAdapter,
+			     struct DRV_OWN_INFO *prDrvOwnInfo,
+			     enum DRV_OWN_INFO_ACTION eAction,
+			     uint32_t u4Result,
+			     uint8_t **ppucLog);
+void halAccessDrvOwnTable(struct ADAPTER *prAdapter,
+			enum DRV_OWN_INFO_ACTION eAction);
+#else
+uint32_t halSetDriverOwn(struct ADAPTER *prAdapter,
+	enum ENUM_DRV_OWN_SRC eDrvOwnSrc);
+void halSetFWOwn(struct ADAPTER *prAdapter,
+	u_int8_t fgEnableGlobalInt);
+#endif
 
-void halDevInit(IN struct ADAPTER *prAdapter);
-void halEnableFWDownload(IN struct ADAPTER *prAdapter,
-	IN u_int8_t fgEnable);
-void halWakeUpWiFi(IN struct ADAPTER *prAdapter);
-void halTxCancelSendingCmd(IN struct ADAPTER *prAdapter,
-	IN struct CMD_INFO *prCmdInfo);
-void halTxCancelAllSending(IN struct ADAPTER *prAdapter);
-u_int8_t halTxIsCmdBufEnough(IN struct ADAPTER *prAdapter);
-u_int8_t halTxIsDataBufEnough(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo);
-void halProcessTxInterrupt(IN struct ADAPTER *prAdapter);
-uint32_t halTxPollingResource(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucTC);
-void halSerHifReset(IN struct ADAPTER *prAdapter);
+void halDevInit(struct ADAPTER *prAdapter);
+void halEnableFWDownload(struct ADAPTER *prAdapter,
+	u_int8_t fgEnable);
+void halWakeUpWiFi(struct ADAPTER *prAdapter);
+void halTxCancelSendingCmd(struct ADAPTER *prAdapter,
+	struct CMD_INFO *prCmdInfo);
+void halTxCancelAllSending(struct ADAPTER *prAdapter);
+void halCancelTxRx(struct ADAPTER *prAdapter);
+uint32_t halToggleWfsysRst(struct ADAPTER *prAdapter);
+u_int8_t halTxIsCmdBufEnough(struct ADAPTER *prAdapter);
+u_int8_t halTxIsDataBufEnough(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo);
+void halProcessTxInterrupt(struct ADAPTER *prAdapter);
+uint32_t halTxPollingResource(struct ADAPTER *prAdapter,
+	uint8_t ucTC);
+void halSerHifReset(struct ADAPTER *prAdapter);
 
-void halProcessRxInterrupt(IN struct ADAPTER *prAdapter);
-void halProcessAbnormalInterrupt(IN struct ADAPTER *prAdapter);
-void halProcessSoftwareInterrupt(IN struct ADAPTER *prAdapter);
+void halProcessRxInterrupt(struct ADAPTER *prAdapter);
+void halProcessAbnormalInterrupt(struct ADAPTER *prAdapter);
+void halProcessSoftwareInterrupt(struct ADAPTER *prAdapter);
 /* Hif power off wifi */
-uint32_t halHifPowerOffWifi(IN struct ADAPTER *prAdapter);
+uint32_t halHifPowerOffWifi(struct ADAPTER *prAdapter);
 
-
-bool halHifSwInfoInit(IN struct ADAPTER *prAdapter);
-void halHifSwInfoUnInit(IN struct GLUE_INFO *prGlueInfo);
-void halRxProcessMsduReport(IN struct ADAPTER *prAdapter,
-	IN OUT struct SW_RFB *prSwRfb);
-uint32_t halTxGetPageCount(IN struct ADAPTER *prAdapter,
-	IN uint32_t u4FrameLength, IN u_int8_t fgIncludeDesc);
-uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter,
-	IN uint8_t *pucBuf, IN uint32_t u4Max);
-u_int8_t halIsPendingRx(IN struct ADAPTER *prAdapter);
-uint32_t halGetValidCoalescingBufSize(IN struct ADAPTER *prAdapter);
-uint32_t halAllocateIOBuffer(IN struct ADAPTER *prAdapter);
-uint32_t halReleaseIOBuffer(IN struct ADAPTER *prAdapter);
+bool halHifSwInfoInit(struct ADAPTER *prAdapter);
+void halHifSwInfoUnInit(struct GLUE_INFO *prGlueInfo);
+void halRxProcessMsduReport(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
+void halMsduReportStats(struct ADAPTER *prAdapter, uint32_t u4Token,
+	uint32_t u4MacLatency, uint32_t u4AirLatency, uint32_t u4Stat);
+u_int8_t halProcessToken(struct ADAPTER *prAdapter,
+	uint32_t u4Token,
+	struct QUE *prFreeQueue);
+uint32_t halTxGetDataPageCount(struct ADAPTER *prAdapter,
+	uint32_t u4FrameLength, u_int8_t fgIncludeDesc);
+uint32_t halTxGetCmdPageCount(struct ADAPTER *prAdapter,
+	uint32_t u4FrameLength, u_int8_t fgIncludeDesc);
+uint32_t halDumpHifStatus(struct ADAPTER *prAdapter,
+	uint8_t *pucBuf, uint32_t u4Max);
+u_int8_t halIsPendingRx(struct ADAPTER *prAdapter);
+uint32_t halGetValidCoalescingBufSize(struct ADAPTER *prAdapter);
+uint32_t halAllocateIOBuffer(struct ADAPTER *prAdapter);
+uint32_t halReleaseIOBuffer(struct ADAPTER *prAdapter);
 void halDeAggRxPktWorker(struct work_struct *work);
-void halRxTasklet(unsigned long data);
-void halTxCompleteTasklet(unsigned long data);
-void halPrintHifDbgInfo(IN struct ADAPTER *prAdapter);
-u_int8_t halIsTxResourceControlEn(IN struct ADAPTER *prAdapter);
-void halTxResourceResetHwTQCounter(IN struct ADAPTER *prAdapter);
-uint32_t halGetHifTxPageSize(IN struct ADAPTER *prAdapter);
-void halTxReturnFreeResource(IN struct ADAPTER *prAdapter,
-	IN uint16_t *au2TxDoneCnt);
-void halTxGetFreeResource(IN struct ADAPTER *prAdapter,
-	IN uint16_t *au2TxDoneCnt, IN uint16_t *au2TxRlsCnt);
-void halRestoreTxResource(IN struct ADAPTER *prAdapter);
-void halRestoreTxResource_v1(IN struct ADAPTER *prAdapter);
-void halUpdateTxDonePendingCount_v1(IN struct ADAPTER *prAdapter,
-	IN u_int8_t isIncr, IN uint8_t ucTc, IN uint16_t u2Cnt);
-void halUpdateTxDonePendingCount(IN struct ADAPTER *prAdapter,
-	IN u_int8_t isIncr, IN uint8_t ucTc, IN uint32_t u4Len);
-void halTxReturnFreeResource_v1(IN struct ADAPTER *prAdapter,
-	IN uint16_t *au2TxDoneCnt);
-uint8_t halTxRingDataSelect(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo);
-void halUpdateTxMaxQuota(IN struct ADAPTER *prAdapter);
-void halNotifyMdCrash(IN struct ADAPTER *prAdapter);
+void halRxTasklet(uintptr_t data);
+void halRxWork(struct GLUE_INFO *prGlueInfo);
+void halTxWork(struct GLUE_INFO *prGlueInfo);
+void halTxCompleteTasklet(uintptr_t data);
+void halPrintHifDbgInfo(struct ADAPTER *prAdapter);
+u_int8_t halIsTxResourceControlEn(struct ADAPTER *prAdapter);
+void halTxResourceResetHwTQCounter(struct ADAPTER *prAdapter);
+uint32_t halGetHifTxDataPageSize(struct ADAPTER *prAdapter);
+uint32_t halGetHifTxCmdPageSize(struct ADAPTER *prAdapter);
+void halTxReturnFreeResource(struct ADAPTER *prAdapter,
+	uint16_t *au2TxDoneCnt);
+void halTxGetFreeResource(struct ADAPTER *prAdapter,
+	uint16_t *au2TxDoneCnt, uint16_t *au2TxRlsCnt);
+void halRestoreTxResource(struct ADAPTER *prAdapter);
+void halRestoreTxResource_v1(struct ADAPTER *prAdapter);
+void halUpdateTxDonePendingCount_v1(struct ADAPTER *prAdapter,
+	u_int8_t isIncr, uint8_t ucTc, uint16_t u2Cnt);
+void halUpdateTxDonePendingCount(struct ADAPTER *prAdapter,
+	u_int8_t isIncr, uint8_t ucTc, uint32_t u4Len);
+void halTxReturnFreeResource_v1(struct ADAPTER *prAdapter,
+	uint16_t *au2TxDoneCnt);
+uint8_t halTxRingDataSelect(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo);
+void halUpdateTxMaxQuota(struct ADAPTER *prAdapter);
+void halTriggerSwInterrupt(struct ADAPTER *prAdapter, uint32_t u4Bit);
+u_int8_t halTxIsBssCntFull(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+void halUpdateBssTokenCnt(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+#if (CFG_TX_HIF_CREDIT_FEATURE == 1)
 uint32_t halGetBssTxCredit(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
-void halSetAdjustCtrl(struct ADAPTER *prAdapter, bool fgEn);
 void halAdjustBssTxCredit(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
-
+u_int8_t halTxIsBssCreditCntFull(uint32_t u4TxCredit);
+#endif
+#if defined(_HIF_AXI)
+void halSetHifIntEvent(struct GLUE_INFO *pr, unsigned long ulBit);
+#endif
+void halUpdateHifConfig(struct ADAPTER *prAdapter);
+void halDumpHifStats(struct ADAPTER *prAdapter);
 #if defined(_HIF_USB)
-void halSerSyncTimerHandler(IN struct ADAPTER *prAdapter);
+void halSerSyncTimerHandler(struct ADAPTER *prAdapter);
 #endif /* defined(_HIF_USB) */
-bool halIsHifStateReady(IN struct ADAPTER *prAdapter, uint8_t *pucState);
-bool halIsHifStateLinkup(IN struct ADAPTER *prAdapter);
-bool halIsHifStateSuspend(IN struct ADAPTER *prAdapter);
+u_int8_t halIsHifStateReady(struct GLUE_INFO *prGlueInfo, uint8_t *pucState);
+bool halIsHifStateLinkup(struct ADAPTER *prAdapter);
+bool halIsHifStateSuspend(struct ADAPTER *prAdapter);
 
 #if defined(_HIF_PCIE) || defined(_HIF_AXI)
-void halRxReceiveRFBs(IN struct ADAPTER *prAdapter, uint32_t u4Port,
+void halRxReceiveRFBs(struct ADAPTER *prAdapter, uint32_t u4Port,
 	uint8_t fgRxData);
 u_int8_t halWpdmaWaitIdle(struct GLUE_INFO *prGlueInfo,
 	int32_t round, int32_t wait_us);
 bool halWpdmaAllocRxRing(struct GLUE_INFO *prGlueInfo, uint32_t u4Num,
 			 uint32_t u4Size, uint32_t u4DescSize,
 			 uint32_t u4BufSize, bool fgAllocMem);
+uint8_t halRingDataSelectByWmmIndex(
+	struct ADAPTER *prAdapter,
+	uint8_t ucWmmIndex);
 #endif /* defined(_HIF_PCIE) || defined(_HIF_AXI) */
+uint32_t halSetSuspendFlagToFw(struct ADAPTER *prAdapter,
+	u_int8_t fgSuspend);
+u_int32_t halTxGetFreeCmdCnt(struct ADAPTER *prAdapter);
 
 #endif /* _HAL_H */

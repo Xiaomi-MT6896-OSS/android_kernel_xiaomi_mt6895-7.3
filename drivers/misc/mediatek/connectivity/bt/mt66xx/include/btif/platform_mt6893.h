@@ -315,6 +315,17 @@ static int32_t bgfsys_check_conninfra_ready(void)
 	return -1;
 }
 
+static void bgfsys_release_conn_infra_force_on(void)
+{
+	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	return;
+}
+
+static inline int32_t bgfsys_clr_host_csr(void)
+{
+	return 0;
+}
+
 static inline u_int8_t bt_is_bgf_bus_timeout(void)
 {
 	int32_t mailbox_status = 0;
@@ -664,7 +675,7 @@ static inline void bt_dump_bgfsys_debug_cr(void)
 host_csr_only:
 	bt_dump_bgfsys_all();
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 }
 
 /* bt_cif_dump_own_cr
@@ -762,7 +773,7 @@ host_csr_only:
 
 	bt_dump_bgfsys_all();
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 }
 
 static inline int32_t bgfsys_get_sw_irq_status(void)
@@ -891,12 +902,12 @@ host_csr_only:
 
 	bt_dump_bgfsys_all();
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 }
 
 static inline void bgfsys_dump_uart_pta_pready_status(void)
 {
-	uint8_t *base = NULL;
+	//uint8_t *base = NULL;
 
 	if (!conninfra_reg_readable()) {
 		BTMTK_ERR("%s: conninfra bus is not readable, discard", __func__);
@@ -909,7 +920,7 @@ static inline void bgfsys_dump_uart_pta_pready_status(void)
 
 	BTMTK_INFO("0x18001A00 = [0x%08x]",
 		REG_READL(CON_REG_INFRA_CFG_ADDR + 0xA00));
-
+        /*
 	base = ioremap(0x1800C00C, 4);
 	if (base == NULL) {
 		BTMTK_ERR("%s: remapping 0x18001A00 fail", __func__);
@@ -917,6 +928,7 @@ static inline void bgfsys_dump_uart_pta_pready_status(void)
 	}
 	BTMTK_INFO("0x1800C00C = [0x%08x]", *base);
 	iounmap(base);
+        */
 }
 
 static void bgfsys_dump_conn_wt_slp_ctrl_reg(void)
@@ -1162,7 +1174,7 @@ static inline int32_t bgfsys_power_on(void)
 	bgfsys_dump_uart_pta_pready_status();
 
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 
 	/*
 	 * polling BGFSYS MCU sw_dbg_ctl cr to wait it becomes 0x1D1E,
@@ -1202,7 +1214,7 @@ error:
 	bgfsys_power_on_dump_cr();
 
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 
 	return -1;
 
@@ -1327,7 +1339,7 @@ static inline int32_t bgfsys_power_off(void)
 	bgfsys_dump_conn_wt_slp_ctrl_reg();
 
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 
 	return ret;
 }
@@ -1335,11 +1347,13 @@ static inline int32_t bgfsys_power_off(void)
 static inline void fwp_get_patch_names(void)
 {
 #if (CONNAC20_CHIPID == 6885) && defined(BT_CUS_FEATURE)
-	const char *flavor = "b";
+	uint8_t flavor = 'b';
+	u_int8_t has_flavor = TRUE;
 #else
-	const char *flavor = fwp_get_flavor_bin();
+	uint8_t flavor = FLAVOR_NONE;
+	u_int8_t has_flavor = fwp_has_flavor_bin(&flavor);
 #endif
 
-	compose_fw_name(flavor, BIN_NAME_MCU, BIN_NAME_BT);
+	compose_fw_name(has_flavor, flavor, BIN_NAME_MCU, BIN_NAME_BT);
 }
 #endif

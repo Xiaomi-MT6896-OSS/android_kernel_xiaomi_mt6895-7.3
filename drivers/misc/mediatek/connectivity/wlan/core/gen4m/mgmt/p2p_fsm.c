@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/TRUNK/WiFi_P2P_Driver/mgmt/p2p_fsm.c#61
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "p2p_fsm.c"
@@ -72,7 +22,6 @@
 #include "precomp.h"
 
 #if CFG_ENABLE_WIFI_DIRECT
-
 /******************************************************************************
  *                              C O N S T A N T S
  ******************************************************************************
@@ -107,7 +56,7 @@
  *                              F U N C T I O N S
  ******************************************************************************
  */
-static u_int8_t p2pFsmUseRoleIf(IN struct ADAPTER *prAdapter,
+static u_int8_t p2pFsmUseRoleIf(struct ADAPTER *prAdapter,
 		uint8_t ucBssIdx)
 {
 	u_int8_t fgUseRoleInterface = FALSE;
@@ -148,8 +97,8 @@ static u_int8_t p2pFsmUseRoleIf(IN struct ADAPTER *prAdapter,
 	return fgUseRoleInterface;
 }
 
-void p2pFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pFsmRunEventScanRequest(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_P2P_SCAN_REQUEST *prP2pScanReqMsg =
 		(struct MSG_P2P_SCAN_REQUEST *) NULL;
@@ -192,11 +141,12 @@ void p2pFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void p2pFsmRunEventChGrant(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pFsmRunEventChGrant(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_CH_GRANT *prMsgChGrant = (struct MSG_CH_GRANT *) NULL;
 	struct BSS_INFO *prP2pBssInfo = (struct BSS_INFO *) NULL;
+	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo = NULL;
 
 	do {
 		ASSERT_BREAK((prAdapter != NULL) && (prMsgHdr != NULL));
@@ -206,21 +156,20 @@ void p2pFsmRunEventChGrant(IN struct ADAPTER *prAdapter,
 		prP2pBssInfo =
 			GET_BSS_INFO_BY_INDEX(prAdapter,
 				prMsgChGrant->ucBssIndex);
-		if (!prP2pBssInfo)
+		if (!prP2pBssInfo || !prAdapter->prP2pInfo)
 			break;
 		prAdapter->prP2pInfo->eConnState = P2P_CNN_NORMAL;
 		prAdapter->prP2pInfo->ucExtendChanFlag = 0;
-
+		prP2pRoleFsmInfo = P2P_ROLE_INDEX_2_ROLE_FSM_INFO(
+			prAdapter, prP2pBssInfo->u4PrivateData);
 		DBGLOG(P2P, TRACE, "P2P Run Event Channel Grant\n");
 
-#if CFG_SISO_SW_DEVELOP
-		/* Driver record granted CH in BSS info */
-		prP2pBssInfo->fgIsGranted = TRUE;
-		prP2pBssInfo->eBandGranted = prMsgChGrant->eRfBand;
-		prP2pBssInfo->ucPrimaryChannelGranted =
-			prMsgChGrant->ucPrimaryChannel;
+#if CFG_ENABLE_CSA_BLOCK_SCAN
+		if (p2pFuncIsCsaBlockScan(prAdapter) == TRUE) {
+			cnmTimerStopTimer(prAdapter,
+				&prP2pBssInfo->rP2pCsaDoneTimer);
+		}
 #endif
-
 		switch (prP2pBssInfo->eCurrentOPMode) {
 		case OP_MODE_P2P_DEVICE:
 			ASSERT(prP2pBssInfo->ucBssIndex
@@ -246,59 +195,9 @@ void p2pFsmRunEventChGrant(IN struct ADAPTER *prAdapter,
 	} while (FALSE);
 }				/* p2pFsmRunEventChGrant */
 
-void p2pFsmRunEventNetDeviceRegister(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
-{
-	struct MSG_P2P_NETDEV_REGISTER *prNetDevRegisterMsg =
-		(struct MSG_P2P_NETDEV_REGISTER *) NULL;
-
-	DBGLOG(P2P, TRACE, "p2pFsmRunEventNetDeviceRegister\n");
-
-	prNetDevRegisterMsg = (struct MSG_P2P_NETDEV_REGISTER *) prMsgHdr;
-
-	if (prNetDevRegisterMsg->fgIsEnable) {
-		p2pSetMode((prNetDevRegisterMsg->ucMode == 1) ? TRUE : FALSE);
-		if (p2pLaunch(prAdapter->prGlueInfo))
-			ASSERT(prAdapter->fgIsP2PRegistered);
-	} else {
-		if (prAdapter->fgIsP2PRegistered)
-			p2pRemove(prAdapter->prGlueInfo);
-	}
-
-	cnmMemFree(prAdapter, prMsgHdr);
-}				/* p2pFsmRunEventNetDeviceRegister */
-
-void p2pFsmRunEventUpdateMgmtFrame(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
-{
-	struct MSG_P2P_MGMT_FRAME_UPDATE *prP2pMgmtFrameUpdateMsg =
-		(struct MSG_P2P_MGMT_FRAME_UPDATE *) NULL;
-
-	DBGLOG(P2P, TRACE, "p2pFsmRunEventUpdateMgmtFrame\n");
-
-	prP2pMgmtFrameUpdateMsg = (struct MSG_P2P_MGMT_FRAME_UPDATE *) prMsgHdr;
-
-	switch (prP2pMgmtFrameUpdateMsg->eBufferType) {
-	case ENUM_FRAME_TYPE_EXTRA_IE_BEACON:
-		break;
-	case ENUM_FRAME_TYPE_EXTRA_IE_ASSOC_RSP:
-		break;
-	case ENUM_FRAME_TYPE_EXTRA_IE_PROBE_RSP:
-		break;
-	case ENUM_FRAME_TYPE_PROBE_RSP_TEMPLATE:
-		break;
-	case ENUM_FRAME_TYPE_BEACON_TEMPLATE:
-		break;
-	default:
-		break;
-	}
-
-	cnmMemFree(prAdapter, prMsgHdr);
-}				/* p2pFsmRunEventUpdateMgmtFrame */
-
 #if CFG_SUPPORT_WFD
-void p2pFsmRunEventWfdSettingUpdate(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pFsmRunEventWfdSettingUpdate(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct WFD_CFG_SETTINGS *prWfdCfgSettings =
 		(struct WFD_CFG_SETTINGS *) NULL;
@@ -392,8 +291,8 @@ void p2pFsmRunEventWfdSettingUpdate(IN struct ADAPTER *prAdapter,
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void p2pFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pFsmRunEventScanDone(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_SCN_SCAN_DONE *prScanDoneMsg =
 		(struct MSG_SCN_SCAN_DONE *) NULL;
@@ -404,7 +303,8 @@ void p2pFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
 	prP2pBssInfo =
 		GET_BSS_INFO_BY_INDEX(prAdapter, prScanDoneMsg->ucBssIndex);
 
-	if (prAdapter->fgIsP2PRegistered == FALSE) {
+	if (!prP2pBssInfo ||
+		prAdapter->fgIsP2PRegistered == FALSE) {
 		DBGLOG(P2P, TRACE,
 			"P2P BSS Info is removed, break p2pFsmRunEventScanDone\n");
 
@@ -434,48 +334,102 @@ void p2pFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
 	}
 }				/* p2pFsmRunEventScanDone */
 
-void p2pFsmRunEventMgmtFrameTx(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pFsmRunEventMgmtFrameTx(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
-	struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg =
-			(struct MSG_MGMT_TX_REQUEST *) NULL;
+	struct MSG_MGMT_TX_REQUEST *prMgmtTxMsg;
 
-	do {
-		if ((prAdapter == NULL) || (prMsgHdr == NULL))
-			break;
+	if ((prAdapter == NULL) || (prMsgHdr == NULL))
+		return;
 
-		prMgmtTxMsg = (struct MSG_MGMT_TX_REQUEST *) prMsgHdr;
+	prMgmtTxMsg = (struct MSG_MGMT_TX_REQUEST *) prMsgHdr;
 
-		if (p2pFsmUseRoleIf(prAdapter, prMgmtTxMsg->ucBssIdx)) {
-			p2pRoleFsmRunEventMgmtTx(prAdapter, prMsgHdr);
-		} else {
-			prMgmtTxMsg->ucBssIdx = prAdapter->ucP2PDevBssIdx;
-			p2pDevFsmRunEventMgmtTx(prAdapter, prMsgHdr);
-		}
-	} while (FALSE);
+	if (p2pFsmUseRoleIf(prAdapter, prMgmtTxMsg->ucBssIdx)) {
+		p2pRoleFsmRunEventMgmtTx(prAdapter, prMsgHdr);
+	} else {
+		prMgmtTxMsg->ucBssIdx = prAdapter->ucP2PDevBssIdx;
+		p2pDevFsmRunEventMgmtTx(prAdapter, prMsgHdr);
+	}
 }				/* p2pFsmRunEventMgmtFrameTx */
 
-void p2pFsmRunEventTxCancelWait(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr)
+void p2pFsmRunEventTxCancelWait(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_CANCEL_TX_WAIT_REQUEST *prCancelTxWaitMsg =
 			(struct MSG_CANCEL_TX_WAIT_REQUEST *) NULL;
 
-	do {
-		if ((prAdapter == NULL) || (prMsgHdr == NULL))
-			break;
+	if ((prAdapter == NULL) || (prMsgHdr == NULL))
+		return;
 
-		prCancelTxWaitMsg =
-				(struct MSG_CANCEL_TX_WAIT_REQUEST *) prMsgHdr;
+	prCancelTxWaitMsg =
+			(struct MSG_CANCEL_TX_WAIT_REQUEST *) prMsgHdr;
 
-		if (p2pFsmUseRoleIf(prAdapter, prCancelTxWaitMsg->ucBssIdx)) {
-			p2pRoleFsmRunEventTxCancelWait(prAdapter, prMsgHdr);
-		} else {
-			prCancelTxWaitMsg->ucBssIdx = prAdapter->ucP2PDevBssIdx;
-			p2pDevFsmRunEventTxCancelWait(prAdapter, prMsgHdr);
-		}
-	} while (FALSE);
+	p2pFuncRemovePendingMgmtLinkEntry(prAdapter,
+		prCancelTxWaitMsg->ucBssIdx, prCancelTxWaitMsg->u8Cookie);
+
+	if (p2pFsmUseRoleIf(prAdapter, prCancelTxWaitMsg->ucBssIdx)) {
+		p2pRoleFsmRunEventTxCancelWait(prAdapter, prMsgHdr);
+	} else {
+		prCancelTxWaitMsg->ucBssIdx = prAdapter->ucP2PDevBssIdx;
+		p2pDevFsmRunEventTxCancelWait(prAdapter, prMsgHdr);
+	}
 
 }				/* p2pFsmRunEventTxCancelWait */
 
+struct BSS_DESC *p2pGetTargetBssDesc(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex)
+{
+	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo;
+	struct BSS_INFO *prP2pBssInfo;
+
+	prP2pBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prP2pBssInfo)
+		return NULL;
+
+	prP2pRoleFsmInfo = P2P_ROLE_INDEX_2_ROLE_FSM_INFO(prAdapter,
+		prP2pBssInfo->u4PrivateData);
+	if (!prP2pRoleFsmInfo)
+		return NULL;
+
+	return p2pGetLinkBssDesc(prP2pRoleFsmInfo, prP2pBssInfo->ucLinkId);
+}
+
+void p2pFsmRunEventCsaDoneTimeOut(struct ADAPTER *prAdapter,
+	uintptr_t ulParamPtr)
+{
+	struct BSS_INFO *prP2pBssInfo = (struct BSS_INFO *)ulParamPtr;
+
+	DBGLOG(P2P, WARN,
+		"[%d] CSA timeout\n",
+		prP2pBssInfo->ucBssIndex);
+
+	cnmCsaResetParams(prAdapter, prP2pBssInfo);
+	kalP2pStopApInterface(prAdapter, prP2pBssInfo);
+}
+#if CFG_SAP_RPS_SUPPORT
+void p2pFsmRunEventRpsCountdownTimeOut(struct ADAPTER *prAdapter,
+	uintptr_t ulParamPtr)
+{
+	struct BSS_INFO *prP2pBssInfo = (struct BSS_INFO *)ulParamPtr;
+	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo = NULL;
+
+	if (!prP2pBssInfo)
+		return;
+
+	prP2pRoleFsmInfo = P2P_ROLE_INDEX_2_ROLE_FSM_INFO(
+		prAdapter, prP2pBssInfo->u4PrivateData);
+
+	DBGLOG(P2P, WARN,
+		"[%d] RPS Count down timeout\n",
+		prP2pBssInfo->ucBssIndex);
+	prAdapter->rWifiVar.fgSapRpsSwitch = TRUE;
+	cnmTimerStopTimer(prAdapter,
+		&(prP2pRoleFsmInfo->rP2pRpsEnterTimer));
+	p2pSetSapRps(prAdapter, TRUE,
+		prAdapter->rWifiVar.ucSapRpsPhase,
+		prP2pBssInfo->ucBssIndex);
+
+}
+#endif
 #endif /* CFG_ENABLE_WIFI_DIRECT */

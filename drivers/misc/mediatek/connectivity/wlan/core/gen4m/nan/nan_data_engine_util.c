@@ -1,13 +1,14 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*******************************************************************************
  *                         C O M P I L E R   F L A G S
  *******************************************************************************
  */
+#if (CFG_SUPPORT_NAN == 1)
+
 #include "precomp.h"
 #include "nan_base.h"
 #include "nan_data_engine.h"
@@ -83,18 +84,23 @@ static uint32_t nanNdpBufferNanAttrLists(struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 unsigned char
-nanGetFeatureIsSigma(struct ADAPTER *prAdapter) {
-	return prAdapter->rWifiVar.fgNanIsSigma;
+nanGetFeatureIsSigma(struct ADAPTER *prAdapter)
+{
+	return prAdapter->rWifiVar.fgNanIsSigma ||
+		(prAdapter->rWifiVar.u4SwTestMode ==
+			ENUM_SW_TEST_MODE_SIGMA_NAN);
 }
 
 static uint32_t
-nanNdpBufferNanAttrLists(struct ADAPTER *prAdapter, uint8_t *pucNanAttrList,
+nanNdpBufferNanAttrLists(struct ADAPTER *prAdapter,
+			 uint8_t *pucNanAttrList,
 			 uint16_t u2NanAttrListLength,
-			 struct _NAN_NDP_INSTANCE_T *prNDP) {
+			 struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prNDP) {
@@ -138,6 +144,84 @@ nanNdpBufferNanAttrLists(struct ADAPTER *prAdapter, uint8_t *pucNanAttrList,
 	return rStatus;
 }
 
+static const char *attr_str(uint8_t attr)
+{
+	static const char * const nan_attr_string[
+		NAN_ATTR_ID_TRANSMIT_POWER_ENVELOPE + 1] = {
+		[NAN_ATTR_ID_MASTER_INDICATION] = "Master Indication",
+		[NAN_ATTR_ID_CLUSTER] = "Cluster",
+		[NAN_ATTR_ID_SERVICE_ID_LIST] = "Service ID List",
+		[NAN_ATTR_ID_SERVICE_DESCRIPTOR] = "Service Descriptor",
+		[NAN_ATTR_ID_NAN_CONNECTION_CAPABILITY] =
+			"NAN Connection Capability",
+		[NAN_ATTR_ID_WLAN_INFRASTRUCTURE] =
+			"WLAN Infrastructure attribute",
+		[NAN_ATTR_ID_P2P_OPERATION] = "P2P Operation",
+		[NAN_ATTR_ID_IBSS] = "IBSS attribute",
+		[NAN_ATTR_ID_MESH] = "Mesh attribute",
+		[NAN_ATTR_ID_FSD] = "Further NAN Service Discovery",
+		[NAN_ATTR_ID_FURTHER_AVAILABILITY_MAP] =
+			"Further Availability Map",
+		[NAN_ATTR_ID_COUNTRY_CODE] = "Country Code",
+		[NAN_ATTR_ID_RANGING] = "Ranging",
+		/* Cluster Discovery is intended to be carried in any Beacon
+		 * frame other than a NAN Beacon and Probe Response frames
+		 */
+		[NAN_ATTR_ID_CLUSTER_DISCOVERY] = "Cluster Discovery",
+		[NAN_ATTR_ID_SDEA] = "Service Descriptor Extended (SDEA)",
+		[NAN_ATTR_ID_DEVICE_CAPABILITY] = "Device Capability",
+		[NAN_ATTR_ID_NDP] = "NDP",
+		[NAN_ATTR_ID_NMSG] = "NMSG",
+		[NAN_ATTR_ID_NAN_AVAILABILITY] = "NAN Availability",
+		[NAN_ATTR_ID_NDC] = "NDC",
+		[NAN_ATTR_ID_NDL] = "NDL",
+		[NAN_ATTR_ID_NDL_QOS] = "NDL QoS",
+		[NAN_ATTR_ID_MULTICAST_SCHEDULE] = "Multicast Schedule",
+		[NAN_ATTR_ID_UNALIGNED_SCHEDULE] = "Unaligned Schedule",
+		[NAN_ATTR_ID_PAGING_UNICAST] = "Paging - Unicast",
+		[NAN_ATTR_ID_PAGING_MULTICAST] = "Paging - Multicast",
+		[NAN_ATTR_ID_RANGING_INFORMATION] = "Ranging Information",
+		[NAN_ATTR_ID_RANGING_SETUP] = "Ranging Setup",
+		[NAN_ATTR_ID_FTM_RANGING_REPORT] = "FTM Ranging Report",
+		[NAN_ATTR_ID_ELEMENT_CONTAINER] = "Element Container",
+		[NAN_ATTR_ID_EXT_WLAN_INFRASTRUCTURE] =
+			"Ext WLAN Infrastructure",
+		[NAN_ATTR_ID_EXT_P2P_OPERATION] = "Ext P2P Operation",
+		[NAN_ATTR_ID_EXT_IBSS] = "Ext IBSS",
+		[NAN_ATTR_ID_EXT_MESH] = "Ext Mesh",
+		[NAN_ATTR_ID_CIPHER_SUITE_INFO] = "Cipher Suite Info (CSIA)",
+		[NAN_ATTR_ID_SECURITY_CONTEXT_INFO] =
+			"Security Context Info (SCIA)",
+		[NAN_ATTR_ID_SHARED_KEY_DESCRIPTOR] =
+			"Shared-Key Descriptor",
+		[NAN_ATTR_ID_MULTICAST_SCHEDULE_CHANGE] =
+			"Multicast Schedule Change",
+		[NAN_ATTR_ID_MULTICAST_SCHEDULE_OWNER_CHANGE] =
+			"Multicast Schedule Owner Change",
+		[NAN_ATTR_ID_PUBLIC_AVAILABILITY] = "Public Availability",
+		[NAN_ATTR_ID_SUBSCRIBE_SERVICE_ID_LIST] =
+			"Subscriber Service ID List",
+		[NAN_ATTR_ID_NDP_EXTENSION] = "NDP Extension",
+		[NAN_ATTR_ID_DEVICE_CAPABILITY_EXT] =
+			"Device Capability Extension",
+		[NAN_ATTR_ID_NAN_IDENTITY_RESOLUTION] =
+			"NAN Identity Resolution",
+		[NAN_ATTR_ID_NAN_PAIRING_BOOTSTRAPPING] =
+			"NAN Pairing Bootstrapping",
+		[NAN_ATTR_ID_S3] = "S3",
+		[NAN_ATTR_ID_TRANSMIT_POWER_ENVELOPE] =
+			"Transmit Power Envelope",
+	};
+
+	if (attr == NAN_ATTR_ID_VENDOR_SPECIFIC)
+		return "Vendor Specific";
+	else if (attr <= NAN_ATTR_ID_TRANSMIT_POWER_ENVELOPE &&
+		 nan_attr_string[attr])
+		return nan_attr_string[attr];
+	else
+		return "";
+}
+
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief        This utility function search through whole attr body list
@@ -162,16 +246,16 @@ nanRetrieveAttrById(uint8_t *pucAttrList, uint16_t u2Length,
 	uint16_t u2RemainSize = u2Length;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!pucAttrList) {
-		DBGLOG(NAN, ERROR, "[%s] pucAttrList error\n", __func__);
+		DBGLOG(NAN, ERROR, "pucAttrList error\n");
 		return NULL;
 	}
 
 	if (u2Length <= 0) {
-		DBGLOG(NAN, ERROR, "[%s] u2Length invalid\n", __func__);
+		DBGLOG(NAN, ERROR, "u2Length invalid\n");
 		return NULL;
 	}
 
@@ -179,7 +263,8 @@ nanRetrieveAttrById(uint8_t *pucAttrList, uint16_t u2Length,
 
 		ucAttrId = NAN_GET_U8(pucPtr);
 		u2Length = NAN_GET_U16(pucPtr + 1);
-		DBGLOG(NAN, ERROR, "[%s] ucAttrId = %d\n", __func__, ucAttrId);
+		DBGLOG(NAN, DEBUG, "ucAttrId = %d (%s)\n", ucAttrId,
+				attr_str(ucAttrId));
 
 		if (ucAttrId == ucTargetAttrId) {
 			prTargetAttr = (struct _NAN_ATTR_HDR_T *)pucPtr;
@@ -220,29 +305,31 @@ nanRetrieveAttrById(uint8_t *pucAttrList, uint16_t u2Length,
  *         WLAN_STATUS_FAILURE
  */
 /*----------------------------------------------------------------------------*/
-uint32_t
-nanDataEngineComposeNAFHeader(struct ADAPTER *prAdapter,
-	      struct MSDU_INFO *prMsduInfo,
-	      enum _NAN_ACTION_T eAction,
-	      uint8_t *pucLocalMacAddr, uint8_t *pucPeerMacAddr) {
+uint32_t nanDataEngineComposeNAFHeader(struct ADAPTER *prAdapter,
+				       struct MSDU_INFO *prMsduInfo,
+				       enum _NAN_ACTION_T eAction,
+				       uint8_t *pucLocalMacAddr,
+				       uint8_t *pucPeerMacAddr,
+				       struct STA_RECORD *prStaRec)
+{
 	struct _NAN_ACTION_FRAME_T *prNAF = NULL;
 	const uint8_t aucOui[VENDOR_OUI_LEN] = NAN_OUI;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prAdapter) {
-		DBGLOG(NAN, ERROR, "[%s] prAdapter error\n", __func__);
+		DBGLOG(NAN, ERROR, "prAdapter error\n");
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
 	if (!prMsduInfo) {
-		DBGLOG(NAN, ERROR, "[%s] prMsduInfo error\n", __func__);
+		DBGLOG(NAN, ERROR, "prMsduInfo error\n");
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	prNAF = (struct _NAN_ACTION_FRAME_T *)prMsduInfo->prPacket;
+	prNAF = prMsduInfo->prPacket;
 
 	/* MAC header */
 	WLAN_SET_FIELD_16(&(prNAF->u2FrameCtrl), MAC_FRAME_ACTION);
@@ -256,7 +343,16 @@ nanDataEngineComposeNAFHeader(struct ADAPTER *prAdapter,
 	prNAF->u2SeqCtrl = 0;
 
 	/* action frame body */
-	prNAF->ucCategory = CATEGORY_PUBLIC_ACTION;
+	if (prStaRec && prStaRec->fgTransmitKeyExist == TRUE) {
+		DBGLOG(NAN, DEBUG,
+			"CATEGORY_PROTECTED_DUAL_OF_PUBLIC_ACTION\n");
+		prNAF->ucCategory = CATEGORY_PROTECTED_DUAL_OF_PUBLIC_ACTION;
+	} else {
+		DBGLOG(NAN, DEBUG,
+			"CATEGORY_PUBLIC_ACTION\n");
+		prNAF->ucCategory = CATEGORY_PUBLIC_ACTION;
+	}
+
 	prNAF->ucAction = ACTION_PUBLIC_VENDOR_SPECIFIC;
 	kalMemCopy(prNAF->aucOUI, aucOui, VENDOR_OUI_LEN);
 	prNAF->ucOUItype = VENDOR_OUI_TYPE_NAN_NAF;
@@ -292,7 +388,7 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 	uint8_t *pu1TmpAddr;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prAttrNDP) {
@@ -322,14 +418,11 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 	/* 2. parse mandatory fields */
 	if (eNanAction == NAN_ACTION_DATA_PATH_REQUEST) {
 		/* check Type-Status field */
-		if ((prAttrNDP->ucTypeStatus & NAN_ATTR_NDP_TYPE_MASK) !=
-			    NAN_ATTR_NDP_TYPE_REQUEST ||
-		    ((prAttrNDP->ucTypeStatus & NAN_ATTR_NDP_STATUS_MASK) >>
-		     NAN_ATTR_NDP_STATUS_OFFSET) !=
-			    NAN_ATTR_NDP_STATUS_CONTINUED) {
+		if (prAttrNDP->ucType != NAN_ATTR_NDP_TYPE_REQUEST ||
+		    prAttrNDP->ucStatus != NAN_ATTR_NDP_STATUS_CONTINUED) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data Request: Unexpected NDPTypeStatus (%x)\n",
-			       prAttrNDP->ucTypeStatus);
+			       "NAF Data Request: Unexpected NDP Type=%u Status=%u\n",
+			       prAttrNDP->ucType, prAttrNDP->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		}
@@ -337,9 +430,12 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 		/* Update Initiator NDI */
 		kalMemCopy(prNDP->aucPeerNDIAddr, prAttrNDP->aucInitiatorNDI,
 			   MAC_ADDR_LEN);
-		DBGLOG(NAN, INFO, "[%s] Update aucPeerNDIAddr:" MACSTR
+		DBGLOG(NAN, DEBUG, "[%s] Update aucPeerNDIAddr:" MACSTR
 				  " from aucInitiatorNDI\n",
 		       __func__, MAC2STR(prNDP->aucPeerNDIAddr));
+
+		/* NAN_CHK_PNT log message */
+		nanLogNdiInfo(prNDP);
 
 		/* NDP needs to load parameters through NDP attributes */
 		prNDP->ucDialogToken = prAttrNDP->ucDialogToken;
@@ -360,11 +456,10 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_RESPONSE) {
 		/* check Type-Status field */
-		if ((prAttrNDP->ucTypeStatus & NAN_ATTR_NDP_TYPE_MASK) !=
-		    NAN_ATTR_NDP_TYPE_RESPONSE) {
+		if (prAttrNDP->ucType != NAN_ATTR_NDP_TYPE_RESPONSE) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data Response: Unexpected NDPTypeStatus (%x)\n",
-			       prAttrNDP->ucTypeStatus);
+			       "NAF Data Response: Unexpected NDP Type=%u Status=%u\n",
+			       prAttrNDP->ucType, prAttrNDP->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		} else if (prAttrNDP->ucDialogToken != prNDP->ucDialogToken) {
@@ -373,19 +468,12 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 			       prAttrNDP->ucDialogToken, prNDP->ucDialogToken);
 
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDP->ucTypeStatus &
-			     NAN_ATTR_NDP_STATUS_MASK) >>
-			    NAN_ATTR_NDP_STATUS_OFFSET) ==
+		} else if (prAttrNDP->ucStatus ==
 			   NAN_ATTR_NDP_STATUS_REJECTED) {
 			DBGLOG(NAN, WARN,
 			       "NAF Data Response: Being REJECTed\n");
 			return WLAN_STATUS_FAILURE;
-		}
-
-		else if (((prAttrNDP->ucTypeStatus &
-			   NAN_ATTR_NDP_STATUS_MASK) >>
-			  NAN_ATTR_NDP_STATUS_OFFSET) ==
-			 NAN_ATTR_NDP_STATUS_CONTINUED)
+		} else if (prAttrNDP->ucStatus == NAN_ATTR_NDP_STATUS_CONTINUED)
 			prNDP->fgConfirmRequired = TRUE;
 
 		/* Update responder NDI: dynamic parsing optional field */
@@ -402,19 +490,21 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 			if (prNDP->fgSecurityRequired)
 				nanSecUpdatePeerNDI(prNDP, pu1TmpAddr);
 
-			DBGLOG(NAN, INFO, "[%s] Update aucPeerNDIAddr:" MACSTR
+			DBGLOG(NAN, DEBUG, "[%s] Update aucPeerNDIAddr:" MACSTR
 					  " from aucResponderNDI\n",
 			       __func__, MAC2STR(prNDP->aucPeerNDIAddr));
+
+			/* NAN_CHK_PNT log message */
+			nanLogNdiInfo(prNDP);
 		} else {
-			DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+			TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 		}
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_CONFIRM) {
-		if ((prAttrNDP->ucTypeStatus & NAN_ATTR_NDP_TYPE_MASK) !=
-		    NAN_ATTR_NDP_TYPE_CONFIRM) {
+		if (prAttrNDP->ucType != NAN_ATTR_NDP_TYPE_CONFIRM) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data Confirm: Unexpected NDPTypeStatus (%x)\n",
-			       prAttrNDP->ucTypeStatus);
+			       "NAF Data Confirm: Unexpected NDP Type=%u Status=%u\n",
+			       prAttrNDP->ucType, prAttrNDP->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		} else if (prAttrNDP->ucDialogToken != prNDP->ucDialogToken) {
@@ -422,20 +512,17 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 			       "NAF Data Confirm: DialogToken Mismatch (%d:%d)\n",
 			       prAttrNDP->ucDialogToken, prNDP->ucDialogToken);
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDP->ucTypeStatus &
-			     NAN_ATTR_NDP_STATUS_MASK) >>
-			    NAN_ATTR_NDP_STATUS_OFFSET) ==
+		} else if (prAttrNDP->ucStatus ==
 			   NAN_ATTR_NDP_STATUS_REJECTED) {
 			DBGLOG(NAN, WARN, "NAF Data Confirm: Being REJECTed\n");
 			return WLAN_STATUS_FAILURE;
 		}
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_KEY_INSTALLMENT) {
-		if ((prAttrNDP->ucTypeStatus & NAN_ATTR_NDP_TYPE_MASK) !=
-		    NAN_ATTR_NDP_TYPE_SEC_INSTALL) {
+		if (prAttrNDP->ucType != NAN_ATTR_NDP_TYPE_SEC_INSTALL) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data SecInstall: Unexpected NDPTypeStatus (%x)\n",
-			       prAttrNDP->ucTypeStatus);
+			       "NAF Data SecInstall: Unexpected NDP Type=%u Status=%u\n",
+			       prAttrNDP->ucType, prAttrNDP->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		} else if (prAttrNDP->ucDialogToken != prNDP->ucDialogToken) {
@@ -444,9 +531,7 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 			       prAttrNDP->ucDialogToken, prNDP->ucDialogToken);
 
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDP->ucTypeStatus &
-			     NAN_ATTR_NDP_STATUS_MASK) >>
-			    NAN_ATTR_NDP_STATUS_OFFSET) ==
+		} else if (prAttrNDP->ucStatus ==
 			   NAN_ATTR_NDP_STATUS_REJECTED) {
 			DBGLOG(NAN, WARN,
 			       "NAF Data SecInstall: Being REJECTed\n");
@@ -454,11 +539,10 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
 		}
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_TERMINATION) {
-		if ((prAttrNDP->ucTypeStatus & NAN_ATTR_NDP_TYPE_MASK) !=
-		    NAN_ATTR_NDP_TYPE_TERMINATE) {
+		if (prAttrNDP->ucType != NAN_ATTR_NDP_TYPE_TERMINATE) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data SecInstall: Unexpected NDPTypeStatus (%x)\n",
-			       prAttrNDP->ucTypeStatus);
+			       "NAF Data SecInstall: Unexpected NDP Type=%u Status=%u\n",
+			       prAttrNDP->ucType, prAttrNDP->ucStatus);
 			return WLAN_STATUS_FAILURE;
 		} else /* no need to do more checks */
 			return WLAN_STATUS_SUCCESS;
@@ -529,12 +613,12 @@ nanNdpAttrUpdateNdp(struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
  *           WLAN_STATUS_FAILURE: Mismatch and/or parameter not acceptable
  */
 /*----------------------------------------------------------------------------*/
-uint32_t
-nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
+uint32_t nanNdpeAttrUpdateNdp(struct ADAPTER *prAdapter,
 		     enum _NAN_ACTION_T eNanAction,
 		     struct _NAN_ATTR_NDPE_T *prAttrNDPE,
 		     struct _NAN_NDL_INSTANCE_T *prNDL,
-		     struct _NAN_NDP_INSTANCE_T *prNDP) {
+		     struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint16_t u2ContentLen;
 	uint8_t *pucPivot;
 	uint16_t u2CountLen;
@@ -546,7 +630,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 	const uint8_t aucOui[VENDOR_OUI_LEN] = NAN_OUI;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prAttrNDPE) {
@@ -576,14 +660,11 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 	/* 2. parse mandatory fields */
 	if (eNanAction == NAN_ACTION_DATA_PATH_REQUEST) {
 		/* check Type-Status field */
-		if ((prAttrNDPE->ucTypeStatus & NAN_ATTR_NDPE_TYPE_MASK) !=
-			    NAN_ATTR_NDPE_TYPE_REQUEST ||
-		    ((prAttrNDPE->ucTypeStatus & NAN_ATTR_NDPE_STATUS_MASK) >>
-		     NAN_ATTR_NDPE_STATUS_OFFSET) !=
-			    NAN_ATTR_NDPE_STATUS_CONTINUED) {
+		if (prAttrNDPE->ucType != NAN_ATTR_NDPE_TYPE_REQUEST ||
+		    prAttrNDPE->ucStatus != NAN_ATTR_NDPE_STATUS_CONTINUED) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data Request: Unexpected NDPETypeStatus (%x)\n",
-			       prAttrNDPE->ucTypeStatus);
+			       "NAF Data Request: Unexpected NDPE Type=%u Status=%u\n",
+			       prAttrNDPE->ucType, prAttrNDPE->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		}
@@ -594,9 +675,12 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 		/* Update Initiator NDI */
 		kalMemCopy(prNDP->aucPeerNDIAddr, prAttrNDPE->aucInitiatorNDI,
 			   MAC_ADDR_LEN);
-		DBGLOG(NAN, INFO, "[%s] Update aucPeerNDIAddr:" MACSTR
+		DBGLOG(NAN, DEBUG, "[%s] Update aucPeerNDIAddr:" MACSTR
 				  " from aucInitiatorNDI\n",
 		       __func__, MAC2STR(prNDP->aucPeerNDIAddr));
+
+		/* NAN_CHK_PNT log message */
+		nanLogNdiInfo(prNDP);
 
 		if (prAttrNDPE->ucNDPEControl &
 		    NAN_ATTR_NDPE_CTRL_CONFIRM_REQUIRED)
@@ -614,11 +698,10 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_RESPONSE) {
 		/* check Type-Status field */
-		if ((prAttrNDPE->ucTypeStatus & NAN_ATTR_NDPE_TYPE_MASK) !=
-		    NAN_ATTR_NDPE_TYPE_RESPONSE) {
+		if (prAttrNDPE->ucType != NAN_ATTR_NDPE_TYPE_RESPONSE) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data Response: Unexpected NDPETypeStatus (%x)\n",
-			       prAttrNDPE->ucTypeStatus);
+			       "NAF Data Response: Unexpected NDPE Type=%u Status=%u\n",
+			       prAttrNDPE->ucType, prAttrNDPE->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		} else if (prAttrNDPE->ucDialogToken != prNDP->ucDialogToken) {
@@ -627,9 +710,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			       prAttrNDPE->ucDialogToken, prNDP->ucDialogToken);
 
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDPE->ucTypeStatus &
-			     NAN_ATTR_NDPE_STATUS_MASK) >>
-			    NAN_ATTR_NDPE_STATUS_OFFSET) ==
+		} else if (prAttrNDPE->ucStatus ==
 			   NAN_ATTR_NDPE_STATUS_REJECTED) {
 			DBGLOG(NAN, WARN,
 			       "NDP Response: Being REJECTed, reason = %d\n",
@@ -637,10 +718,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			return WLAN_STATUS_FAILURE;
 		}
 
-		else if (((prAttrNDPE->ucTypeStatus &
-			   NAN_ATTR_NDPE_STATUS_MASK) >>
-			  NAN_ATTR_NDPE_STATUS_OFFSET) ==
-			 NAN_ATTR_NDPE_STATUS_CONTINUED)
+		else if (prAttrNDPE->ucStatus == NAN_ATTR_NDPE_STATUS_CONTINUED)
 			prNDP->fgConfirmRequired = TRUE;
 
 		/* Update responder NDI: dynamic parsing optional field */
@@ -657,19 +735,21 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			if (prNDP->fgSecurityRequired)
 				nanSecUpdatePeerNDI(prNDP, pu1TmpAddr);
 
-			DBGLOG(NAN, INFO, "[%s] Update aucPeerNDIAddr:" MACSTR
+			DBGLOG(NAN, DEBUG, "[%s] Update aucPeerNDIAddr:" MACSTR
 					  " from aucResponderNDI\n",
 			       __func__, MAC2STR(prNDP->aucPeerNDIAddr));
+
+			/* NAN_CHK_PNT log message */
+			nanLogNdiInfo(prNDP);
 		} else {
-			DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+			TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 		}
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_CONFIRM) {
-		if ((prAttrNDPE->ucTypeStatus & NAN_ATTR_NDPE_TYPE_MASK) !=
-		    NAN_ATTR_NDPE_TYPE_CONFIRM) {
+		if (prAttrNDPE->ucType != NAN_ATTR_NDPE_TYPE_CONFIRM) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data Confirm: Unexpected NDPETypeStatus (%x)\n",
-			       prAttrNDPE->ucTypeStatus);
+			       "NAF Data Confirm: Unexpected NDPE Type=%u Status=%u\n",
+			       prAttrNDPE->ucType, prAttrNDPE->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		} else if (prAttrNDPE->ucDialogToken != prNDP->ucDialogToken) {
@@ -677,20 +757,17 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			       "NAF Data Confirm: DialogToken Mismatch (%d:%d)\n",
 			       prAttrNDPE->ucDialogToken, prNDP->ucDialogToken);
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDPE->ucTypeStatus &
-			     NAN_ATTR_NDPE_STATUS_MASK) >>
-			    NAN_ATTR_NDPE_STATUS_OFFSET) ==
+		} else if (prAttrNDPE->ucStatus ==
 			   NAN_ATTR_NDPE_STATUS_REJECTED) {
 			DBGLOG(NAN, WARN, "NAF Data Confirm: Being REJECTed\n");
 			return WLAN_STATUS_FAILURE;
 		}
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_KEY_INSTALLMENT) {
-		if ((prAttrNDPE->ucTypeStatus & NAN_ATTR_NDPE_TYPE_MASK) !=
-		    NAN_ATTR_NDPE_TYPE_SEC_INSTALL) {
+		if (prAttrNDPE->ucType != NAN_ATTR_NDPE_TYPE_SEC_INSTALL) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data SecInstall: Unexpected NDPETypeStatus (%x)\n",
-			       prAttrNDPE->ucTypeStatus);
+			       "NAF Data SecInstall: Unexpected NDPE Type=%u Status=%u\n",
+			       prAttrNDPE->ucType, prAttrNDPE->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		} else if (prAttrNDPE->ucDialogToken != prNDP->ucDialogToken) {
@@ -699,9 +776,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			       prAttrNDPE->ucDialogToken, prNDP->ucDialogToken);
 
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDPE->ucTypeStatus &
-			     NAN_ATTR_NDPE_STATUS_MASK) >>
-			    NAN_ATTR_NDPE_STATUS_OFFSET) ==
+		} else if (prAttrNDPE->ucStatus ==
 			   NAN_ATTR_NDPE_STATUS_REJECTED) {
 			DBGLOG(NAN, WARN,
 			       "NAF Data SecInstall: Being REJECTed\n");
@@ -709,11 +784,10 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 		}
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_TERMINATION) {
-		if ((prAttrNDPE->ucTypeStatus & NAN_ATTR_NDPE_TYPE_MASK) !=
-		    NAN_ATTR_NDPE_TYPE_TERMINATE) {
+		if (prAttrNDPE->ucType != NAN_ATTR_NDPE_TYPE_TERMINATE) {
 			DBGLOG(NAN, WARN,
-			       "NAF Data SecInstall: Unexpected NDPETypeStatus (%x)\n",
-			       prAttrNDPE->ucTypeStatus);
+			       "NAF Data SecInstall: Unexpected NDPE Type=%u Status=%u\n",
+			       prAttrNDPE->ucType, prAttrNDPE->ucStatus);
 			return WLAN_STATUS_FAILURE;
 		} else /* no need to do more checks */
 			return WLAN_STATUS_SUCCESS;
@@ -760,7 +834,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 		u2CountLen += MAC_ADDR_LEN;
 	}
 
-	DBGLOG(NAN, INFO, "[%s] NDPE TLV len = %d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] NDPE TLV len = %d\n", __func__,
 		prAttrNDPE->u2Length - u2CountLen);
 	dumpMemory8(pucPivot, prAttrNDPE->u2Length - u2CountLen);
 
@@ -794,7 +868,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			prIPV6TLV =
 				(struct _NAN_ATTR_NDPE_IPV6_LINK_LOCAL_TLV_T *)
 					prTLV;
-			DBGLOG(NAN, INFO, "IPV6 link local\n");
+			DBGLOG(NAN, DEBUG, "IPV6 link local\n");
 			/* Update from the other side */
 			if (prIPV6TLV->u2Length == 8) {
 				prNDP->fgCarryIPV6 = TRUE;
@@ -809,7 +883,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			}
 
 			break;
-#if 0
+#ifdef NAN_UNUSED
 		case NAN_ATTR_NDPE_TLV_TYPE_SERVICE_INFO:
 			prAppInfoTLV =
 			    (struct _NAN_ATTR_NDPE_SERVICE_INFO_TLV_T *) prTLV;
@@ -846,7 +920,7 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 			prAppInfoTLV =
 				(struct _NAN_ATTR_NDPE_SVC_INFO_TLV_T *)
 					prTLV;
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "NAN_ATTR_NDPE_TLV_TYPE_SERVICE_INFO\n");
 			if (prAppInfoTLV->u2Length > VENDOR_OUI_LEN) {
 				if (kalMemCmp(prAppInfoTLV->aucOui, aucOui,
@@ -889,6 +963,69 @@ nanNdpeAttrUpdateNdp(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }
 
+#if (CFG_SUPPORT_802_11AX == 1)
+void nanNdpeAttrVendorSpecificHandler(struct ADAPTER *prAdapter,
+		struct _NAN_ATTR_VENDOR_SPECIFIC_T *prAttrVendorSpecific,
+		struct _NAN_NDL_INSTANCE_T *prNDL)
+{
+	uint8_t aucSsOui[] = {0x00, 0x00, 0xF0}, ucHeCapLen = 0;
+	struct BSS_INFO *prBssInfo;
+
+	prBssInfo = prAdapter->aprBssInfo[nanGetSpecificBssInfo(
+#if (CFG_SUPPORT_NAN_DBDC == 1)
+			prAdapter, NAN_BSS_INDEX_BAND1)->ucBssIndex];
+#else
+			prAdapter, NAN_BSS_INDEX_BAND0)->ucBssIndex];
+#endif
+
+	DBGLOG(NAN, DEBUG, "Receive NAN vendor specific IE\n");
+	DBGLOG_MEM8(NAN, DEBUG, prAttrVendorSpecific,
+		prAttrVendorSpecific->u2Length + ELEM_HDR_LEN);
+
+#if (CFG_SUPPORT_NAN_11BE == 1)
+	/* If Bit1 = 1 (EHT supported) and we did not set EHT CAP yet */
+	if ((kalMemCmp(prAttrVendorSpecific->aucOui, aucSsOui, 3) &&
+		prAttrVendorSpecific->ucVendorSpecificOuiType == 0x41) &&
+		nanIsEhtEnable(prAdapter) &&
+		!(prNDL->ucPhyTypeSet & PHY_TYPE_BIT_EHT)) {
+		uint8_t ucEhtCapLen = 0;
+
+		DBGLOG(NAN, DEBUG,
+			"NAN peer supports EHT due to VendorSpecific IE\n");
+
+		ucEhtCapLen = ehtRlmNANFillCapIE(
+					prAdapter, prBssInfo,
+					prNDL->aucIeEhtCap);
+
+		if (ucEhtCapLen)
+			prNDL->ucPhyTypeSet |= PHY_TYPE_BIT_EHT;
+	}
+#endif
+
+	/* Not SS OUI or OUI type not 0x33
+	 * (VENDOR_COMPATIBILITY_OUI_TYPE declared in SS), skip
+	 */
+	if (kalMemCmp(prAttrVendorSpecific->aucOui, aucSsOui, 3) ||
+		prAttrVendorSpecific->ucVendorSpecificOuiType != 0x33)
+		return;
+
+	/* If Bit0 = 1 (HE supported) and we did not set HE CAP yet */
+	if ((prAttrVendorSpecific->aucVendorSpecificOuiData[0]
+		& BIT(0) == 1) &&
+		!(prNDL->ucPhyTypeSet & PHY_TYPE_BIT_HE)) {
+		DBGLOG(NAN, DEBUG,
+			"NAN peer supports HE due to VendorSpecific IE\n");
+
+		ucHeCapLen = heRlmFillNANHECapIE(
+					prAdapter, prBssInfo,
+					prNDL->aucIeHeCap);
+
+		if (ucHeCapLen)
+			prNDL->ucPhyTypeSet |= PHY_TYPE_BIT_HE;
+	}
+}
+#endif
+
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief        Attribute Parser for
@@ -903,13 +1040,22 @@ uint32_t
 nanNdlParseAttributes(struct ADAPTER *prAdapter,
 		enum _NAN_ACTION_T eNanAction,
 		uint8_t *pucNanAttrList, uint16_t u2NanAttrListLength,
-		struct _NAN_NDL_INSTANCE_T *prNDL) {
+		struct _NAN_NDL_INSTANCE_T *prNDL)
+{
 	uint8_t *pucOffset, *pucEnd;
 	struct _NAN_ATTR_HDR_T *prNanAttr;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
+	struct _NAN_SCHEDULER_T *prNanScheduler = nanGetScheduler(prAdapter);
+	struct _NAN_PEER_SCH_DESC_T *prPeerSchDesc = NULL;
+	uint8_t *pucNmiAddr = NULL;
+	uint8_t ucPeerSupportedBands = 0;
+	uint8_t ucCommonBands = 0;
+	struct _NAN_ATTR_HDR_T *prNextAttr;
+
+
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!pucNanAttrList) {
@@ -921,6 +1067,8 @@ nanNdlParseAttributes(struct ADAPTER *prAdapter,
 		DBGLOG(NAN, ERROR, "[%s] prNDL error\n", __func__);
 		return WLAN_STATUS_INVALID_DATA;
 	}
+	pucNmiAddr = prNDL->aucPeerMacAddr;
+	prPeerSchDesc = nanSchedAcquirePeerSchDescByNmi(prAdapter, pucNmiAddr);
 
 	/* 2. process through "buffered" attributes */
 	pucOffset = pucNanAttrList;
@@ -957,17 +1105,71 @@ nanNdlParseAttributes(struct ADAPTER *prAdapter,
 			break;
 
 		case NAN_ATTR_ID_NAN_AVAILABILITY:
-			rStatus = nanAvailabilityAttrHandler(
-				prAdapter, eNanAction,
-				(struct _NAN_ATTR_NAN_AVAILABILITY_T *)
-					prNanAttr,
-				prNDL);
+			/* Peek next availability */
+			ucPeerSupportedBands =
+				nanCommonBandFromAvailabilityAttr(prAdapter,
+								  prNanAttr);
+			DBGLOG(NAN, INFO, "Curr ucPeerSupportedBands=0x%02x",
+				       ucPeerSupportedBands);
 
+			prNextAttr = NAN_ATTR_END(prNanAttr);
+			if ((uint8_t *)NAN_ATTR_END(prNanAttr) < pucEnd &&
+			    (uint8_t *)NAN_ATTR_END(prNextAttr) < pucEnd) {
+				ucPeerSupportedBands |=
+					nanCommonBandFromAvailabilityAttr(
+							prAdapter,
+							prNextAttr);
+				DBGLOG(NAN, INFO,
+				       "Next ucPeerSupportedBands=0x%02x",
+				       ucPeerSupportedBands);
+			}
+
+			ucCommonBands =
+				prNanScheduler->ucLocalSupportedBand &
+				       ucPeerSupportedBands;
+			if (prPeerSchDesc)
+				prPeerSchDesc->u4CommonSupportedBand |=
+					nanGetCommonBandWithConcurrent(
+						prAdapter, TRUE,
+						ucCommonBands);
+
+			if ((uint8_t *)NAN_ATTR_END(prNanAttr) < pucEnd &&
+			    (uint8_t *)NAN_ATTR_END(prNextAttr) < pucEnd &&
+			    eNanAction == NAN_ACTION_SCHEDULE_CONFIRM &&
+			    prNextAttr->ucAttrId == NAN_ATTR_ID_NDC) {
+				prNDL->eNdcParseAction =
+					NDC_NEED_PARSE_WITH_AVAIL;
+				DBGLOG(NAN, TRACE,
+				       "Set process NDC with Availability");
+			}
+
+			rStatus = nanAvailabilityAttrHandler(prAdapter,
+					eNanAction,
+					(struct _NAN_ATTR_NAN_AVAILABILITY_T *)
+					prNanAttr, prNDL, NULL);
+
+			if (rStatus == WLAN_STATUS_PENDING) {
+				prNDL->fgNeedRespondCounter = TRUE;
+				DBGLOG(NAN, DEBUG,
+				       "prNDL %u n=%u will respond counter\n",
+				       prNDL->ucIndex, prNDL->ucNDPNum);
+				rStatus = WLAN_STATUS_SUCCESS;
+			}
 			break;
 
 		case NAN_ATTR_ID_NDC:
-			rStatus = nanNDCAttrHandler(
-				prAdapter, eNanAction,
+			if (eNanAction == NAN_ACTION_SCHEDULE_CONFIRM &&
+			    prNDL->eNdcParseAction != NDC_PARSE_NORMAL) {
+				if (prNDL->eNdcParseAction ==
+				    NDC_PARSED_WITH_AVAIL) {
+					DBGLOG(NAN, INFO,
+					       "NDC parsed with availability attribute");
+				}
+				prNDL->eNdcParseAction = NDC_PARSE_NORMAL;
+				break;
+			}
+
+			rStatus = nanNDCAttrHandler(prAdapter, eNanAction,
 				(struct _NAN_ATTR_NDC_T *)prNanAttr, prNDL);
 			break;
 
@@ -1005,7 +1207,7 @@ nanNdlParseAttributes(struct ADAPTER *prAdapter,
 	}
 
 	if (rStatus != WLAN_STATUS_SUCCESS) {
-		DBGLOG(NAN, INFO, "Parse %x attribute error\n",
+		DBGLOG(NAN, DEBUG, "Parse 0x%x attribute error\n",
 		       prNanAttr->ucAttrId);
 		prNDL->fgRejectPending = TRUE;
 		prNDL->ucNDLSetupCurrentStatus = NAN_ATTR_NDL_STATUS_REJECTED;
@@ -1024,11 +1226,11 @@ nanNdlParseAttributes(struct ADAPTER *prAdapter,
  *           WLAN_STATUS_FAILURE: Mismatch and/or parameter not acceptable
  */
 /*----------------------------------------------------------------------------*/
-uint32_t
-nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
+uint32_t nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 		enum _NAN_ACTION_T eNanAction,
 		struct _NAN_ATTR_NDL_T *prAttrNDL,
-		struct _NAN_NDL_INSTANCE_T *prNDL) {
+		struct _NAN_NDL_INSTANCE_T *prNDL)
+{
 	uint16_t u2NDLImmutableScheduleLen;
 	uint8_t *pucNDLImmutableSchedule;
 	uint8_t *pucPivot;
@@ -1036,7 +1238,7 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prAttrNDL) {
@@ -1062,14 +1264,12 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 	if (eNanAction == NAN_ACTION_DATA_PATH_REQUEST ||
 	    eNanAction == NAN_ACTION_SCHEDULE_REQUEST) {
 		/* check Type-Status field */
-		if ((prAttrNDL->ucTypeStatus & NAN_ATTR_NDL_TYPE_MASK) !=
-			    NAN_ATTR_NDL_TYPE_REQUEST ||
-		    ((prAttrNDL->ucTypeStatus & NAN_ATTR_NDL_STATUS_MASK) >>
-		     NAN_ATTR_NDL_STATUS_OFFSET) !=
-			    NAN_ATTR_NDL_STATUS_CONTINUED) {
+		if (prAttrNDL->ucType != NAN_ATTR_NDL_TYPE_REQUEST ||
+		    prAttrNDL->ucStatus != NAN_ATTR_NDL_STATUS_CONTINUED) {
 			DBGLOG(NAN, WARN,
-			       "NAF(%d): Unexpected NDLTypeStatus (%x)\n",
-			       eNanAction, prAttrNDL->ucTypeStatus);
+			       "NAF(%d): Unexpected NDL Type=%u Status=%u\n",
+			       eNanAction,
+			       prAttrNDL->ucType, prAttrNDL->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
 		}
@@ -1086,32 +1286,31 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_RESPONSE ||
 		   eNanAction == NAN_ACTION_SCHEDULE_RESPONSE) {
+		prNDL->fgIsCounter = FALSE;
+
 		/* check Type-Status field */
-		if ((prAttrNDL->ucTypeStatus & NAN_ATTR_NDL_TYPE_MASK) !=
-		    NAN_ATTR_NDL_TYPE_RESPONSE) {
+		if (prAttrNDL->ucType != NAN_ATTR_NDL_TYPE_RESPONSE) {
 			DBGLOG(NAN, WARN,
-			       "NAF(%d): Unexpected NDLTypeStatus (%x)\n",
-			       eNanAction, prAttrNDL->ucTypeStatus);
+			       "NAF(%d): Unexpected NDL Type=%u Status=%u\n",
+			       eNanAction,
+			       prAttrNDL->ucType, prAttrNDL->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
-		} else if (prAttrNDL->ucDialogToken != prNDL->ucDialogToken) {
+		} else if (prAttrNDL->ucStatus == NAN_ATTR_NDL_STATUS_REJECTED)
+			return WLAN_STATUS_FAILURE;
+		else if (prAttrNDL->ucStatus == NAN_ATTR_NDL_STATUS_CONTINUED) {
+			if (prNDL->prOperatingNDP)
+				prNDL->prOperatingNDP->fgConfirmRequired = TRUE;
+			prNDL->fgIsCounter = TRUE;
+		}
+
+		if (prAttrNDL->ucDialogToken != prNDL->ucDialogToken) {
 			DBGLOG(NAN, WARN,
 			       "NAF(%d): NDLDialogToken Mismatch (%d:%d)\n",
 			       eNanAction, prAttrNDL->ucDialogToken,
 			       prNDL->ucDialogToken);
 
-			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDL->ucTypeStatus &
-			     NAN_ATTR_NDL_STATUS_MASK) >>
-			    NAN_ATTR_NDL_STATUS_OFFSET) ==
-			   NAN_ATTR_NDL_STATUS_REJECTED)
-			return WLAN_STATUS_FAILURE;
-		else if (((prAttrNDL->ucTypeStatus &
-			   NAN_ATTR_NDL_STATUS_MASK) >>
-			  NAN_ATTR_NDL_STATUS_OFFSET) ==
-			 NAN_ATTR_NDL_STATUS_CONTINUED) {
-			prNDL->prOperatingNDP->fgConfirmRequired = TRUE;
-			prNDL->fgIsCounter = TRUE;
+			prNDL->ucDialogToken = prAttrNDL->ucDialogToken;
 		}
 		/* TODO: check if matching current operating parameters */
 
@@ -1119,32 +1318,33 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 		prNDL->ucNDLSetupCurrentStatus = NAN_ATTR_NDL_STATUS_ACCEPTED;
 	} else if (eNanAction == NAN_ACTION_DATA_PATH_CONFIRM ||
 		   eNanAction == NAN_ACTION_SCHEDULE_CONFIRM) {
-		if ((prAttrNDL->ucTypeStatus & NAN_ATTR_NDL_TYPE_MASK) !=
-		    NAN_ATTR_NDL_TYPE_CONFIRM) {
+		if (prAttrNDL->ucType != NAN_ATTR_NDL_TYPE_CONFIRM) {
 			DBGLOG(NAN, WARN,
-			       "NAF(%d): Unexpected NDLTypeStatus (%x)\n",
-			       eNanAction, prAttrNDL->ucTypeStatus);
+			       "NAF(%d): Unexpected NDL Type=%u Status=%u\n",
+			       eNanAction,
+			       prAttrNDL->ucType, prAttrNDL->ucStatus);
 
 			return WLAN_STATUS_FAILURE;
-		} else if (prAttrNDL->ucDialogToken != prNDL->ucDialogToken) {
-			DBGLOG(NAN, WARN,
-			       "NAF(%d): NDLDialogToken Mismatch (%d:%d)\n",
-			       eNanAction, prAttrNDL->ucDialogToken,
-			       prNDL->ucDialogToken);
-
+		} else if (prAttrNDL->ucStatus == NAN_ATTR_NDL_STATUS_REJECTED)
 			return WLAN_STATUS_FAILURE;
-		} else if (((prAttrNDL->ucTypeStatus &
-			     NAN_ATTR_NDL_STATUS_MASK) >>
-			    NAN_ATTR_NDL_STATUS_OFFSET) ==
-			   NAN_ATTR_NDL_STATUS_REJECTED)
-			return WLAN_STATUS_FAILURE;
-
-		else {
+		else if (prAttrNDL->ucStatus == NAN_ATTR_NDL_STATUS_ACCEPTED) {
+			prNDL->ucNDLSetupCurrentStatus =
+				NAN_ATTR_NDL_STATUS_ACCEPTED;
+		} else {
 			/* TODO: check if matching current
 			 * operating parameters
 			 */
 
 			/* TODO: inform scheduler for final result */
+		}
+
+		if (prAttrNDL->ucDialogToken != prNDL->ucDialogToken) {
+			DBGLOG(NAN, WARN,
+			       "NAF(%d): NDLDialogToken Mismatch (%d:%d)\n",
+			       eNanAction, prAttrNDL->ucDialogToken,
+			       prNDL->ucDialogToken);
+
+			prNDL->ucDialogToken = prAttrNDL->ucDialogToken;
 		}
 	} else if (eNanAction == NAN_ACTION_SCHEDULE_UPDATE_NOTIFICATION) {
 		/* TODO: check if matching current operating parameters */
@@ -1156,7 +1356,7 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 	}
 
 	/* parsing optional fields through pucPivot */
-	if (prAttrNDL->ucNDLControl & NAN_ATTR_NDL_CTRL_PEER_ID_PRESENT) {
+	if (prAttrNDL->b1PeerIdPresent) {
 		if (eNanAction == NAN_ACTION_DATA_PATH_REQUEST ||
 		    eNanAction == NAN_ACTION_SCHEDULE_REQUEST)
 			prNDL->ucPeerID = NAN_GET_U8(pucPivot);
@@ -1165,8 +1365,7 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 		u2CountLen += 1;
 	}
 
-	if (prAttrNDL->ucNDLControl &
-	    NAN_ATTR_NDL_CTRL_MAX_IDLE_PERIOD_PRESENT) {
+	if (prAttrNDL->b1MaxIdlePeriodPresent) {
 		if (eNanAction == NAN_ACTION_DATA_PATH_REQUEST ||
 		    eNanAction == NAN_ACTION_SCHEDULE_REQUEST)
 			prNDL->u2MaximumIdlePeriod = NAN_GET_U16(pucPivot);
@@ -1175,8 +1374,7 @@ nanNdlAttrUpdateNdl(struct ADAPTER *prAdapter,
 		u2CountLen += 2;
 	}
 
-	if (prAttrNDL->ucNDLControl &
-	    NAN_ATTR_NDL_CTRL_IMMUTABLE_SCHEDULE_PRESENT) {
+	if (prAttrNDL->b1ImmutableSchedPresent) {
 		u2NDLImmutableScheduleLen = prAttrNDL->u2Length - u2CountLen;
 		pucNDLImmutableSchedule = pucPivot;
 
@@ -1214,7 +1412,7 @@ nanNdlQosAttrUpdateNdl(struct ADAPTER *prAdapter,
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prNdlQosAttr) {
@@ -1263,12 +1461,13 @@ nanNdlQosAttrUpdateNdl(struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nanDeviceCapabilityAttrHandler(
-	struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
-	struct _NAN_ATTR_DEVICE_CAPABILITY_T *prDeviceCapabilityAttr,
-	struct _NAN_NDL_INSTANCE_T *prNDL) {
+nanDeviceCapabilityAttrHandler(struct ADAPTER *prAdapter,
+	       enum _NAN_ACTION_T eNanAction,
+	       struct _NAN_ATTR_DEVICE_CAPABILITY_T *prDeviceCapabilityAttr,
+	       struct _NAN_NDL_INSTANCE_T *prNDL)
+{
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prNDL) {
@@ -1291,15 +1490,16 @@ nanDeviceCapabilityAttrHandler(
  *           WLAN_STATUS_FAILURE: Mismatch and/or parameter not acceptable
  */
 /*----------------------------------------------------------------------------*/
-uint32_t
-nanAvailabilityAttrHandler(
-	struct ADAPTER *prAdapter, enum _NAN_ACTION_T eNanAction,
-	struct _NAN_ATTR_NAN_AVAILABILITY_T *prAvailabilityAttr,
-	struct _NAN_NDL_INSTANCE_T *prNDL) {
+uint32_t nanAvailabilityAttrHandler(struct ADAPTER *prAdapter,
+			enum _NAN_ACTION_T eNanAction,
+			struct _NAN_ATTR_NAN_AVAILABILITY_T *prAvailabilityAttr,
+			struct _NAN_NDL_INSTANCE_T *prNDL,
+			struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint32_t rStatus;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prNDL) {
@@ -1307,10 +1507,13 @@ nanAvailabilityAttrHandler(
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
-	rStatus = nanSchedPeerUpdateAvailabilityAttr(prAdapter,
-		prNDL->aucPeerMacAddr, (uint8_t *)prAvailabilityAttr);
+	rStatus = nanSchedPeerUpdateAvailabilityAttr(prAdapter, eNanAction,
+		prNDL->aucPeerMacAddr, (uint8_t *)prAvailabilityAttr, prNDP);
 
-	if (rStatus != WLAN_STATUS_SUCCESS) {
+	if (rStatus == WLAN_STATUS_PENDING) {
+		DBGLOG(NAN, DEBUG, "Counter: fill committed with potential\n");
+		prNDL->ucNDLSetupCurrentStatus = NAN_ATTR_NDL_STATUS_CONTINUED;
+	} else if (rStatus != WLAN_STATUS_SUCCESS) {
 		prNDL->ucReasonCode = NAN_REASON_CODE_INVALID_AVAILABILITY;
 		prNDL->ucNDLSetupCurrentStatus = NAN_ATTR_NDL_STATUS_REJECTED;
 	}
@@ -1336,7 +1539,7 @@ nanNDCAttrHandler(struct ADAPTER *prAdapter,
 	uint32_t rStatus;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prNDL) {
@@ -1375,7 +1578,7 @@ nanElemContainerAttrHandler(
 	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prAdapter) {
@@ -1423,6 +1626,45 @@ nanElemContainerAttrHandler(
 
 			break;
 
+
+		case ELEM_ID_RESERVED:
+#if (CFG_SUPPORT_802_11AX == 1)
+			if (IE_ID_EXT(pucIE) == ELEM_EXT_ID_HE_CAP) {
+				prNDL->ucPhyTypeSet |= PHY_TYPE_BIT_HE;
+				if (IE_SIZE(pucIE) > sizeof(prNDL->aucIeHeCap))
+					DBGLOG(NAN, WARN,
+						"HE_CAP IE_LEN (%d) exceed MAX LEN(%zu)!\n",
+						IE_LEN(pucIE),
+						sizeof(prNDL->aucIeHeCap));
+				else
+					COPY_IE(&(prNDL->aucIeHeCap), pucIE);
+				/* TODO: match with local capabilities
+				 * for STA-REC params
+				 */
+			}
+#endif
+#if (CFG_SUPPORT_NAN_11BE == 1)
+			if ((IE_ID_EXT(pucIE) == ELEM_EXT_ID_EHT_CAPS) &&
+				nanIsEhtEnable(prAdapter)) {
+				DBGLOG(NAN, TRACE, "EHT IE_ID_EXT = %d\n",
+					IE_ID_EXT(pucIE));
+				prNDL->ucPhyTypeSet |= PHY_TYPE_BIT_EHT;
+				if (IE_SIZE(pucIE) >
+					sizeof(prNDL->aucIeEhtCap))
+					DBGLOG(NAN, WARN,
+						"EHT_CAP (%d) exceed MAX LEN(%zu)!\n",
+						IE_LEN(pucIE),
+						sizeof(prNDL->aucIeEhtCap));
+				else
+					COPY_IE(&(prNDL->aucIeEhtCap), pucIE);
+				/* TODO: match with local capabilities
+				 * for STA-REC params
+				 */
+			}
+#endif
+			break;
+
+
 		default:
 			break;
 		}
@@ -1449,7 +1691,7 @@ nanUnalignedAttrHandler(struct ADAPTER *prAdapter,
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	rStatus = nanSchedPeerUpdateUawAttr(prAdapter, prNDL->aucPeerMacAddr,
@@ -1476,7 +1718,7 @@ nanCipherSuiteAttrHandler(
 	struct _NAN_CIPHER_SUITE_ATTRIBUTE_T *prCipherSuite;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	/* Suppose only 1 cipher during NDP creation */
@@ -1485,7 +1727,7 @@ nanCipherSuiteAttrHandler(
 	prNDP->u1RmtCipher = prCipherSuite->ucCipherSuiteID;
 	prNDP->u1RmtCipherPId = prCipherSuite->ucPublishID;
 
-	DBGLOG(NAN, INFO, "[%s] u1RmtCipher:%d, u1RmtCipherPId:%d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] u1RmtCipher:%d, u1RmtCipherPId:%d\n", __func__,
 	       prNDP->u1RmtCipher, prNDP->u1RmtCipherPId);
 
 	return WLAN_STATUS_SUCCESS;
@@ -1510,7 +1752,7 @@ nanSecContextAttrHandler(
 	struct _NAN_SECURITY_CONTEXT_ID_T *prSecContext;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	/* Suppose only 1 unicast SCID during NDP creation */
@@ -1521,7 +1763,7 @@ nanSecContextAttrHandler(
 		   NAN_SCID_DEFAULT_LEN);
 	prNDP->u1RmtScidPId = prSecContext->ucPublishID;
 
-	DBGLOG(NAN, INFO, "[%s] u1RmtScidPId:%d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] u1RmtScidPId:%d\n", __func__,
 	       prNDP->u1RmtScidPId);
 	dumpMemory8(prNDP->au1RmtScid, NAN_SCID_DEFAULT_LEN);
 
@@ -1547,7 +1789,7 @@ nanSharedKeyAttrHandler(
 	/* WLAN_STATUS rStatus = WLAN_STATUS_SUCCESS; */
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter, u2RxSkdAttrOffset:%d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] Enter, u2RxSkdAttrOffset:%d\n", __func__,
 	       prNDP->u2RxSkdAttrOffset);
 #endif
 
@@ -1599,7 +1841,8 @@ nanNdpParseAttributes(struct ADAPTER *prAdapter,
 		enum _NAN_ACTION_T eNanAction,
 		uint8_t *pucNanAttrList, uint16_t u2NanAttrListLength,
 		struct _NAN_NDL_INSTANCE_T *prNDL,
-		struct _NAN_NDP_INSTANCE_T *prNDP) {
+		struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint8_t *pucOffset, *pucEnd;
 	struct _NAN_ATTR_HDR_T *prNanAttr;
 	/* struct _NAN_ATTR_SHARED_KEY_DESCRIPTOR_T*
@@ -1615,9 +1858,16 @@ nanNdpParseAttributes(struct ADAPTER *prAdapter,
 	unsigned char fgExistSKD = FALSE;
 	unsigned char fgExistCSID = FALSE;
 	unsigned char fgExistSCID = FALSE;
+	struct _NAN_ATTR_HDR_T *prNextAttr;
+
+	uint8_t *pucNmiAddr;
+	struct _NAN_PEER_SCH_DESC_T *prPeerSchDesc;
+	struct _NAN_SCHEDULER_T *prNanScheduler = nanGetScheduler(prAdapter);
+	uint8_t ucPeerSupportedBands = 0;
+	uint8_t ucCommonBands = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!pucNanAttrList) {
@@ -1629,6 +1879,9 @@ nanNdpParseAttributes(struct ADAPTER *prAdapter,
 		DBGLOG(NAN, ERROR, "[%s] prNDL error\n", __func__);
 		return WLAN_STATUS_INVALID_DATA;
 	}
+
+	pucNmiAddr = prNDL->aucPeerMacAddr;
+	prPeerSchDesc = nanSchedAcquirePeerSchDescByNmi(prAdapter, pucNmiAddr);
 
 	if (!prNDP) {
 		DBGLOG(NAN, ERROR, "[%s] prNDP error\n", __func__);
@@ -1663,6 +1916,9 @@ nanNdpParseAttributes(struct ADAPTER *prAdapter,
 			break;
 		}
 
+		DBGLOG(NAN, TRACE,
+		       "prNanAttr->ucAttrId=%u, prNanAttr->u2Length=%u\n",
+		       prNanAttr->ucAttrId, prNanAttr->u2Length);
 		/* move to next Attr */
 		pucOffset += (OFFSET_OF(struct _NAN_ATTR_HDR_T, aucAttrBody) +
 			      prNanAttr->u2Length);
@@ -1693,12 +1949,47 @@ nanNdpParseAttributes(struct ADAPTER *prAdapter,
 			break;
 
 		case NAN_ATTR_ID_NAN_AVAILABILITY:
-			rStatus = nanAvailabilityAttrHandler(
-				prAdapter, eNanAction,
-				(struct _NAN_ATTR_NAN_AVAILABILITY_T *)
-					prNanAttr,
-				prNDL);
+			/* Peek next availability */
+			ucPeerSupportedBands =
+				nanCommonBandFromAvailabilityAttr(prAdapter,
+								  prNanAttr);
+			DBGLOG(NAN, INFO, "Curr ucPeerSupportedBands=0x%02x",
+				       ucPeerSupportedBands);
 
+			prNextAttr = NAN_ATTR_END(prNanAttr);
+			if ((uint8_t *)NAN_ATTR_END(prNanAttr) < pucEnd &&
+			    (uint8_t *)NAN_ATTR_END(prNextAttr) < pucEnd) {
+				ucPeerSupportedBands |=
+					nanCommonBandFromAvailabilityAttr(
+							prAdapter,
+							prNextAttr);
+				DBGLOG(NAN, INFO,
+				       "Next ucPeerSupportedBands=0x%02x",
+				       ucPeerSupportedBands);
+			}
+
+			ucCommonBands =
+				prNanScheduler->ucLocalSupportedBand &
+				       ucPeerSupportedBands;
+
+			if (prPeerSchDesc)
+				prPeerSchDesc->u4CommonSupportedBand |=
+					nanGetCommonBandWithConcurrent(
+						prAdapter, TRUE,
+						ucCommonBands);
+
+			rStatus = nanAvailabilityAttrHandler(prAdapter,
+					eNanAction,
+					(struct _NAN_ATTR_NAN_AVAILABILITY_T *)
+					prNanAttr, prNDL, prNDP);
+
+			if (rStatus == WLAN_STATUS_PENDING) {
+				prNDL->fgNeedRespondCounter = TRUE;
+				DBGLOG(NAN, DEBUG,
+				       "prNDL %u n=%u will respond counter\n",
+				       prNDL->ucIndex, prNDL->ucNDPNum);
+				rStatus = WLAN_STATUS_SUCCESS;
+			}
 			break;
 
 		case NAN_ATTR_ID_NDC:
@@ -1768,22 +2059,48 @@ nanNdpParseAttributes(struct ADAPTER *prAdapter,
 			fgExistNDPE = TRUE;
 			/* only parse NDPE if option is turned on */
 
-			DBGLOG(NAN, INFO, "[%s] NDPE exist, fgExistNDP = %d\n",
-			__func__, fgExistNDP);
-			rStatus = nanNdpeAttrUpdateNdp(
-				prAdapter, eNanAction,
+			DBGLOG(NAN, DEBUG, "[%s] NDPE exist, fgExistNDP = %d\n",
+			       __func__, fgExistNDP);
+			rStatus = nanNdpeAttrUpdateNdp(prAdapter, eNanAction,
 				(struct _NAN_ATTR_NDPE_T *)prNanAttr,
 				prNDL, prNDP);
 			break;
+#if (CFG_SUPPORT_802_11AX == 1)
+		case NAN_ATTR_ID_VENDOR_SPECIFIC:
+			nanNdpeAttrVendorSpecificHandler(prAdapter,
+				(struct _NAN_ATTR_VENDOR_SPECIFIC_T *)prNanAttr,
+				prNDL);
+			break;
+#endif
 		default:
 			break;
 		}
 	}
 
 	if (fgExistSKD) {
-		nanSecRxKdeAttr(prNDP, NAN_ACTION_TO_MSG(eNanAction),
-				prNDP->u2KdeLen, prNDP->pucKdeInfo,
-				prNDP->u2RxMsgLen, prNDP->pucRxMsgBuf);
+		rStatus = nanSecRxKdeAttr(prNDP, NAN_ACTION_TO_MSG(eNanAction),
+					  prNDP->u2KdeLen, prNDP->pucKdeInfo,
+					  prNDP->u2RxMsgLen,
+					  prNDP->pucRxMsgBuf);
+
+		if (rStatus != WLAN_STATUS_SUCCESS) {
+			switch (eNanAction) {
+			case NAN_ACTION_DATA_PATH_REQUEST:
+				nanLogFailRxReqStr("key_mismatch");
+				break;
+			case NAN_ACTION_DATA_PATH_RESPONSE:
+				nanLogFailRxRespStr("key_mismatch");
+				break;
+			case NAN_ACTION_DATA_PATH_CONFIRM:
+				nanLogFailRxConfmStr("key_mismatch");
+				break;
+			case NAN_ACTION_DATA_PATH_KEY_INSTALLMENT:
+				nanLogFailRxKeyInstlStr("key_mismatch");
+				break;
+			default:
+				break;
+			}
+		}
 	}
 
 	prNDP->fgSupportNDPE =
@@ -1851,7 +2168,7 @@ nanDataEngineNDPAttrLength(struct ADAPTER *prAdapter,
 	uint16_t u2AttrLength;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	/* Schedule Req/Resp/Confirm/UpdateNotification condition */
@@ -1862,7 +2179,7 @@ nanDataEngineNDPAttrLength(struct ADAPTER *prAdapter,
 
 	if (prNDP != NULL) {
 		if (nanDataEngineNDPECheck(prAdapter, prNDP->fgSupportNDPE)) {
-			DBGLOG(NAN, INFO, "[%s] NDPE instead\n",
+			DBGLOG(NAN, DEBUG, "[%s] NDPE instead\n",
 				__func__);
 			return 0;
 		}
@@ -1924,7 +2241,7 @@ nanDataEngineNDPAttrAppend(struct ADAPTER *prAdapter,
 	uint16_t u2AttrLength;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prMsduInfo) {
@@ -1950,18 +2267,19 @@ nanDataEngineNDPAttrAppend(struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-nanDataEngineNDPAttrAppendImpl(IN struct ADAPTER *prAdapter,
+nanDataEngineNDPAttrAppendImpl(struct ADAPTER *prAdapter,
 	       struct MSDU_INFO *prMsduInfo,
-	       IN struct _NAN_NDL_INSTANCE_T *prNDL,
-	       IN struct _NAN_NDP_INSTANCE_T *prNDP,
-	       IN struct _NAN_ATTR_NDP_T *prPeerAttrNDP,
-	       IN uint8_t ucTypeStatus, IN uint8_t ucReasonCode) {
+	       struct _NAN_NDL_INSTANCE_T *prNDL,
+	       struct _NAN_NDP_INSTANCE_T *prNDP,
+	       struct _NAN_ATTR_NDP_T *prPeerAttrNDP,
+	       uint8_t ucTypeStatus, uint8_t ucReasonCode)
+{
 	struct _NAN_ATTR_NDP_T *prAttrNDP = NULL;
 	uint16_t u2AttrLength;
 	uint8_t *pucOffset;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prMsduInfo) {
@@ -2088,7 +2406,7 @@ nanDataEngineNDLAttrLength(struct ADAPTER *prAdapter,
 	uint32_t u4ScheduleListLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prNDL == NULL)
@@ -2116,6 +2434,10 @@ nanDataEngineNDLAttrLength(struct ADAPTER *prAdapter,
 			if (prNDP->fgConfirmRequired == TRUE)
 				fgGenerateNDL = FALSE;
 
+			if (prNDL->ucNDLSetupCurrentStatus ==
+				 NAN_ATTR_NDL_STATUS_ACCEPTED &&
+				 prNDL->fgIsCounter)
+				fgGenerateNDL = TRUE;
 			else if (prNDL->ucNDLSetupCurrentStatus ==
 				 NAN_ATTR_NDL_STATUS_CONTINUED) {
 				/* NDL Counter */
@@ -2124,21 +2446,21 @@ nanDataEngineNDLAttrLength(struct ADAPTER *prAdapter,
 				fgGenerateNDL = FALSE;
 
 			/* Sigma 5.3.2 must pass with NDL attr */
-			fgGenerateNDL = TRUE;
+			if (nanGetFeatureIsSigma(prAdapter))
+				fgGenerateNDL = TRUE;
 
 			break;
 		case NDP_RESPONDER_TX_DP_RESPONSE:
-			fgGenerateNDL =
-				(prNDL->fgScheduleEstablished == TRUE ? FALSE
-								      : TRUE);
+			fgGenerateNDL = TRUE;
 			break;
 
 		default:
 			break;
 		}
-
+#ifdef NAN_UNUSED
 		if (prNDL->fgScheduleEstablished == TRUE)
 			fgGenerateNDL = FALSE;
+#endif
 	}
 
 	if (fgGenerateNDL == TRUE) {
@@ -2152,7 +2474,7 @@ nanDataEngineNDLAttrLength(struct ADAPTER *prAdapter,
 
 		/* Immutable Schedule Entry List */
 		nanSchedNegoGetImmuNdlScheduleList(prAdapter, &pucScheduleList,
-						   &u4ScheduleListLength);
+							&u4ScheduleListLength);
 
 		if (u4ScheduleListLength > 0) {
 			prNDL->fgCarryImmutableSchedule = TRUE;
@@ -2181,7 +2503,7 @@ nanDataEngineNDLAttrAppend(struct ADAPTER *prAdapter,
 	uint16_t u2AttrLength;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prMsduInfo) {
@@ -2207,11 +2529,12 @@ nanDataEngineNDLAttrAppend(struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-nanDataEngineNDLAttrAppendImpl(IN struct ADAPTER *prAdapter,
+nanDataEngineNDLAttrAppendImpl(struct ADAPTER *prAdapter,
 	       struct MSDU_INFO *prMsduInfo,
-	       IN struct _NAN_NDL_INSTANCE_T *prNDL,
-	       IN struct _NAN_ATTR_NDL_T *prPeerAttrNDL,
-	       IN uint8_t ucTypeStatus, IN uint8_t ucReasonCode) {
+	       struct _NAN_NDL_INSTANCE_T *prNDL,
+	       struct _NAN_ATTR_NDL_T *prPeerAttrNDL,
+	       uint8_t ucTypeStatus, uint8_t ucReasonCode)
+{
 	struct _NAN_ATTR_NDL_T *prAttrNDL = NULL;
 	struct _NAN_NDP_INSTANCE_T *prNDP = NULL;
 	uint16_t u2AttrLength;
@@ -2221,7 +2544,7 @@ nanDataEngineNDLAttrAppendImpl(IN struct ADAPTER *prAdapter,
 	uint32_t u4ScheduleListLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prMsduInfo) {
@@ -2254,30 +2577,45 @@ nanDataEngineNDLAttrAppendImpl(IN struct ADAPTER *prAdapter,
 			prAttrNDL->ucReasonCode = ucReasonCode;
 			prAttrNDL->ucNDLControl = 0;
 		} else {
-			prAttrNDL->ucDialogToken = prNDL->ucDialogToken;
 			prNDP = prNDL->prOperatingNDP;
+			if (prNDP)
+				prNDL->ucDialogToken = prNDP->ucDialogToken;
+			prAttrNDL->ucDialogToken = prNDL->ucDialogToken;
 
 			if (prNDP == NULL) {
 				switch (prNDL->eCurrentNDLMgmtState) {
 				case NDL_INITIATOR_TX_SCHEDULE_REQUEST:
-					prAttrNDL->ucTypeStatus =
-						NAN_ATTR_NDL_TYPE_REQUEST |
-						(prNDL->ucNDLSetupCurrentStatus
-						 << NAN_ATTR_NDL_STATUS_OFFSET);
+					prAttrNDL->ucType =
+						NAN_ATTR_NDL_TYPE_REQUEST;
+					prAttrNDL->ucStatus =
+						NAN_ATTR_NDL_STATUS_CONTINUED;
 					break;
 
 				case NDL_RESPONDER_TX_SCHEDULE_RESPONSE:
-					prAttrNDL->ucTypeStatus =
-						NAN_ATTR_NDL_TYPE_RESPONSE |
-						(prNDL->ucNDLSetupCurrentStatus
-						 << NAN_ATTR_NDL_STATUS_OFFSET);
+					/* check & set CONTINUED Per session */
+					prNDL->ucNDLSetupCurrentStatus =
+						prNDL->fgNeedRespondCounter ?
+						NAN_ATTR_NDL_STATUS_CONTINUED :
+						prNDL->ucNDLSetupCurrentStatus;
+
+					prNDL->fgNeedRespondCounter = FALSE;
+
+					DBGLOG(NAN, DEBUG,
+					       "prNDL %u n=%u, ucNDLSetupCurrentStatus=%u\n",
+					       prNDL->ucIndex, prNDL->ucNDPNum,
+					       prNDL->ucNDLSetupCurrentStatus);
+
+					prAttrNDL->ucType =
+						NAN_ATTR_NDL_TYPE_RESPONSE;
+					prAttrNDL->ucStatus =
+						prNDL->ucNDLSetupCurrentStatus;
 					break;
 
 				case NDL_INITIATOR_TX_SCHEDULE_CONFIRM:
-					prAttrNDL->ucTypeStatus =
-						NAN_ATTR_NDL_TYPE_CONFIRM |
-						(prNDL->ucNDLSetupCurrentStatus
-						 << NAN_ATTR_NDL_STATUS_OFFSET);
+					prAttrNDL->ucType =
+						NAN_ATTR_NDL_TYPE_CONFIRM;
+					prAttrNDL->ucStatus =
+						prNDL->ucNDLSetupCurrentStatus;
 					break;
 
 				default:
@@ -2291,24 +2629,37 @@ nanDataEngineNDLAttrAppendImpl(IN struct ADAPTER *prAdapter,
 			} else {
 				switch (prNDP->eCurrentNDPProtocolState) {
 				case NDP_INITIATOR_TX_DP_REQUEST:
-					prAttrNDL->ucTypeStatus =
-						NAN_ATTR_NDL_TYPE_REQUEST |
-						(prNDL->ucNDLSetupCurrentStatus
-						 << NAN_ATTR_NDL_STATUS_OFFSET);
+					prAttrNDL->ucType =
+						NAN_ATTR_NDL_TYPE_REQUEST;
+					prAttrNDL->ucStatus =
+						NAN_ATTR_NDL_STATUS_CONTINUED;
 					break;
 
 				case NDP_RESPONDER_TX_DP_RESPONSE:
-					prAttrNDL->ucTypeStatus =
-						NAN_ATTR_NDL_TYPE_RESPONSE |
-						(prNDL->ucNDLSetupCurrentStatus
-						 << NAN_ATTR_NDL_STATUS_OFFSET);
+					/* check & set CONTINUED Per session */
+					prNDL->ucNDLSetupCurrentStatus =
+						prNDL->fgNeedRespondCounter ?
+						NAN_ATTR_NDL_STATUS_CONTINUED :
+						prNDL->ucNDLSetupCurrentStatus;
+
+					prNDL->fgNeedRespondCounter = FALSE;
+
+					DBGLOG(NAN, DEBUG,
+					       "prNDL %u n=%u, ucNDLSetupCurrentStatus=%u\n",
+					       prNDL->ucIndex, prNDL->ucNDPNum,
+					       prNDL->ucNDLSetupCurrentStatus);
+
+					prAttrNDL->ucType =
+						NAN_ATTR_NDL_TYPE_RESPONSE;
+					prAttrNDL->ucStatus =
+						prNDL->ucNDLSetupCurrentStatus;
 					break;
 
 				case NDP_INITIATOR_TX_DP_CONFIRM:
-					prAttrNDL->ucTypeStatus =
-						NAN_ATTR_NDL_TYPE_CONFIRM |
-						(prNDL->ucNDLSetupCurrentStatus
-						 << NAN_ATTR_NDL_STATUS_OFFSET);
+					prAttrNDL->ucType =
+						NAN_ATTR_NDL_TYPE_CONFIRM;
+					prAttrNDL->ucStatus =
+						prNDL->ucNDLSetupCurrentStatus;
 					break;
 
 				default:
@@ -2325,57 +2676,47 @@ nanDataEngineNDLAttrAppendImpl(IN struct ADAPTER *prAdapter,
 			prAttrNDL->ucNDLControl = 0;
 
 			if (prNDL->fgPagingRequired)
-				prAttrNDL->ucNDLControl |=
-					NAN_ATTR_NDL_CTRL_PEER_ID_PRESENT;
+				prAttrNDL->b1PeerIdPresent = 1;
 
 			/* Immutable Schedule Entry List */
 			if (nanDataEngineNdcAttrLength(prAdapter, prNDL,
 						       prNDP) > 0)
-				prAttrNDL->ucNDLControl |=
-					NAN_ATTR_NDL_CTRL_NDC_ATTRIBUTE_PRESENT;
+				prAttrNDL->b1NdcAttrPresent = 1;
 
 			if (nanDataEngineNdlQosAttrLength(prAdapter, prNDL,
 							  prNDP) > 0)
-				prAttrNDL->ucNDLControl |=
-				    NAN_ATTR_NDL_CTRL_NDL_QOS_ATTRIBUTE_PRESENT;
+				prAttrNDL->b1NdlQosAttrPresent = 1;
 
 			if (prNDL->u2MaximumIdlePeriod > 0)
-				prAttrNDL->ucNDLControl |=
-				    NAN_ATTR_NDL_CTRL_MAX_IDLE_PERIOD_PRESENT;
+				prAttrNDL->b1MaxIdlePeriodPresent = 1;
 
 			if (prNDL->fgCarryImmutableSchedule == TRUE)
-				prAttrNDL->ucNDLControl |=
-				NAN_ATTR_NDL_CTRL_IMMUTABLE_SCHEDULE_PRESENT;
+				prAttrNDL->b1ImmutableSchedPresent = 1;
 
 			if (prNDP != NULL) {
-				prAttrNDL->ucNDLControl |=
-				(NAN_ATTR_NDL_CTRL_NDL_SETUP_NDP <<
-				NAN_ATTR_NDL_CTRL_NDL_SETUP_REASON_OFFSET);
+				prAttrNDL->b2NdlSetupReason =
+				      NAN_ATTR_NDL_CTRL_NDL_SETUP_NDP;
 			} else {
-				prAttrNDL->ucNDLControl |=
-				(NAN_ATTR_NDL_CTRL_NDL_SETUP_FSD_USING_GAS <<
-				NAN_ATTR_NDL_CTRL_NDL_SETUP_REASON_OFFSET);
+				prAttrNDL->b2NdlSetupReason =
+				      NAN_ATTR_NDL_CTRL_NDL_SETUP_FSD_USING_GAS;
 			}
 
 			/* start to fill option field */
 			pucOffset = &(prAttrNDL->ucNDLPeerID);
 
-			if (prAttrNDL->ucNDLControl &
-				NAN_ATTR_NDL_CTRL_PEER_ID_PRESENT) {
+			if (prAttrNDL->b1PeerIdPresent) {
 				*pucOffset = prNDL->ucPeerID;
 				pucOffset++;
 			}
 
-			if (prAttrNDL->ucNDLControl &
-				NAN_ATTR_NDL_CTRL_MAX_IDLE_PERIOD_PRESENT) {
+			if (prAttrNDL->b1MaxIdlePeriodPresent) {
 				*((uint16_t *)pucOffset) =
 					prNDL->u2MaximumIdlePeriod;
 				pucOffset += sizeof(uint16_t);
 			}
 
 			/* Immutable Schedule Entry List */
-			if (prAttrNDL->ucNDLControl &
-			    NAN_ATTR_NDL_CTRL_IMMUTABLE_SCHEDULE_PRESENT) {
+			if (prAttrNDL->b1ImmutableSchedPresent) {
 				nanSchedNegoGetImmuNdlScheduleList(
 					prAdapter, &pucScheduleList,
 					&u4ScheduleListLength);
@@ -2406,9 +2747,26 @@ nanDataEngineElemContainerAttrLength(struct ADAPTER *prAdapter,
 				     struct _NAN_NDL_INSTANCE_T *prNDL,
 				     struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint16_t u2AttrLength;
+#if (CFG_SUPPORT_802_11AX == 1)
+	struct BSS_INFO *prBssInfo;
+	uint8_t ucHeCapLen, ucHeOpLen;
+#if (CFG_SUPPORT_NAN_11BE == 1)
+	uint8_t ucEhtCapLen, ucEhtOpLen;
+	uint8_t aucElements[100];
+#else
+	uint8_t aucElements[50];
+#endif
+
+	prBssInfo = prAdapter->aprBssInfo[nanGetSpecificBssInfo(
+#if (CFG_SUPPORT_NAN_DBDC == 1)
+				prAdapter, NAN_BSS_INDEX_BAND1)->ucBssIndex];
+#else
+				prAdapter, NAN_BSS_INDEX_BAND0)->ucBssIndex];
+#endif
+#endif
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	u2AttrLength =
@@ -2417,9 +2775,39 @@ nanDataEngineElemContainerAttrLength(struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_802_11AC
 	u2AttrLength += ELEM_HDR_LEN + ELEM_MAX_LEN_VHT_CAP;
 #endif
+#if (CFG_SUPPORT_802_11AX == 1)
+	DBGLOG(NAN, DEBUG, "Calculate HE IE\n");
+	ucHeCapLen = heRlmFillNANHECapIE(
+		prAdapter, prBssInfo, aucElements);
+
+	u2AttrLength += ucHeCapLen;
+	DBGLOG(NAN, DEBUG, "Len HE Cap IE (%d)\n", ucHeCapLen);
+
+	ucHeOpLen = heRlmFillNANHeOpIE(
+		prAdapter, prBssInfo, aucElements);
+
+	u2AttrLength += ucHeOpLen;
+	DBGLOG(NAN, DEBUG, "Len HE OP IE (%d)\n", ucHeOpLen);
+#endif
+#if (CFG_SUPPORT_NAN_11BE == 1)
+	if (nanIsEhtEnable(prAdapter)) {
+		DBGLOG(NAN, DEBUG, "Calculate EHT IE\n");
+		ucEhtCapLen = ehtRlmNANFillCapIE(
+			prAdapter, prBssInfo, aucElements);
+
+		u2AttrLength += ucEhtCapLen;
+		DBGLOG(NAN, DEBUG, "Len EHT Cap IE (%d)\n", ucEhtCapLen);
+
+		ucEhtOpLen = ehtRlmNANFillOpIE(
+			prAdapter, prBssInfo, aucElements);
+
+		u2AttrLength += ucEhtOpLen;
+		DBGLOG(NAN, DEBUG, "Len EHT OP IE (%d)\n", ucEhtOpLen);
+	}
+#endif
 
 	if ((prNDP == NULL) || (prNDL == NULL)) {
-		DBGLOG(NAN, INFO, "[%s] prNDP/prNDL error\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] prNDP/prNDL error\n", __func__);
 		return 0;
 	}
 
@@ -2429,6 +2817,23 @@ nanDataEngineElemContainerAttrLength(struct ADAPTER *prAdapter,
 
 	case NDP_RESPONDER_TX_DP_RESPONSE:
 		return u2AttrLength;
+#ifdef NAN_UNUSED
+		if (prNDL->fgScheduleEstablished == FALSE) {
+			if (prNDL->ucNDLSetupCurrentStatus ==
+				    NAN_ATTR_NDL_STATUS_ACCEPTED ||
+			    prNDL->ucNDLSetupCurrentStatus ==
+				    NAN_ATTR_NDL_STATUS_CONTINUED)
+				return u2AttrLength;
+			else
+				return 0;
+		} else {
+			if (prNDP->ucNDPSetupStatus ==
+			    NAN_ATTR_NDP_STATUS_ACCEPTED)
+				return u2AttrLength;
+			else
+				return 0;
+		}
+#endif
 	default:
 		return 0;
 	}
@@ -2453,14 +2858,18 @@ nanDataEngineElemContainerAttrAppend(struct ADAPTER *prAdapter,
 	struct BSS_INFO *prBssInfo;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (nanDataEngineElemContainerAttrLength(prAdapter, prNDL, prNDP) == 0)
 		return;
 
 	prBssInfo = prAdapter->aprBssInfo[nanGetSpecificBssInfo(
+#if (CFG_SUPPORT_NAN_DBDC == 1)
+			prAdapter, NAN_BSS_INDEX_BAND1)->ucBssIndex];
+#else
 			prAdapter, NAN_BSS_INDEX_BAND0)->ucBssIndex];
+#endif
 	if (prNDP->eCurrentNDPProtocolState == NDP_INITIATOR_TX_DP_REQUEST)
 		nanDataEngineGetECAttrImpl(prAdapter, &pucECAttr,
 					   &u2ECAttrLength, prBssInfo, NULL);
@@ -2492,7 +2901,7 @@ nanDataEngineDevCapAttrLength(struct ADAPTER *prAdapter,
 	uint32_t u4DevCapAttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2522,7 +2931,7 @@ nanDataEngineDevCapAttrAppend(struct ADAPTER *prAdapter,
 	uint32_t u4DevCapAttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2539,6 +2948,69 @@ nanDataEngineDevCapAttrAppend(struct ADAPTER *prAdapter,
 	}
 }
 
+#if (CFG_SUPPORT_NAN_6G == 1)
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief            NAN Attribute Length Estimation - Device Capability
+ *
+ * \param[in]
+ *
+ * \return Status
+ */
+/*----------------------------------------------------------------------------*/
+uint16_t
+nanDataEngineDevCapExtAttrLength(struct ADAPTER *prAdapter,
+			      struct _NAN_NDL_INSTANCE_T *prNDL,
+			      struct _NAN_NDP_INSTANCE_T *prNDP)
+{
+	uint8_t *pucDevCapExtAttr = NULL;
+	uint32_t u4DevCapExtAttrLength = 0;
+
+	if ((prNDL == NULL) && (prNDP == NULL))
+		return 0;
+
+	if (!prAdapter->rWifiVar.ucNanEnable6g)
+		return 0;
+
+	nanSchedGetDevCapabilityExtAttr(prAdapter, &pucDevCapExtAttr,
+				     &u4DevCapExtAttrLength);
+
+	return u4DevCapExtAttrLength;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief            NAN Attribute Length Generation - Device Capability
+ *
+ * \param[in]
+ *
+ * \return Status
+ */
+/*----------------------------------------------------------------------------*/
+void
+nanDataEngineDevCapExtAttrAppend(struct ADAPTER *prAdapter,
+			      struct MSDU_INFO *prMsduInfo,
+			      struct _NAN_NDL_INSTANCE_T *prNDL,
+			      struct _NAN_NDP_INSTANCE_T *prNDP)
+{
+	uint8_t *pucDevCapExtAttr = NULL;
+	uint32_t u4DevCapExtAttrLength = 0;
+
+	if ((prNDL == NULL) && (prNDP == NULL))
+		return;
+
+	nanSchedGetDevCapabilityExtAttr(prAdapter, &pucDevCapExtAttr,
+				     &u4DevCapExtAttrLength);
+
+	if ((pucDevCapExtAttr != NULL) && (u4DevCapExtAttrLength != 0)) {
+		kalMemCopy(((uint8_t *)prMsduInfo->prPacket) +
+				   prMsduInfo->u2FrameLength,
+			   pucDevCapExtAttr, u4DevCapExtAttrLength);
+		prMsduInfo->u2FrameLength += u4DevCapExtAttrLength;
+	}
+}
+#endif
+
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief            NAN Attribute Length Estimation - NAN Availability
@@ -2551,21 +3023,22 @@ nanDataEngineDevCapAttrAppend(struct ADAPTER *prAdapter,
 uint16_t
 nanDataEngineNanAvailAttrLength(struct ADAPTER *prAdapter,
 				struct _NAN_NDL_INSTANCE_T *prNDL,
-				struct _NAN_NDP_INSTANCE_T *prNDP) {
+				struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint8_t *pucAvailabilityAttr = NULL;
-	uint32_t pu4AvailabilityAttrLength = 0;
+	uint32_t u4AvailabilityAttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
-	if ((prNDL == NULL) && (prNDP == NULL))
+	if (prNDL == NULL && prNDP == NULL)
 		return 0;
 
-	nanSchedGetAvailabilityAttr(prAdapter, &pucAvailabilityAttr,
-				    &pu4AvailabilityAttrLength);
+	nanSchedGetAvailabilityAttr(prAdapter, prNDL, &pucAvailabilityAttr,
+				    &u4AvailabilityAttrLength);
 
-	return pu4AvailabilityAttrLength;
+	return u4AvailabilityAttrLength;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -2581,25 +3054,41 @@ void
 nanDataEngineNanAvailAttrAppend(struct ADAPTER *prAdapter,
 				struct MSDU_INFO *prMsduInfo,
 				struct _NAN_NDL_INSTANCE_T *prNDL,
-				struct _NAN_NDP_INSTANCE_T *prNDP) {
+				struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint8_t *pucAvailabilityAttr = NULL;
-	uint32_t pu4AvailabilityAttrLength = 0;
+	uint32_t u4AvailabilityAttrLength = 0;
+	struct _NAN_PEER_SCH_DESC_T *prPeerSchDesc = NULL;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
-	if ((prNDL == NULL) && (prNDP == NULL))
+	if (prNDL == NULL)
 		return;
 
-	nanSchedGetAvailabilityAttr(prAdapter, &pucAvailabilityAttr,
-				    &pu4AvailabilityAttrLength);
+	if (prNDL) {
+		prPeerSchDesc = nanSchedSearchPeerSchDescByNmi(prAdapter,
+						       prNDL->aucPeerMacAddr);
 
-	if ((pucAvailabilityAttr != NULL) && (pu4AvailabilityAttrLength != 0)) {
+		DBGLOG(NAN, INFO, "Found prPeerSchDesc for " MACSTR "\n",
+		       MAC2STR(prNDL->aucPeerMacAddr));
+	}
+
+	nanSchedGetAvailabilityAttr(prAdapter, prNDL, &pucAvailabilityAttr,
+				    &u4AvailabilityAttrLength);
+
+	if (prPeerSchDesc) { /* MERGE_POTENTIAL */
+		prPeerSchDesc->u4MergedCommittedChannel = 0;
+		kalMemZero(prPeerSchDesc->aucPotMergedBitmap,
+			   TYPICAL_BITMAP_LENGTH);
+	}
+
+	if ((pucAvailabilityAttr != NULL) && (u4AvailabilityAttrLength != 0)) {
 		kalMemCopy(((uint8_t *)prMsduInfo->prPacket) +
 				   prMsduInfo->u2FrameLength,
-			   pucAvailabilityAttr, pu4AvailabilityAttrLength);
-		prMsduInfo->u2FrameLength += pu4AvailabilityAttrLength;
+			   pucAvailabilityAttr, u4AvailabilityAttrLength);
+		prMsduInfo->u2FrameLength += u4AvailabilityAttrLength;
 	}
 }
 
@@ -2616,7 +3105,7 @@ unsigned char
 nanDataEngineNDPECheck(struct ADAPTER *prAdapter,
 		unsigned char fgPeerNDPE) {
 	if (fgPeerNDPE == TRUE && nanGetFeatureNDPE(prAdapter) == TRUE) {
-		DBGLOG(NAN, INFO, "Need to support NDPE\n");
+		DBGLOG(NAN, DEBUG, "Need to support NDPE\n");
 		return TRUE;
 	}
 	return FALSE;
@@ -2636,10 +3125,10 @@ nanDataEngineNdcAttrLength(struct ADAPTER *prAdapter,
 			   struct _NAN_NDL_INSTANCE_T *prNDL,
 			   struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint8_t *pucNdcAttr = NULL;
-	uint32_t pu4NdcAttrLength = 0;
+	uint32_t u4NdcAttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2660,9 +3149,9 @@ nanDataEngineNdcAttrLength(struct ADAPTER *prAdapter,
 	}
 
 	nanSchedNegoGetSelectedNdcAttr(prAdapter, &pucNdcAttr,
-				       &pu4NdcAttrLength);
+						&u4NdcAttrLength);
 
-	return pu4NdcAttrLength;
+	return u4NdcAttrLength;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -2680,23 +3169,23 @@ nanDataEngineNdcAttrAppend(struct ADAPTER *prAdapter,
 			   struct _NAN_NDL_INSTANCE_T *prNDL,
 			   struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint8_t *pucNdcAttr = NULL;
-	uint32_t pu4NdcAttrLength = 0;
+	uint32_t u4NdcAttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
-	if ((prNDL == NULL) && (prNDP == NULL))
+	if (prNDL == NULL && prNDP == NULL)
 		return;
 
 	nanSchedNegoGetSelectedNdcAttr(prAdapter, &pucNdcAttr,
-				       &pu4NdcAttrLength);
+						&u4NdcAttrLength);
 
-	if ((pucNdcAttr != NULL) && (pu4NdcAttrLength != 0)) {
+	if (pucNdcAttr != NULL && u4NdcAttrLength != 0) {
 		kalMemCopy(((uint8_t *)prMsduInfo->prPacket) +
 				   prMsduInfo->u2FrameLength,
-			   pucNdcAttr, pu4NdcAttrLength);
-		prMsduInfo->u2FrameLength += pu4NdcAttrLength;
+			   pucNdcAttr, u4NdcAttrLength);
+		prMsduInfo->u2FrameLength += u4NdcAttrLength;
 	}
 }
 
@@ -2717,7 +3206,7 @@ nanDataEngineNdlQosAttrLength(struct ADAPTER *prAdapter,
 	uint32_t u4QosLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2755,7 +3244,7 @@ nanDataEngineNdlQosAttrAppend(struct ADAPTER *prAdapter,
 	uint32_t u4QosLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2790,7 +3279,7 @@ nanDataEngineUnalignedAttrLength(struct ADAPTER *prAdapter,
 	uint32_t u4UnalignedScheduleLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2801,7 +3290,7 @@ nanDataEngineUnalignedAttrLength(struct ADAPTER *prAdapter,
 	    prNDP->eCurrentNDPProtocolState == NDP_INITIATOR_TX_DP_CONFIRM &&
 	    prNDP->fgConfirmRequired == TRUE &&
 	    prNDP->ucNDPSetupStatus == NAN_ATTR_NDP_STATUS_ACCEPTED &&
-		prNDL != NULL &&
+	    prNDL != NULL &&
 	    prNDL->fgIsCounter == FALSE) {
 		return 0;
 	}
@@ -2830,7 +3319,7 @@ nanDataEngineUnalignedAttrAppend(struct ADAPTER *prAdapter,
 	uint32_t u4UnalignedScheduleLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) && (prNDP == NULL))
@@ -2865,7 +3354,7 @@ nanDataEngineCipherSuiteAttrLength(struct ADAPTER *prAdapter,
 	uint32_t u4CsidAttrLen = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (prNDP == NULL))
@@ -2901,7 +3390,7 @@ nanDataEngineCipherSuiteAttrAppend(struct ADAPTER *prAdapter,
 	uint32_t u4CsidAttrLen = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (prNDP == NULL))
@@ -2934,7 +3423,7 @@ nanDataEngineSecContextAttrLength(struct ADAPTER *prAdapter,
 	uint32_t u4ScidAttrLen = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (prNDP == NULL))
@@ -2970,7 +3459,7 @@ nanDataEngineSecContextAttrAppend(struct ADAPTER *prAdapter,
 	uint32_t u4ScidAttrLen = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (prNDP == NULL))
@@ -3000,7 +3489,7 @@ nanDataEngineSharedKeyAttrLength(struct ADAPTER *prAdapter,
 				 struct _NAN_NDL_INSTANCE_T *prNDL,
 				 struct _NAN_NDP_INSTANCE_T *prNDP) {
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (prNDP == NULL))
@@ -3027,7 +3516,7 @@ nanDataEngineSharedKeyAttrAppend(struct ADAPTER *prAdapter,
 				 struct _NAN_NDL_INSTANCE_T *prNDL,
 				 struct _NAN_NDP_INSTANCE_T *prNDP) {
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (prNDP == NULL))
@@ -3046,12 +3535,12 @@ nanDataEngineSharedKeyAttrAppend(struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint16_t
-nanDataEngineNDPESpecAttrLength(IN struct ADAPTER *prAdapter,
+nanDataEngineNDPESpecAttrLength(struct ADAPTER *prAdapter,
 				struct _NAN_NDL_INSTANCE_T *prNDL,
 				struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint16_t u2AttrLength = 0;
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prNDL != NULL && prNDP == NULL)
@@ -3075,12 +3564,12 @@ nanDataEngineNDPESpecAttrLength(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-nanDataEngineNDPESpecAttrAppend(IN struct ADAPTER *prAdapter,
+nanDataEngineNDPESpecAttrAppend(struct ADAPTER *prAdapter,
 		uint8_t *pucOffset,
 		struct _NAN_NDL_INSTANCE_T *prNDL,
 		struct _NAN_NDP_INSTANCE_T *prNDP) {
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prNDP != NULL) {
@@ -3105,14 +3594,14 @@ nanDataEngineNDPESpecAttrAppend(IN struct ADAPTER *prAdapter,
  * \return Status
  */
 /*----------------------------------------------------------------------------*/
-uint16_t
-nanDataEngineNDPEProtocolAttrLength(IN struct ADAPTER *prAdapter,
-				    struct _NAN_NDL_INSTANCE_T *prNDL,
-				    struct _NAN_NDP_INSTANCE_T *prNDP) {
+uint16_t nanDataEngineNDPEProtocolAttrLength(struct ADAPTER *prAdapter,
+					     struct _NAN_NDL_INSTANCE_T *prNDL,
+					     struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint16_t u2AttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prNDL != NULL && prNDP == NULL)
@@ -3136,14 +3625,14 @@ nanDataEngineNDPEProtocolAttrLength(IN struct ADAPTER *prAdapter,
  * \return Status
  */
 /*----------------------------------------------------------------------------*/
-void
-nanDataEngineNDPEProtocolAttrAppend(IN struct ADAPTER *prAdapter,
-				    uint8_t *pucOffset,
-				    struct _NAN_NDL_INSTANCE_T *prNDL,
-				    struct _NAN_NDP_INSTANCE_T *prNDP) {
+void nanDataEngineNDPEProtocolAttrAppend(struct ADAPTER *prAdapter,
+					 uint8_t *pucOffset,
+					 struct _NAN_NDL_INSTANCE_T *prNDL,
+					 struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prNDP != NULL &&
@@ -3167,14 +3656,14 @@ nanDataEngineNDPEProtocolAttrAppend(IN struct ADAPTER *prAdapter,
  * \return Status
  */
 /*----------------------------------------------------------------------------*/
-uint16_t
-nanDataEngineNDPEPORTAttrLength(IN struct ADAPTER *prAdapter,
-				struct _NAN_NDL_INSTANCE_T *prNDL,
-				struct _NAN_NDP_INSTANCE_T *prNDP) {
+uint16_t nanDataEngineNDPEPORTAttrLength(struct ADAPTER *prAdapter,
+					 struct _NAN_NDL_INSTANCE_T *prNDL,
+					 struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint16_t u2AttrLength = 0;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prNDL != NULL && prNDP == NULL)
@@ -3198,14 +3687,14 @@ nanDataEngineNDPEPORTAttrLength(IN struct ADAPTER *prAdapter,
  * \return Status
  */
 /*----------------------------------------------------------------------------*/
-void
-nanDataEngineNDPEPORTAttrAppend(IN struct ADAPTER *prAdapter,
-		uint8_t *pucOffset,
-		struct _NAN_NDL_INSTANCE_T *prNDL,
-		struct _NAN_NDP_INSTANCE_T *prNDP) {
+void nanDataEngineNDPEPORTAttrAppend(struct ADAPTER *prAdapter,
+				     uint8_t *pucOffset,
+				     struct _NAN_NDL_INSTANCE_T *prNDL,
+				     struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	struct _NAN_ATTR_NDPE_GENERAL_TLV_T *TLV;
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	TLV = (struct _NAN_ATTR_NDPE_GENERAL_TLV_T *)pucOffset;
@@ -3219,7 +3708,7 @@ nanDataEngineNDPEPORTAttrAppend(IN struct ADAPTER *prAdapter,
 }
 /*----------------------------------------------------------------------------*/
 /*!
- * \brief            NANE Attribute : Service Info check
+ * \brief            NAN Attribute : Service Info check
  *
  * \param[in]
  *
@@ -3227,7 +3716,7 @@ nanDataEngineNDPEPORTAttrAppend(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 unsigned char
-nanDataEngineServiceInfoCheck(IN struct ADAPTER *prAdapter,
+nanDataEngineServiceInfoCheck(struct ADAPTER *prAdapter,
 			      struct _NAN_NDP_INSTANCE_T *prNDP) {
 	if (prNDP->u2PortNum == 0 && prNDP->ucProtocolType == 0xFF &&
 	    prNDP->u2AppInfoLen == 0)
@@ -3243,14 +3732,14 @@ nanDataEngineServiceInfoCheck(IN struct ADAPTER *prAdapter,
  * \return Status
  */
 /*----------------------------------------------------------------------------*/
-uint16_t
-nanDataEngineNDPEAttrLength(IN struct ADAPTER *prAdapter,
-			    struct _NAN_NDL_INSTANCE_T *prNDL,
-			    struct _NAN_NDP_INSTANCE_T *prNDP) {
+uint16_t nanDataEngineNDPEAttrLength(struct ADAPTER *prAdapter,
+				     struct _NAN_NDL_INSTANCE_T *prNDL,
+				     struct _NAN_NDP_INSTANCE_T *prNDP)
+{
 	uint16_t u2AttrLength;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prAdapter) {
@@ -3267,7 +3756,7 @@ nanDataEngineNDPEAttrLength(IN struct ADAPTER *prAdapter,
 	if (prNDP != NULL) {
 		if (nanDataEngineNDPECheck(prAdapter, prNDP->fgSupportNDPE) ==
 		    FALSE) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 				"[%s] Do not carry NDPE Attr. fgSupportNDPE %d nanGetFeatureNDPE %d\n",
 				 __func__,
 				prNDP->fgSupportNDPE,
@@ -3275,21 +3764,21 @@ nanDataEngineNDPEAttrLength(IN struct ADAPTER *prAdapter,
 			return 0;
 		}
 
-		DBGLOG(NAN, INFO,
+		DBGLOG(NAN, DEBUG,
 		   "[%s] Append AppInfoLen = %d, fgIpv6 = %d\n",
 		   __func__,
 		   prNDP->u2AppInfoLen,
 		   prNDP->fgCarryIPV6);
 
-		if (!nanGetFeatureIsSigma(prAdapter)) {
-			if (prNDP->fgCarryIPV6 == TRUE)
-				u2AttrLength += sizeof(
-				struct _NAN_ATTR_NDPE_IPV6_LINK_LOCAL_TLV_T);
+		if (prNDP->fgCarryIPV6 == TRUE)
+			u2AttrLength += sizeof(
+			struct _NAN_ATTR_NDPE_IPV6_LINK_LOCAL_TLV_T);
 
+		if (!nanGetFeatureIsSigma(prAdapter)) {
 			if (prNDP->u2AppInfoLen > 0)
 				u2AttrLength += prNDP->u2AppInfoLen;
 		} else {
-#if 0
+#ifdef NAN_UNUSED
 			if (prNDP->u2AppInfoLen > 0)
 				u2AttrLength +=
 					OFFSET_OF(
@@ -3384,14 +3873,14 @@ nanDataEngineNDPEAttrLength(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-nanDataEngineNDPEAttrAppend(IN struct ADAPTER *prAdapter,
+nanDataEngineNDPEAttrAppend(struct ADAPTER *prAdapter,
 			    struct MSDU_INFO *prMsduInfo,
 			    struct _NAN_NDL_INSTANCE_T *prNDL,
 			    struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint16_t u2AttrLength;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (!prMsduInfo) {
@@ -3416,14 +3905,14 @@ nanDataEngineNDPEAttrAppend(IN struct ADAPTER *prAdapter,
  * \return Status
  */
 /*----------------------------------------------------------------------------*/
-void
-nanDataEngineNDPEAttrAppendImpl(IN struct ADAPTER *prAdapter,
+void nanDataEngineNDPEAttrAppendImpl(struct ADAPTER *prAdapter,
 				struct MSDU_INFO *prMsduInfo,
-				IN struct _NAN_NDL_INSTANCE_T *prNDL,
-				IN struct _NAN_NDP_INSTANCE_T *prNDP,
-				IN struct _NAN_ATTR_NDPE_T *prPeerAttrNDPE,
-				IN uint8_t ucTypeStatus,
-				IN uint8_t ucReasonCode) {
+				struct _NAN_NDL_INSTANCE_T *prNDL,
+				struct _NAN_NDP_INSTANCE_T *prNDP,
+				struct _NAN_ATTR_NDPE_T *prPeerAttrNDPE,
+				uint8_t ucTypeStatus,
+				uint8_t ucReasonCode)
+{
 	const uint8_t aucOui[VENDOR_OUI_LEN] = NAN_OUI;
 	struct _NAN_ATTR_NDPE_T *prAttrNDPE = NULL;
 	struct _NAN_ATTR_NDPE_IPV6_LINK_LOCAL_TLV_T *prIPV6TLV = NULL;
@@ -3433,7 +3922,7 @@ nanDataEngineNDPEAttrAppendImpl(IN struct ADAPTER *prAdapter,
 	uint8_t *pucOffset;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if (prMsduInfo == NULL) {
@@ -3632,7 +4121,7 @@ nanDataEngineNDPEAttrAppendImpl(IN struct ADAPTER *prAdapter,
 						prNDP->pucAppInfo,
 						prNDP->u2AppInfoLen);
 			}
-#if 0 /* OtherAppinfo */
+#ifdef NAN_UNUSED /* OtherAppinfo */
 			if (prNDP->u2OtherAppInfoLen > 0) {
 				prOtherAppInfoTLV =
 				(struct
@@ -3669,20 +4158,20 @@ nanDataEngineNDPEAttrAppendImpl(IN struct ADAPTER *prAdapter,
 			}
 		}
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "NAN NDPE ROW DATA\n");
+	DBGLOG(NAN, DEBUG, "NAN NDPE ROW DATA\n");
 	dumpMemory8((uint8_t *)prMsduInfo->prPacket +
 			    prMsduInfo->u2FrameLength,
 		    u2AttrLength);
-	DBGLOG(NAN, INFO, "NAN NDPE ROW DATA END\n");
+	DBGLOG(NAN, DEBUG, "NAN NDPE ROW DATA END\n");
 #endif
 	/* update payload length */
 	prMsduInfo->u2FrameLength += u2AttrLength;
 }
 
 uint32_t
-nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
-			 IN struct _NAN_NDL_INSTANCE_T *prNDL,
-			 IN struct STA_RECORD *prStaRec) {
+nanDataEngineSetupStaRec(struct ADAPTER *prAdapter,
+			 struct _NAN_NDL_INSTANCE_T *prNDL,
+			 struct STA_RECORD *prStaRec) {
 	uint8_t ucPeerBW;
 	uint32_t u4PeerNSS;
 	struct IE_HT_CAP *prHtCap;
@@ -3690,6 +4179,13 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 	struct IE_VHT_CAP *prVhtCap;
 	uint8_t ucVhtCapMcsOwnNotSupportOffset;
 #endif
+#if (CFG_SUPPORT_802_11AX == 1)
+	uint8_t *prHeCap;
+#endif
+#if (CFG_SUPPORT_NAN_11BE == 1)
+	uint8_t *prEhtCap;
+#endif
+
 	struct WIFI_VAR *prWifiVar;
 	struct BSS_INFO *prBssInfo = (struct BSS_INFO *)NULL;
 
@@ -3699,18 +4195,21 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 	prWifiVar = &prAdapter->rWifiVar;
 	prBssInfo = prAdapter->aprBssInfo[prStaRec->ucBssIndex];
 
-	if (nanGetPeerDevCapability(prAdapter, ENUM_NAN_DEVCAP_RX_ANT_NUM,
-				    prNDL->aucPeerMacAddr, NAN_INVALID_MAP_ID,
-				    &u4PeerNSS) == WLAN_STATUS_SUCCESS) {
-		ucPeerBW = nanGetPeerMinBw(prAdapter, prNDL->aucPeerMacAddr);
-		DBGLOG(NAN, INFO, "[%s] PeerBW %d , PeerNSS %d\n", __func__,
-		       ucPeerBW, u4PeerNSS);
+	if (nanGetPeerDevCapability(prAdapter,
+		ENUM_NAN_DEVCAP_RX_ANT_NUM,
+		prNDL->aucPeerMacAddr, NAN_INVALID_MAP_ID,
+		&u4PeerNSS) == WLAN_STATUS_SUCCESS) {
+		ucPeerBW = nanGetPeerMinBw(prAdapter,
+			prNDL->aucPeerMacAddr, prBssInfo->eBand);
+		DBGLOG(NAN, DEBUG,
+			"[%s] PeerBW %d , PeerNSS %d\n", __func__,
+			ucPeerBW, u4PeerNSS);
 	} else {
 		ucPeerBW = 20;
 		/* whsu */
 		u4PeerNSS = prBssInfo->ucOpRxNss;
 
-		DBGLOG(NAN, INFO, "[%s] Use Default PeerBW %d , PeerNSS %d\n",
+		DBGLOG(NAN, DEBUG, "[%s] Use Default PeerBW %d , PeerNSS %d\n",
 		       __func__, ucPeerBW, u4PeerNSS);
 	}
 
@@ -3724,6 +4223,7 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 	prStaRec->u2BSSBasicRateSet = prBssInfo->u2BSSBasicRateSet;
 	prStaRec->ucNonHTBasicPhyType = PHY_TYPE_ERP_INDEX;
 	prStaRec->u2DesiredNonHTRateSet = prBssInfo->u2OperationalRateSet;
+
 	nicTxUpdateStaRecDefaultRate(prAdapter, prStaRec);
 
 	/* fill HT Capabilities */
@@ -3749,9 +4249,11 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 		prStaRec->u2HtCapInfo &= ~HT_CAP_INFO_LDPC_CAP;
 
 	/* Set STBC Tx capability */
-	if (IS_FEATURE_FORCE_ENABLED(prWifiVar->ucTxStbc))
+	if (rlmCheckTxStbc(prAdapter, prStaRec->ucBssIndex,
+		FEATURE_FORCE_ENABLED))
 		prStaRec->u2HtCapInfo |= HT_CAP_INFO_RX_STBC;
-	else if (IS_FEATURE_DISABLED(prWifiVar->ucTxStbc))
+	else if (rlmCheckTxStbc(prAdapter, prStaRec->ucBssIndex,
+		FEATURE_DISABLED))
 		prStaRec->u2HtCapInfo &= ~HT_CAP_INFO_RX_STBC;
 
 	/* Set Short GI Tx capability */
@@ -3779,11 +4281,27 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_802_11AC
 	/* fill VHT Capabilities */
 	if ((prNDL->ucPhyTypeSet & PHY_TYPE_BIT_VHT)) {
-		DBGLOG(NAN, INFO, "NAN peer supports VHT\n");
+		DBGLOG(NAN, DEBUG, "NAN peer supports VHT\n");
 		prVhtCap = &(prNDL->rIeVhtCap);
 
 		prStaRec->u4VhtCapInfo = prVhtCap->u4VhtCapInfo;
-
+		if (prAdapter->rWifiVar.uc5GBandwidthMode == NAN_CHNL_BW_160) {
+			ucPeerBW = 160;
+			prStaRec->u4VhtCapInfo |=
+				VHT_CAP_INFO_MAX_SUP_CHANNEL_WIDTH_SET_160;
+			if (IS_FEATURE_ENABLED
+				(prAdapter->rWifiVar.ucRxShortGI)) {
+				prStaRec->u4VhtCapInfo |=
+					VHT_CAP_INFO_SHORT_GI_80;
+				prStaRec->u4VhtCapInfo |=
+					VHT_CAP_INFO_SHORT_GI_160_80P80;
+			} else {
+				prStaRec->u4VhtCapInfo &=
+					(~VHT_CAP_INFO_SHORT_GI_80);
+				prStaRec->u4VhtCapInfo &=
+					(~VHT_CAP_INFO_SHORT_GI_160_80P80);
+			}
+		}
 		/* Set Tx LDPC capability */
 		if (IS_FEATURE_FORCE_ENABLED(prWifiVar->ucTxLdpc))
 			prStaRec->u4VhtCapInfo |= VHT_CAP_INFO_RX_LDPC;
@@ -3791,9 +4309,11 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 			prStaRec->u4VhtCapInfo &= ~VHT_CAP_INFO_RX_LDPC;
 
 		/* Set Tx STBC capability */
-		if (IS_FEATURE_FORCE_ENABLED(prWifiVar->ucTxStbc))
+		if (rlmCheckTxStbc(prAdapter, prStaRec->ucBssIndex,
+			FEATURE_FORCE_ENABLED))
 			prStaRec->u4VhtCapInfo |= VHT_CAP_INFO_RX_STBC_MASK;
-		else if (IS_FEATURE_DISABLED(prWifiVar->ucTxStbc))
+		else if (rlmCheckTxStbc(prAdapter, prStaRec->ucBssIndex,
+			FEATURE_DISABLED))
 			prStaRec->u4VhtCapInfo &= ~VHT_CAP_INFO_RX_STBC_MASK;
 
 		/* Set Tx TXOP PS capability */
@@ -3829,7 +4349,7 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 		}
 		if (prStaRec->u2VhtRxMcsMap !=
 		    prVhtCap->rVhtSupportedMcsSet.u2RxMcsMap)
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "Change VhtRxMcsMap from 0x%x to 0x%x due to our Nss setting\n",
 			       prVhtCap->rVhtSupportedMcsSet.u2RxMcsMap,
 			       prStaRec->u2VhtRxMcsMap);
@@ -3868,6 +4388,40 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
 	}
 #endif
 
+#if (CFG_SUPPORT_802_11AX == 1)
+	/* fill HE Capabilities */
+	if ((prNDL->ucPhyTypeSet & PHY_TYPE_BIT_HE)) {
+		uint8_t fgSet = FALSE;
+
+		prHeCap = prNDL->aucIeHeCap;
+
+		heRlmRecHeCapInfo(prAdapter, prStaRec, prHeCap);
+
+		fgSet = HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW40_BW80_5G(
+			prStaRec->ucHePhyCapInfo);
+
+		DBGLOG(NAN, INFO,
+			"NAN peer supports HE, 40/80: %d\n",
+			fgSet);
+		if (fgSet && (ucPeerBW == 20)) {
+			HE_UNSET_PHY_CAP_CHAN_WIDTH_SET_BW40_BW80_5G(
+			prStaRec->ucHePhyCapInfo);
+			DBGLOG(NAN, INFO,
+				"NAN peer HE20, Unset 40/80\n");
+		}
+	}
+#endif
+
+#if (CFG_SUPPORT_NAN_11BE == 1)
+	/* fill EHT Capabilities */
+	if ((prNDL->ucPhyTypeSet & PHY_TYPE_BIT_EHT)) {
+		DBGLOG(NAN, DEBUG, "NAN peer supports EHT\n");
+		prEhtCap = prNDL->aucIeEhtCap;
+		ehtRlmRecCapInfo(prAdapter, prStaRec,
+			prEhtCap);
+	}
+#endif
+
 	return WLAN_STATUS_SUCCESS;
 }
 
@@ -3882,10 +4436,10 @@ nanDataEngineSetupStaRec(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nanDataEngineAllocStaRec(IN struct ADAPTER *prAdapter,
-			 IN struct _NAN_NDL_INSTANCE_T *prNDL,
-			 IN uint8_t ucBssIndex, IN uint8_t *pucPeerAddr,
-			 IN uint8_t ucRcpi, struct STA_RECORD **pprStaRec) {
+nanDataEngineAllocStaRec(struct ADAPTER *prAdapter,
+			 struct _NAN_NDL_INSTANCE_T *prNDL,
+			 uint8_t ucBssIndex, uint8_t *pucPeerAddr,
+			 uint8_t ucRcpi, struct STA_RECORD **pprStaRec) {
 	struct BSS_INFO *prBssInfo;
 
 	if (!prAdapter) {
@@ -3899,7 +4453,7 @@ nanDataEngineAllocStaRec(IN struct ADAPTER *prAdapter,
 	}
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (pprStaRec == NULL))
@@ -3917,18 +4471,21 @@ nanDataEngineAllocStaRec(IN struct ADAPTER *prAdapter,
 		 * (*pprStaRec)->fgIsQoS = TRUE
 		 */
 
+		cnmStaRecChangeState(prAdapter, *pprStaRec, STA_STATE_1);
 		prBssInfo = prAdapter->aprBssInfo[(*pprStaRec)->ucBssIndex];
-		DBGLOG(NAN, INFO,
+		DBGLOG(NAN, DEBUG,
 		       "[%s] Update STA_REC: ADDR=%02x:%02x:%02x:%02x:%02x:%02x\n",
 		       __func__, (*pprStaRec)->aucMacAddr[0],
 		       (*pprStaRec)->aucMacAddr[1], (*pprStaRec)->aucMacAddr[2],
 		       (*pprStaRec)->aucMacAddr[3], (*pprStaRec)->aucMacAddr[4],
 		       (*pprStaRec)->aucMacAddr[5]);
-		DBGLOG(NAN, INFO,
-		       "[%s] Update STA_REC: Idx:%d, WtblIdx:%d, BssIdx:%d\n",
+		DBGLOG(NAN, DEBUG,
+		       "[%s] Update STA_REC: Idx:%d, WtblIdx:%d, BssIdx:%d, staType:%d\n",
 		       __func__, (*pprStaRec)->ucIndex,
-		       (*pprStaRec)->ucWlanIndex, ucBssIndex);
-		DBGLOG(NAN, INFO,
+		       (*pprStaRec)->ucWlanIndex,
+		       ucBssIndex,
+		       (*pprStaRec)->eStaType);
+		DBGLOG(NAN, DEBUG,
 		       "[%s] BSS OwnMac=%02x:%02x:%02x:%02x:%02x:%02x\n",
 		       __func__, prBssInfo->aucOwnMacAddr[0],
 		       prBssInfo->aucOwnMacAddr[1], prBssInfo->aucOwnMacAddr[2],
@@ -3939,8 +4496,11 @@ nanDataEngineAllocStaRec(IN struct ADAPTER *prAdapter,
 
 		(*pprStaRec)->ucRCPI = ucRcpi;
 
-		/* always set to state 3 for data path operation */
-		cnmStaRecChangeState(prAdapter, *pprStaRec, STA_STATE_3);
+#if (CFG_SUPPORT_NAN_11BE_MLO == 1)
+		nanMldStaRecRegister(prAdapter,
+			*pprStaRec,
+			nanGetLinkIndexbyBand(prAdapter, prBssInfo->eBand));
+#endif
 
 		atomic_set(&((*pprStaRec)->NanRefCount), 1);
 	} else {
@@ -4000,8 +4560,8 @@ nanGetStaRecByNDI(struct ADAPTER *prAdapter, uint8_t *pucPeerMacAddr) {
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-nanDataEngineFreeStaRec(IN struct ADAPTER *prAdapter,
-			IN struct _NAN_NDL_INSTANCE_T *prNDL,
+nanDataEngineFreeStaRec(struct ADAPTER *prAdapter,
+			struct _NAN_NDL_INSTANCE_T *prNDL,
 			struct STA_RECORD **pprStaRec) {
 
 	if (prAdapter == NULL) {
@@ -4010,7 +4570,7 @@ nanDataEngineFreeStaRec(IN struct ADAPTER *prAdapter,
 	}
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #endif
 
 	if ((prNDL == NULL) || (pprStaRec == NULL))
@@ -4027,9 +4587,9 @@ nanDataEngineFreeStaRec(IN struct ADAPTER *prAdapter,
 }
 
 uint32_t
-nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
-			      IN struct _NAN_NDL_INSTANCE_T *prNDL,
-			      IN struct _NAN_NDP_INSTANCE_T *prNDP) {
+nanDataEngineEnrollNMIContext(struct ADAPTER *prAdapter,
+			      struct _NAN_NDL_INSTANCE_T *prNDL,
+			      struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint32_t u4Idx;
 	uint32_t u4NdpCxtIdx = NAN_MAX_SUPPORT_NDP_CXT_NUM;
 	struct _NAN_NDP_CONTEXT_T *prNdpCxt;
@@ -4040,6 +4600,7 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 	uint8_t *pucLocalNMI;
 	uint8_t *pucPeerNMI;
 	enum ENUM_BAND eBand;
+	struct STA_RECORD *prNanStaRec = NULL;
 
 #if !CFG_NAN_PMF_PATCH
 	return WLAN_STATUS_SUCCESS;
@@ -4051,9 +4612,8 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 	pucLocalNMI = prAdapter->rDataPathInfo.aucLocalNMIAddr;
 	pucPeerNMI = prNDL->aucPeerMacAddr;
 
-	if ((kalMemCmp(pucLocalNMI, prNDP->aucLocalNDIAddr, MAC_ADDR_LEN) ==
-	     0) &&
-	    (kalMemCmp(pucPeerNMI, prNDP->aucPeerNDIAddr, MAC_ADDR_LEN) == 0))
+	if (EQUAL_MAC_ADDR(pucLocalNMI, prNDP->aucLocalNDIAddr) &&
+	    EQUAL_MAC_ADDR(pucPeerNMI, prNDP->aucPeerNDIAddr))
 		return WLAN_STATUS_SUCCESS;
 
 	u4NdpCxtIdx = NAN_MAX_SUPPORT_NDP_CXT_NUM;
@@ -4065,11 +4625,8 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 			continue;
 		}
 
-		if ((kalMemCmp(prNdpCxt->aucLocalNDIAddr, pucLocalNMI,
-			       MAC_ADDR_LEN) == 0) &&
-		    (kalMemCmp(prNdpCxt->aucPeerNDIAddr, pucPeerNMI,
-			       MAC_ADDR_LEN) == 0)) {
-
+		if (EQUAL_MAC_ADDR(prNdpCxt->aucLocalNDIAddr, pucLocalNMI) &&
+		    EQUAL_MAC_ADDR(prNdpCxt->aucPeerNDIAddr, pucPeerNMI)) {
 			u4NdpCxtIdx = u4Idx;
 			break;
 		}
@@ -4086,13 +4643,13 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 			   MAC_ADDR_LEN);
 		kalMemCopy(prNdpCxt->aucPeerNDIAddr, pucPeerNMI, MAC_ADDR_LEN);
 
-		prNdpCxt->prNanStaRec = NULL;
+		nanResetStaRec(prNdpCxt);
 
-		DBGLOG(NAN, INFO, "Allocate NDP Cxt %d\n", u4NdpCxtIdx);
-		DBGLOG(NAN, INFO, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Allocate NDP Cxt %d\n", u4NdpCxtIdx);
+		DBGLOG(NAN, DEBUG, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       pucLocalNMI[0], pucLocalNMI[1], pucLocalNMI[2],
 		       pucLocalNMI[3], pucLocalNMI[4], pucLocalNMI[5]);
-		DBGLOG(NAN, INFO, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       pucPeerNMI[0], pucPeerNMI[1], pucPeerNMI[2],
 		       pucPeerNMI[3], pucPeerNMI[4], pucPeerNMI[5]);
 
@@ -4139,34 +4696,42 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 
 	eBand = nanSchedGetSchRecBandByMac(prAdapter, pucPeerNMI);
 	ucBssIndex = nanGetBssIdxbyBand(prAdapter, eBand);
+	nanSetPreferLinkStaRec(prAdapter, prNdpCxt, ucBssIndex);
 
 	if (nanDataEngineAllocStaRec(prAdapter, prNDL, ucBssIndex, pucPeerNMI,
-				     prNDP->ucRCPI, &prNdpCxt->prNanStaRec) !=
+		prNDP->ucRCPI, &prNdpCxt->prNanPreferStaRec) !=
 	    WLAN_STATUS_SUCCESS)
 		return WLAN_STATUS_FAILURE;
 
+	prNanStaRec = nanGetPreferLinkStaRec(prAdapter, prNdpCxt);
 	/* update SA with strongest security */
-	if (!prNdpCxt->prNanStaRec) {
+	if (!prNanStaRec) {
 		DBGLOG(NAN, ERROR, "[%s] prNanStaRec error\n", __func__);
 		return WLAN_STATUS_FAILURE;
 	}
 
+	/* always set to state 3 for data path operation */
+	cnmStaRecChangeState(prAdapter, prNanStaRec, STA_STATE_3);
+
 	/* Notify scheduler */
 	nanSchedCmdMapStaRecord(prAdapter, prNDL->aucPeerMacAddr,
 				NAN_BSS_INDEX_BAND0,
-				prNdpCxt->prNanStaRec->ucIndex, prNdpCxt->ucId);
+				prNanStaRec->ucIndex,
+				prNdpCxt->ucId,
+				prNanStaRec->ucWlanIndex,
+				prNDP->aucPeerNDIAddr);
 
 	if (fgSecurityRequired == FALSE)
-		nanSecResetTk(prNdpCxt->prNanStaRec);
+		nanSecResetTk(prNanStaRec);
 	else
-		nanSecInstallTk(prTargetNdpSA, prNdpCxt->prNanStaRec);
+		nanSecInstallTk(prTargetNdpSA, prNanStaRec);
 
-	nicTxFreeDescTemplate(prAdapter, prNdpCxt->prNanStaRec);
-	nicTxGenerateDescTemplate(prAdapter, prNdpCxt->prNanStaRec);
+	nicTxFreeDescTemplate(prAdapter, prNanStaRec);
+	nicTxGenerateDescTemplate(prAdapter, prNanStaRec);
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Summary\n", __func__);
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG, "[%s] Summary\n", __func__);
+	DBGLOG(NAN, DEBUG,
 	       "Peer NMI=> %02x:%02x:%02x:%02x:%02x:%02x, NdpNum:%d\n",
 	       prNDL->aucPeerMacAddr[0], prNDL->aucPeerMacAddr[1],
 	       prNDL->aucPeerMacAddr[2], prNDL->aucPeerMacAddr[3],
@@ -4178,30 +4743,23 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 		if (prNdpCxt->fgValid == FALSE)
 			continue;
 
-		DBGLOG(NAN, INFO,
-		       "NdpCxtId:%d, StaIdx:%d, BssIdx:%d, Enrollee:%d\n",
-		       prNdpCxt->ucId,
-		       (prNdpCxt->prNanStaRec ? prNdpCxt->prNanStaRec->ucIndex
-					      : STA_REC_INDEX_NOT_FOUND),
-		       (prNdpCxt->prNanStaRec
-				? prNdpCxt->prNanStaRec->ucBssIndex
-				: KAL_BSS_NUM /* BSS_INFO_NUM */),
-		       prNdpCxt->ucNumEnrollee);
-		DBGLOG(NAN, INFO, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		nanDumpStaRec(prNdpCxt);
+
+		DBGLOG(NAN, DEBUG, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucLocalNDIAddr[0],
 		       prNdpCxt->aucLocalNDIAddr[1],
 		       prNdpCxt->aucLocalNDIAddr[2],
 		       prNdpCxt->aucLocalNDIAddr[3],
 		       prNdpCxt->aucLocalNDIAddr[4],
 		       prNdpCxt->aucLocalNDIAddr[5]);
-		DBGLOG(NAN, INFO, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucPeerNDIAddr[0], prNdpCxt->aucPeerNDIAddr[1],
 		       prNdpCxt->aucPeerNDIAddr[2], prNdpCxt->aucPeerNDIAddr[3],
 		       prNdpCxt->aucPeerNDIAddr[4],
 		       prNdpCxt->aucPeerNDIAddr[5]);
 
 		for (u4Idx = 0; u4Idx < prNdpCxt->ucNumEnrollee; u4Idx++) {
-			DBGLOG(NAN, INFO, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
+			DBGLOG(NAN, DEBUG, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
 			       prNdpCxt->aprEnrollNdp[u4Idx]
 				       ->fgSecurityRequired,
 			       prNdpCxt->aprEnrollNdp[u4Idx]->ucNDPID);
@@ -4213,9 +4771,9 @@ nanDataEngineEnrollNMIContext(IN struct ADAPTER *prAdapter,
 }
 
 uint32_t
-nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
-			      IN struct _NAN_NDL_INSTANCE_T *prNDL,
-			      IN struct _NAN_NDP_INSTANCE_T *prNDP) {
+nanDataEngineUnrollNMIContext(struct ADAPTER *prAdapter,
+			      struct _NAN_NDL_INSTANCE_T *prNDL,
+			      struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint32_t u4Idx;
 	uint32_t u4NdpCxtIdx;
 	struct _NAN_NDP_CONTEXT_T *prNdpCxt;
@@ -4223,6 +4781,7 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 	uint8_t *pucLocalNMI;
 	uint8_t *pucPeerNMI;
 	enum NAN_BSS_ROLE_INDEX eRole = NAN_BSS_INDEX_BAND0;
+	struct STA_RECORD *prNanStaRec = NULL;
 
 #if !CFG_NAN_PMF_PATCH
 	return WLAN_STATUS_SUCCESS;
@@ -4234,9 +4793,8 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 	pucLocalNMI = prAdapter->rDataPathInfo.aucLocalNMIAddr;
 	pucPeerNMI = prNDL->aucPeerMacAddr;
 
-	if ((kalMemCmp(pucLocalNMI, prNDP->aucLocalNDIAddr, MAC_ADDR_LEN) ==
-	     0) &&
-	    (kalMemCmp(pucPeerNMI, prNDP->aucPeerNDIAddr, MAC_ADDR_LEN) == 0))
+	if (EQUAL_MAC_ADDR(pucLocalNMI, prNDP->aucLocalNDIAddr) &&
+	    EQUAL_MAC_ADDR(pucPeerNMI, prNDP->aucPeerNDIAddr))
 		return WLAN_STATUS_SUCCESS;
 
 	for (u4Idx = 0; u4Idx < NAN_MAX_SUPPORT_NDP_CXT_NUM; u4Idx++) {
@@ -4244,10 +4802,8 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 		if (prNdpCxt->fgValid == FALSE)
 			continue;
 
-		if ((kalMemCmp(prNdpCxt->aucLocalNDIAddr, pucLocalNMI,
-			       MAC_ADDR_LEN) == 0) &&
-		    (kalMemCmp(prNdpCxt->aucPeerNDIAddr, pucPeerNMI,
-			       MAC_ADDR_LEN) == 0))
+		if (EQUAL_MAC_ADDR(prNdpCxt->aucLocalNDIAddr, pucLocalNMI) &&
+		    EQUAL_MAC_ADDR(prNdpCxt->aucPeerNDIAddr, pucPeerNMI))
 			break;
 	}
 	if (u4Idx >= NAN_MAX_SUPPORT_NDP_CXT_NUM)
@@ -4264,21 +4820,22 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 
 	/* update SA with strongest security */
 	prTargetNdpSA = NULL;
+	prNanStaRec = nanGetPreferLinkStaRec(prAdapter, prNdpCxt);
 	if (prNdpCxt->ucNumEnrollee > 1) {
 		if (u4Idx == 0) {
 			prTargetNdpSA = prNdpCxt->aprEnrollNdp[1];
 
-			if (!prNdpCxt->prNanStaRec) {
+			if (!prNanStaRec) {
 				DBGLOG(NAN, ERROR,
 					"[%s] prNanStaRec error\n", __func__);
 				return WLAN_STATUS_FAILURE;
 			}
 
 			if (prTargetNdpSA->fgSecurityRequired == FALSE)
-				nanSecResetTk(prNdpCxt->prNanStaRec);
-			else
+				nanSecResetTk(prNanStaRec);
+			else if (prAdapter->rWifiVar.fgNanUnrollInstallTk)
 				nanSecInstallTk(prTargetNdpSA,
-						prNdpCxt->prNanStaRec);
+						prNanStaRec);
 		} else {
 			prTargetNdpSA = prNdpCxt->aprEnrollNdp[0];
 		}
@@ -4290,16 +4847,20 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 	 */
 	if (prNDP->fgNDPEstablish == TRUE)
 		nanDataEngineFreeStaRec(prAdapter, prNDL,
-					&prNdpCxt->prNanStaRec);
+					&prNanStaRec);
 
-	if (prNdpCxt->prNanStaRec == NULL) {
+	if (prNanStaRec == NULL) {
 		nanSchedCmdMapStaRecord(prAdapter, prNDL->aucPeerMacAddr, eRole,
 					STA_REC_INDEX_NOT_FOUND,
-					prNdpCxt->ucId);
+					prNdpCxt->ucId,
+					STA_REC_INDEX_NOT_FOUND,
+					prNDP->aucPeerNDIAddr);
 	} else {
 		nanSchedCmdMapStaRecord(prAdapter, prNDL->aucPeerMacAddr, eRole,
-					prNdpCxt->prNanStaRec->ucIndex,
-					prNdpCxt->ucId);
+					prNanStaRec->ucIndex,
+					prNdpCxt->ucId,
+					prNanStaRec->ucWlanIndex,
+					prNDP->aucPeerNDIAddr);
 	}
 
 	for (; u4Idx < (NAN_MAX_SUPPORT_NDP_NUM - 1); u4Idx++)
@@ -4307,20 +4868,20 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 			prNdpCxt->aprEnrollNdp[u4Idx + 1];
 	prNdpCxt->ucNumEnrollee--;
 	if (prNdpCxt->ucNumEnrollee == 0) {
-		if (prNdpCxt->prNanStaRec &&
-		    atomic_read(&(prNdpCxt->prNanStaRec->NanRefCount)) > 0) {
+		if (prNanStaRec &&
+		    atomic_read(&(prNanStaRec->NanRefCount)) > 0) {
 			DBGLOG(NAN, WARN, "%s(): STA-REC RefCount:%d\n",
 			       __func__,
 			       atomic_read(
-				       &(prNdpCxt->prNanStaRec->NanRefCount)));
+				       &(prNanStaRec->NanRefCount)));
 		}
 
 		prNdpCxt->fgValid = FALSE;
 	} else {
-		if (prNdpCxt->prNanStaRec) {
-			nicTxFreeDescTemplate(prAdapter, prNdpCxt->prNanStaRec);
+		if (prNanStaRec) {
+			nicTxFreeDescTemplate(prAdapter, prNanStaRec);
 			nicTxGenerateDescTemplate(prAdapter,
-				prNdpCxt->prNanStaRec);
+				prNanStaRec);
 		} else {
 			DBGLOG(NAN, WARN,
 				"[%s] prNanStaRec = NULL\n", __func__);
@@ -4328,8 +4889,8 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 	}
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Summary\n", __func__);
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG, "[%s] Summary\n", __func__);
+	DBGLOG(NAN, DEBUG,
 	       "Peer NMI=> %02x:%02x:%02x:%02x:%02x:%02x, NdpNum:%d\n",
 	       prNDL->aucPeerMacAddr[0], prNDL->aucPeerMacAddr[1],
 	       prNDL->aucPeerMacAddr[2], prNDL->aucPeerMacAddr[3],
@@ -4341,30 +4902,23 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 		if (prNdpCxt->fgValid == FALSE)
 			continue;
 
-		DBGLOG(NAN, INFO,
-		       "NdpCxtId:%d, StaIdx:%d, BssIdx:%d, Enrollee:%d\n",
-		       prNdpCxt->ucId,
-		       (prNdpCxt->prNanStaRec ? prNdpCxt->prNanStaRec->ucIndex
-					      : STA_REC_INDEX_NOT_FOUND),
-		       (prNdpCxt->prNanStaRec
-				? prNdpCxt->prNanStaRec->ucBssIndex
-				: KAL_BSS_NUM /* BSS_INFO_NUM */),
-		       prNdpCxt->ucNumEnrollee);
-		DBGLOG(NAN, INFO, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		nanDumpStaRec(prNdpCxt);
+
+		DBGLOG(NAN, DEBUG, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucLocalNDIAddr[0],
 		       prNdpCxt->aucLocalNDIAddr[1],
 		       prNdpCxt->aucLocalNDIAddr[2],
 		       prNdpCxt->aucLocalNDIAddr[3],
 		       prNdpCxt->aucLocalNDIAddr[4],
 		       prNdpCxt->aucLocalNDIAddr[5]);
-		DBGLOG(NAN, INFO, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucPeerNDIAddr[0], prNdpCxt->aucPeerNDIAddr[1],
 		       prNdpCxt->aucPeerNDIAddr[2], prNdpCxt->aucPeerNDIAddr[3],
 		       prNdpCxt->aucPeerNDIAddr[4],
 		       prNdpCxt->aucPeerNDIAddr[5]);
 
 		for (u4Idx = 0; u4Idx < prNdpCxt->ucNumEnrollee; u4Idx++) {
-			DBGLOG(NAN, INFO, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
+			DBGLOG(NAN, DEBUG, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
 			       prNdpCxt->aprEnrollNdp[u4Idx]
 				       ->fgSecurityRequired,
 			       prNdpCxt->aprEnrollNdp[u4Idx]->ucNDPID);
@@ -4376,9 +4930,9 @@ nanDataEngineUnrollNMIContext(IN struct ADAPTER *prAdapter,
 }
 
 uint32_t
-nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
-			      IN struct _NAN_NDL_INSTANCE_T *prNDL,
-			      IN struct _NAN_NDP_INSTANCE_T *prNDP) {
+nanDataEngineEnrollNDPContext(struct ADAPTER *prAdapter,
+			      struct _NAN_NDL_INSTANCE_T *prNDL,
+			      struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint32_t u4Idx;
 	uint32_t u4NdpCxtIdx = NAN_MAX_SUPPORT_NDP_CXT_NUM;
 	struct _NAN_NDP_CONTEXT_T *prNdpCxt;
@@ -4389,6 +4943,8 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 	unsigned char fgSecurityRequired;
 	uint8_t ucBssIndex;
 	enum ENUM_BAND eBand;
+	uint32_t i = 0;
+	struct STA_RECORD *prNanStaRec = NULL;
 
 	if ((prNDL == NULL) || (prNDP == NULL))
 		return WLAN_STATUS_FAILURE;
@@ -4402,10 +4958,10 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 			continue;
 		}
 
-		if ((kalMemCmp(prNdpCxt->aucLocalNDIAddr,
-			       prNDP->aucLocalNDIAddr, MAC_ADDR_LEN) == 0) &&
-		    (kalMemCmp(prNdpCxt->aucPeerNDIAddr, prNDP->aucPeerNDIAddr,
-			       MAC_ADDR_LEN) == 0)) {
+		if (EQUAL_MAC_ADDR(prNdpCxt->aucLocalNDIAddr,
+				   prNDP->aucLocalNDIAddr) &&
+		    EQUAL_MAC_ADDR(prNdpCxt->aucPeerNDIAddr,
+				   prNDP->aucPeerNDIAddr)) {
 
 			u4NdpCxtIdx = u4Idx;
 			break;
@@ -4424,14 +4980,14 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 		kalMemCopy(prNdpCxt->aucPeerNDIAddr, prNDP->aucPeerNDIAddr,
 			   MAC_ADDR_LEN);
 
-		prNdpCxt->prNanStaRec = NULL;
+		nanResetStaRec(prNdpCxt);
 
-		DBGLOG(NAN, INFO, "Allocate NDP Cxt %d\n", u4NdpCxtIdx);
-		DBGLOG(NAN, INFO, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Allocate NDP Cxt %d\n", u4NdpCxtIdx);
+		DBGLOG(NAN, DEBUG, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNDP->aucLocalNDIAddr[0], prNDP->aucLocalNDIAddr[1],
 		       prNDP->aucLocalNDIAddr[2], prNDP->aucLocalNDIAddr[3],
 		       prNDP->aucLocalNDIAddr[4], prNDP->aucLocalNDIAddr[5]);
-		DBGLOG(NAN, INFO, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNDP->aucPeerNDIAddr[0], prNDP->aucPeerNDIAddr[1],
 		       prNDP->aucPeerNDIAddr[2], prNDP->aucPeerNDIAddr[3],
 		       prNDP->aucPeerNDIAddr[4], prNDP->aucPeerNDIAddr[5]);
@@ -4480,8 +5036,8 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 	eBand = nanSchedGetSchRecBandByMac(prAdapter, prNDP->aucPeerNDIAddr);
 	if (eBand == BAND_NULL) {
 		/* Workaround: use NMI address to find peerSchRec,
-		* if search by NDI fail
-		*/
+		 * if search by NDI fail
+		 */
 		eBand = nanSchedGetSchRecBandByMac(prAdapter,
 				prNDL->aucPeerMacAddr);
 		DBGLOG(NAN, WARN,
@@ -4489,30 +5045,77 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 	}
 	ucBssIndex = nanGetBssIdxbyBand(prAdapter, eBand);
 
-	if (nanDataEngineAllocStaRec(prAdapter, prNDL, ucBssIndex,
-				     prNDP->aucPeerNDIAddr, prNDP->ucRCPI,
-				     &prNdpCxt->prNanStaRec) !=
-	    WLAN_STATUS_SUCCESS)
-		return WLAN_STATUS_FAILURE;
+	for (i = 0;
+		i < prAdapter->rWifiVar.ucNanMldLinkMax;
+		i++) {
+		prNanStaRec = nanGetLinkStaRec(prNdpCxt, i);
 
-	/* update SA with strongest security */
-	if (!prNdpCxt->prNanStaRec) {
-		DBGLOG(NAN, ERROR, "[%s] prNanStaRec error\n", __func__);
-		return WLAN_STATUS_FAILURE;
+#if (CFG_SUPPORT_NAN_11BE_MLO == 1)
+		if (nanLinkNeedMlo(prAdapter))
+			ucBssIndex = nanGetBssIdxbyLink(prAdapter, i);
+#endif
+
+		if (nanDataEngineAllocStaRec(
+			prAdapter,
+			prNDL,
+			ucBssIndex,
+			prNDP->aucPeerNDIAddr,
+			prNDP->ucRCPI,
+			&prNanStaRec) !=
+		    WLAN_STATUS_SUCCESS)
+			return WLAN_STATUS_FAILURE;
+
+		/* update SA with strongest security */
+		if (!prNanStaRec) {
+			DBGLOG(NAN, ERROR,
+				"prNanStaRec error\n");
+			return WLAN_STATUS_FAILURE;
+		}
+
+		nanSetLinkStaRec(prNdpCxt, prNanStaRec, i);
+
+#if (CFG_SUPPORT_NAN_11BE_MLO == 1)
+		if (!nanLinkNeedMlo(prAdapter)) {
+			DBGLOG(NAN, INFO,
+				"Disable MLSR with single StaRec\n");
+			break;
+		}
+#endif
 	}
 
-	if (fgSecurityRequired == FALSE)
-		nanSecResetTk(prNdpCxt->prNanStaRec);
-	else
-		nanSecInstallTk(prTargetNdpSA, prNdpCxt->prNanStaRec);
+	for (i = 0;
+		i < prAdapter->rWifiVar.ucNanMldLinkMax;
+		i++) {
+		prNanStaRec = nanGetLinkStaRec(prNdpCxt, i);
+		if (!prNanStaRec)
+			continue;
 
-	nicTxFreeDescTemplate(prAdapter, prNdpCxt->prNanStaRec);
-	nicTxGenerateDescTemplate(prAdapter, prNdpCxt->prNanStaRec);
+		/* always set to state 3 for data path operation */
+		cnmStaRecChangeState(prAdapter,
+			prNanStaRec,
+			STA_STATE_3);
 
-	/* Notify scheduler */
-	nanSchedCmdMapStaRecord(prAdapter, prNDL->aucPeerMacAddr, eRole,
-				prNdpCxt->prNanStaRec->ucIndex,
-				prNDP->prContext->ucId);
+		if (fgSecurityRequired == FALSE)
+			nanSecResetTk(prNanStaRec);
+		else
+			nanSecInstallTk(prTargetNdpSA, prNanStaRec);
+
+		nicTxFreeDescTemplate(prAdapter, prNanStaRec);
+		nicTxGenerateDescTemplate(prAdapter, prNanStaRec);
+
+		nanSchedCmdMapStaRecord(
+			prAdapter,
+			prNDL->aucPeerMacAddr,
+			nanGetRoleIndexbyLink(i),
+			prNanStaRec->ucIndex,
+			prNDP->prContext->ucId,
+			prNanStaRec->ucWlanIndex,
+			prNDP->aucPeerNDIAddr);
+	}
+
+	nanSetPreferLinkStaRec(prAdapter,
+		prNdpCxt,
+		nanGetBssIdxbyBand(prAdapter, eBand));
 
 	prDataPathInfo = &(prAdapter->rDataPathInfo);
 	if (atomic_inc_return(&(prDataPathInfo->NetDevRefCount[eRole])) == 1) {
@@ -4525,8 +5128,8 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 	nanDataEngineEnrollNMIContext(prAdapter, prNDL, prNDP);
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Summary\n", __func__);
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG, "[%s] Summary\n", __func__);
+	DBGLOG(NAN, DEBUG,
 	       "Peer NMI=> %02x:%02x:%02x:%02x:%02x:%02x, NdpNum:%d\n",
 	       prNDL->aucPeerMacAddr[0], prNDL->aucPeerMacAddr[1],
 	       prNDL->aucPeerMacAddr[2], prNDL->aucPeerMacAddr[3],
@@ -4538,30 +5141,23 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 		if (prNdpCxt->fgValid == FALSE)
 			continue;
 
-		DBGLOG(NAN, INFO,
-		       "NdpCxtId:%d, StaIdx:%d, BssIdx:%d, Enrollee:%d\n",
-		       prNdpCxt->ucId,
-		       (prNdpCxt->prNanStaRec ? prNdpCxt->prNanStaRec->ucIndex
-					      : STA_REC_INDEX_NOT_FOUND),
-		       (prNdpCxt->prNanStaRec
-				? prNdpCxt->prNanStaRec->ucBssIndex
-				: KAL_BSS_NUM /* BSS_INFO_NUM */),
-		       prNdpCxt->ucNumEnrollee);
-		DBGLOG(NAN, INFO, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		nanDumpStaRec(prNdpCxt);
+
+		DBGLOG(NAN, DEBUG, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucLocalNDIAddr[0],
 		       prNdpCxt->aucLocalNDIAddr[1],
 		       prNdpCxt->aucLocalNDIAddr[2],
 		       prNdpCxt->aucLocalNDIAddr[3],
 		       prNdpCxt->aucLocalNDIAddr[4],
 		       prNdpCxt->aucLocalNDIAddr[5]);
-		DBGLOG(NAN, INFO, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucPeerNDIAddr[0], prNdpCxt->aucPeerNDIAddr[1],
 		       prNdpCxt->aucPeerNDIAddr[2], prNdpCxt->aucPeerNDIAddr[3],
 		       prNdpCxt->aucPeerNDIAddr[4],
 		       prNdpCxt->aucPeerNDIAddr[5]);
 
 		for (u4Idx = 0; u4Idx < prNdpCxt->ucNumEnrollee; u4Idx++) {
-			DBGLOG(NAN, INFO, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
+			DBGLOG(NAN, DEBUG, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
 			       prNdpCxt->aprEnrollNdp[u4Idx]
 				       ->fgSecurityRequired,
 			       prNdpCxt->aprEnrollNdp[u4Idx]->ucNDPID);
@@ -4573,15 +5169,17 @@ nanDataEngineEnrollNDPContext(IN struct ADAPTER *prAdapter,
 }
 
 uint32_t
-nanDataEngineUnrollNDPContext(IN struct ADAPTER *prAdapter,
-			      IN struct _NAN_NDL_INSTANCE_T *prNDL,
-			      IN struct _NAN_NDP_INSTANCE_T *prNDP) {
+nanDataEngineUnrollNDPContext(struct ADAPTER *prAdapter,
+			      struct _NAN_NDL_INSTANCE_T *prNDL,
+			      struct _NAN_NDP_INSTANCE_T *prNDP) {
 	uint32_t u4Idx;
 	uint32_t u4NdpCxtIdx;
 	struct _NAN_NDP_CONTEXT_T *prNdpCxt;
 	struct _NAN_NDP_INSTANCE_T *prTargetNdpSA;
 	enum NAN_BSS_ROLE_INDEX eRole = NAN_BSS_INDEX_BAND0;
 	struct _NAN_DATA_PATH_INFO_T *prDataPathInfo;
+	uint32_t i = 0;
+	struct STA_RECORD *prNanStaRec = NULL;
 
 	if ((prNDL == NULL) || (prNDP == NULL))
 		return WLAN_STATUS_FAILURE;
@@ -4604,18 +5202,11 @@ nanDataEngineUnrollNDPContext(IN struct ADAPTER *prAdapter,
 	if (prNdpCxt->ucNumEnrollee > 1) {
 		if (u4Idx == 0) {
 			prTargetNdpSA = prNdpCxt->aprEnrollNdp[1];
-
-			if (!prNdpCxt->prNanStaRec) {
+			if (nanLinkResetTk(prAdapter, prNdpCxt)) {
 				DBGLOG(NAN, ERROR,
-					"[%s] prNanStaRec error\n", __func__);
+					"prNanStaRec error\n");
 				return WLAN_STATUS_FAILURE;
 			}
-
-			if (prTargetNdpSA->fgSecurityRequired == FALSE)
-				nanSecResetTk(prNdpCxt->prNanStaRec);
-			else
-				nanSecInstallTk(prTargetNdpSA,
-						prNdpCxt->prNanStaRec);
 		} else {
 			prTargetNdpSA = prNdpCxt->aprEnrollNdp[0];
 		}
@@ -4625,19 +5216,44 @@ nanDataEngineUnrollNDPContext(IN struct ADAPTER *prAdapter,
 	 * STARec only establish when NDP setup success (NORMAL_TR)
 	 *  in NDP case
 	 */
-	if (prNDP->fgNDPEstablish == TRUE)
-		nanDataEngineFreeStaRec(prAdapter, prNDL,
-					&prNdpCxt->prNanStaRec);
+	for (i = 0;
+		i < prAdapter->rWifiVar.ucNanMldLinkMax;
+		i++) {
+		prNanStaRec = nanGetLinkStaRec(prNdpCxt, i);
+		if (!prNanStaRec)
+			continue;
 
-	if (prNdpCxt->prNanStaRec == NULL) {
-		nanSchedCmdMapStaRecord(prAdapter, prNDL->aucPeerMacAddr, eRole,
-					STA_REC_INDEX_NOT_FOUND,
-					prNdpCxt->ucId);
-	} else {
-		nanSchedCmdMapStaRecord(prAdapter, prNDL->aucPeerMacAddr, eRole,
-					prNdpCxt->prNanStaRec->ucIndex,
-					prNdpCxt->ucId);
+		if (prNDP->fgNDPEstablish == TRUE)
+			nanDataEngineFreeStaRec(
+				prAdapter,
+				prNDL,
+				&prNanStaRec);
+
+		if (prNdpCxt->ucNumEnrollee > 1)
+			goto skip_map_starecord;
+
+		if (prNanStaRec == NULL) {
+			nanSchedCmdMapStaRecord(
+				prAdapter,
+				prNDL->aucPeerMacAddr,
+				nanGetRoleIndexbyLink(i),
+				STA_REC_INDEX_NOT_FOUND,
+				prNdpCxt->ucId,
+				STA_REC_INDEX_NOT_FOUND,
+				prNDP->aucPeerNDIAddr);
+		} else {
+			nanSchedCmdMapStaRecord(
+				prAdapter,
+				prNDL->aucPeerMacAddr,
+				nanGetRoleIndexbyLink(i),
+				prNanStaRec->ucIndex,
+				prNdpCxt->ucId,
+				prNanStaRec->ucWlanIndex,
+				prNDP->aucPeerNDIAddr);
+		}
 	}
+
+skip_map_starecord:
 
 	prDataPathInfo = &(prAdapter->rDataPathInfo);
 	if (atomic_dec_return(&(prDataPathInfo->NetDevRefCount[eRole])) == 0) {
@@ -4652,30 +5268,43 @@ nanDataEngineUnrollNDPContext(IN struct ADAPTER *prAdapter,
 			prNdpCxt->aprEnrollNdp[u4Idx + 1];
 	prNdpCxt->ucNumEnrollee--;
 	if (prNdpCxt->ucNumEnrollee == 0) {
-		if (prNdpCxt->prNanStaRec &&
-		    atomic_read(&(prNdpCxt->prNanStaRec->NanRefCount)) > 0) {
-			DBGLOG(NAN, WARN, "%s(): STA-REC RefCount:%d\n",
-			       __func__,
-			       atomic_read(
-				       &(prNdpCxt->prNanStaRec->NanRefCount)));
-		}
+		for (i = 0;
+			i < prAdapter->rWifiVar.ucNanMldLinkMax;
+			i++) {
+			prNanStaRec = nanGetLinkStaRec(prNdpCxt, i);
 
+			if (prNanStaRec &&
+			    atomic_read(&(prNanStaRec->NanRefCount)) > 0) {
+				DBGLOG(NAN, WARN,
+					"STA-REC[%d] RefCount:%d\n", i,
+				       atomic_read(
+					       &(prNanStaRec->NanRefCount)));
+			}
+		}
 		prNdpCxt->fgValid = FALSE;
 	} else {
-		if (prNdpCxt->prNanStaRec) {
-			nicTxFreeDescTemplate(prAdapter, prNdpCxt->prNanStaRec);
-			nicTxGenerateDescTemplate(prAdapter,
-				prNdpCxt->prNanStaRec);
-		} else {
-			DBGLOG(NAN, WARN,
-					"[%s] prNanStaRec = NULL\n", __func__);
+		for (i = 0;
+			i < prAdapter->rWifiVar.ucNanMldLinkMax;
+			i++) {
+			prNanStaRec = nanGetLinkStaRec(prNdpCxt, i);
+			if (prNanStaRec) {
+				nicTxFreeDescTemplate(
+					prAdapter,
+					prNanStaRec);
+				nicTxGenerateDescTemplate(
+					prAdapter,
+					prNanStaRec);
+			} else {
+				DBGLOG(NAN, WARN,
+					"prNanStaRec[%d] = NULL\n", i);
+			}
 		}
 	}
 	prNDP->prContext = NULL;
 
 #if (ENABLE_NDP_UT_LOG == 1)
-	DBGLOG(NAN, INFO, "[%s] Summary\n", __func__);
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG, "[%s] Summary\n", __func__);
+	DBGLOG(NAN, DEBUG,
 	       "Peer NMI=> %02x:%02x:%02x:%02x:%02x:%02x, NdpNum:%d\n",
 	       prNDL->aucPeerMacAddr[0], prNDL->aucPeerMacAddr[1],
 	       prNDL->aucPeerMacAddr[2], prNDL->aucPeerMacAddr[3],
@@ -4687,30 +5316,23 @@ nanDataEngineUnrollNDPContext(IN struct ADAPTER *prAdapter,
 		if (prNdpCxt->fgValid == FALSE)
 			continue;
 
-		DBGLOG(NAN, INFO,
-		       "NdpCxtId:%d, StaIdx:%d, BssIdx:%d, Enrollee:%d\n",
-		       prNdpCxt->ucId,
-		       (prNdpCxt->prNanStaRec ? prNdpCxt->prNanStaRec->ucIndex
-					      : STA_REC_INDEX_NOT_FOUND),
-		       (prNdpCxt->prNanStaRec
-				? prNdpCxt->prNanStaRec->ucBssIndex
-				: KAL_BSS_NUM /* BSS_INFO_NUM */),
-		       prNdpCxt->ucNumEnrollee);
-		DBGLOG(NAN, INFO, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		nanDumpStaRec(prNdpCxt);
+
+		DBGLOG(NAN, DEBUG, "Local=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucLocalNDIAddr[0],
 		       prNdpCxt->aucLocalNDIAddr[1],
 		       prNdpCxt->aucLocalNDIAddr[2],
 		       prNdpCxt->aucLocalNDIAddr[3],
 		       prNdpCxt->aucLocalNDIAddr[4],
 		       prNdpCxt->aucLocalNDIAddr[5]);
-		DBGLOG(NAN, INFO, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
+		DBGLOG(NAN, DEBUG, "Peer=> %02x:%02x:%02x:%02x:%02x:%02x\n",
 		       prNdpCxt->aucPeerNDIAddr[0], prNdpCxt->aucPeerNDIAddr[1],
 		       prNdpCxt->aucPeerNDIAddr[2], prNdpCxt->aucPeerNDIAddr[3],
 		       prNdpCxt->aucPeerNDIAddr[4],
 		       prNdpCxt->aucPeerNDIAddr[5]);
 
 		for (u4Idx = 0; u4Idx < prNdpCxt->ucNumEnrollee; u4Idx++) {
-			DBGLOG(NAN, INFO, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
+			DBGLOG(NAN, DEBUG, "NDP#%d, Sec:%d, NDPID:%d\n", u4Idx,
 			       prNdpCxt->aprEnrollNdp[u4Idx]
 				       ->fgSecurityRequired,
 			       prNdpCxt->aprEnrollNdp[u4Idx]->ucNDPID);
@@ -4721,10 +5343,11 @@ nanDataEngineUnrollNDPContext(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }
 
-struct STA_RECORD *
-nanDataEngineSearchNDPContext(IN struct ADAPTER *prAdapter,
-	      IN struct _NAN_NDL_INSTANCE_T *prNDL,
-	      IN uint8_t *pucLocalAddr, IN uint8_t *pucPeerAddr) {
+struct STA_RECORD *nanDataEngineSearchNDPContext(struct ADAPTER *prAdapter,
+					struct _NAN_NDL_INSTANCE_T *prNDL,
+					uint8_t *pucLocalAddr,
+					uint8_t *pucPeerAddr)
+{
 	uint32_t u4Idx;
 	struct _NAN_NDP_CONTEXT_T *prNdpCxt;
 
@@ -4738,12 +5361,44 @@ nanDataEngineSearchNDPContext(IN struct ADAPTER *prAdapter,
 		if (prNdpCxt->fgValid == FALSE)
 			continue;
 
-		if ((kalMemCmp(prNdpCxt->aucLocalNDIAddr, pucLocalAddr,
-			       MAC_ADDR_LEN) == 0) &&
-		    (kalMemCmp(prNdpCxt->aucPeerNDIAddr, pucPeerAddr,
-			       MAC_ADDR_LEN) == 0))
-			return prNdpCxt->prNanStaRec;
+		if (EQUAL_MAC_ADDR(prNdpCxt->aucLocalNDIAddr, pucLocalAddr) &&
+		    EQUAL_MAC_ADDR(prNdpCxt->aucPeerNDIAddr, pucPeerAddr))
+			return nanGetPreferLinkStaRec(prAdapter, prNdpCxt);
 	}
 
 	return NULL;
 }
+
+struct _NAN_NDP_CONTEXT_T *
+nanDataEngineSearchFirstNDP(struct ADAPTER *prAdapter,
+	      struct _NAN_NDL_INSTANCE_T *prNDL,
+	      uint8_t *pucLocalAddr, uint8_t *pucPeerAddr)
+{
+	uint32_t u4Idx;
+	struct _NAN_NDP_CONTEXT_T *prNdpCxt;
+
+	if (prNDL == NULL) {
+		DBGLOG(NAN, ERROR, "[%s] prNDL error\n", __func__);
+		return NULL;
+	}
+
+	for (u4Idx = 0; u4Idx < NAN_MAX_SUPPORT_NDP_CXT_NUM; u4Idx++) {
+		prNdpCxt = &prNDL->arNdpCxt[u4Idx];
+		if (prNdpCxt->fgValid == FALSE)
+			continue;
+
+		DBGLOG(NAN, ERROR,
+			"[%s] Local[" MACSTR "], Peer[" MACSTR "]\n",
+			__func__,
+			MAC2STR(prNdpCxt->aucLocalNDIAddr),
+			MAC2STR(prNdpCxt->aucPeerNDIAddr));
+
+		if (EQUAL_MAC_ADDR(prNdpCxt->aucLocalNDIAddr, pucLocalAddr) &&
+		    UNEQUAL_MAC_ADDR(prNdpCxt->aucPeerNDIAddr, pucPeerAddr))
+			return prNdpCxt;
+	}
+
+	return NULL;
+}
+
+#endif /* CFG_SUPPORT_NAN */

@@ -1,13 +1,12 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #include "precomp.h"
 #include "nan_txm.h"
 
-#if CFG_SUPPORT_NAN
+#if (CFG_SUPPORT_NAN == 1)
 
 /*******************************************************************************
  *                         C O M P I L E R   F L A G S
@@ -62,17 +61,17 @@
 /*----------------------------------------------------------------------------*/
 
 uint32_t
-nanTxUtTxDone(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO *prMsduInfo,
-	      IN enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
+nanTxUtTxDone(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
+	      enum ENUM_TX_RESULT_CODE rTxDoneStatus) {
 
 	if (!prMsduInfo) {
 		DBGLOG(NAN, ERROR, "prMsduInfo error!\n");
 		return WLAN_STATUS_FAILURE;
 	}
 
-	DBGLOG(TX, INFO, "EVENT-TX DONE: Status:%d\n", rTxDoneStatus);
+	DBGLOG(TX, DEBUG, "EVENT-TX DONE: Status:%d\n", rTxDoneStatus);
 
 	return WLAN_STATUS_SUCCESS;
 }
 
-#endif
+#endif /* CFG_SUPPORT_NAN */

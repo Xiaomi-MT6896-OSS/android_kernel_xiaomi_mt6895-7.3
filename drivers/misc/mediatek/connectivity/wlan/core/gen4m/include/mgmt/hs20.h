@@ -1,54 +1,7 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file   hs20.h
  *  \brief This file contains the function declaration for hs20.c.
@@ -156,27 +109,27 @@ struct HS20_INFO {
 void hs20FillExtCapIE(struct ADAPTER *prAdapter,
 		struct BSS_INFO *prBssInfo, struct MSDU_INFO *prMsduInfo);
 
-void hs20FillProreqExtCapIE(IN struct ADAPTER *prAdapter, OUT uint8_t *pucIE);
+void hs20FillProreqExtCapIE(struct ADAPTER *prAdapter, uint8_t *pucIE);
 
-void hs20FillHS20IE(IN struct ADAPTER *prAdapter, OUT uint8_t *pucIE);
+void hs20FillHS20IE(struct ADAPTER *prAdapter, uint8_t *pucIE);
 
-uint32_t hs20CalculateHS20RelatedIEForProbeReq(IN struct ADAPTER *prAdapter,
-		IN uint8_t *pucTargetBSSID);
+uint32_t hs20CalculateHS20RelatedIEForProbeReq(struct ADAPTER *prAdapter,
+		uint8_t *pucTargetBSSID);
 
-uint32_t hs20GenerateHS20RelatedIEForProbeReq(IN struct ADAPTER *prAdapter,
-		IN uint8_t *pucTargetBSSID, OUT uint8_t *prIE);
+uint32_t hs20GenerateHS20RelatedIEForProbeReq(struct ADAPTER *prAdapter,
+		uint8_t *pucTargetBSSID, uint8_t *prIE);
 
-u_int8_t hs20IsGratuitousArp(IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prCurrSwRfb);
+u_int8_t hs20IsGratuitousArp(struct ADAPTER *prAdapter,
+		struct SW_RFB *prCurrSwRfb);
 
-u_int8_t hs20IsUnsolicitedNeighborAdv(IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prCurrSwRfb);
+u_int8_t hs20IsUnsolicitedNeighborAdv(struct ADAPTER *prAdapter,
+		struct SW_RFB *prCurrSwRfb);
 
-u_int8_t hs20IsUnsecuredFrame(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prBssInfo, IN struct SW_RFB *prCurrSwRfb);
+u_int8_t hs20IsUnsecuredFrame(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo, struct SW_RFB *prCurrSwRfb);
 
-u_int8_t hs20IsFrameFilterEnabled(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prBssInfo);
+u_int8_t hs20IsFrameFilterEnabled(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo);
 
 #endif /* CFG_SUPPORT_PASSPOINT */
 #endif

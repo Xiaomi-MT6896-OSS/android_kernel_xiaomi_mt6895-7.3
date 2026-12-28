@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id:
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "roaming_fsm.h"
@@ -78,60 +28,59 @@
  *******************************************************************************
  */
 /* Roaming Discovery interval, SCAN result need to be updated */
-#define ROAMING_DISCOVER_TIMEOUT_SEC                10	/* Seconds. */
-#define ROAMING_INACTIVE_TIMEOUT_SEC                10	/* Seconds. */
+#if (CFG_EXT_ROAMING == 1)
+#define ROAMING_DISCOVER_TIMEOUT_SEC		0	/* Seconds. */
+#else
+#define ROAMING_DISCOVER_TIMEOUT_SEC		10	/* Seconds. */
+#endif
+#define ROAMING_INACTIVE_TIMEOUT_SEC		10	/* Seconds. */
 #if CFG_SUPPORT_ROAMING_SKIP_ONE_AP
 #define ROAMING_ONE_AP_SKIP_TIMES		3
 #endif
+#define ROAMING_BTM_DELTA			0	/* % */
 
-/* #define ROAMING_NO_SWING_RCPI_STEP                  5 //rcpi */
+#define ROAMING_RECOVER_RLM_SYNC		0
+#define ROAMING_RECOVER_BSS_UPDATE		1
+
+#define ROAMING_SCAN_NON_DFS_CH_DWELL_TIME	(20)	/* Ms */
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
+
 enum ENUM_ROAMING_FAIL_REASON {
 	ROAMING_FAIL_REASON_CONNLIMIT = 0,
 	ROAMING_FAIL_REASON_NOCANDIDATE,
+	ROAMING_FAIL_REASON_AUTH_FAIL,
+	ROAMING_FAIL_REASON_ASSOC_FAIL,
+	ROAMING_FAIL_REASON_WFD_ONGOING,
+	ROAMING_FAIL_REASON_CONSECUTIVE_PER,
 	ROAMING_FAIL_REASON_NUM
 };
 
 /* events of roaming between driver and firmware */
 enum ENUM_ROAMING_EVENT {
 	ROAMING_EVENT_START = 0,
-	ROAMING_EVENT_DISCOVERY,
-	ROAMING_EVENT_ROAM,
-	ROAMING_EVENT_FAIL,
-	ROAMING_EVENT_ABORT,
-	ROAMING_EVENT_THRESHOLD_UPDATE,
+	ROAMING_EVENT_DISCOVERY = 1,
+	ROAMING_EVENT_ROAM = 2,
+	ROAMING_EVENT_FAIL = 3,
+	ROAMING_EVENT_ABORT = 4,
+	ROAMING_EVENT_THRESHOLD_UPDATE = 6,
 	ROAMING_EVENT_NUM
-};
-
-enum ENUM_ROAMING_REASON {
-	ROAMING_REASON_POOR_RCPI = 0,
-	ROAMING_REASON_TX_ERR, /*Lowest rate, high PER*/
-	ROAMING_REASON_RETRY,
-	ROAMING_REASON_IDLE,
-	ROAMING_REASON_BEACON_TIMEOUT,
-	ROAMING_REASON_INACTIVE,
-	ROAMING_REASON_SAA_FAIL,
-	ROAMING_REASON_UPPER_LAYER_TRIGGER,
-	ROAMING_REASON_BTM,
-	ROAMING_REASON_BTM_DISASSOC,
-	ROAMING_REASON_NUM
 };
 
 struct CMD_ROAMING_TRANSIT {
 	uint16_t u2Event;
 	uint16_t u2Data;
 	uint16_t u2RcpiLowThreshold;
-	uint8_t ucIsSupport11B;
+	u_int8_t fgIsAggressive;
 	uint8_t ucBssidx;
 	enum ENUM_ROAMING_REASON eReason;
 	uint32_t u4RoamingTriggerTime; /*sec in mcu*/
 	uint16_t u2RcpiHighThreshold;
 	uint8_t aucReserved2[6];
 };
-
 
 struct CMD_ROAMING_CTRL {
 	uint8_t fgEnable;
@@ -155,56 +104,139 @@ enum ENUM_ROAMING_STATE {
 	ROAMING_STATE_DECISION,
 	ROAMING_STATE_DISCOVERY,
 	ROAMING_STATE_ROAM,
+	ROAMING_STATE_HANDLE_NEW_CANDIDATE,
+	ROAMING_STATE_SEND_WNM_RESP,
+	ROAMING_STATE_SEND_FT_REQUEST,
+	ROAMING_STATE_WAIT_FT_RESPONSE,
+	ROAMING_STATE_SEND_LR_REQUEST,
+	ROAMING_STATE_WAIT_LR_RESPONSE,
 	ROAMING_STATE_NUM
 };
 
-struct ROAMING_EVENT_INFO {
-	uint8_t ucStatus;
+struct ROAMING_REPORT_INFO {
+	OS_SYSTIME rRoamingStartTime;
 	uint8_t aucPrevBssid[MAC_ADDR_LEN];
-	uint8_t aucCurrBssid[MAC_ADDR_LEN];
+	uint8_t aucCandBssid[MAC_ADDR_LEN];
 	uint8_t ucPrevChannel;
-	uint8_t ucCurrChannel;
-	uint8_t ucPrevRcpi;
-	uint8_t ucCurrRcpi;
-	uint8_t ucBw;
-	uint16_t u2ApLoading;
-	uint8_t ucSupportStbc;
+	uint8_t ucCandChannel;
+	int8_t cPrevRssi;
+	int8_t cCandRssi;
+	enum ENUM_ROAMING_FAIL_REASON eFailReason;
 };
 
-#if CFG_SUPPORT_802_11V_BTM_OFFLOAD
-struct ROAMING_SKIP_BTM {
-	uint8_t ucConsecutiveBtmCount;
-	OS_SYSTIME rFrstReqTime;
+#if (CFG_EXT_ROAMING == 1)
+enum ENUM_ROAMING_SCAN_SORUCE {
+	ROAMING_SCAN_INVALID = 0,
+	ROAMING_SCAN_SINGLE_TIMER,     /* Scan Timer1 */
+	ROAMING_SCAN_INACTIVE_TIMER,   /* Inactive Timer */
+	ROAMING_SCAN_NUM
 };
 
-struct ROAMING_SKIP_PER {
-	uint8_t ucConsecutivePerCount;
-	OS_SYSTIME rFrstPerTime;
+struct ROAMING_SCAN_CADENCE {
+	struct TIMER rScanTimer;
+	uint8_t fgIsInitialConn;
+	uint8_t ucScanSource;
+	uint8_t ucFullScanCount;
+	uint32_t u4ScanScheduleSec;
 };
 #endif
 
-struct ROAMING_INFO {
-	u_int8_t fgIsEnableRoaming;
+enum ENUM_ROAMING_SCAN_TYPE {
+	ROAMING_SCAN_TYPE_NORMAL = 0,
+	ROAMING_SCAN_TYPE_PARTIAL_ONLY,     /* Only perform partial scan */
+	ROAMING_SCAN_TYPE_FULL_ONLY,        /* Only perform full scan */
+	ROAMING_SCAN_TYPE_NUM
+};
 
+enum ENUM_ROAMING_SCAN_MODE {
+	ROAMING_SCAN_MODE_NORMAL = 0,
+	ROAMING_SCAN_MODE_LOW_LATENCY,
+	ROAMING_SCAN_MODE_NUM
+};
+
+struct ROAMING_SCAN_PARAMETER {
+	uint8_t ucScanType;
+	uint8_t ucScanCount;
+	uint8_t ucScanMode;
+
+	u_int8_t fgSpecifyBssid;
+	uint8_t aucBssid[MAC_ADDR_LEN];
+};
+
+struct ROAMING_INFO {
 	enum ENUM_ROAMING_STATE eCurrentState;
 
-	OS_SYSTIME rRoamingDiscoveryUpdateTime;
+	/* sync with FW: NUM(init) -> START -> FAIL -> ABORT */
+	enum ENUM_ROAMING_EVENT eCurrentEvent[MAX_BSSID_NUM];
+	uint32_t u4BssIdxBmap;
+	uint32_t u4RoamingFwTime;
+
 #if CFG_SUPPORT_DRIVER_ROAMING
 	OS_SYSTIME rRoamingLastDecisionTime;
 #endif
 
-	u_int8_t fgDrvRoamingAllow;
 	enum ENUM_ROAMING_REASON eReason;
 	uint8_t ucPER;
 	uint8_t ucRcpi;
 	uint8_t ucThreshold;
-	struct ROAMING_EVENT_INFO rEventInfo;
-#if CFG_SUPPORT_802_11V_BTM_OFFLOAD
-	struct ROAMING_SKIP_BTM rSkipBtmInfo;
-	struct ROAMING_SKIP_PER rSkipPerInfo;
-	uint8_t fgDisallowBtmRoaming;
-	uint8_t fgDisallowPERRoaming;
+	uint8_t ucRspBssIndex;
+	u_int8_t fgIsAggressive;
+	struct ROAMING_REPORT_INFO rReportInfo;
+#if (CFG_EXT_ROAMING == 1)
+	struct ROAMING_SCAN_CADENCE rScanCadence;
 #endif
+
+	struct TIMER rTxReqDoneRxRespTimer;
+	struct BSS_DESC_SET *prRoamTarget;
+	uint8_t ucTxActionRetryCount;
+
+	struct ROAMING_SCAN_PARAMETER rRoamScanParam;
+};
+
+static const char * const apucRoamingReasonStr[ROAMING_REASON_NUM] = {
+	"POOR_RCPI",
+	"TX_ERR",
+	"RETRY",
+	"IDLE",
+	"HIGH_CU",
+	"BT_COEX",
+	"BTO",
+	"INACTIVE",
+	"SAA",
+	"USER_TRIGGER",
+	"BTM",
+	"SCAN_SINGLE_TIMER",
+	"INACTIVE_TIMER",
+};
+
+enum ENUM_ROAMING_REPORT_REASON {
+	ROAMING_REPORT_REASON_POOR_RSSI = 0,
+	ROAMING_REPORT_REASON_TX_ERR = 1,
+	ROAMING_REPORT_REASON_RETRY = 2,
+	ROAMING_REPORT_REASON_IDLE = 3,
+	ROAMING_REPORT_REASON_BEACON_TIMEOUT = 4,
+	ROAMING_REPORT_REASON_INACTIVE = 5,
+	ROAMING_REPORT_REASON_SAA_FAIL = 6,
+	ROAMING_REPORT_REASON_UPPER_LAYER_TRIGGER = 7,
+	ROAMING_REPORT_REASON_BTM = 8,
+	ROAMING_REPORT_REASON_TEMP_REJECT = 9,
+	ROAMING_REPORT_REASON_UNSPECIFIC = 10,
+};
+
+static uint8_t apucRoamingReasonConvert[ROAMING_REASON_NUM] = {
+	ROAMING_REPORT_REASON_POOR_RSSI,		/* map to ROAMING_REASON_POOR_RCPI(0) */
+	ROAMING_REPORT_REASON_TX_ERR,			/* map to ROAMING_REASON_TX_ERR(1) */
+	ROAMING_REPORT_REASON_RETRY,			/* map to ROAMING_REASON_RETRY(2) */
+	ROAMING_REPORT_REASON_IDLE,			/* map to ROAMING_REASON_IDLE(3) */
+	ROAMING_REPORT_REASON_UNSPECIFIC,		/* map to ROAMING_REASON_HIGH_CU(4)*/
+	ROAMING_REPORT_REASON_UNSPECIFIC,		/* map to ROAMING_REASON_BT_COEX(5) */
+	ROAMING_REPORT_REASON_BEACON_TIMEOUT,		/* map to ROAMING_REASON_BEACON_TIMEOUT(6) */
+	ROAMING_REPORT_REASON_INACTIVE,			/* map to ROAMING_REASON_INACTIVE(7) */
+	ROAMING_REPORT_REASON_SAA_FAIL, 		/* map to ROAMING_REASON_SAA_FAIL(8) */
+	ROAMING_REPORT_REASON_UPPER_LAYER_TRIGGER,	/* map to ROAMING_REASON_UPPER_LAYER_TRIGGER(9) */
+	ROAMING_REPORT_REASON_BTM,			/* map to ROAMING_REASON_BTM(10) */
+	ROAMING_REPORT_REASON_UNSPECIFIC,		/* map to ROAMING_REASON_SCAN_TIMER(11) */
+	ROAMING_REPORT_REASON_UNSPECIFIC,		/* map to ROAMING_REASON_INACTIVE_TIMER(12) */
 };
 
 /*******************************************************************************
@@ -227,44 +259,83 @@ struct ROAMING_INFO {
  *                  F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
-void roamingFsmInit(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void roamingFsmInit(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void roamingFsmUninit(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void roamingFsmUninit(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void roamingFsmSendCmd(IN struct ADAPTER *prAdapter,
-	IN struct CMD_ROAMING_TRANSIT *prTransit);
+void roamingFsmSendCmd(struct ADAPTER *prAdapter,
+	struct CMD_ROAMING_TRANSIT *prTransit);
 
-void roamingFsmScanResultsUpdate(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void roamingFsmSendStartCmd(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void roamingFsmSteps(IN struct ADAPTER *prAdapter,
-	IN enum ENUM_ROAMING_STATE eNextState,
-	IN uint8_t ucBssIndex);
+void roamingFsmSendAbortCmd(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void roamingFsmRunEventStart(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void roamingFsmScanResultsUpdate(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void roamingFsmRunEventDiscovery(IN struct ADAPTER *prAdapter,
-	IN struct CMD_ROAMING_TRANSIT *prTransit);
+void roamingFsmSteps(struct ADAPTER *prAdapter,
+	enum ENUM_ROAMING_STATE eNextState,
+	uint8_t ucBssIndex);
 
-void roamingFsmRunEventRoam(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void roamingFsmRunEventStart(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void roamingFsmRunEventFail(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucReason,
-	IN uint8_t ucBssIndex);
+void roamingFsmRunEventDiscovery(struct ADAPTER *prAdapter,
+	struct CMD_ROAMING_TRANSIT *prTransit);
 
-void roamingFsmRunEventAbort(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void roamingFsmRunEventFail(struct ADAPTER *prAdapter,
+	uint8_t ucReason,
+	uint8_t ucBssIndex);
 
-void roamingFsmNotifyEvent(IN struct ADAPTER *adapter, IN uint8_t bssIndex,
-	IN uint8_t ucFail, IN struct BSS_DESC *prBssDesc);
+void roamingFsmRunEventAbort(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-uint32_t roamingFsmProcessEvent(IN struct ADAPTER *prAdapter,
-	IN struct CMD_ROAMING_TRANSIT *prTransit);
+void roamingFsmRunEventNewCandidate(struct ADAPTER *prAdapter,
+	struct BSS_DESC_SET *prRoamTarget,
+	uint8_t ucBssIndex);
 
-uint8_t roamingFsmInDecision(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+uint32_t roamingFsmProcessEvent(struct ADAPTER *prAdapter,
+	struct CMD_ROAMING_TRANSIT *prTransit);
+
+void roamingFsmSetRecoverBitmap(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, uint8_t ucScenario);
+
+void roamingFsmDoRecover(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+
+uint8_t roamingFsmInDecision(struct ADAPTER *prAdapter,
+	u_int8_t fgIgnorePolicy, uint8_t ucBssIndex);
+
+void roamingFsmRunEventRxFtAction(struct ADAPTER *prAdapter,
+			  struct SW_RFB *prSwRfb);
+
+void roamingFsmTxReqDoneOrRxRespTimeout(
+	struct ADAPTER *prAdapter, uintptr_t ulParam);
+
+u_int8_t roamingFsmCheckIfRoaming(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+void roamingFsmBTMTimeout(struct ADAPTER *prAdapter,
+	uintptr_t ulParamPtr);
+
+void roamingResetRoamParameters(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+void roamingRecordCurrentStatus(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+void roamingRecordCandiStatus(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, struct BSS_DESC *prBssDesc);
+
+void roamingUpdateSaaFailReason(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, enum ENUM_AA_STATE eAuthAssocState);
+
+#if (CFG_SUPPORT_ML_RECONFIG == 1)
+void roamingFsmRunEventRxLRAction(struct ADAPTER *prAdapter,
+			  struct SW_RFB *prSwRfb);
+#endif /* CFG_SUPPORT_ML_RECONFIG */
 
 #endif /* _ROAMING_FSM_H */

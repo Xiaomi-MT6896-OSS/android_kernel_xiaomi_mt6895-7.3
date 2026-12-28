@@ -26,6 +26,14 @@ enum gps_dl_hal_power_ctrl_op_enum {
 	GPS_DL_HAL_POWER_OP_MAX
 };
 
+enum gps_dl_hal_power_ctrl_res_enum {
+	GPS_DUAL_COMMON_LEAVE_DPSTOP_DPSLEEP = 0,
+	GPS_DUAL_SET_HW_WAKEUP_SRC = 1,
+	GPS_DUAL_DUMP_BGF_CR_BEFORE_ENTER_DPSTOP_DPSLEEP = 2,
+	GPS_DUAL_RES_MAX = 31,
+	GPS_DUAL_RES_LIMIT = 32 /* use u_int32 bitmask*/
+};
+
 struct gps_each_dsp_reg_read_value {
 	unsigned int record_d2a_index;
 	/* g_gps_rec_dsp_value include d2a0 history value and last d2a1 value */
@@ -37,6 +45,7 @@ void gps_dl_hal_conn_infra_driver_off(void);
 void gps_dl_hal_conn_infra_driver_debug_dump(void);
 void gps_dl_hal_link_confirm_dma_stop(enum gps_dl_link_id_enum link_id);
 int gps_dl_hal_conn_power_ctrl(enum gps_dl_link_id_enum link_id, int op);
+void gps_dl_hal_may_set_link_power_flag(enum gps_dl_link_id_enum link_id, bool power_ctrl);
 int gps_dl_hal_link_power_ctrl(enum gps_dl_link_id_enum link_id,
 	enum gps_dl_hal_power_ctrl_op_enum op);
 int gps_dl_hal_link_power_ctrl_inner(enum gps_dl_link_id_enum link_id,
@@ -109,6 +118,7 @@ int gps_dl_hal_get_clock_flag(void);
 void gps_dl_hal_load_clock_flag(void);
 bool gps_dl_hal_get_deep_stop_mode_revert_for_mvcd(enum gps_dl_link_id_enum link_id);
 void gps_dl_hal_set_deep_stop_mode_revert_for_mvcd(enum gps_dl_link_id_enum link_id, bool revert_for_mvcd);
+void gps_dl_hal_gps_wait_wakeup_done_or_timeout(enum gps_dl_link_id_enum link_id);
 
 void gps_dl_hal_set_conn_infra_ver(unsigned int ver);
 unsigned int gps_dl_hal_get_conn_infra_ver(void);
@@ -116,6 +126,18 @@ void gps_dl_hal_set_adie_ver(unsigned int ver);
 unsigned int gps_dl_hal_get_adie_ver(void);
 bool gps_dl_hal_conn_infra_ver_is_mt6885(void);
 bool gps_dl_hal_conn_infra_ver_is_mt6893(void);
+bool gps_dl_hal_conn_infra_ver_is_mt6858(void);
+
+unsigned int gps_dl_hal_get_open_flag(void);
+
+struct gps_dl_gps_awake_status {
+	bool is_awake;
+	unsigned long updated_ms;
+};
+void gps_dl_hal_set_gps_awake_status(bool is_gps_awake);
+void gps_dl_hal_get_gps_awake_status(struct gps_dl_gps_awake_status *p_awake);
+
+void gps_dl_set_res_enable(enum gps_dl_link_id_enum link_id, enum gps_dl_hal_power_ctrl_res_enum res,
+	int enable, bool bypass_op);
 
 #endif /* _GPS_DL_HAL_H */
-

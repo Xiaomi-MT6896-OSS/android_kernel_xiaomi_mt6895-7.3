@@ -115,6 +115,17 @@ s32 mtk_mmqos_get_hrt_ratio(enum hrt_type type)
 }
 EXPORT_SYMBOL_GPL(mtk_mmqos_get_hrt_ratio);
 
+s32 mtk_mmqos_get_cam_hrt(void)
+{
+	return 0;
+}
+EXPORT_SYMBOL_GPL(mtk_mmqos_get_cam_hrt);
+
+void mtk_mmqos_is_dualpipe_enable(bool is_enable)
+{
+}
+EXPORT_SYMBOL_GPL(mtk_mmqos_is_dualpipe_enable);
+
 static void notify_bw_throttle(enum hrt_scen scen, bool is_start)
 {
 	u64 start_jiffies = jiffies;

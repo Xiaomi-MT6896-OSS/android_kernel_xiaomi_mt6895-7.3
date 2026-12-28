@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: mgmt/hem_mbox.c
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "hem_mbox.c"
@@ -69,6 +19,13 @@
  *******************************************************************************
  */
 #include "precomp.h"
+
+#if (CFG_SUPPORT_802_11AX == 1)
+#include "he_rlm.h"
+#endif
+
+extern void kalSendUeventHandler(struct ADAPTER *prAdapter,
+				 struct MSG_HDR *prMsgHdr);
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -90,108 +47,153 @@
  *******************************************************************************
  */
 #if DBG
-/*lint -save -e64 Type mismatch */
-static uint8_t *apucDebugMsg[] = {
-	(uint8_t *) DISP_STRING("MID_MNY_CNM_CH_REQ"),
-	(uint8_t *) DISP_STRING("MID_MNY_CNM_CH_ABORT"),
-	(uint8_t *) DISP_STRING("MID_CNM_AIS_CH_GRANT"),
-	(uint8_t *) DISP_STRING("MID_CNM_P2P_CH_GRANT"),
-	(uint8_t *) DISP_STRING("MID_CNM_BOW_CH_GRANT"),
+static const char * const apucDebugMsg[] = {
+	"MID_MNY_CNM_CH_REQ",
+	"MID_MNY_CNM_CH_ABORT",
+	"MID_CNM_AIS_CH_GRANT",
+	"MID_CNM_P2P_CH_GRANT",
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
-	(uint8_t *) DISP_STRING("MID_CNM_P2P_RADAR_DETECT"),
-	(uint8_t *) DISP_STRING("MID_CNM_P2P_CSA_DONE"),
+	"MID_CNM_P2P_RADAR_DETECT",
 #endif
-	(uint8_t *) DISP_STRING("MID_AIS_SCN_SCAN_REQ"),
-	(uint8_t *) DISP_STRING("MID_AIS_SCN_SCAN_REQ_V2"),
-	(uint8_t *) DISP_STRING("MID_AIS_SCN_SCAN_CANCEL"),
-	(uint8_t *) DISP_STRING("MID_P2P_SCN_SCAN_REQ"),
-	(uint8_t *) DISP_STRING("MID_P2P_SCN_SCAN_REQ_V2"),
-	(uint8_t *) DISP_STRING("MID_P2P_SCN_SCAN_CANCEL"),
-	(uint8_t *) DISP_STRING("MID_BOW_SCN_SCAN_REQ"),
-	(uint8_t *) DISP_STRING("MID_BOW_SCN_SCAN_REQ_V2"),
-	(uint8_t *) DISP_STRING("MID_BOW_SCN_SCAN_CANCEL"),
-	(uint8_t *) DISP_STRING("MID_RLM_SCN_SCAN_REQ"),
-	(uint8_t *) DISP_STRING("MID_RLM_SCN_SCAN_REQ_V2"),
-	(uint8_t *) DISP_STRING("MID_RLM_SCN_SCAN_CANCEL"),
-	(uint8_t *) DISP_STRING("MID_SCN_AIS_SCAN_DONE"),
-	(uint8_t *) DISP_STRING("MID_SCN_P2P_SCAN_DONE"),
-	(uint8_t *) DISP_STRING("MID_SCN_BOW_SCAN_DONE"),
-	(uint8_t *) DISP_STRING("MID_SCN_RLM_SCAN_DONE"),
+	"MID_CNM_P2P_CSA_DONE",
+	"MID_AIS_SCN_SCAN_REQ",
+	"MID_AIS_SCN_SCAN_REQ_V2",
+	"MID_AIS_SCN_SCAN_CANCEL",
+	"MID_P2P_SCN_SCAN_REQ",
+	"MID_P2P_SCN_SCAN_REQ_V2",
+	"MID_P2P_SCN_SCAN_CANCEL",
+	"MID_RLM_SCN_SCAN_REQ",
+	"MID_RLM_SCN_SCAN_REQ_V2",
+	"MID_RLM_SCN_SCAN_CANCEL",
+	"MID_SCN_AIS_SCAN_DONE",
+	"MID_SCN_P2P_SCAN_DONE",
+	"MID_SCN_RLM_SCAN_DONE",
 
-	(uint8_t *) DISP_STRING("MID_OID_AIS_FSM_JOIN_REQ"),
-	(uint8_t *) DISP_STRING("MID_OID_AIS_FSM_ABORT"),
-	(uint8_t *) DISP_STRING("MID_AIS_SAA_FSM_START"),
-	(uint8_t *) DISP_STRING("MID_OID_SAA_FSM_CONTINUE"),
-	(uint8_t *) DISP_STRING("MID_OID_SAA_FSM_EXTERNAL_AUTH"),
-	(uint8_t *) DISP_STRING("MID_AIS_SAA_FSM_ABORT"),
-	(uint8_t *) DISP_STRING("MID_SAA_AIS_JOIN_COMPLETE"),
-
-#if CFG_ENABLE_BT_OVER_WIFI
-	(uint8_t *) DISP_STRING("MID_BOW_SAA_FSM_START"),
-	(uint8_t *) DISP_STRING("MID_BOW_SAA_FSM_ABORT"),
-	(uint8_t *) DISP_STRING("MID_SAA_BOW_JOIN_COMPLETE"),
-#endif
+	"MID_OID_AIS_FSM_JOIN_REQ",
+	"MID_OID_AIS_FSM_ABORT",
+	"MID_AIS_SAA_FSM_START",
+	"MID_OID_SAA_FSM_CONTINUE",
+	"MID_OID_SAA_FSM_EXTERNAL_AUTH",
+	"MID_AIS_SAA_FSM_ABORT",
+	"MID_SAA_AIS_JOIN_COMPLETE",
 
 #if CFG_ENABLE_WIFI_DIRECT
-	(uint8_t *) DISP_STRING("MID_P2P_SAA_FSM_START"),
-	(uint8_t *) DISP_STRING("MID_P2P_SAA_FSM_ABORT"),
-	(uint8_t *) DISP_STRING("MID_SAA_P2P_JOIN_COMPLETE"),
+	"MID_P2P_SAA_FSM_START",
+	"MID_P2P_SAA_FSM_ABORT",
+	"MID_SAA_P2P_JOIN_COMPLETE",
 
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_FUN_SWITCH"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_DEVICE_DISCOVERY"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_CONNECTION_REQ"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_CONNECTION_ABORT"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_BEACON_UPDATE"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_STOP_AP"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_CHNL_REQ"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_CHNL_ABORT"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_MGMT_TX"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_MGMT_TX_CANCEL_WAIT"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_GROUP_DISSOLVE"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_MGMT_FRAME_REGISTER"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_NET_DEV_REGISTER"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_START_AP"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_DEL_IFACE"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_MGMT_FRAME_UPDATE"),
+	"MID_MNY_P2P_FUN_SWITCH",
+	"MID_MNY_P2P_DEVICE_DISCOVERY",
+	"MID_MNY_P2P_CONNECTION_REQ",
+	"MID_MNY_P2P_CONNECTION_ABORT",
+	"MID_MNY_P2P_BEACON_UPDATE",
+	"MID_MNY_P2P_BEACON_REINIT",
+	"MID_MNY_P2P_STOP_AP",
+	"MID_MNY_P2P_CHNL_REQ",
+	"MID_MNY_P2P_CHNL_ABORT",
+	"MID_MNY_P2P_MGMT_TX",
+	"MID_MNY_P2P_MGMT_TX_CANCEL_WAIT",
+	"MID_MNY_P2P_MGMT_FRAME_REGISTER",
+	"MID_MNY_P2P_START_AP",
+	"MID_MNY_P2P_DEL_IFACE",
 #if (CFG_SUPPORT_DFS_MASTER == 1)
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_DFS_CAC"),
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_SET_NEW_CHANNEL"),
+	"MID_MNY_P2P_DFS_CAC",
+	"MID_MNY_P2P_START_CAC",
+	"MID_MNY_P2P_STOP_CAC",
 #endif
+	"MID_MNY_P2P_SET_NEW_CHANNEL",
 #if CFG_SUPPORT_WFD
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_WFD_CFG_UPDATE"),
+	"MID_MNY_P2P_WFD_CFG_UPDATE",
 #endif
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_ACTIVE_BSS"),
+	"MID_MNY_P2P_UPDATE_DEV_BSS",
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	"MID_MNY_P2P_ADD_MLD_LINK",
+	"MID_MNY_P2P_DEL_MLD_LINK",
+#endif
 #endif
 
-#if CFG_SUPPORT_ADHOC
-	(uint8_t *) DISP_STRING("MID_SCN_AIS_FOUND_IBSS"),
-#endif /* CFG_SUPPORT_ADHOC */
-
-	(uint8_t *) DISP_STRING("MID_SAA_AIS_FSM_ABORT"),
-	(uint8_t *) DISP_STRING("MID_MNY_AIS_REMAIN_ON_CHANNEL"),
-	(uint8_t *) DISP_STRING("MID_MNY_AIS_CANCEL_REMAIN_ON_CHANNEL"),
-	(uint8_t *) DISP_STRING("MID_MNY_AIS_MGMT_TX"),
-	(uint8_t *) DISP_STRING("MID_MNY_AIS_MGMT_TX_CANCEL_WAIT"),
-	(uint8_t *) DISP_STRING("MID_WNM_AIS_BSS_TRANSITION"),
+	"MID_SAA_AIS_FSM_ABORT",
+	"MID_MNY_AIS_REMAIN_ON_CHANNEL",
+	"MID_MNY_AIS_CANCEL_REMAIN_ON_CHANNEL",
+	"MID_MNY_AIS_MGMT_TX",
+	"MID_MNY_AIS_MGMT_TX_CANCEL_WAIT",
+#if CFG_SUPPORT_802_11V_BTM_OFFLOAD
+	"MID_WNM_AIS_BSS_TRANSITION",
+#endif
+	"MID_OID_WMM_TSPEC_OPERATE",
+	"MID_RRM_REQ_SCHEDULE",
 #if CFG_SUPPORT_NCHO
-	(uint8_t *) DISP_STRING("MID_MNY_AIS_NCHO_ACTION_FRAME")
+	"MID_MNY_AIS_NCHO_ACTION_FRAME",
 #endif
-	(uint8_t *) DISP_STRING("MID_MNY_P2P_ACS"),
+	"MID_MNY_P2P_ACS",
 
 #if (CFG_SUPPORT_TWT == 1)
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_FSM_START"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_FSM_TEARDOWN"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_FSM_SUSPEND"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_FSM_RESUME"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_IND_RESULT"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_IND_SUSPEND_DONE"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_IND_RESUME_DONE"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_IND_TEARDOWN_DONE"),
-	(uint8_t *) DISP_STRING("MID_TWT_REQ_IND_INFOFRM"),
-	(uint8_t *) DISP_STRING("MID_TWT_PARAMS_SET"),
+	"MID_TWT_REQ_FSM_START",
+	"MID_TWT_REQ_FSM_TEARDOWN",
+	"MID_TWT_REQ_FSM_SUSPEND",
+	"MID_TWT_REQ_FSM_RESUME",
+	"MID_TWT_REQ_IND_RESULT",
+	"MID_TWT_REQ_IND_SUSPEND_DONE",
+	"MID_TWT_REQ_IND_RESUME_DONE",
+	"MID_TWT_REQ_IND_TEARDOWN_DONE",
+	"MID_TWT_REQ_IND_INFOFRM",
+	"MID_TWT_PARAMS_SET",
 #endif
-
+#if (CFG_SUPPORT_802_11AX == 1)
+	"MID_SMPS_ACTION_SET",
+#endif
+#if (CFG_SUPPORT_TWT_HOTSPOT == 1)
+	"MID_TWT_RESP_PARAMS_SET",
+	"MID_TWT_RESP_SETUP_AGRT_TO_FW",
+	"MID_TWT_RESP_TEARDOWN_TO_FW",
+#endif
+#if (CFG_SUPPORT_BTWT == 1)
+	"MID_BTWT_REQ_FSM_START",
+	"MID_BTWT_REQ_FSM_TEARDOWN",
+	"MID_BTWT_REQ_IND_TEARDOWN_DONE",
+#endif
+#if (CFG_SUPPORT_RTWT == 1)
+	"MID_RTWT_REQ_FSM_START",
+	"MID_RTWT_REQ_FSM_JOIN",
+	"MID_RTWT_REQ_FSM_TEARDOWN",
+	"MID_RTWT_REQ_IND_TEARDOWN_DONE",
+#endif
+#if (CFG_SUPPORT_802_11BE_ML_TWT == 1)
+	"MID_ML_TWT_REQ_FSM_START_ALL_LINKS",
+	"MID_ML_TWT_REQ_FSM_START_ONE_BY_ONE",
+#endif
+#if (CFG_SUPPORT_NAN == 1)
+	"MID_CNM_NAN_CH_GRANT",
+#endif
+	"MID_MNY_P2P_LISTEN_OFFLOAD_START",
+	"MID_MNY_P2P_LISTEN_OFFLOAD_STOP",
+#if ARP_MONITER_ENABLE
+#if CFG_QM_ARP_MONITOR_MSG
+	"MID_QM_ARP_MONITOR",
+#endif /* CFG_QM_ARP_MONITOR_MSG */
+#endif /* ARP_MONITER_ENABLE */
+	"MID_RSN_FW_DUMP",
+	"MID_RSN_MIC_FAIL",
+	"MID_UEVENT_REQ",
+#if CFG_SUPPORT_TDLS_AUTO
+	"MID_TDLS_AUTO",
+#endif
+#ifdef CFG_AP_GO_DELAY_CARRIER_ON
+	"MID_MNY_P2P_NOTIFY_APGO_STARTED",
+#endif /* CFG_AP_GO_DELAY_CARRIER_ON */
+#if CFG_ENABLE_WIFI_DIRECT
+	"MID_MNY_P2P_UPDATE_WMM_PARAMS",
+#if (CFG_SUPPORT_SAP_BCN_CRI_UPD == 1)
+	"MID_MNY_P2P_BCN_CRI_UPD",
+#endif /* CFG_SUPPORT_SAP_BCN_CRI_UPD */
+#if (CFG_P2P2_SUPPORT_GC_REQ_CSA == 1)
+	"MID_MNY_P2P_GC_CSA_REQ",
+#endif /* CFG_P2P2_SUPPORT_GC_REQ_CSA */
+#endif /* CFG_ENABLE_WIFI_DIRECT */
+#if CFG_FLUSH_TX_PENDING_PKT
+	"MID_FLUSH_TX_PENDING_Q",
+#endif
 };
 
 /*lint -restore */
@@ -210,16 +212,11 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 #else
 	{MID_CNM_P2P_CH_GRANT, mboxDummy},
 #endif
-
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 	{MID_CNM_P2P_RADAR_DETECT, p2pRoleFsmRunEventRadarDet},
-	{MID_CNM_P2P_CSA_DONE, p2pRoleFsmRunEventCsaDone},
 #endif
-
-#if CFG_ENABLE_BT_OVER_WIFI
-	{MID_CNM_BOW_CH_GRANT, bowRunEventChGrant},
-#else
-	{MID_CNM_BOW_CH_GRANT, mboxDummy},
+#if CFG_ENABLE_WIFI_DIRECT
+	{MID_CNM_P2P_CSA_DONE, p2pRoleFsmRunEventCsaDone},
 #endif
 
 	/*--------------------------------------------------*/
@@ -231,9 +228,6 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 	{MID_P2P_SCN_SCAN_REQ, scnFsmMsgStart},
 	{MID_P2P_SCN_SCAN_REQ_V2, scnFsmMsgStart},
 	{MID_P2P_SCN_SCAN_CANCEL, scnFsmMsgAbort},
-	{MID_BOW_SCN_SCAN_REQ, scnFsmMsgStart},
-	{MID_BOW_SCN_SCAN_REQ_V2, scnFsmMsgStart},
-	{MID_BOW_SCN_SCAN_CANCEL, scnFsmMsgAbort},
 	{MID_RLM_SCN_SCAN_REQ, scnFsmMsgStart},
 	{MID_RLM_SCN_SCAN_REQ_V2, scnFsmMsgStart},
 	{MID_RLM_SCN_SCAN_CANCEL, scnFsmMsgAbort},
@@ -245,11 +239,6 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 	{MID_SCN_P2P_SCAN_DONE, mboxDummy},
 #endif
 
-#if CFG_ENABLE_BT_OVER_WIFI
-	{MID_SCN_BOW_SCAN_DONE, bowResponderScanDone},
-#else
-	{MID_SCN_BOW_SCAN_DONE, mboxDummy},
-#endif
 	{MID_SCN_RLM_SCAN_DONE, rlmObssScanDone},
 
 	/*--------------------------------------------------*/
@@ -263,15 +252,6 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 	{MID_AIS_SAA_FSM_ABORT, saaFsmRunEventAbort},
 	{MID_SAA_AIS_JOIN_COMPLETE, aisFsmRunEventJoinComplete},
 
-#if CFG_ENABLE_BT_OVER_WIFI
-	/*--------------------------------------------------*/
-	/* BOW Module Mailbox Messages                      */
-	/*--------------------------------------------------*/
-	{MID_BOW_SAA_FSM_START, saaFsmRunEventStart},
-	{MID_BOW_SAA_FSM_ABORT, saaFsmRunEventAbort},
-	{MID_SAA_BOW_JOIN_COMPLETE, bowFsmRunEventJoinComplete},
-#endif
-
 #if CFG_ENABLE_WIFI_DIRECT	/*set in gl_p2p_init.c */
 	{MID_P2P_SAA_FSM_START, saaFsmRunEventStart},
 	{MID_P2P_SAA_FSM_ABORT, saaFsmRunEventAbort},
@@ -281,32 +261,37 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 	{MID_MNY_P2P_DEVICE_DISCOVERY, p2pFsmRunEventScanRequest},	/* V */
 	{MID_MNY_P2P_CONNECTION_REQ, p2pRoleFsmRunEventConnectionRequest},
 	{MID_MNY_P2P_CONNECTION_ABORT, p2pRoleFsmRunEventConnectionAbort},
+#if CFG_ENABLE_WIFI_DIRECT
 	{MID_MNY_P2P_BEACON_UPDATE, p2pRoleFsmRunEventBeaconUpdate},
+	{MID_MNY_P2P_BEACON_REINIT, p2pRoleFsmReInitBeaconAll},
 	{MID_MNY_P2P_STOP_AP, p2pRoleFsmRunEventStopAP},
+#endif
 	{MID_MNY_P2P_CHNL_REQ, p2pDevFsmRunEventChannelRequest},	/* V */
 	{MID_MNY_P2P_CHNL_ABORT, p2pDevFsmRunEventChannelAbort},	/* V */
 	{MID_MNY_P2P_MGMT_TX, p2pFsmRunEventMgmtFrameTx},	/* V */
 	{MID_MNY_P2P_MGMT_TX_CANCEL_WAIT, p2pFsmRunEventTxCancelWait},
-	{MID_MNY_P2P_GROUP_DISSOLVE, p2pRoleFsmRunEventDissolve},
 	{MID_MNY_P2P_MGMT_FRAME_REGISTER,
 		p2pDevFsmRunEventMgmtFrameRegister},
-	{MID_MNY_P2P_NET_DEV_REGISTER, p2pFsmRunEventNetDeviceRegister},
+#if CFG_ENABLE_WIFI_DIRECT
 	{MID_MNY_P2P_START_AP, p2pRoleFsmRunEventPreStartAP},
+#endif
 	{MID_MNY_P2P_DEL_IFACE, p2pRoleFsmRunEventDelIface},
-	{MID_MNY_P2P_MGMT_FRAME_UPDATE, p2pFsmRunEventUpdateMgmtFrame},
+	{MID_MNY_P2P_SAP_CHANGE_BW, p2pRoleFsmRunEventChangeBw},
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 	{MID_MNY_P2P_DFS_CAC, p2pRoleFsmRunEventDfsCac},
-	{MID_MNY_P2P_SET_NEW_CHANNEL, p2pRoleFsmRunEventSetNewChannel},
+	{MID_MNY_P2P_START_CAC, p2pRoleFsmRunEventStartCac},
+	{MID_MNY_P2P_STOP_CAC, p2pRoleFsmRunEventStopCac},
 #endif
+	{MID_MNY_P2P_SET_NEW_CHANNEL, p2pRoleFsmRunEventSetNewChannel},
 #if CFG_SUPPORT_WFD
 	{MID_MNY_P2P_WFD_CFG_UPDATE, p2pFsmRunEventWfdSettingUpdate},
 #endif
-	{MID_MNY_P2P_ACTIVE_BSS, p2pDevFsmRunEventActiveDevBss},
+	{MID_MNY_P2P_UPDATE_DEV_BSS, p2pDevFsmRunEventUpdateDevBss},
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	{MID_MNY_P2P_ADD_MLD_LINK, p2pRoleFsmRunEventAddMldLink},
+	{MID_MNY_P2P_DEL_MLD_LINK, p2pRoleFsmRunEventDelMldLink},
 #endif
-
-#if CFG_SUPPORT_ADHOC
-	{MID_SCN_AIS_FOUND_IBSS, aisFsmRunEventFoundIBSSPeer},
-#endif /* CFG_SUPPORT_ADHOC */
+#endif
 
 	{MID_SAA_AIS_FSM_ABORT, aisFsmRunEventAbort},
 	{MID_MNY_AIS_REMAIN_ON_CHANNEL,
@@ -315,15 +300,18 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 		aisFsmRunEventCancelRemainOnChannel},
 	{MID_MNY_AIS_MGMT_TX, aisFsmRunEventMgmtFrameTx},
 	{MID_MNY_AIS_MGMT_TX_CANCEL_WAIT, aisFsmRunEventCancelTxWait},
+#if CFG_SUPPORT_802_11V_BTM_OFFLOAD
 	{MID_WNM_AIS_BSS_TRANSITION, aisFsmRunEventBssTransition},
+#endif
 	{MID_OID_WMM_TSPEC_OPERATE, wmmRunEventTSOperate},
 	{MID_RRM_REQ_SCHEDULE, rrmRunEventProcessNextRm},
 #if CFG_SUPPORT_NCHO
 	{MID_MNY_AIS_NCHO_ACTION_FRAME,
 		aisFsmRunEventNchoActionFrameTx},
 #endif
+#if CFG_ENABLE_WIFI_DIRECT
 	{MID_MNY_P2P_ACS, p2pRoleFsmRunEventAcs},
-
+#endif
 #if (CFG_SUPPORT_TWT == 1)
 	{MID_TWT_REQ_FSM_START, twtReqFsmRunEventStart},
 	{MID_TWT_REQ_FSM_TEARDOWN, twtReqFsmRunEventTeardown},
@@ -336,9 +324,72 @@ static struct MSG_HNDL_ENTRY arMsgMapTable[] = {
 	{MID_TWT_REQ_IND_INFOFRM, twtPlannerRxInfoFrm},
 	{MID_TWT_PARAMS_SET, twtPlannerSetParams},
 #endif
+#if (CFG_SUPPORT_802_11AX == 1)
+	{MID_SMPS_ACTION_SET, heRlmProcessSMPSAction},
+#endif
+#if (CFG_SUPPORT_TWT_HOTSPOT == 1)
+	{MID_TWT_RESP_PARAMS_SET, twtHotspotPlannerSetParams},
+	{MID_TWT_RESP_SETUP_AGRT_TO_FW, twtHotspotPlannerSetupAgrtToFW},
+	{MID_TWT_RESP_TEARDOWN_TO_FW, twtHotspotPlannerTeardownToFW},
+#endif
+
+#if (CFG_SUPPORT_BTWT == 1)
+	{MID_BTWT_REQ_FSM_START, btwtReqFsmRunEventStart},
+	{MID_BTWT_REQ_FSM_TEARDOWN, btwtReqFsmRunEventTeardown},
+	{MID_BTWT_REQ_IND_TEARDOWN_DONE, btwtPlannerTeardownDone},
+#endif
+
+#if (CFG_SUPPORT_RTWT == 1)
+	{MID_RTWT_REQ_FSM_START, rtwtReqFsmRunEventStart},
+	{MID_RTWT_REQ_FSM_JOIN, rtwtReqFsmRunEventStart},
+	{MID_RTWT_REQ_FSM_TEARDOWN, rtwtReqFsmRunEventTeardown},
+	{MID_RTWT_REQ_IND_TEARDOWN_DONE, rtwtPlannerTeardownDone},
+#endif
+
+#if (CFG_SUPPORT_802_11BE_ML_TWT == 1)
+	{MID_ML_TWT_REQ_FSM_START_ALL_LINKS, mltwtReqFsmRunEventStartAllLinks},
+	{MID_ML_TWT_REQ_FSM_START_ONE_BY_ONE, mltwtReqFsmRunEventStart},
+#endif
 
 #if (CFG_SUPPORT_NAN == 1)
-	{MID_CNM_NAN_CH_GRANT, nanDevSendEnableRequest}
+	{MID_CNM_NAN_CH_GRANT, nanDevSendEnableRequest},
+#endif
+
+#if CFG_ENABLE_WIFI_DIRECT
+	{MID_MNY_P2P_LISTEN_OFFLOAD_START, p2pDevFsmListenOffloadStart},
+	{MID_MNY_P2P_LISTEN_OFFLOAD_STOP, p2pDevFsmListenOffloadStop},
+#endif
+#if ARP_MONITER_ENABLE
+#if CFG_QM_ARP_MONITOR_MSG
+	{MID_QM_ARP_MONITOR, arpMonHandleMsg},
+#endif /* CFG_QM_ARP_MONITOR_MSG */
+#endif /* ARP_MONITER_ENABLE */
+	{MID_RSN_FW_DUMP, rsnTriggerDumpWTBL},
+	{MID_RSN_MIC_FAIL, rsnMicErrorHandleMsg},
+
+#if CFG_SUPPORT_PASN
+	{MID_PASN_RESP, pasnHandlePasnResp},
+	{MID_PASN_SECURE_RANGING_CTX, pasnHandleSecureRangingCtx},
+#endif
+
+	{MID_UEVENT_REQ, kalSendUeventHandler},
+#if CFG_SUPPORT_TDLS_AUTO
+	{MID_TDLS_AUTO, TdlsAuto},
+#endif
+#ifdef CFG_AP_GO_DELAY_CARRIER_ON
+	{MID_MNY_P2P_NOTIFY_APGO_STARTED, p2pRoleFsmRunEventApGoStarted},
+#endif /* CFG_AP_GO_DELAY_CARRIER_ON */
+#if CFG_ENABLE_WIFI_DIRECT
+	{MID_MNY_P2P_UPDATE_WMM_PARAMS, p2pRoleFsmRunEventUpdateWmmParams},
+#if (CFG_SUPPORT_SAP_BCN_CRI_UPD == 1)
+	{MID_MNY_P2P_BCN_CRI_UPD, p2pRoleFsmRunEventBcnCriUpd},
+#endif /* CFG_SUPPORT_SAP_BCN_CRI_UPD */
+#if (CFG_P2P2_SUPPORT_GC_REQ_CSA == 1)
+	{MID_MNY_P2P_GC_CSA_REQ, p2pRoleFsmRunEventGcCsaReq},
+#endif /* CFG_P2P2_SUPPORT_GC_REQ_CSA */
+#endif /* CFG_ENABLE_WIFI_DIRECT */
+#if CFG_FLUSH_TX_PENDING_PKT
+	{MID_FLUSH_TX_PENDING_Q, nicFreePendingTxMsduHandleMsg},
 #endif
 };
 
@@ -414,8 +465,7 @@ void mboxInitMsgMap(void)
 	uint32_t i, idx;
 	struct MSG_HNDL_ENTRY rTempEntry;
 
-	ASSERT((sizeof(arMsgMapTable) / sizeof(struct
-		MSG_HNDL_ENTRY)) == MID_TOTAL_NUM);
+	ASSERT(ARRAY_SIZE(arMsgMapTable) == MID_TOTAL_NUM);
 
 	for (i = 0; i < MID_TOTAL_NUM; i++) {
 		if (arMsgMapTable[i].eMsgId == (enum ENUM_MSG_ID) i)
@@ -457,15 +507,18 @@ void mboxInitMsgMap(void)
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void mboxSetup(IN struct ADAPTER *prAdapter,
-	       IN enum ENUM_MBOX_ID eMboxId)
+void mboxSetup(struct ADAPTER *prAdapter,
+	       enum ENUM_MBOX_ID eMboxId)
 {
 	struct MBOX *prMbox;
 
 	KAL_SPIN_LOCK_DECLARATION();
 
-	ASSERT(eMboxId < MBOX_ID_TOTAL_NUM);
 	ASSERT(prAdapter);
+	if (eMboxId >= MBOX_ID_TOTAL_NUM) {
+		DBGLOG(CNM, ERROR, "eMboxId %d is invalid\n", eMboxId);
+		return;
+	}
 
 	prMbox = &(prAdapter->arMbox[eMboxId]);
 
@@ -484,18 +537,21 @@ void mboxSetup(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-mboxSendMsg(IN struct ADAPTER *prAdapter,
-	    IN enum ENUM_MBOX_ID eMboxId, IN struct MSG_HDR *prMsg,
-	    IN enum EUNM_MSG_SEND_METHOD eMethod)
+mboxSendMsg(struct ADAPTER *prAdapter,
+	    enum ENUM_MBOX_ID eMboxId, struct MSG_HDR *prMsg,
+	    enum EUNM_MSG_SEND_METHOD eMethod)
 {
 	struct MBOX *prMbox;
 
 	KAL_SPIN_LOCK_DECLARATION();
 
-	ASSERT(eMboxId < MBOX_ID_TOTAL_NUM);
 	ASSERT(prMsg);
 	if (!prMsg) {
 		DBGLOG(CNM, ERROR, "prMsg is NULL\n");
+		return;
+	}
+	if (eMboxId >= MBOX_ID_TOTAL_NUM) {
+		DBGLOG(CNM, ERROR, "eMboxId %d is invalid\n", eMboxId);
 		return;
 	}
 
@@ -537,7 +593,7 @@ mboxSendMsg(IN struct ADAPTER *prAdapter,
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void mboxRcvAllMsg(IN struct ADAPTER *prAdapter,
+void mboxRcvAllMsg(struct ADAPTER *prAdapter,
 		   enum ENUM_MBOX_ID eMboxId)
 {
 	struct MBOX *prMbox;
@@ -545,8 +601,11 @@ void mboxRcvAllMsg(IN struct ADAPTER *prAdapter,
 
 	KAL_SPIN_LOCK_DECLARATION();
 
-	ASSERT(eMboxId < MBOX_ID_TOTAL_NUM);
 	ASSERT(prAdapter);
+	if (eMboxId >= MBOX_ID_TOTAL_NUM) {
+		DBGLOG(CNM, ERROR, "eMboxId %d is invalid\n", eMboxId);
+		return;
+	}
 
 	prMbox = &(prAdapter->arMbox[eMboxId]);
 
@@ -578,7 +637,7 @@ void mboxRcvAllMsg(IN struct ADAPTER *prAdapter,
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void mboxInitialize(IN struct ADAPTER *prAdapter)
+void mboxInitialize(struct ADAPTER *prAdapter)
 {
 	uint32_t i;
 
@@ -602,7 +661,7 @@ void mboxInitialize(IN struct ADAPTER *prAdapter)
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void mboxDestroy(IN struct ADAPTER *prAdapter)
+void mboxDestroy(struct ADAPTER *prAdapter)
 {
 	struct MBOX *prMbox;
 	struct MSG_HDR *prMsg;
@@ -637,8 +696,8 @@ void mboxDestroy(IN struct ADAPTER *prAdapter)
  * \return none
  */
 /*----------------------------------------------------------------------------*/
-void mboxDummy(IN struct ADAPTER *prAdapter,
-	       IN struct MSG_HDR *prMsgHdr)
+void mboxDummy(struct ADAPTER *prAdapter,
+	       struct MSG_HDR *prMsgHdr)
 {
 	ASSERT(prAdapter);
 

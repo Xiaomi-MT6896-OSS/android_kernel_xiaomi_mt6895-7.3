@@ -73,7 +73,7 @@
 ********************************************************************************
 */
 static INT32 mtk_wmt_probe(struct platform_device *pdev);
-static INT32 mtk_wmt_remove(struct platform_device *pdev);
+static void mtk_wmt_remove(struct platform_device *pdev);
 static int mtk_wmt_suspend(void);
 static int mtk_wmt_resume(void);
 
@@ -95,9 +95,6 @@ EXPORT_SYMBOL(gConEmiSize);
 #endif
 
 UINT32 gps_lna_pin_num = 0xffffffff;
-/* end ,prize-lifenfen-20181211, add FM_LNA_EN */
-UINT32 fm_lna_pin_num = 0xffffffff;
-/* begin ,prize-lifenfen-20181211, add FM_LNA_EN */
 
 INT32 chip_reset_status = -1;
 static INT32 wifi_ant_swap_gpio_pin_num;
@@ -127,6 +124,7 @@ WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6785 = {};
 WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6781 = {};
 WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6789 = {};
 WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6833 = {};
+WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6835 = {};
 WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6853 = {};
 WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6855 = {};
 WMT_CONSYS_IC_OPS __weak consys_ic_ops_mt6873 = {};
@@ -146,6 +144,7 @@ const struct of_device_id apwmt_of_ids[] = {
 	{.compatible = "mediatek,mt6781-consys", .data = &consys_ic_ops_mt6781},
 	{.compatible = "mediatek,mt6789-consys", .data = &consys_ic_ops_mt6789},
 	{.compatible = "mediatek,mt6833-consys", .data = &consys_ic_ops_mt6833},
+	{.compatible = "mediatek,mt6835-consys", .data = &consys_ic_ops_mt6835},
 	{.compatible = "mediatek,mt6853-consys", .data = &consys_ic_ops_mt6853},
 	{.compatible = "mediatek,mt6855-consys", .data = &consys_ic_ops_mt6855},
 	{.compatible = "mediatek,mt6873-consys", .data = &consys_ic_ops_mt6873},
@@ -177,10 +176,22 @@ static void plat_resume_handler(struct work_struct *work);
 struct regmap *g_regmap;
 #endif
 
+#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
+static int wmt_thermal_get_temp_cb(struct thermal_zone_device *tz,
+		int *temp);
+#else
 static int wmt_thermal_get_temp_cb(void *data, int *temp);
+#endif
+
+#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
+static const struct thermal_zone_device_ops tz_wmt_thermal_ops = {
+	.get_temp = wmt_thermal_get_temp_cb,
+};
+#else
 static const struct thermal_zone_of_device_ops tz_wmt_thermal_ops = {
 	.get_temp = wmt_thermal_get_temp_cb,
 };
+#endif
 
 /*******************************************************************************
 *                           P R I V A T E   D A T A
@@ -292,7 +303,6 @@ static INT32 wmt_allocate_connsys_emi(struct platform_device *pdev)
 
 	gConEmiPhyBase = rmem->base;
 	gConEmiSize = rmem->size;
-	WMT_PLAT_PR_INFO("%s emi_addr 0x%pa, emi_size %llu\n", __func__, &gConEmiPhyBase, gConEmiSize);
 #endif
 	return 0;
 }
@@ -327,7 +337,12 @@ static int wmt_allocate_connsys_emi_by_lk2(struct platform_device *pdev)
 	return 0;
 }
 
+#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
+static int wmt_thermal_get_temp_cb(struct thermal_zone_device *tz,
+		int *temp)
+#else
 static int wmt_thermal_get_temp_cb(void *data, int *temp)
+#endif
 {
 #define MAX_PRINT_TEMP     70000 /* Max temperature for print log */
 
@@ -351,8 +366,13 @@ static INT32 wmt_thermal_register(struct platform_device *pdev)
 	int ret;
 
 	/* register thermal zone */
+#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
+	tz = devm_thermal_of_zone_register(
+		&pdev->dev, 0, NULL, &tz_wmt_thermal_ops);
+#else
 	tz = devm_thermal_zone_of_sensor_register(
 		&pdev->dev, 0, NULL, &tz_wmt_thermal_ops);
+#endif
 
 	if (IS_ERR(tz)) {
 		ret = PTR_ERR(tz);
@@ -422,8 +442,10 @@ static INT32 mtk_wmt_probe(struct platform_device *pdev)
 		pConnsysEmiStart = ioremap(gConEmiPhyBase, gConEmiSize);
 		WMT_PLAT_PR_INFO("Clearing Connsys EMI (virtual(0x%p) physical(0x%pa)) %llu bytes\n",
 				   pConnsysEmiStart, &gConEmiPhyBase, gConEmiSize);
-		memset_io(pConnsysEmiStart, 0, gConEmiSize);
-		iounmap(pConnsysEmiStart);
+		if (pConnsysEmiStart) {
+			memset_io(pConnsysEmiStart, 0, gConEmiSize);
+			iounmap(pConnsysEmiStart);
+		}
 		pConnsysEmiStart = NULL;
 
 		if (wmt_consys_ic_ops->consys_ic_emi_set_remapping_reg)
@@ -472,20 +494,6 @@ static INT32 mtk_wmt_probe(struct platform_device *pdev)
 						   gps_lna_pin_num, pinmux);
 			}
 		}
-/* begin ,prize-lifenfen-20181211, add FM_LNA_EN */
-		pinctl_node = of_parse_phandle(pdev->dev.of_node, "pinctrl-4", 0);
-		if (pinctl_node) {
-			pins_node = of_get_child_by_name(pinctl_node, "pins_cmd_dat");
-			if (pins_node) {
-				pin_ret = of_property_read_u32(pins_node, "pinmux", &pinmux);
-				if (pin_ret)
-					pin_ret = of_property_read_u32(pins_node, "pins", &pinmux);
-				fm_lna_pin_num = (pinmux >> 8) & 0xff;
-				WMT_PLAT_PR_INFO("FM LNA gpio pin number:%d, pinmux:0x%08x.\n",
-						   fm_lna_pin_num, pinmux);
-			}
-		}
-/* end ,prize-lifenfen-20181211, add FM_LNA_EN */
 	}
 
 	wifi_ant_swap_gpio_pin_num = of_get_named_gpio(pdev->dev.of_node, "wifi_ant_swap_gpio", 0);
@@ -507,7 +515,7 @@ static INT32 mtk_wmt_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static INT32 mtk_wmt_remove(struct platform_device *pdev)
+static void mtk_wmt_remove(struct platform_device *pdev)
 {
 	if (wmt_consys_ic_ops->consys_ic_need_store_pdev) {
 		if (wmt_consys_ic_ops->consys_ic_need_store_pdev() == MTK_WCN_BOOL_TRUE)
@@ -528,7 +536,6 @@ static INT32 mtk_wmt_remove(struct platform_device *pdev)
 	osal_sleepable_lock_deinit(&g_adie_chipid_lock);
 
 	atomic_set(&g_probe_called, 0);
-	return 0;
 }
 
 static int mtk_wmt_suspend(void)
@@ -794,7 +801,9 @@ INT32 mtk_wcn_consys_hw_reg_ctrl(UINT32 on, UINT32 co_clock_type)
 			wmt_consys_ic_ops->consys_ic_hw_vcn_ctrl_after_idle();
 		msleep(20);
 
+		connsys_log_eint_enable();
 	} else {
+		connsys_log_eint_disable();
 		if (wmt_consys_ic_ops->consys_ic_ahb_clock_ctrl)
 			wmt_consys_ic_ops->consys_ic_ahb_clock_ctrl(DISABLE);
 		if (wmt_consys_ic_ops->consys_ic_hw_power_ctrl)
@@ -904,6 +913,9 @@ INT32 mtk_wcn_consys_detect_adie_chipid(UINT32 co_clock_type)
 		if (chipid > 0) {
 			g_adie_chipid = chipid;
 			WMT_PLAT_PR_INFO("Set a-die chipid = %x\n", chipid);
+			/* update emi_ap_phy_addr according to a-die chip */
+			if (wmt_consys_ic_ops->consys_ic_emi_set_remapping_reg)
+				wmt_consys_ic_ops->consys_ic_emi_set_remapping_reg();
 		} else
 			WMT_PLAT_PR_INFO("Detect a-die chipid = %x failed!\n", chipid);
 		wmt_lib_set_adie_workable((chipid > 0) ? 1 : 0);
@@ -1078,7 +1090,7 @@ INT32 mtk_wcn_consys_hw_init(VOID)
 	if (iRet)
 		WMT_PLAT_PR_ERR("WMT platform driver registered failed(%d)\n", iRet);
 	else {
-		while (atomic_read(&g_probe_called) == 0 && retry < 100) {
+		while (atomic_read(&g_probe_called) == 0) {
 			osal_sleep_ms(50);
 			retry++;
 			WMT_PLAT_PR_INFO("g_probe_called = 0, retry = %d\n", retry);
@@ -1240,12 +1252,6 @@ UINT32 mtk_consys_get_gps_lna_pin_num(VOID)
 	return gps_lna_pin_num;
 }
 
-/* begin ,prize-lifenfen-20181211, add FM_LNA_EN */
-UINT32 mtk_consys_get_fm_lna_pin_num(VOID)
-{
-	return fm_lna_pin_num;
-}
-/* end ,prize-lifenfen-20181211, add FM_LNA_EN */
 INT32 mtk_wcn_consys_reg_ctrl(UINT32 is_write, enum CONSYS_BASE_ADDRESS_INDEX index, UINT32 offset,
 		PUINT32 value)
 {
@@ -1413,6 +1419,13 @@ INT32 mtk_wcn_consys_cmd_rx_timeout_dump(VOID)
 {
 	if (wmt_consys_ic_ops->consys_ic_cmd_rx_timeout_dump)
 		return wmt_consys_ic_ops->consys_ic_cmd_rx_timeout_dump();
+	return 0;
+}
+
+INT32 mtk_wcn_consys_cmd_pre_rx_timeout_dump(VOID)
+{
+	if (wmt_consys_ic_ops->consys_ic_cmd_pre_rx_timeout_dump)
+		return wmt_consys_ic_ops->consys_ic_cmd_pre_rx_timeout_dump();
 	return 0;
 }
 

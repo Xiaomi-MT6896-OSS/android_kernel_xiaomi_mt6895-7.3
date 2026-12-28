@@ -16,6 +16,8 @@
 #include <linux/fs.h>
 #include <linux/cdev.h>
 #include <linux/poll.h>
+#include <linux/suspend.h>
+#include <linux/ktime.h>
 
 #include <linux/io.h>
 #include <asm/io.h>
@@ -32,20 +34,48 @@
 #include "gps_dl_linux.h"
 #include "gps_dl_linux_plat_drv.h"
 #include "gps_dl_linux_reserved_mem.h"
+#include "gps_dl_linux_reserved_mem_v2.h"
 #include "gps_dl_isr.h"
+#include "gps_dl_hal.h"
+#include "gps_dl_hw_priv_util.h"
 #include "gps_each_device.h"
+#if GPS_DL_HAS_CONNINFRA_DRV
+#include "conninfra.h"
+#endif
+#if GPS_DL_HAS_MCUDL
+#include "gps_mcudl_ylink.h"
+#endif
+#ifdef GPS_DL_HAS_MCUDL_HAL_STAT
+#include "gps_mcudl_hal_stat.h"
+#endif
+#ifdef GPS_DL_HAS_MCUDL_IF_WITH_MBRAIN
+#include "gps_mcudl_linux_mbraink.h"
+#endif
 
 /* #ifdef CONFIG_OF */
 const struct of_device_id gps_dl_of_ids[] = {
+	{ .compatible = "mediatek,mt6858-gps", },
 	{ .compatible = "mediatek,mt6885-gps", },
+	{ .compatible = "mediatek,mt6886-gps", },
 	{ .compatible = "mediatek,mt6877-gps", },
 	{ .compatible = "mediatek,mt6983-gps", },
+	{ .compatible = "mediatek,mt6878-gps", },
 	{ .compatible = "mediatek,mt6879-gps", },
 	{ .compatible = "mediatek,mt6895-gps", },
+	{ .compatible = "mediatek,mt6897-gps", },
+	{ .compatible = "mediatek,mt6899-gps", },
+	{ .compatible = "mediatek,mt6985-gps", },
+	{ .compatible = "mediatek,mt6989-gps", },
+	{ .compatible = "mediatek,mt6990-gps", },
+	{ .compatible = "mediatek,mt6991-gps", },
+	{ .compatible = "mediatek,mt6993-gps", },
 	{},
+	/* please check bellow list when adding a new id:
+	 * 1. gps_mcudl_set_emi_layout_in_probe
+	 */
 };
 /* #endif */
-#define GPS_DL_IOMEM_NUM 2
+#define GPS_DL_IOMEM_NUM 3
 
 struct gps_dl_iomem_addr_map_entry g_gps_dl_iomem_arrary[GPS_DL_IOMEM_NUM];
 struct gps_dl_iomem_addr_map_entry g_gps_dl_status_dummy_cr;
@@ -55,6 +85,60 @@ struct gps_dl_iomem_addr_map_entry g_gps_dl_tia2_gps_rc_sel;
 struct gps_dl_iomem_addr_map_entry g_gps_dl_tia2_gps_debug;
 struct gps_dl_iomem_addr_map_entry g_gps_dl_b13_status_cr;
 
+void gps_dl_show_major_iomem_info(void)
+{
+	int i;
+
+	for (i = 0; i < GPS_DL_IOMEM_NUM; i++) {
+		GDL_LOGW("phys_addr=0x%08x, len=0x%x, iomem[%d]",
+			g_gps_dl_iomem_arrary[i].host_phys_addr,
+			g_gps_dl_iomem_arrary[i].length, i);
+	}
+#if GPS_DL_CONN_EMI_MERGED
+	GDL_LOGW("phys_addr=0x%08x, len=0x%x, conn_emi",
+		g_gps_dl_conn_res_emi.host_phys_addr,
+		g_gps_dl_conn_res_emi.length);
+#endif
+	GDL_LOGW("phys_addr=0x%08x, len=0x%x, gps_legacy_emi",
+		g_gps_dl_res_emi.host_phys_addr,
+		g_gps_dl_res_emi.length);
+}
+
+
+#define GDL_IN_RANGE_LOW_HIGH(addr, low, high) ((addr) >= (low) && ((addr) < (high)))
+#define GDL_IN_RANGE_BASE_SIZE(addr, base, size) ((addr) >= (base) && ((addr) < ((base) + (size))))
+
+const struct gps_dl_iomem_addr_map_entry *gps_dl_match_major_iomem(
+	unsigned int addr, unsigned int *p_offset)
+{
+	const struct gps_dl_iomem_addr_map_entry *p_match;
+	bool matched;
+	int i;
+
+	for (i = 0; i < GPS_DL_IOMEM_NUM; i++) {
+		p_match = &g_gps_dl_iomem_arrary[i];
+		matched = GDL_IN_RANGE_BASE_SIZE(addr,
+			p_match->host_phys_addr,
+			p_match->length);
+
+		if (matched && p_match->length > 0) {
+			*p_offset = addr - p_match->host_phys_addr;
+			return p_match;
+		}
+	}
+#if GPS_DL_CONN_EMI_MERGED
+	if (GDL_IN_RANGE_LOW_HIGH(addr, 0x70000000, 0x74000000)) {
+		*p_offset = addr - 0x70000000;
+		return &g_gps_dl_conn_res_emi;
+	}
+#endif
+	if (GDL_IN_RANGE_LOW_HIGH(addr, 0x74000000, 0x78000000)) {
+		*p_offset = addr - 0x74000000;
+		return &g_gps_dl_res_emi;
+	}
+
+	return NULL;
+}
 
 void __iomem *gps_dl_host_addr_to_virt(unsigned int host_addr)
 {
@@ -90,6 +174,26 @@ void gps_dl_update_status_for_md_blanking(bool gps_is_on)
 			val_old, val_new, gps_is_on);
 	} else
 		GDL_LOGW_INI("dummy cr addr is invalid, can not update (on = %d)", gps_is_on);
+}
+
+void gps_dl_if_disable_pmrc25(void)
+{
+	unsigned int conn_ver = 0;
+	unsigned int read_old = 0, read_new = 0;
+	bool if_set = false;
+
+	conn_ver = gps_dl_hal_get_conn_infra_ver();
+	if (GDL_HW_CONN_INFRA_VER_MT6993 == conn_ver) {
+		read_old = GDL_HW_GET_AP_ENTRY2(0x1c011564);
+		/*Check if disable already*/
+		if (read_old & 0x10) {
+			GDL_HW_SET_AP_ENTRY(0x1c011564, 0, 0xffffffff, 0x8);
+			read_new = GDL_HW_GET_AP_ENTRY2(0x1c011564);
+			if_set = true;
+		}
+		GDL_LOGI_INI("driver may dis pmrc25, set=%d, old->new: 0x%x->0x%x",
+			if_set, read_old, read_new);
+	}
 }
 
 void gps_dl_tia1_gps_ctrl(bool gps_is_on)
@@ -279,7 +383,7 @@ void gps_dl_pinctrl_context_init(void)
 		}
 
 		g_gps_dl_pinctrl_state_struct_list[state_id] = p_state;
-		GDL_LOGW_INI("lookup okay: state id = %d, name = %s", state_id, p_name);
+		GDL_LOGD_INI("lookup okay: state id = %d, name = %s", state_id, p_name);
 	}
 }
 
@@ -346,9 +450,9 @@ bool gps_dl_get_iomem_by_name(struct platform_device *pdev, const char *p_name,
 }
 
 int gps_not_allocate_emi_from_lk2;
-#if (GPS_DL_GET_RSV_MEM_IN_MODULE)
 phys_addr_t gGpsRsvMemPhyBase;
 unsigned long long gGpsRsvMemSize;
+#if (GPS_DL_GET_RSV_MEM_IN_MODULE)
 static int gps_dl_get_reserved_memory(struct device *dev)
 {
 	struct device_node *np = NULL;
@@ -368,13 +472,18 @@ static int gps_dl_get_reserved_memory(struct device *dev)
 	GDL_LOGW_INI("resource base=%pa, size=%pa", &rmem->base, &rmem->size);
 	gGpsRsvMemPhyBase = (phys_addr_t)rmem->base;
 	gGpsRsvMemSize = (unsigned long long)rmem->size;
+
 	return 0;
 }
 
 static int gps_dl_get_reserved_memory_lk(struct device *dev)
 {
 	struct device_node *node;
+#if GPS_DL_GET_RSV_MEM_IN_MODULE_BY_GPS_WRITE
 	unsigned int phy_addr = 0;
+#else
+	unsigned long long phy_addr = 0;
+#endif
 	unsigned int phy_size = 0;
 
 	node = dev->of_node;
@@ -382,19 +491,26 @@ static int gps_dl_get_reserved_memory_lk(struct device *dev)
 		pr_info("gps_dl_get_reserved_memory_lk: unable to get consys node\n");
 		return -1;
 	}
-
+	/*lk2 gps write emi-addr with 32bit api on 6893/6879/6895*/
+	/*lk2 conninfra write emi-addr with 64bit after T's project*/
+#if GPS_DL_GET_RSV_MEM_IN_MODULE_BY_GPS_WRITE
 	if (of_property_read_u32(node, "emi-addr", &phy_addr)) {
 		pr_info("gps_dl_get_reserved_memory_lk: unable to get emi_addr\n");
 		return -1;
 	}
-
+#else
+	if (of_property_read_u64(node, "emi-addr", &phy_addr)) {
+		pr_info("gps_dl_get_reserved_memory_lk: unable to get emi_addr\n");
+		return -1;
+	}
+#endif
 	if (of_property_read_u32(node, "emi-size", &phy_size)) {
 		pr_info("gps_dl_get_reserved_memory_lk: unable to get emi_size\n");
 		return -1;
 	}
 
-	pr_info("gps_dl_get_reserved_memory_lk emi_addr %x, emi_size %x\n", phy_addr, phy_size);
-	gGpsRsvMemPhyBase = phy_addr;
+	pr_info("gps_dl_get_reserved_memory_lk emi_addr %llx, emi_size %x\n", phy_addr, phy_size);
+	gGpsRsvMemPhyBase = (phys_addr_t)phy_addr;
 	gGpsRsvMemSize = phy_size;
 
 	return 0;
@@ -426,15 +542,46 @@ static int gps_dl_get_b13_status_addr(struct device *dev)
 
 }
 
+#if GPS_DL_HAS_MCUDL
+struct gps_dl_iomem_addr_map_entry  *gps_dl_get_dyn_iomem_info(void)
+{
+	return &g_gps_dl_iomem_arrary[2];
+}
+
+static void gps_mcudl_set_emi_layout_in_probe(const char *p_compatible)
+{
+	/* See gps_dl_of_ids for full list */
+	if (0 == strcmp("mediatek,mt6985-gps", p_compatible))
+		gps_mcudl_set_emi_layout(GDL_EMI_LAYOUT_SOC711X);
+	else if (0 == strcmp("mediatek,mt6989-gps", p_compatible))
+		gps_mcudl_set_emi_layout(GDL_EMI_LAYOUT_SOC711X);
+	else if (0 == strcmp("mediatek,mt6990-gps", p_compatible))
+		gps_mcudl_set_emi_layout(GDL_EMI_LAYOUT_SOC711X);
+	else if (0 == strcmp("mediatek,mt6991-gps", p_compatible))
+		gps_mcudl_set_emi_layout(GDL_EMI_LAYOUT_SOC721A);
+	else if (0 == strcmp("mediatek,mt6993-gps", p_compatible))
+		gps_mcudl_set_emi_layout(GDL_EMI_LAYOUT_SOC721A);
+}
+#endif
+
 static int gps_dl_probe(struct platform_device *pdev)
 {
+	int irq = 0;
 	struct gps_each_device *p_each_dev0 = gps_dl_device_get(GPS_DATA_LINK_ID0);
 	struct gps_each_device *p_each_dev1 = gps_dl_device_get(GPS_DATA_LINK_ID1);
-	int i, irq_id;
+	int i;
 	bool okay = false;
 
 	GDL_LOGW_INI("compatible = %s", (char *)pdev->dev.of_node->properties->value);
+#if GPS_DL_HAS_MCUDL
+	gps_mcudl_set_emi_layout_in_probe((const char *)pdev->dev.of_node->properties->value);
+#endif
 
+#if (GPS_DL_CONN_EMI_MERGED)
+	/* always from lk2 */
+	gps_not_allocate_emi_from_lk2 = 0;
+	gps_dl_get_reserved_memory_from_conninfra_drv();
+#else
 	gps_not_allocate_emi_from_lk2 = 1;
 
 #if (GPS_DL_GET_RSV_MEM_IN_MODULE)
@@ -443,9 +590,19 @@ static int gps_dl_probe(struct platform_device *pdev)
 	else
 		gps_not_allocate_emi_from_lk2 = 0;
 #endif
+#endif
+
+#if (GPS_DL_CONN_EMI_MERGED)
+	/* get reserved_mem fail, probe shouldn't going*/
+	if (!gIfGetRsvMemOk)
+		return -1;
+#endif
+
 	gps_dl_get_iomem_by_name(pdev, "conn_infra_base", &g_gps_dl_iomem_arrary[0]);
 	gps_dl_get_iomem_by_name(pdev, "conn_gps_base", &g_gps_dl_iomem_arrary[1]);
-
+#if GPS_DL_HAS_MCUDL
+	gps_dl_get_iomem_by_name(pdev, "conn_dyn_base", &g_gps_dl_iomem_arrary[2]);
+#endif
 	okay = gps_dl_get_iomem_by_name(pdev, "status_dummy_cr", &g_gps_dl_status_dummy_cr);
 	if (okay)
 		gps_dl_update_status_for_md_blanking(false);
@@ -463,14 +620,18 @@ static int gps_dl_probe(struct platform_device *pdev)
 		GDL_LOGW_INI("warning : get B13B14 status addr fail");
 
 	for (i = 0; i < GPS_DL_IRQ_NUM; i++) {
-		irq_id = platform_get_irq(pdev, i);
-		if (irq_id < 0) {
-			GDL_LOGE_INI("irq idx = %d, ret = %d", i, irq_id);
+		/* From Andriod-U, platform_get_resource can't get irq from dts.
+		*  replace with platform_get_irq().
+		*/
+		irq = platform_get_irq(pdev, i);
+		if (irq <= 0) {
+			GDL_LOGE_INI("irq idx = %d, get irq fail!", i);
 			continue;
 		}
 
-		GDL_LOGW_INI("irq idx = %d, irq_id = %d", i, irq_id);
-		gps_dl_irq_set_id(i, irq_id);
+		GDL_LOGD_INI("irq idx = %d, irq_num = %d",
+			i, irq);
+		gps_dl_irq_set_id(i, irq);
 	}
 
 	g_gps_dl_pinctrl_ptr = devm_pinctrl_get(&pdev->dev);
@@ -487,7 +648,9 @@ static int gps_dl_probe(struct platform_device *pdev)
 	p_each_dev1->private_data = (struct device *)&pdev->dev;
 
 	gps_dl_device_context_init();
-
+#ifdef GPS_DL_HAS_MCUDL_IF_WITH_MBRAIN
+	gps_mcudl_linux_register_cbs_to_mbraink();
+#endif
 	return 0;
 }
 
@@ -496,59 +659,35 @@ static void gps_dl_remove(struct platform_device *pdev)
 	struct gps_each_device *p_each_dev = gps_dl_device_get(GPS_DATA_LINK_ID0);
 
 	GDL_LOGW_INI("do gps_dl_remove");
+
+#ifdef GPS_DL_HAS_MCUDL_IF_WITH_MBRAIN
+	gps_mcudl_linux_unregister_cbs_to_mbraink();
+#endif
 	platform_set_drvdata(pdev, NULL);
 	p_each_dev->private_data = NULL;
-	return;
 }
 
 static int gps_dl_drv_suspend(struct device *dev)
 {
-#if 0
-	struct platform_device *pdev = to_platform_device(dev);
-	pm_message_t state = PMSG_SUSPEND;
-
-	return mtk_btif_suspend(pdev, state);
-#endif
+	GDL_LOGI_EVT("GDLP");
 	return 0;
 }
 
 static int gps_dl_drv_resume(struct device *dev)
 {
-#if 0
-	struct platform_device *pdev = to_platform_device(dev);
-
-	return mtk_btif_resume(pdev);
-#endif
+	GDL_LOGI_EVT("GDLP");
 	return 0;
 }
 
 static int gps_dl_plat_suspend(struct platform_device *pdev, pm_message_t state)
 {
-#if 0
-	int i_ret = 0;
-	struct _mtk_btif_ *p_btif = NULL;
-
-	BTIF_DBG_FUNC("++\n");
-	p_btif = platform_get_drvdata(pdev);
-	i_ret = _btif_suspend(p_btif);
-	BTIF_DBG_FUNC("--, i_ret:%d\n", i_ret);
-	return i_ret;
-#endif
+	GDL_LOGI_EVT("GDLP");
 	return 0;
 }
 
 static int gps_dl_plat_resume(struct platform_device *pdev)
 {
-#if 0
-	int i_ret = 0;
-	struct _mtk_btif_ *p_btif = NULL;
-
-	BTIF_DBG_FUNC("++\n");
-	p_btif = platform_get_drvdata(pdev);
-	i_ret = _btif_resume(p_btif);
-	BTIF_DBG_FUNC("--, i_ret:%d\n", i_ret);
-	return i_ret;
-#endif
+	GDL_LOGI_EVT("GDLP");
 	return 0;
 }
 
@@ -579,7 +718,7 @@ struct platform_driver gps_dl_dev_drv = {
 
 static ssize_t driver_flag_read(struct device_driver *drv, char *buf)
 {
-	return sprintf(buf, "gps dl driver debug level:%d\n", 1);
+	return snprintf(buf, PAGE_SIZE, "gps dl driver debug level:%d\n", 1);
 }
 
 static ssize_t driver_flag_set(struct device_driver *drv,
@@ -594,6 +733,47 @@ static ssize_t driver_flag_set(struct device_driver *drv,
 	__ATTR(_name, _mode, _show, _store)
 static DRIVER_ATTR(flag, 0644, driver_flag_read, driver_flag_set);
 
+#if GPS_DL_HAS_MCUDL
+static struct notifier_block gps_dl_pm_notifier;
+
+/* not including the time spent in suspend */
+static ktime_t gps_dl_ap_suspend_monotime;
+static ktime_t gps_dl_ap_resume_monotime;
+
+/* including the time spent in suspend */
+static ktime_t gps_dl_ap_suspend_boottime;
+static ktime_t gps_dl_ap_resume_boottime;
+
+static int gps_dl_pm_notifier_callback(struct notifier_block *nb,
+		unsigned long event, void *dummy)
+{
+	switch (event) {
+	case PM_SUSPEND_PREPARE:
+		gps_dl_ap_suspend_monotime = ktime_get();
+		gps_dl_ap_suspend_boottime = ktime_get_boottime();
+		GDL_LOGI("GDLP: event = %lu: PM_SUSPEND_PREPARE, kt_ms=%lld, ktb_ms=%lld, d_ms=%lld",
+			event,
+			ktime_to_ms(gps_dl_ap_suspend_monotime),
+			ktime_to_ms(gps_dl_ap_suspend_boottime),
+			ktime_to_ms(ktime_sub(gps_dl_ap_suspend_boottime, gps_dl_ap_resume_boottime)));
+		break;
+	case PM_POST_SUSPEND:
+		gps_dl_ap_resume_monotime = ktime_get();
+		gps_dl_ap_resume_boottime = ktime_get_boottime();
+		GDL_LOGI("GDLP: event = %lu: PM_POST_SUSPEND, kt_ms=%lld, ktb_ms=%lld, d_ms=%lld",
+			event,
+			ktime_to_ms(gps_dl_ap_resume_monotime),
+			ktime_to_ms(gps_dl_ap_resume_boottime),
+			ktime_to_ms(ktime_sub(gps_dl_ap_resume_boottime, gps_dl_ap_suspend_boottime)));
+		gps_mcudl_ylink_on_ap_resume();
+		break;
+	default:
+		GDL_LOGI("GDLP: event = %lu", event);
+		break;
+	}
+	return NOTIFY_DONE;
+}
+#endif
 
 int gps_dl_linux_plat_drv_register(void)
 {
@@ -609,11 +789,19 @@ int gps_dl_linux_plat_drv_register(void)
 	/* if (result) */
 	GDL_LOGW_INI("driver_create_file, ret(%d)\n", result);
 
+#if GPS_DL_HAS_MCUDL
+	gps_dl_pm_notifier.notifier_call = gps_dl_pm_notifier_callback;
+	result = register_pm_notifier(&gps_dl_pm_notifier);
+	GDL_LOGW_INI("register_pm_notifier, ret(%d)\n", result);
+#endif
 	return 0;
 }
 
 int gps_dl_linux_plat_drv_unregister(void)
 {
+#if GPS_DL_HAS_MCUDL
+	unregister_pm_notifier(&gps_dl_pm_notifier);
+#endif
 	driver_remove_file(&gps_dl_dev_drv.driver, &driver_attr_flag);
 	platform_driver_unregister(&gps_dl_dev_drv);
 	gps_dl_wake_lock_deinit();
@@ -622,14 +810,18 @@ int gps_dl_linux_plat_drv_unregister(void)
 }
 
 static struct wakeup_source *g_gps_dl_wake_lock_ptr;
+static struct wakeup_source *g_gps_dl_ctrld_wake_lock_ptr;
 const char c_gps_dl_wake_lock_name[] = "gpsdl_wakelock";
+const char c_gps_dl_ctrld_wake_lock_name[] = "gpsdl_kctrld";
 void gps_dl_wake_lock_init(void)
 {
 	GDL_LOGD_INI("");
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 149)
 	g_gps_dl_wake_lock_ptr = wakeup_source_register(NULL, c_gps_dl_wake_lock_name);
+	g_gps_dl_ctrld_wake_lock_ptr = wakeup_source_register(NULL, c_gps_dl_ctrld_wake_lock_name);
 #else
 	g_gps_dl_wake_lock_ptr = wakeup_source_register(c_gps_dl_wake_lock_name);
+	g_gps_dl_ctrld_wake_lock_ptr = wakeup_source_register(c_gps_dl_ctrld_wake_lock_name);
 #endif
 }
 
@@ -637,6 +829,7 @@ void gps_dl_wake_lock_deinit(void)
 {
 	GDL_LOGD_INI("");
 	wakeup_source_unregister(g_gps_dl_wake_lock_ptr);
+	wakeup_source_unregister(g_gps_dl_ctrld_wake_lock_ptr);
 }
 
 void gps_dl_wake_lock_hold(bool hold)
@@ -646,6 +839,15 @@ void gps_dl_wake_lock_hold(bool hold)
 		__pm_stay_awake(g_gps_dl_wake_lock_ptr);
 	else
 		__pm_relax(g_gps_dl_wake_lock_ptr);
+}
+
+void gps_dl_ctrld_wake_lock_hold(bool hold)
+{
+	GDL_LOGD_ONF("hold = %d", hold);
+	if (hold)
+		__pm_stay_awake(g_gps_dl_ctrld_wake_lock_ptr);
+	else
+		__pm_relax(g_gps_dl_ctrld_wake_lock_ptr);
 }
 
 #endif /* GPS_DL_HAS_PLAT_DRV */

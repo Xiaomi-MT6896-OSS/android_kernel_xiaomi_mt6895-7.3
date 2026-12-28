@@ -1,14 +1,6 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- *  Copyright (c) 2016 MediaTek Inc.
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License version 2 as
- *  published by the Free Software Foundation.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- *  See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef _BTMTK_SDIO_H_
@@ -16,7 +8,7 @@
 #include "btmtk_config.h"
 #include <linux/pm_wakeup.h>
 
-#define VERSION "v0.0.1.13_2023022001"
+#define VERSION "v0.0.1.13_2025010901"
 
 #if CFG_SUPPORT_CHIP_RESET_KO
 #include "reset.h"
@@ -27,8 +19,6 @@ void btmtk_resetko_reset(void);
 void btmtk_resetko_notify(unsigned int event, void *data);
 extern enum ReturnStatus resetko_register_module(enum ModuleType module,
 				char *name,
-				enum TriggerResetApiType resetApiType,
-				void *resetFunc,
 				void *notifyFunc);
 extern enum ReturnStatus resetko_unregister_module(enum ModuleType module);
 #endif
@@ -277,6 +267,9 @@ struct bt_stereo_para {
 #define RX_DONE                 0x00000002
 #define FW_OWN_BACK_INT             0x00000001
 
+/* Length of read/write CR command */
+#define READ_CR_CMD_LEN 7
+#define WRITE_CR_CMD_LEN 11
 
 #define MTKSTP_HEADER_SIZE 0x0004
 
@@ -449,4 +442,3 @@ int btmtk_sdio_reset_dongle(void);
 #define WOBX_TRIGGER_INFO_TRIGGER_CNT_TYPE  5
 
 #endif
-

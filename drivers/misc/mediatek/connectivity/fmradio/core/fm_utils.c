@@ -20,6 +20,7 @@
 #include <linux/semaphore.h>
 #include <linux/timer.h>
 #include <linux/delay.h>
+#include <linux/soc/mediatek/mtk_sip_svc_vendor.h>
 
 #include "fm_typedef.h"
 #include "fm_dbg.h"
@@ -900,4 +901,14 @@ void fm_set_u32_to_auc(unsigned char *buf, unsigned int val)
 	buf[1] = (unsigned char)(val >> 8);
 	buf[2] = (unsigned char)(val >> 16);
 	buf[3] = (unsigned char)(val >> 24);
+}
+
+signed int fm_smc_call(unsigned int opid)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(MTK_SIP_KERNEL_FM_CONTROL,
+			opid,
+			0, 0, 0, 0, 0, 0, &res);
+	return (res.a0 == FM_STATUS_OK) ? 0 : -1;
 }

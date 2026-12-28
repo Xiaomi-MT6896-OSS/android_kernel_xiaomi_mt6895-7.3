@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   mt6632.c
  *    \brief  Internal driver stack will export the required procedures here
  *            for GLUE Layer.
@@ -129,7 +83,7 @@ struct PCIE_CHIP_CR_MAPPING mt6632_bus2chip_cr_mapping[] = {
  *******************************************************************************
  */
 
-void mt6632CapInit(IN struct ADAPTER *prAdapter)
+void mt6632CapInit(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct mt66xx_chip_info *prChipInfo;
@@ -162,13 +116,8 @@ void mt6632CapInit(IN struct ADAPTER *prAdapter)
 	switch (prGlueInfo->u4InfType) {
 #if defined(_HIF_PCIE)
 	case MT_DEV_INF_PCIE:
-#if CFG_TRI_TX_RING
-		prChipInfo->u2TxInitCmdPort = TX_RING_FWDL_IDX_5;
-		prChipInfo->u2TxFwDlPort = TX_RING_FWDL_IDX_5;
-#else
-		prChipInfo->u2TxInitCmdPort = TX_RING_FWDL_IDX_4;
-		prChipInfo->u2TxFwDlPort = TX_RING_FWDL_IDX_4;
-#endif
+		prChipInfo->u2TxInitCmdPort = TX_RING_FWDL;
+		prChipInfo->u2TxFwDlPort = TX_RING_FWDL;
 		break;
 #endif /* _HIF_PCIE */
 #if defined(_HIF_USB)
@@ -230,9 +179,9 @@ void mt6632PdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t enable,
 	union WPDMA_GLO_CFG_STRUCT GloCfg;
 	union WPDMA_INT_MASK IntMask;
 
-	kalDevRegRead(prGlueInfo, WPDMA_GLO_CFG, &GloCfg.word);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_GLO_CFG, &GloCfg.word);
 
-	kalDevRegRead(prGlueInfo, WPDMA_INT_MSK, &IntMask.word);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_INT_MSK, &IntMask.word);
 
 	if (enable == TRUE) {
 		GloCfg.field.EnableTxDMA = 1;
@@ -265,8 +214,8 @@ void mt6632PdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t enable,
 	kalDevRegWrite(prGlueInfo, WPDMA_GLO_CFG, GloCfg.word);
 }
 
-void mt6632LowPowerOwnRead(IN struct ADAPTER *prAdapter,
-	OUT u_int8_t *pfgResult)
+void mt6632LowPowerOwnRead(struct ADAPTER *prAdapter,
+	u_int8_t *pfgResult)
 {
 	uint32_t u4RegValue;
 
@@ -274,7 +223,7 @@ void mt6632LowPowerOwnRead(IN struct ADAPTER *prAdapter,
 	*pfgResult = ((u4RegValue & WPDMA_FW_CLR_OWN_INT) ? TRUE : FALSE);
 }
 
-void mt6632LowPowerOwnSet(IN struct ADAPTER *prAdapter, OUT u_int8_t *pfgResult)
+void mt6632LowPowerOwnSet(struct ADAPTER *prAdapter, u_int8_t *pfgResult)
 {
 	uint32_t u4RegValue;
 
@@ -283,8 +232,8 @@ void mt6632LowPowerOwnSet(IN struct ADAPTER *prAdapter, OUT u_int8_t *pfgResult)
 	*pfgResult = (u4RegValue == 0);
 }
 
-void mt6632LowPowerOwnClear(IN struct ADAPTER *prAdapter,
-	OUT u_int8_t *pfgResult)
+void mt6632LowPowerOwnClear(struct ADAPTER *prAdapter,
+	u_int8_t *pfgResult)
 {
 	uint32_t u4RegValue;
 
@@ -293,7 +242,7 @@ void mt6632LowPowerOwnClear(IN struct ADAPTER *prAdapter,
 	*pfgResult = (u4RegValue == 0);
 }
 
-void mt6632EnableInterrupt(IN struct ADAPTER *prAdapter)
+void mt6632EnableInterrupt(struct ADAPTER *prAdapter)
 {
 	struct BUS_INFO *prBusInfo = prAdapter->chip_info->bus_info;
 	union WPDMA_INT_MASK IntMask;
@@ -317,7 +266,7 @@ void mt6632EnableInterrupt(IN struct ADAPTER *prAdapter)
 	DBGLOG(HAL, TRACE, "%s [0x%08x]\n", __func__, IntMask.word);
 }
 
-void mt6632DisableInterrupt(IN struct ADAPTER *prAdapter)
+void mt6632DisableInterrupt(struct ADAPTER *prAdapter)
 {
 	union WPDMA_INT_MASK IntMask;
 
@@ -331,7 +280,7 @@ void mt6632DisableInterrupt(IN struct ADAPTER *prAdapter)
 	DBGLOG(HAL, TRACE, "%s\n", __func__);
 }
 
-void mt6632WakeUpWiFi(IN struct ADAPTER *prAdapter)
+void mt6632WakeUpWiFi(struct ADAPTER *prAdapter)
 {
 	u_int8_t fgResult;
 
@@ -365,6 +314,11 @@ struct BUS_INFO mt6632_bus_info = {
 	.tx_ring_cmd_idx = 2,
 	.tx_ring0_data_idx = 0,
 	.tx_ring1_data_idx = 0, /* no used */
+	.rx_data_ring_num = 1,
+	.rx_evt_ring_num = 1,
+	.rx_data_ring_size = 256,
+	.rx_evt_ring_size = 16,
+	.rx_data_ring_prealloc_size = 256,
 	.fw_own_clear_addr = WPDMA_INT_STA,
 	.fw_own_clear_bit = WPDMA_FW_CLR_OWN_INT,
 	.max_static_map_addr = 0x00040000,
@@ -372,6 +326,8 @@ struct BUS_INFO mt6632_bus_info = {
 	.u4DmaMask = 32,
 
 	.pdmaSetup = mt6632PdmaConfig,
+	.pdmaStop = NULL,
+	.pdmaPollingIdle = NULL,
 	.updateTxRingMaxQuota = NULL,
 	.enableInterrupt = mt6632EnableInterrupt,
 	.disableInterrupt = mt6632DisableInterrupt,
@@ -388,6 +344,7 @@ struct BUS_INFO mt6632_bus_info = {
 	.hifRst = NULL,
 	.initPcieInt = NULL,
 	.DmaShdlInit = NULL,
+	.DmaShdlReInit = NULL,
 #endif /* _HIF_PCIE */
 #if defined(_HIF_USB)
 	.u4UdmaWlCfg_0_Addr = UDMA_WLCFG_0,
@@ -402,6 +359,11 @@ struct BUS_INFO mt6632_bus_info = {
 	.asicUsbEventEpDetected = NULL,
 	.asicUsbRxByteCount = NULL,
 	.DmaShdlInit = NULL,
+	.DmaShdlReInit = NULL,
+	.asicUdmaRxFlush = NULL,
+#if CFG_CHIP_RESET_SUPPORT
+	.asicUsbEpctlRstOpt = NULL,
+#endif
 #endif /* _HIF_USB */
 #if defined(_HIF_SDIO)
 	.halTxGetFreeResource = NULL,
@@ -451,6 +413,7 @@ struct CHIP_DBG_OPS mt6632_debug_ops = {
 	.showWtblInfo = NULL,
 	.showHifInfo = NULL,
 	.printHifDbgInfo = NULL,
+	.show_mcu_debug_info = NULL,
 };
 
 /* Litien code refine to support multi chip */
@@ -471,6 +434,7 @@ struct mt66xx_chip_info mt66xx_chip_info_mt6632 = {
 	.sw_ready_bit_offset = MT6632_SW_SYNC0_RDY_OFFSET,
 	.patch_addr = MT6632_PATCH_START_ADDR,
 	.is_support_cr4 = TRUE,
+	.sw_sync_emi_info = NULL,
 	.txd_append_size = MT6632_TX_DESC_APPEND_LENGTH,
 	.rxd_size = MT6632_RX_DESC_LENGTH,
 	.init_evt_rxd_size = MT6632_RX_DESC_LENGTH,

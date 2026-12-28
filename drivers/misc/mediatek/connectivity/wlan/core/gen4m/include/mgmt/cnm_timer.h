@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3
- *     /include/mgmt/cnm_timer.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   cnm_timer.h
@@ -95,6 +44,11 @@
 
 #define MSEC_PER_MIN			(60 * MSEC_PER_SEC)
 
+#define SEC_PER_HOUR			(3600)
+#define HOUR_MAX			(24)
+#define SEC_PER_MINUTE			(60)
+#define MINUTE_MAX			(60)
+
 #define MGMT_MAX_TIMEOUT_INTERVAL	((uint32_t)0x7fffffff)
 
 #define WAKE_LOCK_MAX_TIME		5	/* Unit: sec */
@@ -113,20 +67,61 @@ enum ENUM_TIMER_WAKELOCK_TYPE_T {
 	TIMER_WAKELOCK_NUM
 };
 
+enum ENUM_TIMER_TYPE {
+	TIMER_TIMER_LIST,
+	TIMER_HRTIMER,
+	TIMER_ALARMTIMER
+};
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
-typedef void(*PFN_MGMT_TIMEOUT_FUNC) (struct ADAPTER *, unsigned long);
+typedef void(*PFN_MGMT_TIMEOUT_FUNC) (struct ADAPTER *, uintptr_t);
 
 struct TIMER {
+	union {
+		/* Legacy Timer List */
+		struct {
+			OS_SYSTIME rExpiredSysTime;
+			uint16_t u2Minutes;
+			uint16_t u2Reserved;
+			uintptr_t ulDataPtr;
+			PFN_MGMT_TIMEOUT_FUNC pfMgmtTimeOutFunc;
+			enum ENUM_TIMER_WAKELOCK_TYPE_T eType;
+
+			const char *pFuncString;
+		};
+
+#if CFG_SUPPORT_HRTIMER
+		/* Hrtimer(High resolution), should only be used in latency
+		 * sensitive scenario or need to wake up from kernel suspend.
+		 */
+		struct {
+			/* QueEntry MUST at the beginning of struct */
+			struct QUE_ENTRY rHrtimeoutQueEntry;
+			struct hrtimer rHrtimer;
+			struct ADAPTER *prHrAdapter;
+			PFN_MGMT_TIMEOUT_FUNC pfHrtimeoutFunc;
+			uintptr_t prHrFuncPara;
+		};
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+		/* Alarm Timer, should only be used
+		 * to wake up from kernel suspend.
+		 */
+		struct {
+			/* QueEntry MUST at the beginning of struct */
+			struct QUE_ENTRY rAlarmTimeoutQueEntry;
+			struct alarm rAlarmTimer;
+			struct ADAPTER *prAlarmAdapter;
+			PFN_MGMT_TIMEOUT_FUNC pfAlarmTimeoutFunc;
+			uintptr_t prAlarmFuncPara;
+		};
+#endif
+	};
 	struct LINK_ENTRY rLinkEntry;
-	OS_SYSTIME rExpiredSysTime;
-	uint16_t u2Minutes;
-	uint16_t u2Reserved;
-	unsigned long ulDataPtr;
-	PFN_MGMT_TIMEOUT_FUNC pfMgmtTimeOutFunc;
-	enum ENUM_TIMER_WAKELOCK_TYPE_T eType;
+	enum ENUM_TIMER_TYPE eTimerType;
 };
 
 /*******************************************************************************
@@ -147,7 +142,6 @@ struct TIMER {
 /* In 32-bit variable, 0x00000001~0x7fffffff -> positive number,
  *                     0x80000000~0xffffffff -> negative number
  */
-#define TIME_BEFORE_64bit(a, b)		(a < b)
 
 #define TIME_BEFORE(a, b) \
 	((uint32_t)((uint32_t)(a) - (uint32_t)(b)) > 0x7fffffff)
@@ -158,12 +152,27 @@ struct TIMER {
 
 #define TIME_AFTER(a, b)		TIME_BEFORE(b, a)
 
+#define TIME_BEFORE64(a, b) \
+	((uint64_t)((uint64_t)(a) - (uint64_t)(b)) > 0x7fffffffffffffff)
+
+#define TIME_AFTER64(a, b)		TIME_BEFORE64(b, a)
+
+#define TIME_ABS_DIFF64(a, b) \
+	(((a) > (b)) ? ((a) - (b)) : ((b) - (a)))
+
 #define SYSTIME_TO_SEC(_systime)	((_systime) / KAL_HZ)
 #define SEC_TO_SYSTIME(_sec)		((_sec) * KAL_HZ)
 
+/* The macros to convert second & hours/minutes */
+#define SEC_TO_TIME_HOUR(_sec) \
+	(((uint32_t)(_sec) / SEC_PER_HOUR) % HOUR_MAX)
+#define SEC_TO_TIME_MINUTE(_sec) \
+	(((uint32_t)(_sec) / SEC_PER_MINUTE) % MINUTE_MAX)
+#define SEC_TO_TIME_SECOND(_sec)	((uint32_t)(_sec) % SEC_PER_MINUTE)
+
 /* The macros to convert second & millisecond */
-#define MSEC_TO_SEC(_msec)		((_msec) / MSEC_PER_SEC)
-#define NSEC_TO_USEC(_nsec)		((_nsec) / NSEC_PER_USEC)
+#define MSEC_TO_SEC(_msec)		(kal_div_u64((_msec), MSEC_PER_SEC))
+#define NSEC_TO_USEC(_nsec)		(kal_div_u64((_nsec), NSEC_PER_USEC))
 #define SEC_TO_MSEC(_sec)		((uint32_t)(_sec) * MSEC_PER_SEC)
 #define SEC_TO_USEC(_sec)		((uint32_t)(_sec) * USEC_PER_SEC)
 #define SEC_TO_NSEC(_sec)		((uint64_t)(_sec) * NSEC_PER_SEC)
@@ -171,7 +180,9 @@ struct TIMER {
 	((uint32_t)(_sec) * USEC_PER_SEC / USEC_PER_TU)
 
 /* The macros to convert millisecond & microsecond */
-#define USEC_TO_MSEC(_usec)		((_usec) / USEC_PER_MSEC)
+#define USEC_TO_MSEC(_usec)		(kal_div_u64((_usec), USEC_PER_MSEC))
+#define USEC_TO_SEC(_usec)		(kal_div_u64((_usec), USEC_PER_SEC))
+#define USEC_REM_TO_SEC(_usec)	((_usec) % USEC_PER_SEC)
 #define MSEC_TO_USEC(_msec)		((uint32_t)(_msec) * USEC_PER_MSEC)
 
 /* The macros to convert TU & microsecond, TU & millisecond */
@@ -213,6 +224,17 @@ struct TIMER {
 	CHECK_FOR_EXPIRATION((_currentTime), \
 	((_timeoutStartingTime) + (_timeout)))
 
+
+/* The macro to check for expiration using 64-bit unsigned integers */
+#define CHECK_FOR_EXPIRATION64(_currentTime, _expirationTime) \
+	(((uint64_t)(_currentTime) - (uint64_t)(_expirationTime)) \
+		<= 0x7FFFFFFFFFFFFFFFULL)
+
+/* The macro to check for the timeout using 64-bit unsigned integers */
+#define CHECK_FOR_TIMEOUT64(_currentTime, _timeoutStartingTime, _timeout) \
+	CHECK_FOR_EXPIRATION64((_currentTime), \
+		((_timeoutStartingTime) + (_timeout)))
+
 /* The macro to set the expiration time with a specified timeout */
 /* Watch out for round up. */
 #define SET_EXPIRATION_TIME(_expirationTime, _timeout) \
@@ -231,42 +253,101 @@ struct TIMER {
  *                  F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
-void cnmTimerInitialize(IN struct ADAPTER *prAdapter);
+u_int8_t cnmTimerSanityCheck(struct LINK *prTimerList);
+void cnmTimerInitialize(struct ADAPTER *prAdapter);
 
-void cnmTimerDestroy(IN struct ADAPTER *prAdapter);
+void cnmTimerDestroy(struct ADAPTER *prAdapter);
 
-void cnmTimerInitTimerOption(IN struct ADAPTER *prAdapter,
-			     IN struct TIMER *prTimer,
-			     IN PFN_MGMT_TIMEOUT_FUNC pfFunc,
-			     IN unsigned long ulDataPtr,
-			     IN enum ENUM_TIMER_WAKELOCK_TYPE_T eType);
+void cnmTimerInitTimerOption(struct ADAPTER *prAdapter,
+			     struct TIMER *prTimer,
+			     PFN_MGMT_TIMEOUT_FUNC pfFunc,
+			     uintptr_t ulDataPtr,
+			     enum ENUM_TIMER_WAKELOCK_TYPE_T eType,
+			     const char *pFuncString);
 
-void cnmTimerStopTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer);
+#if CFG_SUPPORT_HRTIMER
+void cnmTimerInitHrtimerImpl(struct ADAPTER *prAdapter,
+			     struct TIMER *prTimer,
+			     PFN_MGMT_TIMEOUT_FUNC pfFunc,
+			     uintptr_t ulDataPtr);
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+void
+cnmTimerInitAlarmTimerImpl(struct ADAPTER *prAdapter,
+			struct TIMER *prTimer,
+			PFN_MGMT_TIMEOUT_FUNC pfFunc,
+			uintptr_t ulDataPtr);
+#endif
+void cnmTimerStopTimer(struct ADAPTER *prAdapter, struct TIMER *prTimer);
 
-void cnmTimerStartTimer(IN struct ADAPTER *prAdapter, IN struct TIMER *prTimer,
-			IN uint32_t u4TimeoutMs);
+void cnmTimerStartTimer(struct ADAPTER *prAdapter, struct TIMER *prTimer,
+			uint32_t u4TimeoutMs);
 
-void cnmTimerDoTimeOutCheck(IN struct ADAPTER *prAdapter);
+void cnmTimerDoTimeOutCheck(struct ADAPTER *prAdapter);
 
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************
  */
-static __KAL_INLINE__ int32_t timerPendingTimer(IN struct TIMER *prTimer)
+static __KAL_INLINE__ int32_t timerPendingTimer(struct TIMER *prTimer)
 {
 	ASSERT(prTimer);
 
-	return prTimer->rLinkEntry.prNext != NULL;
+	switch (prTimer->eTimerType) {
+#if CFG_SUPPORT_HRTIMER
+	/* Hrtimer */
+	case TIMER_HRTIMER:
+		return kalHrtimerIsRunning(&prTimer->rHrtimer);
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	/* AlarmTimer */
+	case TIMER_ALARMTIMER:
+		return kalAlarmTimerIsRunning(&prTimer->rAlarmTimer);
+#endif
+	/* Legacy Timer List */
+	default:
+		return prTimer->rLinkEntry.prNext != NULL;
+	}
 }
 
-static __KAL_INLINE__ void cnmTimerInitTimer(IN struct ADAPTER *prAdapter,
-					     IN struct TIMER *prTimer,
-					     IN PFN_MGMT_TIMEOUT_FUNC pfFunc,
-					     IN unsigned long ulDataPtr)
+#define cnmTimerInitTimer(_prAdapter, _prUserTimer, _pfFunc, _ulDataPtr)       \
+do {									       \
+	(_prUserTimer)->eTimerType = TIMER_TIMER_LIST;			       \
+	cnmTimerInitTimerOption((_prAdapter), (_prUserTimer), (_pfFunc),       \
+				(_ulDataPtr), TIMER_WAKELOCK_AUTO, #_pfFunc);  \
+} while (0)
+
+static __KAL_INLINE__ void cnmTimerInitHrtimer(struct ADAPTER *prAdapter,
+					       struct TIMER *prTimer,
+					       PFN_MGMT_TIMEOUT_FUNC pfFunc,
+					       uintptr_t ulDataPtr)
 {
-	cnmTimerInitTimerOption(prAdapter, prTimer, pfFunc, ulDataPtr,
-		TIMER_WAKELOCK_AUTO);
+#if CFG_SUPPORT_HRTIMER
+	/* Hrtimer */
+	prTimer->eTimerType = TIMER_HRTIMER;
+	cnmTimerInitHrtimerImpl(prAdapter, prTimer, pfFunc, ulDataPtr);
+#else
+	/* Legacy Timer List */
+	cnmTimerInitTimer(prAdapter, prTimer, pfFunc, ulDataPtr);
+#endif
+}
+static __KAL_INLINE__ void cnmTimerInitAlarmTimer(struct ADAPTER *prAdapter,
+					       struct TIMER *prTimer,
+					       PFN_MGMT_TIMEOUT_FUNC pfFunc,
+					       uintptr_t ulDataPtr)
+{
+#if CFG_SUPPORT_ALARMTIMER
+	/* AlarmTimer */
+	prTimer->eTimerType = TIMER_ALARMTIMER;
+	cnmTimerInitAlarmTimerImpl(prAdapter, prTimer, pfFunc, ulDataPtr);
+#else
+	/* Legacy Timer List */
+	cnmTimerInitTimer(prAdapter, prTimer, pfFunc, ulDataPtr);
+#endif
 }
 
+#if CFG_WOW_SUPPORT
+void cnmStopPendingJoinTimerForSuspend(struct ADAPTER *prAdapter);
+#endif
 
 #endif /* _CNM_TIMER_H */

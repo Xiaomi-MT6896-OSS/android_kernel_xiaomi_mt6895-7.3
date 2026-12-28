@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   "qosmap.c"
  *    \brief  This file including the qosmap related function.
  *
@@ -74,6 +28,97 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
+
+/**
+ * RFC 8325:
+ * All unused codepoints are RECOMMENDED to be mapped to UP 0.
+ *
+ * DSCP PHB, UP, WMM, AC
+ * 0    DF,   0, BE, AC_BE
+ * 8    CS1,  1, BK, AC_BK
+ * 10   AF11, 0, BE, AC_BE
+ * 12   AF12, 0, BE, AC_BE
+ * 14   AF13, 0, BE, AC_BE
+ * 16   CS2,  0, BE, AC_BE
+ * 18   AF21, 3, EE, AC_BE
+ * 20   AF22, 3, EE, AC_BE
+ * 22   AF23, 3, EE, AC_BE
+ * 24   CS3,  4, CL, AC_VI
+ * 26   AF31, 4, CL, AC_VI
+ * 28   AF32, 4, CL, AC_VI
+ * 30   AF33, 4, CL, AC_VI
+ * 32   CS4,  4, CL, AC_VI
+ * 34   AF41, 4, CL, AC_VI
+ * 36   AF42, 4, CL, AC_VI
+ * 38   AF43, 4, CL, AC_VI
+ * 40   CS5,  5, VI, AC_VI
+ * 44   VA,   6, VO, AC_VO
+ * 46   EF,   6, VO, AC_VO
+ * 48   CS6,  7, NC, AC_VO (NOTE)
+ * 56   CS7,  7, NC, AC_VO (NOTE)
+ *
+ * NOTE:
+ * RFC 8325 8.2 Security Recommendations for WLAN QoS:
+ * it is RECOMMENDED that CS6 and CS7 DSCP be mapped to UP 0 in
+ * these Wi-Fi-at-the-edge deployment models.
+ *
+ */
+
+#if QOS_MAP_LEGACY_DSCP_TABLE
+/* a legacy QoS Map for DSCP to TID */
+static const uint8_t dscp2up[64] = {
+	[0] = WMM_UP_BE_INDEX,
+	[8] = WMM_UP_BK_INDEX,
+	[10] = WMM_UP_BE_INDEX,
+	[12] = WMM_UP_BE_INDEX,
+	[14] = WMM_UP_BE_INDEX,
+	[16] = WMM_UP_BE_INDEX,
+	[18] = WMM_UP_EE_INDEX,
+	[20] = WMM_UP_EE_INDEX,
+	[22] = WMM_UP_EE_INDEX,
+	[24] = WMM_UP_CL_INDEX,
+	[26] = WMM_UP_CL_INDEX,
+	[28] = WMM_UP_CL_INDEX,
+	[30] = WMM_UP_CL_INDEX,
+	[32] = WMM_UP_CL_INDEX,
+	[34] = WMM_UP_CL_INDEX,
+	[36] = WMM_UP_CL_INDEX,
+	[38] = WMM_UP_CL_INDEX,
+	[40] = WMM_UP_VI_INDEX,
+	[44] = WMM_UP_VO_INDEX,
+	[46] = WMM_UP_VO_INDEX,
+#if !CFG_WIFI_AT_THE_EDGE_QOS
+	[48] = WMM_UP_NC_INDEX,
+	[56] = WMM_UP_NC_INDEX,
+#endif
+};
+#endif
+
+/* a structure for cfg80211_classify8021d */
+static const struct QOS_MAP defaultQosMap = {
+#if CFG_WIFI_AT_THE_EDGE_QOS
+	15,
+#else
+	17,
+#endif
+	{
+		{8, 1},
+		{18, 3}, {20, 3}, {22, 3}, {24, 4}, {26, 4}, {28, 4},
+		{30, 4}, {32, 4},
+		{34, 4}, {36, 4}, {38, 4},
+		{40, 5},
+		{44, 6}, {46, 6},
+#if !CFG_WIFI_AT_THE_EDGE_QOS
+		/* Extend for backward compatibility traffic generation.
+		 * Allow to set 48, 56 to UP 7, intended to now following
+		 * RECOMMENDATION in RFC 8325 Sec 8.2.
+		 */
+		{48, 7}, {56, 7},
+#endif
+	}, {
+		{0, 63},
+	}
+};
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -117,36 +162,38 @@
  *      Called by: Handle Rx mgmt request
  */
 /*----------------------------------------------------------------------------*/
-void handleQosMapConf(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb)
+void handleQosMapConf(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
 {
 	struct WLAN_ACTION_FRAME *prRxFrame;
 
 	ASSERT(prAdapter);
 	ASSERT(prSwRfb);
 
-	prRxFrame = (struct WLAN_ACTION_FRAME *) prSwRfb->pvHeader;
+	prRxFrame = (struct WLAN_ACTION_FRAME *)prSwRfb->pvHeader;
 
 	switch (prRxFrame->ucAction) {
 	case ACTION_ADDTS_REQ:
 	case ACTION_ADDTS_RSP:
 	case ACTION_SCHEDULE:
-		log_dbg(INIT, INFO, "qos action frame received, action: %d\n",
+		DBGLOG(INIT, DEBUG, "qos action frame received, action: %d\n",
 			prRxFrame->ucAction);
 		break;
 	case ACTION_QOS_MAP_CONFIGURE:
 		qosHandleQosMapConfigure(prAdapter, prSwRfb);
-		log_dbg(INIT, INFO, "qos map configure frame received, action: %d\n",
+		DBGLOG(INIT, DEBUG,
+			"qos map configure frame received, action: %d\n",
 			prRxFrame->ucAction);
 		break;
 	default:
-		log_dbg(INIT, INFO, "qos action frame: %d, try to send to supplicant\n",
+		DBGLOG(INIT, DEBUG,
+			"qos action frame: %d, try to send to supplicant\n",
 			prRxFrame->ucAction);
 		break;
 	}
 }
 
-int qosHandleQosMapConfigure(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb)
+int qosHandleQosMapConfigure(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb)
 {
 	struct _ACTION_QOS_MAP_CONFIGURE_FRAME *prRxFrame = NULL;
 	struct STA_RECORD *prStaRec;
@@ -161,8 +208,9 @@ int qosHandleQosMapConfigure(IN struct ADAPTER *prAdapter,
 	if ((!prStaRec) || (!prStaRec->fgIsInUse))
 		return -1;
 
-	log_dbg(INIT, INFO,
-	"IEEE 802.11: Received Qos Map Configure Frame from " MACSTR "\n",
+	DBGLOG(INIT, DEBUG,
+		"IEEE 802.11: Received Qos Map Configure Frame from "
+		MACSTR "\n",
 		MAC2STR(prStaRec->aucMacAddr));
 
 	u2IELength = (prSwRfb->u2PacketLen - prSwRfb->u2HeaderLen) -
@@ -182,113 +230,105 @@ int qosHandleQosMapConfigure(IN struct ADAPTER *prAdapter,
 	return 0;
 }
 
-void qosParseQosMapSet(IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec,
-	IN uint8_t *qosMapSet)
+/**
+ * Copy received QoS Map request frame to cached structure in struct QOS_MAP.
+ */
+static void updateCachedQosMap(struct STA_RECORD *prStaRec, uint8_t ucDscpExNum,
+		const uint8_t *dscp_exception, const uint8_t *dscp_range)
 {
-	uint8_t dscpExcNum = 0;
-	int i = 0;
-	uint8_t *tempq = qosMapSet + 2;
-	uint8_t *qosmapping = prStaRec->qosMapSet;
-	uint8_t excTable[64];
+	prStaRec->rQosMap.ucDscpExNum = ucDscpExNum;
+	kalMemCopy(&prStaRec->rQosMap.arDscpException, dscp_exception,
+			dscp_range - dscp_exception);
+	kalMemCopy(&prStaRec->rQosMap.arDscpRange, dscp_range,
+			sizeof(prStaRec->rQosMap.arDscpRange));
+}
+
+static void qosBuildQosMapTable(struct STA_RECORD *prStaRec,
+	const uint8_t *dscp_exception,
+	const uint8_t *dscp_range)
+{
+#if QOS_MAP_LEGACY_DSCP_TABLE
+	uint8_t *qosmapping = prStaRec->qosMapTable;
+	uint8_t *p;
+	uint8_t dscp;
+	uint8_t up;
+	uint8_t lDscp;
+	uint8_t hDscp;
+
+	qosMapSetInit(prStaRec);
+
+	/* DSCP range */
+	for (p = dscp_range, up = 0; up < WMM_UP_INDEX_NUM; up++) {
+		lDscp = *p++;
+		hDscp = *p++;
+
+		if (lDscp == 255 && hDscp == 255) {
+			DBGLOG(INIT, DEBUG, "UP %d is not specified\n", up);
+			continue;
+		}
+
+		if (hDscp < lDscp) {
+			DBGLOG(INIT, WARN, "CHECK: UP %d, l %d, h %d\n",
+				up, lDscp, hDscp);
+			continue;
+		}
+
+		for (dscp = lDscp; dscp < 64 && dscp <= hDscp; dscp++)
+			qosmapping[dscp] = up;
+	}
+
+	/* DSCP exception, overwrite the table to be used first */
+	for (p = dscp_exception; p < dscp_range; ) {
+		dscp = *p++;
+		up = *p++;
+
+		if (dscp < 64 && up < WMM_UP_INDEX_NUM)
+			qosmapping[dscp] = up;
+	}
+#endif
+}
+
+void qosParseQosMapSet(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+			const uint8_t *qosMapSet)
+{
+	const uint8_t *dscp_exception = qosMapSet + 2;
+	const uint8_t *dscp_range = qosMapSet + 2 + IE_LEN(qosMapSet)
+				- WMM_UP_INDEX_NUM * 2;
+	uint8_t ie_len;
 
 	if (IE_ID(qosMapSet) != ELEM_ID_QOS_MAP_SET) {
 		DBGLOG(INIT, WARN,
 			"Wrong QosMapSet IE ID: %d\n", IE_ID(qosMapSet));
 		return;
 	}
-	if ((IE_LEN(qosMapSet) < 16) || (IE_LEN(qosMapSet) > 58)) {
+
+	ie_len = IE_LEN(qosMapSet);
+	if (ie_len < 16 || ie_len > 58 || ie_len % 2 != 0) {
 		DBGLOG(INIT, WARN,
 			"Error in QosMapSet IE len: %d\n", IE_LEN(qosMapSet));
 		return;
 	}
 
-	qosMapSetInit(prStaRec);
-	kalMemSet(excTable, 0, 64);
+	qosBuildQosMapTable(prStaRec, dscp_exception, dscp_range);
 
-	dscpExcNum = (IE_LEN(qosMapSet) - WMM_UP_INDEX_NUM * 2) / 2;
-	for (i = 0; i < dscpExcNum; i++) {
-		uint8_t dscp = *tempq++;
-		uint8_t up = *tempq++;
-
-		if (dscp < 64 && up < WMM_UP_INDEX_NUM) {
-			qosmapping[dscp] = up;
-			excTable[dscp] = TRUE;
-		}
-	}
-
-	for (i = 0; i < WMM_UP_INDEX_NUM; i++) {
-		uint8_t lDscp = *tempq++;
-		uint8_t hDscp = *tempq++;
-		uint8_t dscp;
-
-		if (lDscp == 255 && hDscp == 255) {
-			log_dbg(INIT, WARN, "UP %d is not used\n", i);
-			continue;
-		}
-
-		if (hDscp < lDscp) {
-			log_dbg(INIT, WARN, "CHECK: UP %d, h %d, l %d\n",
-				i, hDscp, lDscp);
-			continue;
-		}
-
-		for (dscp = lDscp; dscp < 64 && dscp <= hDscp; dscp++) {
-			if (!excTable[dscp])
-				qosmapping[dscp] = i;
-		}
-	}
-
-	DBGLOG(INIT, INFO, "QosMapSet DSCP Exception number: %d\n", dscpExcNum);
+	/* Copy for struct QOS_MAP */
+	updateCachedQosMap(prStaRec, (dscp_range - dscp_exception) / 2,
+			dscp_exception, dscp_range);
+	DBGLOG(INIT, DEBUG, "QosMapSet DSCP Exception number: %td\n",
+			(dscp_range - dscp_exception) / 2);
 }
 
-void qosMapSetInit(IN struct STA_RECORD *prStaRec)
+/* Prepare a DSCP-to-UP table lookup in driver to be queried from kernel
+ * protocol thread context on calling ndo_select_queue() to mark user priority
+ * according to DSCP field in IP header.
+ */
+void qosMapSetInit(struct STA_RECORD *prStaRec)
 {
-	/* DSCP to UP maaping based on RFC8325 in the range 0 to 63 */
-	static uint8_t dscp2up[64] = {
-		[0 ... 63] = 0xFF,
-		[0] = WMM_UP_BE_INDEX,
-		[8] = WMM_UP_BK_INDEX,
-		[10] = WMM_UP_BE_INDEX,
-		[12] = WMM_UP_BE_INDEX,
-		[14] = WMM_UP_BE_INDEX,
-		[16] = WMM_UP_BE_INDEX,
-		[18] = WMM_UP_EE_INDEX,
-		[20] = WMM_UP_EE_INDEX,
-		[22] = WMM_UP_EE_INDEX,
-		[24] = WMM_UP_CL_INDEX,
-		[26] = WMM_UP_CL_INDEX,
-		[28] = WMM_UP_CL_INDEX,
-		[30] = WMM_UP_CL_INDEX,
-		[32] = WMM_UP_CL_INDEX,
-		[34] = WMM_UP_CL_INDEX,
-		[36] = WMM_UP_CL_INDEX,
-		[38] = WMM_UP_CL_INDEX,
-		[40] = WMM_UP_VI_INDEX,
-		[44] = WMM_UP_VO_INDEX,
-		[46] = WMM_UP_VO_INDEX,
-		[48] = WMM_UP_VO_INDEX,
-		[56] = WMM_UP_NC_INDEX,
-	};
+#if QOS_MAP_LEGACY_DSCP_TABLE
+	kalMemCopy(prStaRec->qosMapTable, dscp2up, 64);
+#endif
 
-	kalMemCopy(prStaRec->qosMapSet, dscp2up, 64);
-}
-
-uint8_t getUpFromDscp(IN struct GLUE_INFO *prGlueInfo, IN int type, IN int dscp)
-{
-	struct BSS_INFO *prAisBssInfo;
-	struct STA_RECORD *prStaRec;
-
-	prAisBssInfo = aisGetAisBssInfo(
-		prGlueInfo->prAdapter, type);
-	if (prAisBssInfo)
-		prStaRec = prAisBssInfo->prStaRecOfAP;
-	else
-		return 0xFF;
-
-	if (prStaRec && dscp >= 0 && dscp < 64)
-		return prStaRec->qosMapSet[dscp];
-
-	return 0xFF;
+	/* Copy for struct QOS_MAP, used by cfg80211_classify8021d() */
+	kalMemCopy(&prStaRec->rQosMap, &defaultQosMap, sizeof(struct QOS_MAP));
 }
 #endif

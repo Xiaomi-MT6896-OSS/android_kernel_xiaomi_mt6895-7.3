@@ -352,6 +352,7 @@ static s32 calc_frame_mode(struct mml_task *task,
 	const struct mml_topology_path *path, struct tile_ctx *ctx)
 {
 	struct mml_tile_config *tiles = ctx->output->tiles;
+	struct tile_func_block *func = ctx->tile_func->func_list[0];
 
 	/* tile result from param once */
 	set_tile_config(task, path, &tiles[0], 0, ctx->tile_func);
@@ -359,6 +360,10 @@ static s32 calc_frame_mode(struct mml_task *task,
 	ctx->output->tile_cnt = 1;
 	ctx->output->h_tile_cnt = 1;
 	ctx->output->v_tile_cnt = 1;
+	ctx->output->src_crop.left = func->in_pos_xs;
+	ctx->output->src_crop.top = func->in_pos_ys;
+	ctx->output->src_crop.width = func->in_pos_xe - func->in_pos_xs + 1;
+	ctx->output->src_crop.height = func->in_pos_ye - func->in_pos_ys + 1;
 	return 0;
 }
 

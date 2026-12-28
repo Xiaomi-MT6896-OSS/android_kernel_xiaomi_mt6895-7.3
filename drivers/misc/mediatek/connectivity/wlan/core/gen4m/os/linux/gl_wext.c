@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux
- *	/gl_wext.c#5
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file gl_wext.c
@@ -82,7 +31,6 @@
 
 #if CFG_SUPPORT_WAPI
 #include "gl_sec.h"
-#include <linux/string.h>
 #endif
 
 /* compatibility to wireless extensions */
@@ -119,36 +67,107 @@ const long channel_freq[] = {
  */
 /* NOTE: name in iwpriv_args only have 16 bytes */
 static const struct iw_priv_args rIwPrivTable[] = {
+	{IOCTL_GET_DRIVER, IW_PRIV_TYPE_CHAR | IW_PRIV_SET_BUF_SIZE,
+		IW_PRIV_TYPE_CHAR | IW_PRIV_GET_BUF_SIZE, "driver"},
+
+	/* For production meta tool RF test */
+	/* SET STRUCT */
+	{IOCTL_SET_STRUCT, 256, 0, ""},
+	{PRIV_CMD_SW_CTRL, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		2, 0, "set_sw_ctrl"},
+#if CFG_SUPPORT_BCM && CFG_SUPPORT_BCM_BWCS
+	{PRIV_CUSTOM_BWCS_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, 0, "set_bwcs"},
+#endif
+	{PRIV_CMD_OID, 256, 0, "set_oid"},
+
+	/* GET_STRUCT */
+	{IOCTL_GET_STRUCT, 0, 256, ""},
+	{PRIV_CMD_OID, 0, 256, "get_oid"},
+	{
+		PRIV_CMD_SW_CTRL, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
+		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_sw_ctrl"
+	},
+/*---------------------------------------------------------------------------
+ *  debug only
+ *---------------------------------------------------------------------------
+ */
+#if BUILD_QA_DBG
+	/* SET_INT, GET_INT */
 	{IOCTL_SET_INT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, ""},
 	{IOCTL_GET_INT, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, ""},
 	{IOCTL_SET_INT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 3, 0, ""},
 	{IOCTL_GET_INT, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 3, ""},
 	{IOCTL_SET_INT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, ""},
 	/* fos_change online */
+	{
+		IOCTL_GET_INT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
+		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, ""
+	},
+	{IOCTL_SET_INTS, IW_PRIV_TYPE_INT | 4, 0, ""},
+	{IOCTL_GET_INT, 0, IW_PRIV_TYPE_INT | 50, ""},
+#if CFG_TCP_IP_CHKSUM_OFFLOAD
+	{PRIV_CMD_CSUM_OFFLOAD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, 0, "set_tcp_csum"},
+#endif /* CFG_TCP_IP_CHKSUM_OFFLOAD */
+	{PRIV_CMD_POWER_MODE, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, 0, "set_power_mode"},
+	{PRIV_CMD_WMM_PS, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		3, 0, "set_wmm_ps"},
+	{PRIV_CMD_TEST_MODE, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, 0, "set_test_mode"},
+	{PRIV_CMD_TEST_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		2, 0, "set_test_cmd"},
+#if CFG_SUPPORT_PRIV_MCR_RW
+	{PRIV_CMD_ACCESS_MCR, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		2, 0, "set_mcr"},
+	{
+		PRIV_CMD_ACCESS_MCR, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
+		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_mcr"
+	},
+	{
+		PRIV_CMD_DUMP_MEM, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2,
+		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_mem"
+	},
+#endif
+	{
+		PRIV_CMD_TEST_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2,
+		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_test_result"
+	},
+	{PRIV_CMD_BAND_CONFIG, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, 0, "set_band"},
+	{PRIV_CMD_BAND_CONFIG, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, "get_band"},
+	{PRIV_CMD_GET_CH_LIST, 0, IW_PRIV_TYPE_INT | 50, "get_ch_list"},
+#if CFG_ENABLE_WIFI_DIRECT
+	{PRIV_CMD_P2P_MODE, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		2, 0, "set_p2p_mode"},
+#endif
+	{PRIV_CMD_MET_PROFILING, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		2, 0, "set_met_prof"},
+	{PRIV_CMD_SET_SER, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
+		1, 0, "set_ser"},
+	{PRIV_CMD_SHOW_CHANNEL, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
+	"show_Channel"},
+
+	/* GET_STR */
 	{IOCTL_GET_STR, 0, IW_PRIV_TYPE_CHAR | 2000, ""},
 	{
 		IOCTL_GET_INT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2,
 		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, ""
 	},
-	{
-		IOCTL_GET_INT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
-		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, ""
-	},
-
-	{IOCTL_SET_INTS, IW_PRIV_TYPE_INT | 4, 0, ""},
-	{IOCTL_GET_INT, 0, IW_PRIV_TYPE_INT | 50, ""},
-
-	/* added for set_oid and get_oid */
-	{IOCTL_SET_STRUCT, 256, 0, ""},
-	{IOCTL_GET_STRUCT, 0, 256, ""},
-
-	{IOCTL_GET_DRIVER, IW_PRIV_TYPE_CHAR | IW_PRIV_BUF_SIZE,
-		IW_PRIV_TYPE_CHAR | IW_PRIV_BUF_SIZE, "driver"},
-
-#if CFG_SUPPORT_QA_TOOL
-	/* added for ATE iwpriv Command */
-	{IOCTL_IWPRIV_ATE, IW_PRIV_TYPE_CHAR | 2000, 0, ""},
+	{PRIV_CMD_CONNSTATUS, 0, IW_PRIV_TYPE_CHAR | 2000, "connStatus"},
+#if CFG_SUPPORT_STAT_STATISTICS
+	{PRIV_CMD_STAT, 0, IW_PRIV_TYPE_CHAR | 2000, "stat"},
 #endif
+#if CFG_SUPPORT_WAKEUP_STATISTICS
+	{PRIV_CMD_INT_STAT, 0, IW_PRIV_TYPE_CHAR | 2000, "get_int_stat" },
+#endif
+#if CFG_SUPPORT_EXCEPTION_STATISTICS
+	{PRIV_CMD_EXCEPTION_STAT, 0, IW_PRIV_TYPE_CHAR | 2000, "get_exp_stat" },
+#endif
+
+	/* SET_AP */
 	{IOC_AP_SET_CFG, IW_PRIV_TYPE_CHAR | 256,
 	 IW_PRIV_TYPE_CHAR | 1024, "AP_SET_CFG"},
 	{IOC_AP_GET_STA_LIST, IW_PRIV_TYPE_CHAR | 1024,
@@ -162,134 +181,64 @@ static const struct iw_priv_args rIwPrivTable[] = {
 	{IOC_AP_SET_BW, IW_PRIV_TYPE_CHAR | 256,
 	 IW_PRIV_TYPE_CHAR | 1024, "AP_SET_BW"},
 
-	/* sub-ioctl definitions */
-#if 0
-	{PRIV_CMD_REG_DOMAIN, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_reg_domain"},
-	{PRIV_CMD_REG_DOMAIN, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, "get_reg_domain"},
+	/* IWPRIV_ATE */
+#if CFG_SUPPORT_QA_TOOL
+	{IOCTL_IWPRIV_ATE, IW_PRIV_TYPE_CHAR | 2000, 0, ""},
+	{PRIV_QACMD_SET, IW_PRIV_TYPE_CHAR | 2000, 0, "set"},
 #endif
-
-#if CFG_TCP_IP_CHKSUM_OFFLOAD
-	{PRIV_CMD_CSUM_OFFLOAD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_tcp_csum"},
-#endif /* CFG_TCP_IP_CHKSUM_OFFLOAD */
-
-	{PRIV_CMD_POWER_MODE, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_power_mode"},
 	{PRIV_CMD_POWER_MODE, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
 		1, "get_power_mode"},
 
-	{PRIV_CMD_WMM_PS, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		3, 0, "set_wmm_ps"},
-
-	{PRIV_CMD_TEST_MODE, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_test_mode"},
-	{PRIV_CMD_TEST_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		2, 0, "set_test_cmd"},
-	{
-		PRIV_CMD_TEST_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2,
-		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_test_result"
-	},
-#if CFG_SUPPORT_PRIV_MCR_RW
-	{PRIV_CMD_ACCESS_MCR, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		2, 0, "set_mcr"},
-	{
-		PRIV_CMD_ACCESS_MCR, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
-		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_mcr"
-	},
-#endif
-
-#if CFG_SUPPORT_QA_TOOL
-	{PRIV_QACMD_SET, IW_PRIV_TYPE_CHAR | 2000, 0, "set"},
-#endif
-
-	{PRIV_CMD_SW_CTRL, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		2, 0, "set_sw_ctrl"},
-	{
-		PRIV_CMD_SW_CTRL, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
-		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_sw_ctrl"
-	},
-
-#if CFG_SUPPORT_BCM && CFG_SUPPORT_BCM_BWCS
-	{PRIV_CUSTOM_BWCS_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_bwcs"},
-	/* GET STRUCT sub-ioctls commands */
+	/* unused */
 	{
 		PRIV_CUSTOM_BWCS_CMD, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
 		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_bwcs"
 	},
-#endif
-
-	/* SET STRUCT sub-ioctls commands */
-	{PRIV_CMD_OID, 256, 0, "set_oid"},
-	/* GET STRUCT sub-ioctls commands */
-	{PRIV_CMD_OID, 0, 256, "get_oid"},
-
-	{PRIV_CMD_BAND_CONFIG, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_band"},
-	{PRIV_CMD_BAND_CONFIG, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, "get_band"},
-	{PRIV_CMD_GET_CH_LIST, 0, IW_PRIV_TYPE_INT | 50, "get_ch_list"},
-	{
-		PRIV_CMD_DUMP_MEM, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2,
-		IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_mem"
-	},
-
-#if CFG_ENABLE_WIFI_DIRECT
-	{PRIV_CMD_P2P_MODE, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		2, 0, "set_p2p_mode"},
-#endif
-	{PRIV_CMD_MET_PROFILING, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		2, 0, "set_met_prof"},
-	{PRIV_CMD_SET_SER, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED |
-		1, 0, "set_ser"},
-/* fos_change begin */
-	{PRIV_CMD_CONNSTATUS, 0, IW_PRIV_TYPE_CHAR | 2000,
-	"connStatus"},
-#if CFG_SUPPORT_STAT_STATISTICS
-	{PRIV_CMD_STAT, 0, IW_PRIV_TYPE_CHAR | 2000,
-	"stat"},
-#endif
-#if CFG_SUPPORT_WAKEUP_STATISTICS
-	{PRIV_CMD_INT_STAT, 0, IW_PRIV_TYPE_CHAR | 2000,
-	"get_int_stat" },
-#endif
-#if CFG_SUPPORT_EXCEPTION_STATISTICS
-	{PRIV_CMD_EXCEPTION_STAT, 0, IW_PRIV_TYPE_CHAR | 2000,
-	"get_exp_stat" },
-#endif
-	{PRIV_CMD_SHOW_CHANNEL, 0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1,
-	"show_Channel"},
+	{PRIV_CMD_SET_MDVT, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0,
+	"set_mdvt"},
+#endif /* BUILD_QA_DBG */
 };
 
 static const iw_handler rIwPrivHandler[] = {
+	[IOCTL_GET_DRIVER - SIOCIWFIRSTPRIV] = priv_set_driver,
+#if CFG_SUPPORT_NAN_PRIV
+	[IOCTL_NAN_STRUCT - SIOCIWFIRSTPRIV] = priv_nan_struct,
+#endif
+	/* For production meta tool RF test */
+	[IOCTL_GET_STRUCT - SIOCIWFIRSTPRIV] = priv_get_struct,
+	[IOCTL_SET_STRUCT - SIOCIWFIRSTPRIV] = priv_set_struct,
+	[IOCTL_SET_STRUCT_FOR_EM - SIOCIWFIRSTPRIV] = priv_set_struct,
+#if CFG_SUPPORT_QA_TOOL
+	[IOCTL_QA_TOOL_DAEMON - SIOCIWFIRSTPRIV] = priv_qa_agent,
+#endif
+
+/*---------------------------------------------------------------------------
+ *  debug only
+ *---------------------------------------------------------------------------
+ */
 	[IOCTL_SET_INT - SIOCIWFIRSTPRIV] = priv_set_int,
 	[IOCTL_GET_INT - SIOCIWFIRSTPRIV] = priv_get_int,
 	[IOCTL_SET_ADDRESS - SIOCIWFIRSTPRIV] = NULL,
 	[IOCTL_GET_ADDRESS - SIOCIWFIRSTPRIV] = NULL,
 	[IOCTL_SET_STR - SIOCIWFIRSTPRIV] = NULL,
-	[IOCTL_GET_STR - SIOCIWFIRSTPRIV] = priv_get_string,
 	[IOCTL_SET_KEY - SIOCIWFIRSTPRIV] = NULL,
 	[IOCTL_GET_KEY - SIOCIWFIRSTPRIV] = NULL,
-	[IOCTL_SET_STRUCT - SIOCIWFIRSTPRIV] = priv_set_struct,
-	[IOCTL_GET_STRUCT - SIOCIWFIRSTPRIV] = priv_get_struct,
-	[IOCTL_SET_STRUCT_FOR_EM - SIOCIWFIRSTPRIV] = priv_set_struct,
-	[IOCTL_SET_INTS - SIOCIWFIRSTPRIV] = priv_set_ints,
+	[IOCTL_SET_INTS - SIOCIWFIRSTPRIV] = NULL,
+	[IOCTL_GET_STR - SIOCIWFIRSTPRIV] = priv_get_string,
 	[IOCTL_GET_INTS - SIOCIWFIRSTPRIV] = priv_get_ints,
-	[IOCTL_GET_DRIVER - SIOCIWFIRSTPRIV] = priv_set_driver,
-#if CFG_SUPPORT_NAN
+#if CFG_SUPPORT_NAN_PRIV
 	[IOCTL_NAN_STRUCT - SIOCIWFIRSTPRIV] = priv_nan_struct,
 #endif
+#if CFG_ENABLE_WIFI_DIRECT
 	[IOC_AP_GET_STA_LIST - SIOCIWFIRSTPRIV] = priv_set_ap,
 	[IOC_AP_SET_MAC_FLTR - SIOCIWFIRSTPRIV] = priv_set_ap,
 	[IOC_AP_SET_CFG - SIOCIWFIRSTPRIV] = priv_set_ap,
 	[IOC_AP_STA_DISASSOC - SIOCIWFIRSTPRIV] = priv_set_ap,
 	[IOC_AP_SET_NSS - SIOCIWFIRSTPRIV] = priv_set_ap,
 	[IOC_AP_SET_BW - SIOCIWFIRSTPRIV] = priv_set_ap,
+#endif
 #if CFG_SUPPORT_QA_TOOL
-	[IOCTL_QA_TOOL_DAEMON - SIOCIWFIRSTPRIV] = priv_qa_agent,
-	[IOCTL_IWPRIV_ATE - SIOCIWFIRSTPRIV] = priv_ate_set
+	[IOCTL_IWPRIV_ATE - SIOCIWFIRSTPRIV] = priv_ate_set,
 #endif
 };
 
@@ -505,12 +454,12 @@ const struct iw_handler_def wext_handler_def = {
  *******************************************************************************
  */
 static void wext_support_ioctl_SIOCSIWGENIE(
-	IN struct net_device  *prDev, IN char *prExtraBuf,
-	IN uint32_t u4ExtraSize);
+	struct net_device  *prDev, char *prExtraBuf,
+	uint32_t u4ExtraSize);
 
 static void
-wext_support_ioctl_SIOCSIWPMKSA_Action(IN struct net_device
-	       *prDev, IN char *prExtraBuf, IN int ioMode, OUT int *ret);
+wext_support_ioctl_SIOCSIWPMKSA_Action(struct net_device
+	       *prDev, char *prExtraBuf, int ioMode, int *ret);
 
 /*******************************************************************************
  *                              F U N C T I O N S
@@ -690,9 +639,9 @@ void MAP_CHANNEL_ID_TO_KHZ(uint32_t ch, uint32_t khz)
  */
 /*----------------------------------------------------------------------------*/
 u_int8_t
-wextSrchDesiredWPAIE(IN uint8_t *pucIEStart,
-		     IN int32_t i4TotalIeLen, IN uint8_t ucDesiredElemId,
-		     OUT uint8_t **ppucDesiredIE)
+wextSrchDesiredWPAIE(uint8_t *pucIEStart,
+		     int32_t i4TotalIeLen, uint8_t ucDesiredElemId,
+		     uint8_t **ppucDesiredIE)
 {
 	int32_t i4InfoElemLen;
 
@@ -743,8 +692,8 @@ wextSrchDesiredWPAIE(IN uint8_t *pucIEStart,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextSrchDesiredWAPIIE(IN uint8_t *pucIEStart,
-		       IN int32_t i4TotalIeLen, OUT uint8_t **ppucDesiredIE)
+u_int8_t wextSrchDesiredWAPIIE(uint8_t *pucIEStart,
+		       int32_t i4TotalIeLen, uint8_t **ppucDesiredIE)
 {
 	int32_t i4InfoElemLen;
 
@@ -787,8 +736,8 @@ u_int8_t wextSrchDesiredWAPIIE(IN uint8_t *pucIEStart,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextIsDesiredHS20IE(IN uint8_t *pucCurIE,
-			     IN int32_t i4TotalIeLen)
+u_int8_t wextIsDesiredHS20IE(uint8_t *pucCurIE,
+			     int32_t i4TotalIeLen)
 {
 	int32_t i4InfoElemLen;
 
@@ -823,8 +772,8 @@ u_int8_t wextIsDesiredHS20IE(IN uint8_t *pucCurIE,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextIsDesiredInterworkingIE(IN uint8_t *pucCurIE,
-				     IN int32_t i4TotalIeLen)
+u_int8_t wextIsDesiredInterworkingIE(uint8_t *pucCurIE,
+				     int32_t i4TotalIeLen)
 {
 	int32_t i4InfoElemLen;
 
@@ -865,8 +814,8 @@ u_int8_t wextIsDesiredInterworkingIE(IN uint8_t *pucCurIE,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextIsDesiredAdvProtocolIE(IN uint8_t *pucCurIE,
-				    IN int32_t i4TotalIeLen)
+u_int8_t wextIsDesiredAdvProtocolIE(uint8_t *pucCurIE,
+				    int32_t i4TotalIeLen)
 {
 	int32_t i4InfoElemLen;
 
@@ -898,7 +847,7 @@ u_int8_t wextIsDesiredAdvProtocolIE(IN uint8_t *pucCurIE,
  */
 /*----------------------------------------------------------------------------*/
 u_int8_t wextIsDesiredRoamingConsortiumIE(
-	IN uint8_t *pucCurIE, IN int32_t i4TotalIeLen)
+	uint8_t *pucCurIE, int32_t i4TotalIeLen)
 {
 	int32_t i4InfoElemLen;
 
@@ -928,8 +877,8 @@ u_int8_t wextIsDesiredRoamingConsortiumIE(
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextSrchDesiredHS20IE(IN uint8_t *pucIEStart,
-		       IN int32_t i4TotalIeLen, OUT uint8_t **ppucDesiredIE)
+u_int8_t wextSrchDesiredHS20IE(uint8_t *pucIEStart,
+		       int32_t i4TotalIeLen, uint8_t **ppucDesiredIE)
 {
 	int32_t i4InfoElemLen;
 
@@ -974,8 +923,8 @@ u_int8_t wextSrchDesiredHS20IE(IN uint8_t *pucIEStart,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextSrchDesiredOsenIE(IN uint8_t *pucIEStart,
-		       IN int32_t i4TotalIeLen, OUT uint8_t **ppucDesiredIE)
+u_int8_t wextSrchDesiredOsenIE(uint8_t *pucIEStart,
+		       int32_t i4TotalIeLen, uint8_t **ppucDesiredIE)
 {
 	int32_t i4InfoElemLen;
 
@@ -1020,9 +969,9 @@ u_int8_t wextSrchDesiredOsenIE(IN uint8_t *pucIEStart,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t wextSrchDesiredAdvProtocolIE(IN uint8_t
-				      *pucIEStart, IN int32_t i4TotalIeLen,
-				      OUT uint8_t **ppucDesiredIE)
+u_int8_t wextSrchDesiredAdvProtocolIE(uint8_t
+				      *pucIEStart, int32_t i4TotalIeLen,
+				      uint8_t **ppucDesiredIE)
 {
 	int32_t i4InfoElemLen;
 
@@ -1066,9 +1015,9 @@ u_int8_t wextSrchDesiredAdvProtocolIE(IN uint8_t
  */
 /*----------------------------------------------------------------------------*/
 u_int8_t
-wextSrchDesiredWPSIE(IN uint8_t *pucIEStart,
-		     IN int32_t i4TotalIeLen, IN uint8_t ucDesiredElemId,
-		     OUT uint8_t **ppucDesiredIE)
+wextSrchDesiredWPSIE(uint8_t *pucIEStart,
+		     int32_t i4TotalIeLen, uint8_t ucDesiredElemId,
+		     uint8_t **ppucDesiredIE)
 {
 	int32_t i4InfoElemLen;
 
@@ -1122,9 +1071,9 @@ wextSrchDesiredWPSIE(IN uint8_t *pucIEStart,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_name(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      OUT char *pcName, IN uint32_t pcNameSize, IN char *pcExtra)
+wext_get_name(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      char *pcName, uint32_t pcNameSize, char *pcExtra)
 {
 	enum ENUM_PARAM_NETWORK_TYPE eNetWorkType = PARAM_NETWORK_TYPE_NUM;
 
@@ -1142,7 +1091,7 @@ wext_get_name(IN struct net_device *prNetDev,
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidQueryNetworkTypeInUse,
 				   &eNetWorkType, sizeof(eNetWorkType),
-				   TRUE, FALSE, FALSE, &u4BufLen);
+				   &u4BufLen);
 
 		switch (eNetWorkType) {
 		case PARAM_NETWORK_TYPE_DS:
@@ -1187,9 +1136,9 @@ wext_get_name(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_freq(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwReqInfo,
-	      IN struct iw_freq *prIwFreq, IN char *pcExtra)
+wext_set_freq(struct net_device *prNetDev,
+	      struct iw_request_info *prIwReqInfo,
+	      struct iw_freq *prIwFreq, char *pcExtra)
 {
 
 #if 0
@@ -1205,10 +1154,6 @@ wext_set_freq(IN struct net_device *prNetDev,
 		return -EINVAL;
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
-	/*
-	 *  printk("set m:%d, e:%d, i:%d, flags:%d\n",
-	 *  prIwFreq->m, prIwFreq->e, prIwFreq->i, prIwFreq->flags);
-	 */
 
 	/* If setting by frequency, convert to a channel */
 	if ((prIwFreq->e == 1) && (prIwFreq->m >= 2.412e8)
@@ -1218,8 +1163,7 @@ wext_set_freq(IN struct net_device *prNetDev,
 		u4ChnlFreq = (uint32_t) (prIwFreq->m / (KILO / 10));
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetFrequency, &u4ChnlFreq,
-				   sizeof(u4ChnlFreq),
-				   FALSE, FALSE, FALSE, &u4BufLen);
+				   sizeof(u4ChnlFreq), &u4BufLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS)
 			return -EINVAL;
@@ -1231,7 +1175,7 @@ wext_set_freq(IN struct net_device *prNetDev,
 	u4ChnlFreq = (uint32_t) prIwFreq->m;
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidSetChannel, &u4ChnlFreq,
-			   sizeof(u4ChnlFreq), FALSE, FALSE, FALSE, &u4BufLen);
+			   sizeof(u4ChnlFreq), &u4BufLen);
 
 	if (rStatus != WLAN_STATUS_SUCCESS)
 		return -EINVAL;
@@ -1258,9 +1202,9 @@ wext_set_freq(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_freq(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      OUT struct iw_freq *prIwFreq, IN char *pcExtra)
+wext_get_freq(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      struct iw_freq *prIwFreq, char *pcExtra)
 {
 	uint32_t u4Channel = 0;
 
@@ -1274,12 +1218,11 @@ wext_get_freq(IN struct net_device *prNetDev,
 		return -EINVAL;
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
-	/* GeorgeKuo: TODO skip checking in IBSS mode */
 	if (!netif_carrier_ok(prNetDev))
 		return -ENOTCONN;
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidQueryFrequency, &u4Channel,
-			   sizeof(u4Channel), TRUE, FALSE, FALSE, &u4BufLen);
+			   sizeof(u4Channel), &u4BufLen);
 
 	prIwFreq->m = (int)u4Channel;	/* freq in KHz */
 	prIwFreq->e = 3;
@@ -1304,16 +1247,16 @@ wext_get_freq(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_mode(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwReqInfo,
-	      IN unsigned int *pu4Mode, IN char *pcExtra)
+wext_set_mode(struct net_device *prNetDev,
+	      struct iw_request_info *prIwReqInfo,
+	      unsigned int *pu4Mode, char *pcExtra)
 {
 	struct PARAM_OP_MODE rOpMode;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
 	struct GL_WPA_INFO *prWpaInfo;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex;
 
 	ASSERT(prNetDev);
 	ASSERT(pu4Mode);
@@ -1326,25 +1269,20 @@ wext_set_mode(IN struct net_device *prNetDev,
 		rOpMode.eOpMode = NET_TYPE_AUTO_SWITCH;
 		break;
 
-	case IW_MODE_ADHOC:
-		rOpMode.eOpMode = NET_TYPE_IBSS;
-		break;
-
 	case IW_MODE_INFRA:
 		rOpMode.eOpMode = NET_TYPE_INFRA;
 		break;
 
 	default:
-		DBGLOG(INIT, INFO, "%s(): Set UNSUPPORTED Mode = %d.\n",
+		DBGLOG(INIT, DEBUG, "%s(): Set UNSUPPORTED Mode = %d.\n",
 		       __func__, *pu4Mode);
 		return -EOPNOTSUPP;
 	}
 
-	/* printk("%s(): Set Mode = %d\n", __FUNCTION__, *pu4Mode); */
+	ucBssIndex = wlanGetBssIdx(prNetDev);
 	rOpMode.ucBssIdx = ucBssIndex;
 	rStatus = kalIoctl(prGlueInfo, wlanoidSetInfrastructureMode,
-		(void *)&rOpMode, sizeof(struct PARAM_OP_MODE),
-		FALSE, FALSE, TRUE, &u4BufLen);
+		(void *)&rOpMode, sizeof(struct PARAM_OP_MODE), &u4BufLen);
 
 	/* after set operation mode, key table are cleared */
 
@@ -1359,7 +1297,7 @@ wext_set_mode(IN struct net_device *prNetDev,
 	prWpaInfo->u4CipherPairwise = IW_AUTH_CIPHER_NONE;
 	prWpaInfo->u4AuthAlg = IW_AUTH_ALG_OPEN_SYSTEM;
 #if CFG_SUPPORT_802_11W
-	prWpaInfo->u4Mfp = IW_AUTH_MFP_DISABLED;
+	prWpaInfo->u4Mfp = RSN_AUTH_MFP_DISABLED;
 #endif
 
 	return 0;
@@ -1381,9 +1319,9 @@ wext_set_mode(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_mode(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwReqInfo,
-	      OUT unsigned int *pu4Mode, IN char *pcExtra)
+wext_get_mode(struct net_device *prNetDev,
+	      struct iw_request_info *prIwReqInfo,
+	      unsigned int *pu4Mode, char *pcExtra)
 {
 	enum ENUM_PARAM_OP_MODE eOpMode = NET_TYPE_NUM;
 
@@ -1398,13 +1336,9 @@ wext_get_mode(IN struct net_device *prNetDev,
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidQueryInfrastructureMode, &eOpMode,
-			   sizeof(eOpMode), TRUE, FALSE, FALSE, &u4BufLen);
+			   sizeof(eOpMode), &u4BufLen);
 
 	switch (eOpMode) {
-	case NET_TYPE_IBSS:
-		*pu4Mode = IW_MODE_ADHOC;
-		break;
-
 	case NET_TYPE_INFRA:
 		*pu4Mode = IW_MODE_INFRA;
 		break;
@@ -1414,7 +1348,7 @@ wext_get_mode(IN struct net_device *prNetDev,
 		break;
 
 	default:
-		DBGLOG(INIT, INFO, "%s(): Get UNKNOWN Mode.\n", __func__);
+		DBGLOG(INIT, DEBUG, "%s(): Get UNKNOWN Mode.\n", __func__);
 		return -EINVAL;
 	}
 
@@ -1438,9 +1372,9 @@ wext_get_mode(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_range(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       IN struct iw_point *prData, OUT char *pcExtra)
+wext_get_range(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_point *prData, char *pcExtra)
 {
 	struct iw_range *prRange = NULL;
 	uint8_t aucSuppRate[PARAM_MAX_LEN_RATES_EX] = { 0 }; /* data buffers */
@@ -1489,10 +1423,8 @@ wext_get_range(IN struct net_device *prNetDev,
 		prRange->freq[i].e = 6;	/* Values in table in MHz */
 	}
 
-	rStatus = kalIoctl(prGlueInfo,
-			   wlanoidQuerySupportedRates,
-			   &aucSuppRate, sizeof(aucSuppRate),
-			   TRUE, FALSE, FALSE, &u4BufLen);
+	rStatus = kalIoctl(prGlueInfo, wlanoidQuerySupportedRates,
+			   &aucSuppRate, sizeof(aucSuppRate), &u4BufLen);
 
 	for (i = 0; i < IW_MAX_BITRATES
 	     && i < PARAM_MAX_LEN_RATES_EX; i++) {
@@ -1589,9 +1521,9 @@ wext_get_range(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_ap(IN struct net_device *prDev,
-	    IN struct iw_request_info *prIwrInfo,
-	    IN struct sockaddr *prAddr, IN char *pcExtra)
+wext_set_ap(struct net_device *prDev,
+	    struct iw_request_info *prIwrInfo,
+	    struct sockaddr *prAddr, char *pcExtra)
 {
 	return 0;
 }				/* wext_set_ap */
@@ -1612,14 +1544,13 @@ wext_set_ap(IN struct net_device *prDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_ap(IN struct net_device *prNetDev,
-	    IN struct iw_request_info *prIwrInfo,
-	    OUT struct sockaddr *prAddr, IN char *pcExtra)
+wext_get_ap(struct net_device *prNetDev,
+	    struct iw_request_info *prIwrInfo,
+	    struct sockaddr *prAddr, char *pcExtra)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
 
 	ASSERT(prNetDev);
 	ASSERT(prAddr);
@@ -1632,14 +1563,14 @@ wext_get_ap(IN struct net_device *prNetDev,
 	/* } */
 
 	if (kalGetMediaStateIndicated(prGlueInfo,
-		ucBssIndex) ==
+		aisGetDefaultLinkBssIndex(prGlueInfo->prAdapter)) ==
 	    MEDIA_STATE_DISCONNECTED) {
 		memset(prAddr, 0, sizeof(struct sockaddr));
 		return 0;
 	}
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidQueryBssid, prAddr->sa_data,
-			   ETH_ALEN, TRUE, FALSE, FALSE, &u4BufLen);
+			   ETH_ALEN, &u4BufLen);
 
 	return 0;
 }				/* wext_get_ap */
@@ -1661,9 +1592,9 @@ wext_get_ap(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_mlme(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      IN struct iw_point *prData, IN char *pcExtra)
+wext_set_mlme(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      struct iw_point *prData, char *pcExtra)
 {
 	struct iw_mlme *prMlme = NULL;
 
@@ -1681,16 +1612,16 @@ wext_set_mlme(IN struct net_device *prNetDev,
 	if (prMlme->cmd == IW_MLME_DEAUTH
 	    || prMlme->cmd == IW_MLME_DISASSOC) {
 		if (!netif_carrier_ok(prNetDev)) {
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 			       "[wifi] Set MLME Deauth/Disassoc, but netif_carrier_off\n");
 			return 0;
 		}
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetDisassociate, NULL,
-				   0, FALSE, FALSE, TRUE, &u4BufLen);
+				   0, &u4BufLen);
 		return 0;
 	}
-	DBGLOG(INIT, INFO,
+	DBGLOG(INIT, DEBUG,
 	       "[wifi] unsupported IW_MLME_ command :%d\n", prMlme->cmd);
 	return -EOPNOTSUPP;
 }				/* wext_set_mlme */
@@ -1711,12 +1642,13 @@ wext_set_mlme(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_scan(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      IN union iwreq_data *prData, IN char *pcExtra)
+wext_set_scan(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      union iwreq_data *prData, char *pcExtra)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+	struct PARAM_SCAN_REQUEST_ADV *prScanRequest;
 	uint32_t u4BufLen = 0;
 	uint8_t essid_len = 0;
 
@@ -1739,16 +1671,29 @@ wext_set_scan(IN struct net_device *prNetDev,
 
 	/* TODO:  parse flags and issue different scan requests? */
 
-	rStatus = kalIoctl(prGlueInfo, wlanoidSetBssidListScan,
-			   pcExtra, essid_len, FALSE, FALSE, FALSE, &u4BufLen);
+	prScanRequest = kalMemAlloc(sizeof(struct PARAM_SCAN_REQUEST_ADV),
+			VIR_MEM_TYPE);
+	if (prScanRequest == NULL) {
+		DBGLOG(REQ, ERROR, "alloc scan request fail\n");
+		return -ENOMEM;
 
-	/* wait_for_completion_interruptible_timeout(&prGlueInfo->rScanComp,
-	 *					     2 * KAL_HZ);
-	 */
-	/* kalIndicateStatusAndComplete(prGlueInfo, WLAN_STATUS_SCAN_COMPLETE,
-	 *				NULL, 0);
-	 */
+	}
+	kalMemZero(prScanRequest, sizeof(struct PARAM_SCAN_REQUEST_ADV));
 
+	prScanRequest->ucScanType = SCAN_TYPE_ACTIVE_SCAN;
+	if (pcExtra) {
+		prScanRequest->u4SsidNum = 1;
+		COPY_SSID(prScanRequest->rSsid[0].aucSsid,
+			prScanRequest->rSsid[0].u4SsidLen,
+			pcExtra, essid_len);
+	}
+
+	rStatus = kalIoctl(prGlueInfo, wlanoidSetBssidListScanAdv,
+			   prScanRequest, sizeof(struct PARAM_SCAN_REQUEST_ADV),
+			   &u4BufLen);
+
+	kalMemFree(prScanRequest, VIR_MEM_TYPE,
+		   sizeof(struct PARAM_SCAN_REQUEST_ADV));
 	return 0;
 }				/* wext_set_scan */
 
@@ -1802,9 +1747,9 @@ static inline int snprintf_hex(char *buf, size_t buf_size,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_scan(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      IN OUT struct iw_point *prData, IN char *pcExtra)
+wext_get_scan(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      struct iw_point *prData, char *pcExtra)
 {
 	uint32_t i = 0;
 	uint32_t j = 0;
@@ -1847,7 +1792,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 
 	/* Allocate another query buffer with the same size of extra buffer */
 	if (prData->length == 0) {
-		DBGLOG(INIT, INFO, "[wifi] buffer size is %d for scan list\n",
+		DBGLOG(INIT, DEBUG, "[wifi] buffer size is %d for scan list\n",
 		       prData->length);
 		ret = -E2BIG;
 		goto error;
@@ -1855,7 +1800,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 	u4AllocBufLen = prData->length;
 	prList = kalMemAlloc(u4AllocBufLen, VIR_MEM_TYPE);
 	if (prList == NULL) {
-		DBGLOG(INIT, INFO, "[wifi] no memory for scan list:%d\n",
+		DBGLOG(INIT, DEBUG, "[wifi] no memory for scan list:%d\n",
 		       prData->length);
 		ret = -ENOMEM;
 		goto error;
@@ -1863,19 +1808,12 @@ wext_get_scan(IN struct net_device *prNetDev,
 	prList->u4NumberOfItems = 0;
 
 	/* wait scan done */
-	/* printk ("wait for scan results\n"); */
-	/* wait_for_completion_interruptible_timeout(&prGlueInfo->rScanComp,
-	 *					     4 * KAL_HZ);
-	 */
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidQueryBssidList, prList,
-			   u4AllocBufLen, TRUE, FALSE, FALSE, &u4BufLen);
+			   u4AllocBufLen, &u4BufLen);
 
 	if (rStatus == WLAN_STATUS_INVALID_LENGTH) {
 		/* Buffer length is not large enough. */
-		/* printk(KERN_INFO "[wifi] buf:%d result:%d\n",
-		 *        pData->length, u4BufLen);
-		 */
 
 #if WIRELESS_EXT >= 17
 		/* This feature is supported in WE-17 or above, limited by
@@ -1896,7 +1834,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 		u4AllocBufLen = u4BufLen;
 		prList = kalMemAlloc(u4AllocBufLen, VIR_MEM_TYPE);
 		if (prList == NULL) {
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 			       "[wifi] no memory for larger scan list :%d\n",
 			       u4BufLen);
 			ret = -ENOMEM;
@@ -1905,11 +1843,10 @@ wext_get_scan(IN struct net_device *prNetDev,
 		prList->NumberOfItems = 0;
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidQueryBssidList, prList,
-				   u4AllocBufLen,
-				   TRUE, FALSE, FALSE, &u4BufLen);
+				   u4AllocBufLen, &u4BufLen);
 
 		if (rStatus == WLAN_STATUS_INVALID_LENGTH) {
-			DBGLOG(INIT, INFO, "[wifi] larger buf:%d result:%d\n",
+			DBGLOG(INIT, DEBUG, "[wifi] larger buf:%d result:%d\n",
 			       u4AllocBufLen, u4BufLen);
 			ret = -E2BIG;
 			prData->length = (__u16) u4BufLen;
@@ -1920,7 +1857,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 	}
 
 	if (prList->u4NumberOfItems > CFG_MAX_NUM_BSS_LIST) {
-		DBGLOG(INIT, INFO, "[wifi] strange scan result count:%d\n",
+		DBGLOG(INIT, DEBUG, "[wifi] strange scan result count:%d\n",
 		       prList->u4NumberOfItems);
 		goto error;
 	}
@@ -1978,9 +1915,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 		iwEvent.len = IW_EV_UINT_LEN;
 		if ((pcCur + iwEvent.len) > pcEnd)
 			break;
-		if (prBss->eOpMode == NET_TYPE_IBSS)
-			iwEvent.u.mode = IW_MODE_ADHOC;
-		else if (prBss->eOpMode == NET_TYPE_INFRA)
+		if (prBss->eOpMode == NET_TYPE_INFRA)
 			iwEvent.u.mode = IW_MODE_INFRA;
 		else
 			iwEvent.u.mode = IW_MODE_AUTO;
@@ -2045,7 +1980,6 @@ wext_get_scan(IN struct net_device *prNetDev,
 						curRate / 2);
 #if DBG
 			if (u4BufIndex > sizeof(aucRatesBuf)) {
-				/* printk("rate info too long\n"); */
 				break;
 			}
 #endif
@@ -2081,7 +2015,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 		pcCur += iwEvent.len;
 #endif /* WIRELESS_EXT >= 15 */
 
-		if (wextSrchDesiredWPAIE(&prBss->aucIEs[sizeof(
+		if (wextSrchDesiredWPAIE(&prBss->pucIE[sizeof(
 		    struct PARAM_FIXED_IEs)],
 		    prBss->u4IELength - sizeof(struct PARAM_FIXED_IEs), 0xDD,
 		    (uint8_t **) &prDesiredIE)) {
@@ -2105,7 +2039,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 			pcCur += iwEvent.len;
 		}
 #if CFG_SUPPORT_WPS		/* search WPS IE (0xDD, 221, OUI: 0x0050f204) */
-		if (wextSrchDesiredWPSIE(&prBss->aucIEs[sizeof(
+		if (wextSrchDesiredWPSIE(&prBss->pucIE[sizeof(
 		    struct PARAM_FIXED_IEs)],
 		    prBss->u4IELength - sizeof(struct PARAM_FIXED_IEs), 0xDD,
 		    (uint8_t **) &prDesiredIE)) {
@@ -2132,7 +2066,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 
 		/* Search RSN IE (0x30, 48). pBss->IEs starts from timestamp. */
 		/* pBss->IEs starts from timestamp */
-		if (wextSrchDesiredWPAIE(&prBss->aucIEs[sizeof(
+		if (wextSrchDesiredWPAIE(&prBss->pucIE[sizeof(
 		    struct PARAM_FIXED_IEs)],
 		    prBss->u4IELength - sizeof(struct PARAM_FIXED_IEs), 0x30,
 		    (uint8_t **) &prDesiredIE)) {
@@ -2157,7 +2091,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 			pcCur += iwEvent.len;
 		}
 #if CFG_SUPPORT_WAPI		/* Android+ */
-		if (wextSrchDesiredWAPIIE(&prBss->aucIEs[
+		if (wextSrchDesiredWAPIIE(&prBss->pucIE[
 		    sizeof(struct PARAM_FIXED_IEs)],
 		    prBss->u4IELength - sizeof(struct PARAM_FIXED_IEs),
 		    (uint8_t **) &prDesiredIE)) {
@@ -2197,7 +2131,7 @@ wext_get_scan(IN struct net_device *prNetDev,
 
 			pcCur += (IW_EV_POINT_LEN);
 
-			pcCur += sprintf(pcCur, "wapi_ie=");
+			pcCur += snprintf(pcCur, pcEnd - pcCur, "wapi_ie=");
 
 			snprintf_hex(pcCur, pcEnd - pcCur,
 				     (uint8_t *) prDesiredIE,
@@ -2219,9 +2153,6 @@ wext_get_scan(IN struct net_device *prNetDev,
 	 * applications.
 	 */
 	prData->length = (pcValidEntryEnd - pcExtra);
-	/* printk(KERN_INFO "[wifi] buf:%d result:%d\n",
-	 *	  pData->length, u4BufLen);
-	 */
 
 	/* kalIndicateStatusAndComplete(prGlueInfo,
 	 *				WLAN_STATUS_SCAN_COMPLETE, NULL, 0);
@@ -2253,9 +2184,9 @@ error:
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_essid(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       IN struct iw_point *prEssid, IN char *pcExtra)
+wext_set_essid(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_point *prEssid, char *pcExtra)
 {
 	struct PARAM_SSID rNewSsid;
 	uint32_t cipher;
@@ -2266,7 +2197,7 @@ wext_set_essid(IN struct net_device *prNetDev,
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
 	struct GL_WPA_INFO *prWpaInfo;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex = wlanGetBssIdx(prNetDev);
 
 	ASSERT(prNetDev);
 	ASSERT(prEssid);
@@ -2278,19 +2209,13 @@ wext_set_essid(IN struct net_device *prNetDev,
 	if (prEssid->length > IW_ESSID_MAX_SIZE)
 		return -E2BIG;
 
-	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter,
-		ucBssIndex);
+	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter, ucBssIndex);
 
 	/* set auth mode */
 	if (prWpaInfo->u4WpaVersion ==
 	    IW_AUTH_WPA_VERSION_DISABLED) {
-		eAuthMode = (prWpaInfo->u4AuthAlg ==
-			     IW_AUTH_ALG_OPEN_SYSTEM) ?
+		eAuthMode = (prWpaInfo->u4AuthAlg == IW_AUTH_ALG_OPEN_SYSTEM) ?
 			    AUTH_MODE_OPEN : AUTH_MODE_AUTO_SWITCH;
-		/* printk(KERN_INFO
-		 *        "IW_AUTH_WPA_VERSION_DISABLED->Param_AuthMode%s\n",/
-		 *        (eAuthMode == AUTH_MODE_OPEN) ? "Open" : "Shared");
-		 */
 	} else {
 		/* set auth mode */
 		switch (prWpaInfo->u4KeyMgmt) {
@@ -2299,18 +2224,12 @@ wext_set_essid(IN struct net_device *prNetDev,
 				(prWpaInfo->u4WpaVersion ==
 				 IW_AUTH_WPA_VERSION_WPA) ?
 				AUTH_MODE_WPA : AUTH_MODE_WPA2;
-			/* printk("IW_AUTH_KEY_MGMT_802_1X->AUTH_MODE_WPA%s\n",
-			 * (eAuthMode == AUTH_MODE_WPA) ? "" : "2");
-			 */
 			break;
 		case IW_AUTH_KEY_MGMT_PSK:
 			eAuthMode =
 				(prWpaInfo->u4WpaVersion ==
 				 IW_AUTH_WPA_VERSION_WPA) ?
 				AUTH_MODE_WPA_PSK : AUTH_MODE_WPA2_PSK;
-			/* printk("IW_AUTH_KEY_MGMT_PSK->AUTH_MODE_WPA%sPSK\n",
-			 * (eAuthMode == AUTH_MODE_WPA_PSK) ? "" : "2");
-			 */
 			break;
 #if CFG_SUPPORT_WAPI		/* Android+ */
 		case IW_AUTH_KEY_MGMT_WAPI_PSK:
@@ -2322,9 +2241,6 @@ wext_set_essid(IN struct net_device *prNetDev,
 			/* #if defined (IW_AUTH_KEY_MGMT_WPA_NONE) */
 			/* case IW_AUTH_KEY_MGMT_WPA_NONE: */
 			/* eAuthMode = AUTH_MODE_WPA_NONE; */
-			/* //printk(
-			 * "IW_AUTH_KEY_MGMT_WPA_NONE->AUTH_MODE_WPA_NONE\n");
-			 */
 			/* break; */
 			/* #endif */
 #if CFG_SUPPORT_802_11W
@@ -2336,30 +2252,23 @@ wext_set_essid(IN struct net_device *prNetDev,
 			break;
 #endif
 		default:
-			/* printk(KERN_INFO DRV_NAME
-			 * "strange IW_AUTH_KEY_MGMT : %d set auto switch\n",
-			 * prWpaInfo->u4KeyMgmt);
-			 */
 			eAuthMode = AUTH_MODE_AUTO_SWITCH;
 			break;
 		}
 	}
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidSetAuthMode, &eAuthMode,
-			   sizeof(eAuthMode), FALSE, FALSE, FALSE, &u4BufLen);
+			   sizeof(eAuthMode), &u4BufLen);
 
 	/* set encryption status */
 	cipher = prWpaInfo->u4CipherGroup |
 		 prWpaInfo->u4CipherPairwise;
 	if (cipher & IW_AUTH_CIPHER_CCMP) {
-		/* printk("IW_AUTH_CIPHER_CCMP->ENUM_ENCRYPTION3_ENABLED\n"); */
 		eEncStatus = ENUM_ENCRYPTION3_ENABLED;
 	} else if (cipher & IW_AUTH_CIPHER_TKIP) {
-		/* printk("IW_AUTH_CIPHER_TKIP->ENUM_ENCRYPTION2_ENABLED\n"); */
 		eEncStatus = ENUM_ENCRYPTION2_ENABLED;
 	} else if (cipher & (IW_AUTH_CIPHER_WEP104 |
 			     IW_AUTH_CIPHER_WEP40)) {
-		/* printk("IW_AUTH_CIPHER_WEPx->ENUM_ENCRYPTION1_ENABLED\n"); */
 		eEncStatus = ENUM_ENCRYPTION1_ENABLED;
 	} else if (cipher & IW_AUTH_CIPHER_NONE) {
 		/* printk("IW_AUTH_CIPHER_NONE->ENUM_ENCRYPTION_DISABLED\n"); */
@@ -2368,16 +2277,11 @@ wext_set_essid(IN struct net_device *prNetDev,
 		else
 			eEncStatus = ENUM_ENCRYPTION_DISABLED;
 	} else {
-		/* printk(
-		 *	  "unknown IW_AUTH_CIPHER->Param_EncryptionDisabled\n"
-		 *	  );
-		 */
 		eEncStatus = ENUM_ENCRYPTION_DISABLED;
 	}
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidSetEncryptionStatus, &eEncStatus,
-			   sizeof(eEncStatus),
-			   FALSE, FALSE, FALSE, &u4BufLen);
+			   sizeof(eEncStatus), &u4BufLen);
 
 #if WIRELESS_EXT < 21
 	/* GeorgeKuo: a length error bug exists in (WE < 21) cases, kernel
@@ -2390,15 +2294,9 @@ wext_set_essid(IN struct net_device *prNetDev,
 #endif
 	kalMemCopy(rNewSsid.aucSsid, pcExtra, rNewSsid.u4SsidLen);
 
-	/*
-	 *  rNewSsid.aucSsid[rNewSsid.u4SsidLen] = '\0';
-	 *  printk("set ssid(%u): %s\n", rNewSsid.u4SsidLen, rNewSsid.aucSsid);
-	 */
-	if (kalIoctl(prGlueInfo,
-		     wlanoidSetSsid,
-		     (void *)&rNewSsid, sizeof(struct PARAM_SSID), FALSE, FALSE,
-		     TRUE, &u4BufLen) != WLAN_STATUS_SUCCESS) {
-		/* printk(KERN_WARNING "Fail to set ssid\n"); */
+	if (kalIoctl(prGlueInfo, wlanoidSetSsid,
+		     (void *)&rNewSsid, sizeof(struct PARAM_SSID),
+		     &u4BufLen) != WLAN_STATUS_SUCCESS) {
 		return -EFAULT;
 	}
 
@@ -2423,9 +2321,9 @@ wext_set_essid(IN struct net_device *prNetDev,
 /*----------------------------------------------------------------------------*/
 /* static PARAM_SSID_T ssid; */
 static int
-wext_get_essid(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       IN struct iw_point *prEssid, OUT char *pcExtra)
+wext_get_essid(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_point *prEssid, char *pcExtra)
 {
 	/* PARAM_SSID_T ssid; */
 
@@ -2452,8 +2350,7 @@ wext_get_essid(IN struct net_device *prNetDev,
 	if (!prSsid)
 		return -ENOMEM;
 	rStatus = kalIoctl(prGlueInfo, wlanoidQuerySsid, prSsid,
-			   sizeof(struct PARAM_SSID),
-			   TRUE, FALSE, FALSE, &u4BufLen);
+			   sizeof(struct PARAM_SSID), &u4BufLen);
 
 	if ((rStatus == WLAN_STATUS_SUCCESS)
 	    && (prSsid->u4SsidLen <= MAX_SSID_LEN)) {
@@ -2466,115 +2363,6 @@ wext_get_essid(IN struct net_device *prNetDev,
 
 	return 0;
 }				/* wext_get_essid */
-
-#if 0
-
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief To set tx desired bit rate. Three cases here
- *      iwconfig wlan0 auto -> Set to origianl supported rate set.
- *      iwconfig wlan0 18M -> Imply "fixed" case, set to 18Mbps as desired rate.
- *      iwconfig wlan0 18M auto -> Set to auto rate lower and equal to 18Mbps
- *
- * \param[in] prNetDev       Pointer to the net_device handler.
- * \param[in] prIwReqInfo    Pointer to the Request Info.
- * \param[in] prRate         Pointer to the Rate Parameter.
- * \param[in] pcExtra        Pointer to the extra buffer.
- *
- * \retval 0         Update desired rate.
- * \retval -EINVAL   Wrong parameter
- */
-/*----------------------------------------------------------------------------*/
-int
-wext_set_rate(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwReqInfo,
-	      IN struct iw_param *prRate, IN char *pcExtra)
-{
-	uint8_t aucSuppRate[PARAM_MAX_LEN_RATES_EX] = { 0 };
-	uint8_t aucNewRate[PARAM_MAX_LEN_RATES_EX] = { 0 };
-	uint32_t u4NewRateLen = 0;
-	uint32_t i;
-
-	struct GLUE_INFO *prGlueInfo = NULL;
-	uint32_t rStatus = WLAN_STATUS_SUCCESS;
-	uint32_t u4BufLen = 0;
-
-	ASSERT(prNetDev);
-	ASSERT(prRate);
-	if (GLUE_CHK_PR2(prNetDev, prRate) == FALSE)
-		return -EINVAL;
-	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
-
-	/*
-	 *  printk("value = %d, fixed = %d, disable = %d, flags = %d\n",
-	 *  prRate->value, prRate->fixed, prRate->disabled, prRate->flags);
-	 */
-
-	rStatus = wlanQueryInformation(prGlueInfo->prAdapter,
-				       wlanoidQuerySupportedRates, &aucSuppRate,
-				       sizeof(aucSuppRate), &u4BufLen);
-
-	/* Case: AUTO */
-	if (prRate->value < 0) {
-		if (prRate->fixed == 0) {
-			/* iwconfig wlan0 rate auto */
-
-			/* set full supported rate to device */
-			/* printk(
-			 *	"wlanoidQuerySupportedRates():u4BufLen = %d\n",
-			 *	u4BufLen);
-			 */
-			rStatus = wlanSetInformation(prGlueInfo->prAdapter,
-						     wlanoidSetDesiredRates,
-						     &aucSuppRate,
-						     sizeof(aucSuppRate),
-						     &u4BufLen);
-			return 0;
-		}
-		/* iwconfig wlan0 rate fixed */
-
-		/* fix rate to what? DO NOTHING */
-		return -EINVAL;
-	}
-
-	aucNewRate[0] = prRate->value /
-			500000;	/* In unit of 500k */
-
-	for (i = 0; i < PARAM_MAX_LEN_RATES_EX; i++) {
-		/* check the given value is supported */
-		if (aucSuppRate[i] == 0)
-			break;
-
-		if (aucNewRate[0] == aucSuppRate[i]) {
-			u4NewRateLen = 1;
-			break;
-		}
-	}
-
-	if (u4NewRateLen == 0) {
-		/* the given value is not supported */
-		/* return error or use given rate as upper bound? */
-		return -EINVAL;
-	}
-
-	if (prRate->fixed == 0) {
-		/* add all rates lower than desired rate */
-		for (i = 0; i < PARAM_MAX_LEN_RATES_EX; ++i) {
-			if (aucSuppRate[i] == 0)
-				break;
-
-			if (aucSuppRate[i] < aucNewRate[0])
-				aucNewRate[u4NewRateLen++] = aucSuppRate[i];
-		}
-	}
-
-	rStatus = wlanSetInformation(prGlueInfo->prAdapter,
-				     wlanoidSetDesiredRates, &aucNewRate,
-				     sizeof(aucNewRate), &u4BufLen);
-	return 0;
-}				/* wext_set_rate */
-
-#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -2592,36 +2380,34 @@ wext_set_rate(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_rate(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      OUT struct iw_param *prRate, IN char *pcExtra)
+wext_get_rate(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      struct iw_param *prRate, char *pcExtra)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct PARAM_LINK_SPEED_EX rLinkSpeed;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
 	uint32_t u4Rate = 0;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex = wlanGetBssIdx(prNetDev);
 
 	ASSERT(prNetDev);
 	ASSERT(prRate);
 	if (GLUE_CHK_PR2(prNetDev, prRate) == FALSE)
 		return -EINVAL;
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
-	ucBssIndex = wlanGetBssIdx(prNetDev);
 
 	if (!netif_carrier_ok(prNetDev))
 		return -ENOTCONN;
 
-	if (ucBssIndex >= BSSID_NUM)
+	if (ucBssIndex >= MAX_BSSID_NUM)
 		return -EFAULT;
 
-	memset(&rLinkSpeed, 0, sizeof(rLinkSpeed));
+	kalMemSet(&rLinkSpeed, 0, sizeof(rLinkSpeed));
 	DBGLOG(REQ, TRACE, "Call &rLinkSpeed=%p, sizeof=%zu, &u4BufLen=%p",
 		&rLinkSpeed, sizeof(rLinkSpeed), &u4BufLen);
-	rStatus = kalIoctlByBssIdx(prGlueInfo, wlanoidQueryLinkSpeedEx,
+	rStatus = kalIoctlByBssIdx(prGlueInfo, wlanoidQueryLinkSpeed,
 			   &rLinkSpeed, sizeof(rLinkSpeed),
-			   TRUE, FALSE, FALSE,
 			   &u4BufLen, ucBssIndex);
 	DBGLOG(REQ, TRACE, "rStatus=%u, prGlueInfo=%p, u4BufLen=%u",
 		rStatus, prGlueInfo, u4BufLen);
@@ -2652,9 +2438,9 @@ wext_get_rate(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_rts(IN struct net_device *prNetDev,
-	     IN struct iw_request_info *prIwrInfo,
-	     IN struct iw_param *prRts, IN char *pcExtra)
+wext_set_rts(struct net_device *prNetDev,
+	     struct iw_request_info *prIwrInfo,
+	     struct iw_param *prRts, char *pcExtra)
 {
 	uint32_t u4RtsThresh;
 
@@ -2677,8 +2463,7 @@ wext_set_rts(IN struct net_device *prNetDev,
 		u4RtsThresh = (uint32_t) prRts->value;
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidSetRtsThreshold, &u4RtsThresh,
-			   sizeof(u4RtsThresh),
-			   FALSE, FALSE, FALSE, &u4BufLen);
+			   sizeof(u4RtsThresh), &u4BufLen);
 
 	prRts->value = (typeof(prRts->value)) u4RtsThresh;
 	prRts->disabled = (prRts->value > 2347) ? 1 : 0;
@@ -2702,9 +2487,9 @@ wext_set_rts(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_rts(IN struct net_device *prNetDev,
-	     IN struct iw_request_info *prIwrInfo,
-	     OUT struct iw_param *prRts, IN char *pcExtra)
+wext_get_rts(struct net_device *prNetDev,
+	     struct iw_request_info *prIwrInfo,
+	     struct iw_param *prRts, char *pcExtra)
 {
 	uint32_t u4RtsThresh = 0;
 
@@ -2719,7 +2504,7 @@ wext_get_rts(IN struct net_device *prNetDev,
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidQueryRtsThreshold, &u4RtsThresh,
-			   sizeof(u4RtsThresh), TRUE, FALSE, FALSE, &u4BufLen);
+			   sizeof(u4RtsThresh), &u4BufLen);
 
 	prRts->value = (typeof(prRts->value)) u4RtsThresh;
 	prRts->disabled = (prRts->value > 2347
@@ -2744,9 +2529,9 @@ wext_get_rts(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_frag(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      OUT struct iw_param *prFrag, IN char *pcExtra)
+wext_get_frag(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      struct iw_param *prFrag, char *pcExtra)
 {
 	ASSERT(prFrag);
 
@@ -2774,9 +2559,9 @@ wext_get_frag(IN struct net_device *prNetDev,
 /*----------------------------------------------------------------------------*/
 
 static int
-wext_set_txpow(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       IN struct iw_param *prTxPow, IN char *pcExtra)
+wext_set_txpow(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_param *prTxPow, char *pcExtra)
 {
 	int ret = 0;
 	/* PARAM_DEVICE_POWER_STATE ePowerState; */
@@ -2793,19 +2578,19 @@ wext_set_txpow(IN struct net_device *prNetDev,
 	if (prTxPow->disabled) {
 		/* <1> disconnect */
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetDisassociate, NULL,
-				   0, FALSE, FALSE, TRUE, &u4BufLen);
+				   0, &u4BufLen);
 		if (rStatus != WLAN_STATUS_SUCCESS) {
 			/* ToDo:: DBGLOG */
-			DBGLOG(INIT, INFO, "######set disassoc failed\n");
+			DBGLOG(INIT, DEBUG, "######set disassoc failed\n");
 		} else {
-			DBGLOG(INIT, INFO, "######set assoc ok\n");
+			DBGLOG(INIT, DEBUG, "######set assoc ok\n");
 		}
 		/* <2> mark to power state flag */
-		DBGLOG(INIT, INFO, "set to acpi d3(0)\n");
+		DBGLOG(INIT, DEBUG, "set to acpi d3(0)\n");
 		wlanSetAcpiState(prGlueInfo->prAdapter, ACPI_STATE_D0);
 
 	} else {
-		DBGLOG(INIT, INFO, "set to acpi d0\n");
+		DBGLOG(INIT, DEBUG, "set to acpi d0\n");
 		wlanSetAcpiState(prGlueInfo->prAdapter, ACPI_STATE_D0);
 	}
 
@@ -2831,9 +2616,9 @@ wext_set_txpow(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_txpow(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       OUT struct iw_param *prTxPow, IN char *pcExtra)
+wext_get_txpow(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_param *prTxPow, char *pcExtra)
 {
 	/* PARAM_DEVICE_POWER_STATE ePowerState; */
 
@@ -2882,9 +2667,9 @@ wext_get_txpow(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_encode(IN struct net_device *prNetDev,
-		IN struct iw_request_info *prIwrInfo,
-		OUT struct iw_point *prEnc, IN char *pcExtra)
+wext_get_encode(struct net_device *prNetDev,
+		struct iw_request_info *prIwrInfo,
+		struct iw_point *prEnc, char *pcExtra)
 {
 #if 1
 	/* ENUM_ENCRYPTION_STATUS_T eEncMode; */
@@ -2901,7 +2686,7 @@ wext_get_encode(IN struct net_device *prNetDev,
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidQueryEncryptionStatus, &eEncMode,
-			   sizeof(eEncMode), TRUE, FALSE, FALSE, &u4BufLen);
+			   sizeof(eEncMode), &u4BufLen);
 
 	switch (eEncMode) {
 	case ENUM_WEP_DISABLED:
@@ -2943,9 +2728,9 @@ wext_get_encode(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_encode(IN struct net_device *prNetDev,
-		IN struct iw_request_info *prIwrInfo,
-		IN struct iw_point *prEnc, IN char *pcExtra)
+wext_set_encode(struct net_device *prNetDev,
+		struct iw_request_info *prIwrInfo,
+		struct iw_point *prEnc, char *pcExtra)
 {
 #if 1
 	enum ENUM_WEP_STATUS eEncStatus;
@@ -2955,10 +2740,10 @@ wext_set_encode(IN struct net_device *prNetDev,
 	struct PARAM_WEP *prWepKey = (struct PARAM_WEP *) wepBuf;
 
 	struct GLUE_INFO *prGlueInfo = NULL;
-	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+	uint32_t rStatus;
 	uint32_t u4BufLen = 0;
 	struct GL_WPA_INFO *prWpaInfo;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex = wlanGetBssIdx(prNetDev);
 
 	ASSERT(prNetDev);
 	ASSERT(prEnc);
@@ -2966,9 +2751,7 @@ wext_set_encode(IN struct net_device *prNetDev,
 	if (GLUE_CHK_PR3(prNetDev, prEnc, pcExtra) == FALSE)
 		return -EINVAL;
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
-
-	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter,
-		ucBssIndex);
+	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter, ucBssIndex);
 
 	/* reset to default mode */
 	prWpaInfo->u4WpaVersion =
@@ -2978,7 +2761,7 @@ wext_set_encode(IN struct net_device *prNetDev,
 	prWpaInfo->u4CipherGroup = IW_AUTH_CIPHER_NONE;
 	prWpaInfo->u4AuthAlg = IW_AUTH_ALG_OPEN_SYSTEM;
 #if CFG_SUPPORT_802_11W
-	prWpaInfo->u4Mfp = IW_AUTH_MFP_DISABLED;
+	prWpaInfo->u4Mfp = RSN_AUTH_MFP_DISABLED;
 #endif
 
 	/* iwconfig wlan0 key off */
@@ -2986,14 +2769,18 @@ wext_set_encode(IN struct net_device *prNetDev,
 		eAuthMode = AUTH_MODE_OPEN;
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetAuthMode, &eAuthMode,
-				   sizeof(eAuthMode),
-				   FALSE, FALSE, FALSE, &u4BufLen);
+				   sizeof(eAuthMode), &u4BufLen);
+
+		if (rStatus != WLAN_STATUS_SUCCESS)
+			return -EFAULT;
 
 		eEncStatus = ENUM_ENCRYPTION_DISABLED;
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetEncryptionStatus,
-				   &eEncStatus, sizeof(eEncStatus),
-				   FALSE, FALSE, FALSE, &u4BufLen);
+				   &eEncStatus, sizeof(eEncStatus), &u4BufLen);
+
+		if (rStatus != WLAN_STATUS_SUCCESS)
+			return -EFAULT;
 
 		return 0;
 	}
@@ -3019,28 +2806,23 @@ wext_set_encode(IN struct net_device *prNetDev,
 			   prEnc->length);
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetAddWep, prWepKey,
-				   prWepKey->u4Length,
-				   FALSE, FALSE, TRUE, &u4BufLen);
+				   prWepKey->u4Length, &u4BufLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, INFO, "wlanoidSetAddWep fail 0x%x\n",
+			DBGLOG(INIT, DEBUG, "wlanoidSetAddWep fail 0x%x\n",
 			       rStatus);
 			return -EFAULT;
 		}
 
 		/* change to auto switch */
 		prWpaInfo->u4AuthAlg = IW_AUTH_ALG_SHARED_KEY |
-						 IW_AUTH_ALG_OPEN_SYSTEM;
+				       IW_AUTH_ALG_OPEN_SYSTEM;
 		eAuthMode = AUTH_MODE_AUTO_SWITCH;
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetAuthMode, &eAuthMode,
-				   sizeof(eAuthMode),
-				   FALSE, FALSE, FALSE, &u4BufLen);
+				   sizeof(eAuthMode), &u4BufLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS) {
-			/* printk(KERN_INFO DRV_NAME
-			 *	  "wlanoidSetAuthMode fail 0x%x\n", rStatus);
-			 */
 			return -EFAULT;
 		}
 
@@ -3051,16 +2833,11 @@ wext_set_encode(IN struct net_device *prNetDev,
 
 		eEncStatus = ENUM_WEP_ENABLED;
 
-		rStatus = kalIoctl(prGlueInfo,
-				   wlanoidSetEncryptionStatus,
+		rStatus = kalIoctl(prGlueInfo, wlanoidSetEncryptionStatus,
 				   &eEncStatus, sizeof(enum ENUM_WEP_STATUS),
-				   FALSE, FALSE, FALSE, &u4BufLen);
+				   &u4BufLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS) {
-			/* printk(KERN_INFO DRV_NAME
-			 *	  "wlanoidSetEncryptionStatus fail 0x%x\n",
-			 *	  rStatus);
-			 */
 			return -EFAULT;
 		}
 
@@ -3085,9 +2862,9 @@ wext_set_encode(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_power(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       IN struct iw_param *prPower, IN char *pcExtra)
+wext_set_power(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_param *prPower, char *pcExtra)
 {
 #if 1
 	enum PARAM_POWER_MODE ePowerMode;
@@ -3107,11 +2884,6 @@ wext_set_power(IN struct net_device *prNetDev,
 	if (!prGlueInfo)
 		return -EFAULT;
 
-	/* printk(KERN_INFO
-	 *	  "wext_set_power value(%d) disabled(%d) flag(0x%x)\n",
-	 *	  prPower->value, prPower->disabled, prPower->flags);
-	 */
-
 	if (prPower->disabled) {
 		ePowerMode = Param_PowerModeCAM;
 	} else {
@@ -3126,7 +2898,7 @@ wext_set_power(IN struct net_device *prNetDev,
 		} else if (i4PowerValue == 2) {
 			ePowerMode = Param_PowerModeFast_PSP;
 		} else {
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 			       "%s(): unsupported power management mode value = %d.\n",
 			       __func__, prPower->value);
 
@@ -3137,16 +2909,11 @@ wext_set_power(IN struct net_device *prNetDev,
 	rPowerMode.ePowerMode = ePowerMode;
 	rPowerMode.ucBssIdx = wlanGetBssIdx(prNetDev);
 
-	rStatus = kalIoctl(prGlueInfo,
-			   wlanoidSet802dot11PowerSaveProfile,
+	rStatus = kalIoctl(prGlueInfo, wlanoidSet802dot11PowerSaveProfile,
 			   &rPowerMode, sizeof(struct PARAM_POWER_MODE_),
-			   FALSE, FALSE, TRUE, &u4BufLen);
+			   &u4BufLen);
 
 	if (rStatus != WLAN_STATUS_SUCCESS) {
-		/* printk(KERN_INFO DRV_NAME
-		 *        "wlanoidSet802dot11PowerSaveProfile fail 0x%x\n",
-		 *	  rStatus);
-		 */
 		return -EFAULT;
 	}
 #endif
@@ -3169,9 +2936,9 @@ wext_set_power(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_get_power(IN struct net_device *prNetDev,
-	       IN struct iw_request_info *prIwrInfo,
-	       OUT struct iw_param *prPower, IN char *pcExtra)
+wext_get_power(struct net_device *prNetDev,
+	       struct iw_request_info *prIwrInfo,
+	       struct iw_param *prPower, char *pcExtra)
 {
 
 	struct GLUE_INFO *prGlueInfo = NULL;
@@ -3185,24 +2952,8 @@ wext_get_power(IN struct net_device *prNetDev,
 		return -EINVAL;
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
-#if 0
-#if defined(_HIF_SDIO)
-	rStatus = sdio_io_ctrl(prGlueInfo,
-			       wlanoidQuery802dot11PowerSaveProfile,
-			       &ePowerMode, sizeof(ePowerMode), TRUE, TRUE,
-			       &u4BufLen);
-#else
-	rStatus = wlanQueryInformation(prGlueInfo->prAdapter,
-				       wlanoidQuery802dot11PowerSaveProfile,
-				       &ePowerMode, sizeof(ePowerMode),
-				       &u4BufLen);
-#endif
-#else
-	rStatus = wlanQueryInformation(prGlueInfo->prAdapter,
-				       wlanoidQuery802dot11PowerSaveProfile,
-				       &ePowerMode, sizeof(ePowerMode),
-				       &u4BufLen);
-#endif
+	rStatus = kalIoctl(prGlueInfo, wlanoidQuery802dot11PowerSaveProfile,
+			&ePowerMode, sizeof(ePowerMode), &u4BufLen);
 
 	if (rStatus != WLAN_STATUS_SUCCESS)
 		return -EFAULT;
@@ -3226,10 +2977,6 @@ wext_get_power(IN struct net_device *prNetDev,
 	prPower->value *= 1000000;
 #endif
 
-	/* printk(KERN_INFO
-	 *	  "wext_get_power value(%d) disabled(%d) flag(0x%x)\n",
-	 *	  prPower->value, prPower->disabled, prPower->flags);
-	 */
 
 	return 0;
 }				/* wext_get_power */
@@ -3253,25 +3000,22 @@ wext_get_power(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_auth(IN struct net_device *prNetDev,
-	      IN struct iw_request_info *prIwrInfo,
-	      IN struct iw_param *prAuth, IN char *pcExtra)
+wext_set_auth(struct net_device *prNetDev,
+	      struct iw_request_info *prIwrInfo,
+	      struct iw_param *prAuth, char *pcExtra)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct GL_WPA_INFO *prWpaInfo;
 	struct CONNECTION_SETTINGS *prConnSettings;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex = wlanGetBssIdx(prNetDev);
 
 	ASSERT(prNetDev);
 	ASSERT(prAuth);
 	if (GLUE_CHK_PR2(prNetDev, prAuth) == FALSE)
 		return -EINVAL;
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
-
-	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter,
-		ucBssIndex);
-	prConnSettings = aisGetConnSettings(prGlueInfo->prAdapter,
-		ucBssIndex);
+	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter, ucBssIndex);
+	prConnSettings = aisGetConnSettings(prGlueInfo->prAdapter, ucBssIndex);
 
 	/* Save information to glue info and process later when ssid is set. */
 	switch (prAuth->flags & IW_AUTH_INDEX) {
@@ -3279,10 +3023,8 @@ wext_set_auth(IN struct net_device *prNetDev,
 #if CFG_SUPPORT_WAPI
 		if (aisGetWapiMode(prGlueInfo->prAdapter,
 			ucBssIndex)) {
-			prWpaInfo->u4WpaVersion =
-						IW_AUTH_WPA_VERSION_DISABLED;
-			prWpaInfo->u4AuthAlg =
-						IW_AUTH_ALG_OPEN_SYSTEM;
+			prWpaInfo->u4WpaVersion = IW_AUTH_WPA_VERSION_DISABLED;
+			prWpaInfo->u4AuthAlg = IW_AUTH_ALG_OPEN_SYSTEM;
 		} else {
 			prWpaInfo->u4WpaVersion = prAuth->value;
 		}
@@ -3311,8 +3053,8 @@ wext_set_auth(IN struct net_device *prNetDev,
 
 			rStatus = kalIoctl(prGlueInfo, wlanoidSetWapiMode,
 					   &prAuth->value, sizeof(uint32_t),
-					   FALSE, FALSE, TRUE, &u4BufLen);
-			DBGLOG(INIT, INFO, "IW_AUTH_WAPI_ENABLED :%d\n",
+					   &u4BufLen);
+			DBGLOG(INIT, DEBUG, "IW_AUTH_WAPI_ENABLED :%d\n",
 			       prAuth->value);
 		}
 #endif
@@ -3331,7 +3073,6 @@ wext_set_auth(IN struct net_device *prNetDev,
 		break;
 #if CFG_SUPPORT_802_11W
 	case IW_AUTH_MFP:
-		/* printk("wext_set_auth IW_AUTH_MFP=%d\n", prAuth->value); */
 		prWpaInfo->u4Mfp = prAuth->value;
 		break;
 #endif
@@ -3341,18 +3082,13 @@ wext_set_auth(IN struct net_device *prNetDev,
 		uint32_t rStatus;
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetWapiMode,
-				   &prAuth->value, sizeof(uint32_t),
-				   FALSE, FALSE, TRUE, &u4BufLen);
+				   &prAuth->value, sizeof(uint32_t), &u4BufLen);
 	}
-	DBGLOG(INIT, INFO, "IW_AUTH_WAPI_ENABLED :%d\n",
+	DBGLOG(INIT, DEBUG, "IW_AUTH_WAPI_ENABLED :%d\n",
 	       prAuth->value);
 	break;
 #endif
 	default:
-		/*
-		 *  printk(KERN_INFO "[wifi] unsupported IW_AUTH_INDEX :%d\n",
-		 *	   prAuth->flags);
-		 */
 		break;
 	}
 	return 0;
@@ -3377,9 +3113,9 @@ wext_set_auth(IN struct net_device *prNetDev,
  */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_encode_ext(IN struct net_device *prNetDev,
-		    IN struct iw_request_info *prIwrInfo,
-		    IN struct iw_point *prEnc, IN char *pcExtra)
+wext_set_encode_ext(struct net_device *prNetDev,
+		    struct iw_request_info *prIwrInfo,
+		    struct iw_point *prEnc, char *pcExtra)
 {
 	uint8_t wepBuf[48];
 	struct PARAM_WEP *prWepKey = (struct PARAM_WEP *) wepBuf;
@@ -3402,7 +3138,7 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
 	struct GL_WPA_INFO *prWpaInfo;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex = wlanGetBssIdx(prNetDev);
 	int ret = 0;
 
 	ASSERT(prNetDev);
@@ -3417,20 +3153,17 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 
-	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter,
-		ucBssIndex);
+	prWpaInfo = aisGetWpaInfo(prGlueInfo->prAdapter, ucBssIndex);
 
-	keyStructBuf = kalMemAlloc(KEY_BUF_SIZE, VIR_MEM_TYPE);
+	keyStructBuf = kalMemZAlloc(KEY_BUF_SIZE, VIR_MEM_TYPE);
 	if (keyStructBuf == NULL) {
 		DBGLOG(REQ, ERROR, "alloc key buffer fail\n");
 		return -ENOMEM;
 	}
-	kalMemSet(keyStructBuf, 0, KEY_BUF_SIZE);
 
 #if CFG_SUPPORT_WAPI
 	if (prIWEncExt->alg == IW_ENCODE_ALG_SMS4) {
 		if (prEnc->flags & IW_ENCODE_DISABLED) {
-			/* printk(KERN_INFO "[wapi] IW_ENCODE_DISABLED\n"); */
 			ret = 0;
 			goto freeBuf;
 		}
@@ -3440,26 +3173,15 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 		prWpiKey->ucKeyID--;
 		if (prWpiKey->ucKeyID > 1) {
 			/* key id is out of range */
-			/* printk(KERN_INFO
-			 *	  "[wapi] add key error: key_id invalid %d\n",
-			 *	  prWpiKey->ucKeyID);
-			 */
 			ret = -EINVAL;
 			goto freeBuf;
 		}
 
 		if (prIWEncExt->key_len != 32) {
 			/* key length not valid */
-			/* printk(KERN_INFO
-			 *        "[wapi] add key error: key_len invalid %d\n",
-			 *	  prIWEncExt->key_len);
-			 */
 			ret = -EINVAL;
 			goto freeBuf;
 		}
-		/* printk(KERN_INFO "[wapi] %d ext_flags %d\n", prEnc->flags,
-		 *        prIWEncExt->ext_flags);
-		 */
 
 		if (prIWEncExt->ext_flags & IW_ENCODE_EXT_GROUP_KEY) {
 			prWpiKey->eKeyType = ENUM_WPI_GROUP_KEY;
@@ -3486,14 +3208,10 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 		prWpiKey->u4LenWPICK = 16;
 		prWpiKey->ucBssIdx = ucBssIndex;
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetWapiKey, prWpiKey,
-				   sizeof(struct PARAM_WPI_KEY),
-				   FALSE, FALSE, TRUE, &u4BufLen);
+				   sizeof(struct PARAM_WPI_KEY), &u4BufLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS) {
 			/* do nothing */
-			/* printk(KERN_INFO "[wapi] add key error:%x\n",
-			 *        rStatus);
-			 */
 		}
 
 	} else
@@ -3505,24 +3223,18 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 			prRemoveKey->u4Length = sizeof(*prRemoveKey);
 			memcpy(prRemoveKey->arBSSID,
 			       prIWEncExt->addr.sa_data, 6);
-			/*
-			 *  printk("IW_ENCODE_DISABLED: ID:%d, Addr:["
-			 *	   MACSTR "]\n", prRemoveKey->KeyIndex,
-			 *	   MAC2STR(prRemoveKey->BSSID));
-			 */
 			prRemoveKey->ucBssIdx = ucBssIndex;
 			rStatus = kalIoctl(prGlueInfo, wlanoidSetRemoveKey,
 					   prRemoveKey, prRemoveKey->u4Length,
-					   FALSE, FALSE, TRUE, &u4BufLen);
+					   &u4BufLen);
 
 			if (rStatus != WLAN_STATUS_SUCCESS)
-				DBGLOG(INIT, INFO, "remove key error:%x\n",
+				DBGLOG(INIT, DEBUG, "remove key error:%x\n",
 				       rStatus);
 			ret = 0;
 			goto freeBuf;
 		}
 		/* return 0; */
-		/* printk ("alg %x\n", prIWEncExt->alg); */
 
 		switch (prIWEncExt->alg) {
 		case IW_ENCODE_ALG_NONE:
@@ -3556,14 +3268,12 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 					   prIWEncExt->key,
 					   prIWEncExt->key_len);
 
-				rStatus = kalIoctl(prGlueInfo,
-						   wlanoidSetAddWep,
+				rStatus = kalIoctl(prGlueInfo, wlanoidSetAddWep,
 						   prWepKey, prWepKey->u4Length,
-						   FALSE, FALSE, TRUE,
 						   &u4BufLen);
 
 				if (rStatus != WLAN_STATUS_SUCCESS) {
-					DBGLOG(INIT, INFO,
+					DBGLOG(INIT, DEBUG,
 					       "wlanoidSetAddWep fail 0x%x\n",
 					       rStatus);
 					ret = -EFAULT;
@@ -3571,20 +3281,18 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 				}
 
 				/* change to auto switch */
-				prWpaInfo->u4AuthAlg =
-							IW_AUTH_ALG_SHARED_KEY |
-							IW_AUTH_ALG_OPEN_SYSTEM;
+				prWpaInfo->u4AuthAlg = IW_AUTH_ALG_SHARED_KEY |
+						       IW_AUTH_ALG_OPEN_SYSTEM;
 				eAuthMode = AUTH_MODE_AUTO_SWITCH;
 
 				rStatus = kalIoctl(prGlueInfo,
 						   wlanoidSetAuthMode,
 						   &eAuthMode,
 						   sizeof(eAuthMode),
-						   FALSE, FALSE, FALSE,
 						   &u4BufLen);
 
 				if (rStatus != WLAN_STATUS_SUCCESS) {
-					DBGLOG(INIT, INFO,
+					DBGLOG(INIT, DEBUG,
 					       "wlanoidSetAuthMode fail 0x%x\n",
 					       rStatus);
 					ret = -EFAULT;
@@ -3604,11 +3312,10 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 						   wlanoidSetEncryptionStatus,
 						   &eEncStatus,
 						   sizeof(enum ENUM_WEP_STATUS),
-						   FALSE, FALSE, FALSE,
 						   &u4BufLen);
 
 				if (rStatus != WLAN_STATUS_SUCCESS) {
-					DBGLOG(INIT, INFO,
+					DBGLOG(INIT, DEBUG,
 					       "wlanoidSetEncryptionStatus fail 0x%x\n",
 					       rStatus);
 					ret = -EFAULT;
@@ -3616,9 +3323,9 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 				}
 
 			} else {
-				DBGLOG(INIT, INFO, "key length %x\n",
+				DBGLOG(INIT, DEBUG, "key length %x\n",
 				       prIWEncExt->key_len);
-				DBGLOG(INIT, INFO, "key error\n");
+				DBGLOG(INIT, DEBUG, "key error\n");
 			}
 
 			break;
@@ -3638,7 +3345,7 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 #else
 			if (prKey->u4KeyIndex > 3) {
 #endif
-				DBGLOG(INIT, INFO, "key index error:0x%x\n",
+				DBGLOG(INIT, DEBUG, "key index error:0x%x\n",
 				       prKey->u4KeyIndex);
 				/* key id is out of range */
 				ret = -EINVAL;
@@ -3697,11 +3404,10 @@ wext_set_encode_ext(IN struct net_device *prNetDev,
 				0)->aucKeyMaterial)) + prKey->u4KeyLength;
 		prKey->ucBssIdx = ucBssIndex;
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetAddKey, prKey,
-				   prKey->u4Length,
-				   FALSE, FALSE, TRUE, &u4BufLen);
+				   prKey->u4Length, &u4BufLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, INFO, "add key error:%x\n", rStatus);
+			DBGLOG(INIT, DEBUG, "add key error:%x\n", rStatus);
 			ret = -EFAULT;
 			goto freeBuf;
 		}
@@ -3732,10 +3438,11 @@ freeBuf:
  *	 country domain.
  */
 /*----------------------------------------------------------------------------*/
-static int wext_set_country(IN struct net_device *prNetDev,
-			    IN struct iw_point *prData)
+static int wext_set_country(struct net_device *prNetDev,
+			    struct iw_point *prData)
 {
 	struct GLUE_INFO *prGlueInfo;
+	struct ADAPTER *prAdapter = NULL;
 	uint32_t rStatus;
 	uint32_t u4BufLen;
 	uint8_t aucCountry[COUNTRY_CODE_LEN];
@@ -3750,15 +3457,31 @@ static int wext_set_country(IN struct net_device *prNetDev,
 		return -EINVAL;
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
+	prAdapter = prGlueInfo->prAdapter;
 
 	if (copy_from_user(aucCountry, prData->pointer,
 			   COUNTRY_CODE_LEN))
 		return -EFAULT;
 
-	rStatus = kalIoctl(prGlueInfo,
-			   wlanoidSetCountryCode,
-			   &aucCountry[COUNTRY_CODE_LEN - 2], 2,
-			   FALSE, FALSE, TRUE, &u4BufLen);
+	if (regd_is_single_sku_en(prAdapter)) {
+		struct COUNTRY_CODE_SETTING prCountrySetting = {0};
+
+		prCountrySetting.aucCountryCode[0]
+			= aucCountry[COUNTRY_CODE_LEN - 2];
+		prCountrySetting.aucCountryCode[1]
+			= aucCountry[COUNTRY_CODE_LEN - 1];
+		prCountrySetting.ucCountryLength = 2;
+		prCountrySetting.fgNeedHoldRtnlLock = 0;
+		rStatus = kalIoctl(prGlueInfo,
+					wlanoidSetCountryCode,
+					&prCountrySetting,
+					sizeof(struct COUNTRY_CODE_SETTING),
+					&u4BufLen);
+	} else {
+		rStatus = kalIoctl(prGlueInfo, wlanoidSetCountryCode,
+			   &aucCountry[COUNTRY_CODE_LEN - 2], 2, &u4BufLen);
+	}
+
 	if (rStatus != WLAN_STATUS_SUCCESS) {
 		DBGLOG(REQ, ERROR, "Set country code error: %x\n", rStatus);
 		return -EFAULT;
@@ -3781,8 +3504,8 @@ static int wext_set_country(IN struct net_device *prNetDev,
  *
  */
 /*----------------------------------------------------------------------------*/
-int wext_get_priv(IN struct net_device *prNetDev,
-		  OUT struct iw_point *prData)
+int wext_get_priv(struct net_device *prNetDev,
+		  struct iw_point *prData)
 {
 	uint16_t u2BufferSize = prData->length;
 
@@ -3816,8 +3539,8 @@ int wext_get_priv(IN struct net_device *prNetDev,
  * \note
  */
 /*----------------------------------------------------------------------------*/
-int wext_support_ioctl(IN struct net_device *prDev,
-		       IN struct ifreq *prIfReq, IN int i4Cmd)
+int wext_support_ioctl(struct net_device *prDev,
+		       struct ifreq *prIfReq, int i4Cmd)
 {
 	/* prIfReq is verified in the caller function wlanDoIOCTL() */
 	struct iwreq *iwr = (struct iwreq *)prIfReq;
@@ -3828,7 +3551,6 @@ int wext_support_ioctl(IN struct net_device *prDev,
 
 	/* prDev is verified in the caller function wlanDoIOCTL() */
 
-	/* printk("%d CMD:0x%x\n", jiffies_to_msecs(jiffies), i4Cmd); */
 
 	/* Prepare the call */
 	rIwReqInfo.cmd = (__u16) i4Cmd;
@@ -3941,7 +3663,7 @@ int wext_support_ioctl(IN struct net_device *prDev,
 	case SIOCSIWMLME:	/* 0x8B16, request MLME operation */
 		/* Fixed length structure */
 		if (iwr->u.data.length != sizeof(struct iw_mlme)) {
-			DBGLOG(INIT, INFO, "MLME buffer strange:%d\n",
+			DBGLOG(INIT, DEBUG, "MLME buffer strange:%d\n",
 			       iwr->u.data.length);
 			ret = -EINVAL;
 			break;
@@ -4033,13 +3755,13 @@ int wext_support_ioctl(IN struct net_device *prDev,
 		ret = wext_get_scan(prDev, NULL, &iwr->u.data, prExtraBuf);
 		if (ret != 0) {
 			if (ret == -E2BIG)
-				DBGLOG(INIT, INFO,
+				DBGLOG(INIT, DEBUG,
 				       "[wifi] wext_get_scan -E2BIG\n");
 		} else {
 			/* check updated length is valid */
 			ASSERT(iwr->u.data.length <= u4ExtraSize);
 			if (iwr->u.data.length > u4ExtraSize) {
-				DBGLOG(INIT, INFO,
+				DBGLOG(INIT, DEBUG,
 				       "Updated result length is larger than allocated (%d > %d)\n",
 				       iwr->u.data.length, u4ExtraSize);
 				iwr->u.data.length = u4ExtraSize;
@@ -4080,14 +3802,8 @@ int wext_support_ioctl(IN struct net_device *prDev,
 				   u4ExtraSize)) {
 			ret = -EFAULT;
 		} else {
-			/* Add trailing '\0' for printk */
-			/* prExtraBuf[iwr->u.essid.length] = 0; */
-			/* printk(KERN_INFO "wext_set_essid: %s (%d)\n",
-			 *	  prExtraBuf, iwr->u.essid.length);
-			 */
 			ret = wext_set_essid(prDev, NULL, &iwr->u.essid,
 					     prExtraBuf);
-			/* printk ("set essid %d\n", ret); */
 		}
 
 		kalMemFree(prExtraBuf, VIR_MEM_TYPE, IW_ESSID_MAX_SIZE + 4);
@@ -4105,7 +3821,7 @@ int wext_support_ioctl(IN struct net_device *prDev,
 
 		if (u4ExtraSize != IW_ESSID_MAX_SIZE
 		    && u4ExtraSize != IW_ESSID_MAX_SIZE + 1) {
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 			       "[wifi] iwr->u.essid.length:%d too small\n",
 			       iwr->u.essid.length);
 			ret = -E2BIG;	/* let caller try larger buffer */
@@ -4138,9 +3854,6 @@ int wext_support_ioctl(IN struct net_device *prDev,
 	/* case SIOCGIWNICKN: 0x8B1D, not supported */
 
 	case SIOCSIWRATE:	/* 0x8B20, set default bit rate (bps) */
-		/* ret = wext_set_rate(prDev, &rIwReqInfo, &iwr->u.bitrate,
-		 *		       NULL);
-		 */
 		break;
 
 	case SIOCGIWRATE:	/* 0x8B21, get current bit rate (bps) */
@@ -4318,12 +4031,6 @@ int wext_support_ioctl(IN struct net_device *prDev,
 			} else {
 				switch (((struct iw_pmksa *)prExtraBuf)->cmd) {
 				case IW_PMKSA_ADD:
-					/*
-					 *  printk(KERN_INFO "IW_PMKSA_ADD ["
-					 *	   MACSTR "]\n", MAC2STR((
-					 *	   (struct iw_pmksa *)pExtraBuf)
-					 *		->bssid.sa_data));
-					 */
 				{
 					wext_support_ioctl_SIOCSIWPMKSA_Action(
 						prDev, prExtraBuf,
@@ -4331,18 +4038,8 @@ int wext_support_ioctl(IN struct net_device *prDev,
 				}
 				break;
 				case IW_PMKSA_REMOVE:
-					/*
-					 *  printk(KERN_INFO "IW_PMKSA_REMOVE ["
-					 *	   MACSTR "]\n", MAC2STR(
-					 *	   ((struct iw_pmksa *)buf)
-					 *		->bssid.sa_data));
-					 */
 					break;
 				case IW_PMKSA_FLUSH:
-					/*
-					 *  printk(KERN_INFO
-					 *	   "IW_PMKSA_FLUSH\n");
-					 */
 				{
 					wext_support_ioctl_SIOCSIWPMKSA_Action(
 							prDev, prExtraBuf,
@@ -4350,7 +4047,7 @@ int wext_support_ioctl(IN struct net_device *prDev,
 				}
 				break;
 				default:
-					DBGLOG(INIT, INFO,
+					DBGLOG(INIT, DEBUG,
 					       "UNKNOWN iw_pmksa command:%d\n",
 					       ((struct iw_pmksa *)prExtraBuf)
 					       ->cmd);
@@ -4374,51 +4071,40 @@ int wext_support_ioctl(IN struct net_device *prDev,
 #endif
 
 	default:
-		/* printk(KERN_NOTICE "unsupported IOCTL: 0x%x\n", i4Cmd); */
 		ret = -EOPNOTSUPP;
 		break;
 	}
 
-	/* printk("%d CMD:0x%x ret:%d\n", jiffies_to_msecs(jiffies),
-	 *	  i4Cmd, ret);
-	 */
 
 	return ret;
 }				/* wext_support_ioctl */
 
 static void wext_support_ioctl_SIOCSIWGENIE(
-	IN struct net_device *prDev, IN char *prExtraBuf,
-	IN uint32_t u4ExtraSize)
+	struct net_device *prDev, char *prExtraBuf,
+	uint32_t u4ExtraSize)
 {
+#if CFG_SUPPORT_WAPI
 	struct GLUE_INFO *prGlueInfo = *((struct GLUE_INFO **)
 		netdev_priv(prDev));
 	uint32_t rStatus;
 	uint32_t u4BufLen;
 
-#if CFG_SUPPORT_WAPI
 	rStatus = kalIoctl(prGlueInfo, wlanoidSetWapiAssocInfo, prExtraBuf,
-			   u4ExtraSize, FALSE, FALSE, TRUE, &u4BufLen);
-	if (rStatus != WLAN_STATUS_SUCCESS) {
-		/* do nothing */
-		/* printk(KERN_INFO
-		 *	  "[WSC] set WSC assoc info error:%x\n",
-		 *	  rStatus);
-		 */
-	}
+			   u4ExtraSize, &u4BufLen);
 #endif
 
 }
 
 static void
-wext_support_ioctl_SIOCSIWPMKSA_Action(IN struct net_device
-		*prDev, IN char *prExtraBuf, IN int ioMode, OUT int *ret)
+wext_support_ioctl_SIOCSIWPMKSA_Action(struct net_device
+		*prDev, char *prExtraBuf, int ioMode, int *ret)
 {
 	struct GLUE_INFO *prGlueInfo = *((struct GLUE_INFO **)
 					 netdev_priv(prDev));
 	uint32_t rStatus;
 	uint32_t u4BufLen;
-	struct PARAM_PMKID pmkid;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	struct PARAM_PMKID pmkid = {0};
+	uint8_t ucBssIndex = wlanGetBssIdx(prDev);
 
 	pmkid.ucBssIdx = ucBssIndex;
 
@@ -4431,16 +4117,15 @@ wext_support_ioctl_SIOCSIWPMKSA_Action(IN struct net_device
 			((struct iw_pmksa *)prExtraBuf)->pmkid, IW_PMKID_LEN);
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetPmkid, &pmkid,
-				   sizeof(struct PARAM_PMKID),
-				   FALSE, FALSE, TRUE, &u4BufLen);
+				   sizeof(struct PARAM_PMKID), &u4BufLen);
 		if (rStatus != WLAN_STATUS_SUCCESS)
-			DBGLOG(INIT, INFO, "add pmkid error:%x\n", rStatus);
+			DBGLOG(INIT, DEBUG, "add pmkid error:%x\n", rStatus);
 		break;
 	case IW_PMKSA_FLUSH:
 		rStatus = kalIoctl(prGlueInfo, wlanoidFlushPmkid, NULL, 0,
-				   FALSE, FALSE, TRUE, &u4BufLen);
+				   &u4BufLen);
 		if (rStatus != WLAN_STATUS_SUCCESS)
-			DBGLOG(INIT, INFO, "flush pmkid error:%x\n", rStatus);
+			DBGLOG(INIT, DEBUG, "flush pmkid error:%x\n", rStatus);
 		break;
 	default:
 		break;
@@ -4464,10 +4149,10 @@ wext_support_ioctl_SIOCSIWPMKSA_Action(IN struct net_device
  */
 /*----------------------------------------------------------------------------*/
 void
-wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
-			 IN unsigned int u4Cmd, IN unsigned char *pucData,
-			 IN unsigned int u4dataLen,
-			 IN uint8_t ucBssIndex)
+wext_indicate_wext_event(struct GLUE_INFO *prGlueInfo,
+			 unsigned int u4Cmd, unsigned char *pucData,
+			 unsigned int u4dataLen,
+			 uint8_t ucBssIndex)
 {
 	union iwreq_data wrqu;
 	unsigned char *pucExtraInfo = NULL;
@@ -4488,6 +4173,9 @@ wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
 
 	prDevHandler =
 		wlanGetNetDev(prGlueInfo, ucBssIndex);
+
+	if (!prDevHandler)
+		goto skip_indicate_event;
 
 	switch (u4Cmd) {
 	case SIOCGIWSCAN:
@@ -4527,7 +4215,6 @@ wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
 #if CFG_SUPPORT_WAPI		/* Android+ */
 		else if (wextSrchDesiredWAPIIE(pucData, u4dataLen,
 					       &pucDesiredIE)) {
-			/* printk("wextSrchDesiredWAPIIE!!\n"); */
 			/* WAPI IE found */
 		}
 #endif
@@ -4541,9 +4228,6 @@ wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
 		u4Cmd = IWEVCUSTOM;
 		pucExtraInfo = aucExtraInfoBuf;
 		pucExtraInfo += sprintf(pucExtraInfo, "ASSOCINFO(ReqIEs=");
-		/* printk(KERN_DEBUG "assoc info buffer size needed:%d\n",
-		 *        infoElemLen * 2 + 17);
-		 */
 		/* translate binary string to hex string, requirement of
 		 * IWEVCUSTOM
 		 */
@@ -4624,15 +4308,9 @@ wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
 			/* pmkid canadidate list is supported after WE-18 */
 			/* indicate struct iw_pmkid_cand */
 #else
-			/* printk(KERN_INFO
-			 *        "IWEVPMKIDCAND event skipped, WE < 18\n");
-			 */
 			goto skip_indicate_event;
 #endif
 		} else {
-			/* printk(KERN_INFO
-			 *        "IWEVPMKIDCAND event skipped, NOT WPA2\n");
-			 */
 			goto skip_indicate_event;
 		}
 		break;
@@ -4645,13 +4323,15 @@ wext_indicate_wext_event(IN struct GLUE_INFO *prGlueInfo,
 		break;
 
 	default:
-		/* printk(KERN_INFO "Unsupported wext event:%x\n", cmd); */
 		goto skip_indicate_event;
 	}
 
 	/* Send event to user space */
-	wireless_send_event(prDevHandler, u4Cmd, &wrqu,
+	if (prGlueInfo->u4ReadyFlag != 0) {
+		wireless_send_event(prDevHandler, u4Cmd, &wrqu,
 			    pucExtraInfo);
+	}
+
 skip_indicate_event:
 	return;
 } /* wext_indicate_wext_event */
@@ -4680,15 +4360,14 @@ struct iw_statistics *wext_get_wireless_stats(
 	struct iw_statistics *pStats = NULL;
 	struct PARAM_LINK_SPEED_EX rLinkSpeed;
 	uint32_t bufLen = 0;
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex = wlanGetBssIdx(prDev);
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	ASSERT(prGlueInfo);
 	if (!prGlueInfo)
 		goto stat_out;
 
-	ucBssIndex = wlanGetBssIdx(prDev);
-	if (IS_BSS_INDEX_VALID(ucBssIndex))
+	if (ucBssIndex < MAX_BSSID_NUM)
 		pStats = (struct iw_statistics *)
 			(&(prGlueInfo->rIwStats[ucBssIndex]));
 
@@ -4697,11 +4376,10 @@ struct iw_statistics *wext_get_wireless_stats(
 		goto stat_out;
 	}
 
-	memset(&rLinkSpeed, 0, sizeof(rLinkSpeed));
+	kalMemSet(&rLinkSpeed, 0, sizeof(rLinkSpeed));
 	rStatus = kalIoctlByBssIdx(prGlueInfo,
 				   wlanoidQueryRssi,
 				   &rLinkSpeed, sizeof(rLinkSpeed),
-				   TRUE, TRUE, TRUE,
 				   &bufLen, ucBssIndex);
 
 stat_out:
@@ -4715,7 +4393,7 @@ static int std_get_name(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_name(prDev, NULL, (char *)(&(prData->name)),
 				    sizeof(prData->name), NULL);
 }
@@ -4725,7 +4403,7 @@ static int std_set_freq(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_freq(prDev, NULL, &(prData->freq), NULL);
 }
 
@@ -4734,7 +4412,7 @@ static int std_get_freq(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_freq(prDev, NULL, &(prData->freq), NULL);
 }
 
@@ -4743,7 +4421,7 @@ static int std_set_mode(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_mode(prDev, NULL, &prData->mode, NULL);
 }
 
@@ -4752,7 +4430,7 @@ static int std_get_mode(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_mode(prDev, NULL, &prData->mode, NULL);
 }
 
@@ -4763,7 +4441,7 @@ static int std_set_ap(struct net_device *prDev,
 {
 	int ret = 0;
 
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 
 	if (prData->ap_addr.sa_data[0] == 0 &&
 		    prData->ap_addr.sa_data[1] == 0 &&
@@ -4787,7 +4465,7 @@ static int std_get_ap(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_ap(prDev, NULL, &(prData->ap_addr), NULL);
 }
 
@@ -4796,7 +4474,7 @@ static int std_get_rate(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_rate(prDev, NULL, &prData->bitrate, NULL);
 }
 
@@ -4805,7 +4483,7 @@ static int std_set_rts(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_rts(prDev, NULL, &(prData->rts), NULL);
 }
 
@@ -4814,7 +4492,7 @@ static int std_get_rts(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_rts(prDev, NULL, &prData->rts, NULL);
 }
 
@@ -4823,7 +4501,7 @@ static int std_get_frag(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_frag(prDev, NULL, &prData->frag, NULL);
 }
 
@@ -4832,7 +4510,7 @@ static int std_set_txpow(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_txpow(prDev, NULL, &(prData->txpower), NULL);
 }
 
@@ -4841,7 +4519,7 @@ static int std_get_txpow(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_txpow(prDev, NULL, &prData->txpower, NULL);
 }
 
@@ -4850,7 +4528,7 @@ static int std_set_power(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_power(prDev, NULL, &prData->power, NULL);
 }
 
@@ -4859,7 +4537,7 @@ static int std_get_power(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_power(prDev, NULL, &prData->power, NULL);
 }
 
@@ -4868,7 +4546,7 @@ static int std_get_range(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_range(prDev, NULL, &(prData->data),
 				pcExtra);
 }
@@ -4878,7 +4556,7 @@ static int std_set_priv(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 #ifdef CONFIG_COMPAT
 	if (rIwReqInfo->flags & IW_REQUEST_FLAG_COMPAT) {
 		int ret = 0;
@@ -4907,7 +4585,7 @@ static int std_get_priv(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_priv(prDev, &(prData->data));
 }
 
@@ -4916,7 +4594,7 @@ static int std_set_scan(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_scan(prDev, NULL, NULL, NULL);
 }
 
@@ -4925,7 +4603,7 @@ static int std_set_mlme(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_mlme(prDev, NULL, &(prData->data), pcExtra);
 }
 
@@ -4934,7 +4612,7 @@ static int std_get_scan(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_scan(prDev, NULL, &(prData->data), pcExtra);
 }
 
@@ -4943,7 +4621,7 @@ static int std_set_essid(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_essid(prDev, NULL, &(prData->essid), pcExtra);
 }
 
@@ -4952,7 +4630,7 @@ static int std_get_essid(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_essid(prDev, NULL, &(prData->essid), pcExtra);
 }
 
@@ -4961,7 +4639,7 @@ static int std_set_encode(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_encode(prDev, NULL,
 			  &(prData->encoding),
 			  pcExtra);
@@ -4972,7 +4650,7 @@ static int std_get_encode(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_get_encode(prDev, NULL, &(prData->encoding), NULL);
 }
 
@@ -4981,7 +4659,7 @@ static int std_set_auth(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_auth(prDev, NULL, &(prData->param), NULL);
 }
 
@@ -4994,7 +4672,7 @@ static int std_set_genie(struct net_device *prDev,
 	uint32_t u4ExtraSize = prData->data.length;
 	struct GLUE_INFO *prGlueInfo = NULL;
 
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 
 #if CFG_SUPPORT_WAPI
 	/* The max wapi ie buffer */
@@ -5020,7 +4698,7 @@ static int std_set_encode_ext(struct net_device *prDev,
 		union iwreq_data *prData,
 		char *pcExtra)
 {
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 	return wext_set_encode_ext(prDev, NULL, &(prData->encoding),
 						  pcExtra);
 }
@@ -5032,7 +4710,7 @@ static int std_set_pmska(struct net_device *prDev,
 {
 	int ret = 0;
 
-	DBGLOG(INIT, INFO, " mtk std ioctl is called.\n");
+	DBGLOG(INIT, DEBUG, " mtk std ioctl is called.\n");
 
 	switch (((struct iw_pmksa *)pcExtra)->cmd) {
 	case IW_PMKSA_ADD:
@@ -5048,7 +4726,7 @@ static int std_set_pmska(struct net_device *prDev,
 				IW_PMKSA_FLUSH, &ret);
 		break;
 	default:
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 		       "UNKNOWN iw_pmksa command:%d\n",
 		       ((struct iw_pmksa *)pcExtra)
 		       ->cmd);

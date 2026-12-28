@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   connac.c
  *    \brief  Internal driver stack will export the required procedures
  *            here for GLUE Layer.
@@ -141,7 +95,7 @@ uint8_t arAcQIdx2GroupId[MAC_TXQ_NUM] = {
  *                              F U N C T I O N S
  *******************************************************************************
  */
-void asicCapInit(IN struct ADAPTER *prAdapter)
+void asicCapInit(struct ADAPTER *prAdapter)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct mt66xx_chip_info *prChipInfo;
@@ -167,6 +121,7 @@ void asicCapInit(IN struct ADAPTER *prAdapter)
 	asicInitTxdHook(prChipInfo->prTxDescOps);
 	asicInitRxdHook(prChipInfo->prRxDescOps);
 #if (CFG_SUPPORT_MSP == 1)
+	prChipInfo->asicRxGetRxv = asicRxGetRxv;
 	prChipInfo->asicRxProcessRxvforMSP = asicRxProcessRxvforMSP;
 #endif /* CFG_SUPPORT_MSP == 1 */
 	prChipInfo->asicRxGetRcpiValueFromRxv =	asicRxGetRcpiValueFromRxv;
@@ -186,13 +141,8 @@ void asicCapInit(IN struct ADAPTER *prAdapter)
 #if defined(_HIF_PCIE) || defined(_HIF_AXI)
 	case MT_DEV_INF_PCIE:
 	case MT_DEV_INF_AXI:
-#if CFG_TRI_TX_RING
-		prChipInfo->u2TxInitCmdPort = TX_RING_FWDL_IDX_5;
-		prChipInfo->u2TxFwDlPort = TX_RING_FWDL_IDX_5;
-#else
-		prChipInfo->u2TxInitCmdPort = TX_RING_FWDL_IDX_4;
-		prChipInfo->u2TxFwDlPort = TX_RING_FWDL_IDX_4;
-#endif /* CFG_TRI_TX_RING */
+		prChipInfo->u2TxInitCmdPort = TX_RING_FWDL;
+		prChipInfo->u2TxFwDlPort = TX_RING_FWDL;
 		prChipInfo->ucPacketFormat = TXD_PKT_FORMAT_TXD;
 		prChipInfo->u4HifDmaShdlBaseAddr = PCIE_HIF_DMASHDL_BASE;
 
@@ -209,8 +159,6 @@ void asicCapInit(IN struct ADAPTER *prAdapter)
 		prChipInfo->u4ExtraTxByteCount =
 			EXTRA_TXD_SIZE_FOR_TX_BYTE_COUNT;
 		prChipInfo->u4HifDmaShdlBaseAddr = USB_HIF_DMASHDL_BASE;
-		if (prBusInfo->DmaShdlInit)
-			prBusInfo->DmaShdlInit(prAdapter);
 		asicUdmaTxTimeoutEnable(prAdapter);
 		asicUdmaRxFlush(prAdapter, FALSE);
 		asicPdmaHifReset(prAdapter, TRUE);
@@ -228,64 +176,8 @@ void asicCapInit(IN struct ADAPTER *prAdapter)
 	}
 }
 
-uint32_t asicGetFwDlInfo(struct ADAPTER *prAdapter,
-			 char *pcBuf, int i4TotalLen)
-{
-	struct TAILER_COMMON_FORMAT_T *prComTailer;
-	uint32_t u4Offset = 0;
-	uint8_t aucBuf[32];
-
-	prComTailer = &prAdapter->rVerInfo.rCommonTailer;
-
-	kalSnprintf(aucBuf, sizeof(aucBuf), "%10s", prComTailer->aucRamVersion);
-	u4Offset += snprintf(pcBuf + u4Offset, i4TotalLen - u4Offset,
-			     "Tailer Ver[%u:%u] %s (%s) info %u:E%u\n",
-			     prComTailer->ucFormatVer,
-			     prComTailer->ucFormatFlag,
-			     aucBuf,
-			     prComTailer->aucRamBuiltDate,
-			     prComTailer->ucChipInfo,
-			     prComTailer->ucEcoCode + 1);
-
-	if (prComTailer->ucFormatFlag) {
-		u4Offset += snprintf(pcBuf + u4Offset, i4TotalLen - u4Offset,
-				     "Release manifest: %s\n",
-				     prAdapter->rVerInfo.aucReleaseManifest);
-	}
-	return u4Offset;
-}
-
-uint32_t asicGetChipID(struct ADAPTER *prAdapter)
-{
-	struct mt66xx_chip_info *prChipInfo;
-	uint32_t u4ChipID = 0;
-
-	ASSERT(prAdapter);
-	prChipInfo = prAdapter->chip_info;
-	ASSERT(prChipInfo);
-
-	/* Compose chipID from chip ip version
-	 *
-	 * BIT(30, 31) : Coding type, 00: compact, 01: index table
-	 * BIT(24, 29) : IP config (6 bits)
-	 * BIT(8, 23)  : IP version
-	 * BIT(0, 7)   : A die info
-	 */
-
-	u4ChipID = (0x0 << 30) |
-		   ((prChipInfo->u4ChipIpConfig & 0x3F) << 24) |
-		   ((prChipInfo->u4ChipIpVersion & 0xF0000000) >>  8) |
-		   ((prChipInfo->u4ChipIpVersion & 0x000F0000) >>  0) |
-		   ((prChipInfo->u4ChipIpVersion & 0x00000F00) <<  4) |
-		   ((prChipInfo->u4ChipIpVersion & 0x0000000F) <<  8) |
-		   (prChipInfo->u2ADieChipVersion & 0xFF);
-
-	log_dbg(HAL, INFO, "ChipID = [0x%08x]\n", u4ChipID);
-	return u4ChipID;
-}
-
-void asicEnableFWDownload(IN struct ADAPTER *prAdapter,
-			  IN u_int8_t fgEnable)
+void asicEnableFWDownload(struct ADAPTER *prAdapter,
+			  u_int8_t fgEnable)
 {
 	struct GLUE_INFO *prGlueInfo;
 
@@ -300,7 +192,7 @@ void asicEnableFWDownload(IN struct ADAPTER *prAdapter,
 	{
 		union WPDMA_GLO_CFG_STRUCT GloCfg;
 
-		kalDevRegRead(prGlueInfo, WPDMA_GLO_CFG, &GloCfg.word);
+		HAL_MCR_RD(prAdapter, WPDMA_GLO_CFG, &GloCfg.word);
 
 		GloCfg.field_conn.bypass_dmashdl_txring3 = fgEnable;
 
@@ -333,22 +225,9 @@ void asicEnableFWDownload(IN struct ADAPTER *prAdapter,
 	}
 }
 
-void fillNicTxDescAppend(IN struct ADAPTER *prAdapter,
-			 IN struct MSDU_INFO *prMsduInfo,
-			 OUT uint8_t *prTxDescBuffer)
-{
-	struct mt66xx_chip_info *prChipInfo = prAdapter->chip_info;
-	union HW_MAC_TX_DESC_APPEND *prHwTxDescAppend;
-
-	/* Fill TxD append */
-	prHwTxDescAppend = (union HW_MAC_TX_DESC_APPEND *)
-			   prTxDescBuffer;
-	kalMemZero(prHwTxDescAppend, prChipInfo->txd_append_size);
-}
-
-void fillNicTxDescAppendWithCR4(IN struct ADAPTER
-				*prAdapter, IN struct MSDU_INFO *prMsduInfo,
-				OUT uint8_t *prTxDescBuffer)
+void fillNicTxDescAppendWithCR4(struct ADAPTER
+				*prAdapter, struct MSDU_INFO *prMsduInfo,
+				uint8_t *prTxDescBuffer)
 {
 	struct mt66xx_chip_info *prChipInfo = prAdapter->chip_info;
 	union HW_MAC_TX_DESC_APPEND *prHwTxDescAppend;
@@ -363,11 +242,11 @@ void fillNicTxDescAppendWithCR4(IN struct ADAPTER
 		prMsduInfo->ucBssIndex;
 }
 
-void fillTxDescAppendByHost(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo, IN uint16_t u4MsduId,
-	IN phys_addr_t rDmaAddr, IN uint32_t u4Idx,
-	IN u_int8_t fgIsLast,
-	OUT uint8_t *pucBuffer)
+void fillTxDescAppendByHost(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo, uint16_t u4MsduId,
+	phys_addr_t rDmaAddr, uint32_t u4Idx,
+	u_int8_t fgIsLast,
+	uint8_t *pucBuffer)
 {
 	union HW_MAC_TX_DESC_APPEND *prHwTxDescAppend;
 	struct TXD_PTR_LEN *prPtrLen;
@@ -390,42 +269,11 @@ void fillTxDescAppendByHost(IN struct ADAPTER *prAdapter,
 	}
 }
 
-void fillTxDescAppendByHostV2(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo, IN uint16_t u4MsduId,
-	IN phys_addr_t rDmaAddr, IN uint32_t u4Idx,
-	IN u_int8_t fgIsLast,
-	OUT uint8_t *pucBuffer)
-{
-	union HW_MAC_TX_DESC_APPEND *prHwTxDescAppend;
-	struct TXD_PTR_LEN *prPtrLen;
-	uint64_t u8Addr = (uint64_t)rDmaAddr;
-
-	prHwTxDescAppend = (union HW_MAC_TX_DESC_APPEND *)
-		(pucBuffer + NIC_TX_DESC_LONG_FORMAT_LENGTH);
-	prHwTxDescAppend->CONNAC_APPEND.au2MsduId[u4Idx] =
-		u4MsduId | TXD_MSDU_ID_VLD;
-	prPtrLen = &prHwTxDescAppend->CONNAC_APPEND.arPtrLen[u4Idx >> 1];
-
-	if ((u4Idx & 1) == 0) {
-		prPtrLen->u4Ptr0 = (uint32_t)u8Addr;
-		prPtrLen->u2Len0 =
-			(prMsduInfo->u2FrameLength & TXD_LEN_MASK_V2) |
-			((u8Addr >> TXD_ADDR2_OFFSET) & TXD_ADDR2_MASK);
-		prPtrLen->u2Len0 |= TXD_LEN_ML_V2;
-	} else {
-		prPtrLen->u4Ptr1 = (uint32_t)u8Addr;
-		prPtrLen->u2Len1 =
-			(prMsduInfo->u2FrameLength & TXD_LEN_MASK_V2) |
-			((u8Addr >> TXD_ADDR2_OFFSET) & TXD_ADDR2_MASK);
-		prPtrLen->u2Len1 |= TXD_LEN_ML_V2;
-	}
-}
-
-void fillTxDescAppendByCR4(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo, IN uint16_t u4MsduId,
-	IN phys_addr_t rDmaAddr, IN uint32_t u4Idx,
-	IN u_int8_t fgIsLast,
-	OUT uint8_t *pucBuffer)
+void fillTxDescAppendByCR4(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo, uint16_t u4MsduId,
+	phys_addr_t rDmaAddr, uint32_t u4Idx,
+	u_int8_t fgIsLast,
+	uint8_t *pucBuffer)
 {
 	union HW_MAC_TX_DESC_APPEND *prHwTxDescAppend;
 
@@ -438,8 +286,8 @@ void fillTxDescAppendByCR4(IN struct ADAPTER *prAdapter,
 		prMsduInfo->u2FrameLength;
 }
 
-void fillTxDescTxByteCount(IN struct ADAPTER *prAdapter,
-			   IN struct MSDU_INFO *prMsduInfo,
+void fillTxDescTxByteCount(struct ADAPTER *prAdapter,
+			   struct MSDU_INFO *prMsduInfo,
 			   void *prTxDesc)
 {
 	struct mt66xx_chip_info *prChipInfo;
@@ -460,8 +308,8 @@ void fillTxDescTxByteCount(IN struct ADAPTER *prAdapter,
 		(struct HW_MAC_TX_DESC *)prTxDesc, u4TxByteCount);
 }
 
-void fillTxDescTxByteCountWithCR4(IN struct ADAPTER
-				  *prAdapter, IN struct MSDU_INFO *prMsduInfo,
+void fillTxDescTxByteCountWithCR4(struct ADAPTER
+				  *prAdapter, struct MSDU_INFO *prMsduInfo,
 				  void *prTxDesc)
 {
 	struct mt66xx_chip_info *prChipInfo;
@@ -483,14 +331,11 @@ void fillTxDescTxByteCountWithCR4(IN struct ADAPTER
 }
 
 #if defined(_HIF_PCIE) || defined(_HIF_AXI)
-void asicPcieDmaShdlInit(IN struct ADAPTER *prAdapter)
+void asicPcieDmaShdlInit(struct ADAPTER *prAdapter)
 {
 	uint32_t u4BaseAddr, u4MacVal = 0;
 	uint32_t u4GroupCtrl0 = 0, u4GroupCtrl1 = 0, u4GroupCtrl2 = 0,
 		u4DmashdlQMap0 = 0;
-#if CFG_TRI_TX_RING
-	uint32_t u4GroupCtrl3 = 0;
-#endif
 	struct mt66xx_chip_info *prChipInfo;
 	struct BUS_INFO *prBusInfo;
 	uint32_t u4FreePageCnt = 0;
@@ -530,16 +375,10 @@ void asicPcieDmaShdlInit(IN struct ADAPTER *prAdapter)
 		u4MacVal &=
 		~CONN_HIF_DMASHDL_TOP_REFILL_CONTROL_GROUP1_REFILL_DISABLE_MASK;
 	}
-	if (prBusInfo->tx_ring2_data_idx) {
+	if (prBusInfo->tx_prio_data_idx) {
 		u4MacVal &=
 		~CONN_HIF_DMASHDL_TOP_REFILL_CONTROL_GROUP2_REFILL_DISABLE_MASK;
 	}
-#if CFG_TRI_TX_RING
-	if (prBusInfo->tx_ring3_data_idx) {
-		u4MacVal &=
-		~CONN_HIF_DMASHDL_TOP_REFILL_CONTROL_GROUP3_REFILL_DISABLE_MASK;
-	}
-#endif
 	HAL_MCR_WR(prAdapter,
 		   CONN_HIF_DMASHDL_REFILL_CONTROL(u4BaseAddr), u4MacVal);
 
@@ -557,38 +396,24 @@ void asicPcieDmaShdlInit(IN struct ADAPTER *prAdapter)
 		/* Wmm1: group 1, others group 0 */
 		u4DmashdlQMap0 |= 0x11110000;
 	}
-	if (prBusInfo->tx_ring2_data_idx) {
+	if (prBusInfo->tx_prio_data_idx) {
 		u4GroupCtrl2 = DMASHDL_MIN_QUOTA_NUM(0x3);
 		u4GroupCtrl2 |= DMASHDL_MAX_QUOTA_NUM(0xFFF);
 		u4DmashdlQMap0 &= 0x0FFF0FFF;
 		u4DmashdlQMap0 |= 0x20002000;
 	}
-#if CFG_TRI_TX_RING
-	if (prBusInfo->tx_ring3_data_idx) {
-		u4GroupCtrl3 = DMASHDL_MIN_QUOTA_NUM(0x3);
-		u4GroupCtrl3 |= DMASHDL_MAX_QUOTA_NUM(0xFFF);
-		u4DmashdlQMap0 &= 0x0FFF0FFF;
-		u4DmashdlQMap0 |= 0x20002000;
-	}
-#endif
 	HAL_MCR_WR(prAdapter,
 		CONN_HIF_DMASHDL_GROUP0_CTRL(u4BaseAddr), u4GroupCtrl0);
 	HAL_MCR_WR(prAdapter,
 		CONN_HIF_DMASHDL_GROUP1_CTRL(u4BaseAddr), u4GroupCtrl1);
 	HAL_MCR_WR(prAdapter,
 		CONN_HIF_DMASHDL_GROUP2_CTRL(u4BaseAddr), u4GroupCtrl2);
-#if CFG_TRI_TX_RING
-	HAL_MCR_WR(prAdapter,
-		CONN_HIF_DMASHDL_GROUP3_CTRL(u4BaseAddr), u4GroupCtrl3);
-#endif
 	HAL_MCR_WR(prAdapter,
 		CONN_HIF_DMASHDL_Q_MAP0(u4BaseAddr), u4DmashdlQMap0);
 
 	u4MacVal = 0;
-#if (CFG_TRI_TX_RING == 0)
 	HAL_MCR_WR(prAdapter,
 		   CONN_HIF_DMASHDL_GROUP3_CTRL(u4BaseAddr), u4MacVal);
-#endif
 	HAL_MCR_WR(prAdapter,
 		   CONN_HIF_DMASHDL_GROUP4_CTRL(u4BaseAddr), u4MacVal);
 	HAL_MCR_WR(prAdapter,
@@ -618,7 +443,7 @@ void asicPdmaLoopBackConfig(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable)
 	union WPDMA_GLO_CFG_STRUCT GloCfg;
 	uint32_t word = 1;
 
-	kalDevRegRead(prGlueInfo, WPDMA_GLO_CFG, &GloCfg.word);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_GLO_CFG, &GloCfg.word);
 
 	GloCfg.field_conn.bypass_dmashdl_txring3 = 1;
 	GloCfg.field_conn.pdma_addr_ext_en = 0;
@@ -642,7 +467,7 @@ static void configPdmaRxRingThreshold(struct GLUE_INFO *prGlueInfo)
 		return;
 
 	/* Config RX ring0 & ring1 */
-	kalDevRegRead(prGlueInfo, WPDMA_PAUSE_RX_Q_TH10, &u4OldVal);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_PAUSE_RX_Q_TH10, &u4OldVal);
 	u4NewVal += (WPDMA_PAUSE_RX_Q_TH0 << WPDMA_PAUSE_RX_Q_TH0_SHFT);
 	u4NewVal += (WPDMA_PAUSE_RX_Q_TH1 << WPDMA_PAUSE_RX_Q_TH1_SHFT);
 	kalDevRegWrite(prGlueInfo, WPDMA_PAUSE_RX_Q_TH10, u4NewVal);
@@ -651,7 +476,7 @@ static void configPdmaRxRingThreshold(struct GLUE_INFO *prGlueInfo)
 
 	/* Config RX ring2 & ring3 */
 	u4OldVal = u4NewVal = 0;
-	kalDevRegRead(prGlueInfo, WPDMA_PAUSE_RX_Q_TH32, &u4OldVal);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_PAUSE_RX_Q_TH32, &u4OldVal);
 	u4NewVal += (WPDMA_PAUSE_RX_Q_TH2 << WPDMA_PAUSE_RX_Q_TH2_SHFT);
 	u4NewVal += (WPDMA_PAUSE_RX_Q_TH3 << WPDMA_PAUSE_RX_Q_TH3_SHFT);
 	kalDevRegWrite(prGlueInfo, WPDMA_PAUSE_RX_Q_TH32, u4NewVal);
@@ -667,7 +492,7 @@ void asicPdmaIntMaskConfig(struct GLUE_INFO *prGlueInfo,
 			prGlueInfo->prAdapter->chip_info->bus_info;
 	union WPDMA_INT_MASK IntMask = {0};
 
-	kalDevRegRead(prGlueInfo, WPDMA_INT_MSK, &IntMask.word);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_INT_MSK, &IntMask.word);
 
 	if (fgEnable == TRUE) {
 		if (ucType & BIT(DMA_INT_TYPE_MCU2HOST))
@@ -680,12 +505,7 @@ void asicPdmaIntMaskConfig(struct GLUE_INFO *prGlueInfo,
 				BIT(prBusInfo->tx_ring_cmd_idx) |
 				BIT(prBusInfo->tx_ring0_data_idx) |
 				BIT(prBusInfo->tx_ring1_data_idx) |
-#if CFG_TRI_TX_RING
-				BIT(prBusInfo->tx_ring2_data_idx) |
-				BIT(prBusInfo->tx_ring3_data_idx);
-#else
-				BIT(prBusInfo->tx_ring2_data_idx);
-#endif
+				BIT(prBusInfo->tx_prio_data_idx);
 			IntMask.field_conn.tx_coherent = 0;
 			IntMask.field_conn.rx_coherent = 0;
 			IntMask.field_conn.tx_dly_int = 0;
@@ -705,10 +525,70 @@ void asicPdmaIntMaskConfig(struct GLUE_INFO *prGlueInfo,
 		}
 	}
 
-	DBGLOG(HAL, INFO, "type:0x%x, enable:%u, mask:0x%08x\n",
+	DBGLOG(HAL, DEBUG, "type:0x%x, enable:%u, mask:0x%08x\n",
 		ucType, fgEnable, IntMask.word);
 
 	kalDevRegWrite(prGlueInfo, WPDMA_INT_MSK, IntMask.word);
+}
+
+static void asicEnableSlpProt(struct GLUE_INFO *prGlueInfo)
+{
+	uint32_t u4Val = 0;
+	uint32_t u4WaitDelay = 20000;
+
+	HAL_MCR_RD(prGlueInfo->prAdapter,
+		   CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_ADDR, &u4Val);
+	u4Val |= CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_PDMA_AXI_SLPPROT_ENABLE_MASK;
+	kalDevRegWrite(prGlueInfo, CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_ADDR, u4Val);
+	while (TRUE) {
+		u4WaitDelay--;
+		HAL_MCR_RD(prGlueInfo->prAdapter,
+			   CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_ADDR,
+			   &u4Val);
+		if (CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_PDMA_AXI_SLPPROT_RDY_MASK &
+				u4Val)
+			break;
+		if (u4WaitDelay == 0) {
+			DBGLOG(HAL, ERROR, "wait for sleep protect timeout.\n");
+			GL_DEFAULT_RESET_TRIGGER(prGlueInfo->prAdapter,
+						 RST_SLP_PROT_TIMEOUT);
+			break;
+		}
+		kalUdelay(1);
+	}
+}
+
+static void asicDisableSlpProt(struct GLUE_INFO *prGlueInfo)
+{
+	uint32_t u4Val = 0;
+
+	HAL_MCR_RD(prGlueInfo->prAdapter,
+		   CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_ADDR, &u4Val);
+	u4Val &= ~CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_PDMA_AXI_SLPPROT_ENABLE_MASK;
+	kalDevRegWrite(prGlueInfo, CONN_HIF_PDMA_CSR_PDMA_SLP_PROT_ADDR, u4Val);
+}
+
+u_int8_t asicWpdmaWaitIdle(struct GLUE_INFO *prGlueInfo,
+	int32_t round, int32_t wait_us)
+{
+	int32_t i = 0;
+	union WPDMA_GLO_CFG_STRUCT GloCfg = {0};
+
+	do {
+		HAL_MCR_RD(prGlueInfo->prAdapter,
+			   WPDMA_GLO_CFG, &GloCfg.word);
+		if ((GloCfg.field.TxDMABusy == 0) &&
+		(GloCfg.field.RxDMABusy == 0)) {
+			DBGLOG(HAL, TRACE,
+				"==>  DMAIdle, GloCfg=0x%x\n", GloCfg.word);
+			return TRUE;
+		}
+		kalUdelay(wait_us);
+	} while ((i++) < round);
+
+	DBGLOG(HAL, DEBUG, "==>  DMABusy, GloCfg=0x%x\n", GloCfg.word);
+
+	return FALSE;
 }
 
 void asicPdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable,
@@ -722,7 +602,7 @@ void asicPdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable,
 	asicPdmaIntMaskConfig(prGlueInfo,
 		BIT(DMA_INT_TYPE_MCU2HOST) | BIT(DMA_INT_TYPE_TRX),
 		fgEnable);
-	kalDevRegRead(prGlueInfo, WPDMA_GLO_CFG, &GloCfg.word);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_GLO_CFG, &GloCfg.word);
 
 	if (fgEnable == TRUE) {
 		GloCfg.field_conn.tx_dma_en = 1;
@@ -745,7 +625,7 @@ void asicPdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable,
 		       ERROR_DETECT_MASK);
 
 	/* Set PDMA APSRC_ACK CR */
-	kalDevRegRead(prGlueInfo, WPDMA_APSRC_ACK_LOCK_SLPPROT, &u4Val);
+	HAL_MCR_RD(prGlueInfo->prAdapter, WPDMA_APSRC_ACK_LOCK_SLPPROT, &u4Val);
 	kalDevRegWrite(prGlueInfo, WPDMA_APSRC_ACK_LOCK_SLPPROT,
 		u4Val | BIT(4));
 
@@ -753,13 +633,13 @@ void asicPdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable,
 		kalDevRegWrite(prGlueInfo, WPDMA_PAUSE_TX_Q, 0);
 		configPdmaRxRingThreshold(prGlueInfo);
 	} else {
-		halWpdmaWaitIdle(prGlueInfo, 100, 1000);
+		asicWpdmaWaitIdle(prGlueInfo, 100, 1000);
 		/* Reset DMA Index */
 		kalDevRegWrite(prGlueInfo, WPDMA_RST_PTR, 0xFFFFFFFF);
 		if (fgResetHif) {
-			halEnableSlpProt(prGlueInfo);
+			asicEnableSlpProt(prGlueInfo);
 			halHifRst(prGlueInfo);
-			halDisableSlpProt(prGlueInfo);
+			asicDisableSlpProt(prGlueInfo);
 		}
 	}
 }
@@ -775,12 +655,13 @@ void asicPdmaConfig(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-uint32_t asicUpdatTxRingMaxQuota(IN struct ADAPTER *prAdapter,
-	IN uint16_t u2Port, IN uint32_t u4MaxQuota)
+uint32_t asicUpdatTxRingMaxQuota(struct ADAPTER *prAdapter,
+	uint8_t ucWmmIndex, uint32_t u4MaxQuota)
 {
 	struct GLUE_INFO *prGlueInfo;
 	uint32_t u4BaseAddr, u4GroupIdx;
 	uint32_t u4MacVal = 0, u4SrcCnt, u4RsvCnt, u4TxRingBitmap = 0;
+	uint16_t u2Port;
 
 #define DMASHDL_MAX_QUOTA (DMASHDL_MAX_QUOTA_MASK >> DMASHDL_MAX_QUOTA_OFFSET)
 	ASSERT(prAdapter);
@@ -790,31 +671,27 @@ uint32_t asicUpdatTxRingMaxQuota(IN struct ADAPTER *prAdapter,
 
 	prGlueInfo = prAdapter->prGlueInfo;
 	u4BaseAddr = prAdapter->chip_info->u4HifDmaShdlBaseAddr;
+	u2Port = halRingDataSelectByWmmIndex(prAdapter, ucWmmIndex);
 
 	/* The mapping must be equal to CONN_HIF_DMASHDL_Q_MAP0
 	 * in asicPcieDmaShdlInit.
 	 */
 	switch (u2Port) {
-	case TX_RING_DATA0_IDX_0:
+	case TX_RING_DATA0:
 		u4GroupIdx = 0;
 		break;
-	case TX_RING_DATA1_IDX_1:
+	case TX_RING_DATA1:
 		u4GroupIdx = 1;
 		break;
-	case TX_RING_DATA2_IDX_2:
+	case TX_RING_DATA_PRIO:
 		u4GroupIdx = 2;
 		break;
-#if CFG_TRI_TX_RING
-	case TX_RING_DATA3_IDX_3:
-		u4GroupIdx = 3;
-		break;
-#endif
 	default:
 		return WLAN_STATUS_NOT_ACCEPTED;
 	}
 
 	/* Step 1. Pause the TxRing */
-	kalDevRegRead(prGlueInfo, WPDMA_PAUSE_TX_Q, &u4TxRingBitmap);
+	HAL_MCR_RD(prAdapter, WPDMA_PAUSE_TX_Q, &u4TxRingBitmap);
 	kalDevRegWrite(prGlueInfo, WPDMA_PAUSE_TX_Q,
 		u4TxRingBitmap |
 		(BIT(u2Port) << WPDMA_PAUSE_TX_Q_RINGIDX_OFFSET));
@@ -830,7 +707,7 @@ uint32_t asicUpdatTxRingMaxQuota(IN struct ADAPTER *prAdapter,
 	 * WLAN_STATUS_SUCCESS or unlock the TxRing by itself.
 	 */
 	if (u4MaxQuota < u4SrcCnt+u4RsvCnt) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"WmmQuota,CannotUpdateNow,Port,%u,Grp,%u,reqMax,%u,src,%u,rsv,%u\n",
 			u2Port, u4GroupIdx, u4MaxQuota, u4SrcCnt, u4RsvCnt);
 		return WLAN_STATUS_PENDING;
@@ -855,7 +732,7 @@ uint32_t asicUpdatTxRingMaxQuota(IN struct ADAPTER *prAdapter,
 }
 
 
-void asicEnableInterrupt(IN struct ADAPTER *prAdapter)
+void asicEnableInterrupt(struct ADAPTER *prAdapter)
 {
 	struct GL_HIF_INFO *prHifInfo = NULL;
 
@@ -865,7 +742,7 @@ void asicEnableInterrupt(IN struct ADAPTER *prAdapter)
 	enable_irq(prHifInfo->u4IrqId);
 }
 
-void asicDisableInterrupt(IN struct ADAPTER *prAdapter)
+void asicDisableInterrupt(struct ADAPTER *prAdapter)
 {
 	struct GL_HIF_INFO *prHifInfo = NULL;
 
@@ -875,8 +752,8 @@ void asicDisableInterrupt(IN struct ADAPTER *prAdapter)
 	disable_irq_nosync(prHifInfo->u4IrqId);
 }
 
-void asicLowPowerOwnRead(IN struct ADAPTER *prAdapter,
-			 OUT u_int8_t *pfgResult)
+void asicLowPowerOwnRead(struct ADAPTER *prAdapter,
+			 u_int8_t *pfgResult)
 {
 	uint32_t u4RegValue = 0;
 
@@ -885,8 +762,8 @@ void asicLowPowerOwnRead(IN struct ADAPTER *prAdapter,
 		     TRUE : FALSE;
 }
 
-void asicLowPowerOwnSet(IN struct ADAPTER *prAdapter,
-			OUT u_int8_t *pfgResult)
+void asicLowPowerOwnSet(struct ADAPTER *prAdapter,
+			u_int8_t *pfgResult)
 {
 	uint32_t u4RegValue = 0;
 
@@ -896,8 +773,8 @@ void asicLowPowerOwnSet(IN struct ADAPTER *prAdapter,
 	*pfgResult = (u4RegValue & PCIE_LPCR_HOST_SET_OWN) == 1;
 }
 
-void asicLowPowerOwnClear(IN struct ADAPTER *prAdapter,
-			  OUT u_int8_t *pfgResult)
+void asicLowPowerOwnClear(struct ADAPTER *prAdapter,
+			  u_int8_t *pfgResult)
 {
 	uint32_t u4RegValue = 0;
 
@@ -908,8 +785,8 @@ void asicLowPowerOwnClear(IN struct ADAPTER *prAdapter,
 }
 
 #if defined(_HIF_PCIE)
-void asicLowPowerOwnClearPCIe(IN struct ADAPTER *prAdapter,
-			  OUT u_int8_t *pfgResult)
+void asicLowPowerOwnClearPCIe(struct ADAPTER *prAdapter,
+			  u_int8_t *pfgResult)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct GL_HIF_INFO *prHif = NULL;
@@ -923,27 +800,10 @@ void asicLowPowerOwnClearPCIe(IN struct ADAPTER *prAdapter,
 }
 #endif
 
-void asicWakeUpWiFi(IN struct ADAPTER *prAdapter)
-{
-	u_int8_t fgResult;
-
-	ASSERT(prAdapter);
-
-	HAL_LP_OWN_RD(prAdapter, &fgResult);
-
-	if (fgResult) {
-		prAdapter->fgIsFwOwn = FALSE;
-		DBGLOG(HAL, WARN,
-			"Already DriverOwn, set flag only\n");
-	}
-	else
-		HAL_LP_OWN_CLR(prAdapter, &fgResult);
-}
-
-bool asicIsValidRegAccess(IN struct ADAPTER *prAdapter, IN uint32_t u4Register)
+bool asicIsValidRegAccess(struct ADAPTER *prAdapter, uint32_t u4Register)
 {
 	uint32_t au4ExcludeRegs[] = { CONN_HIF_ON_LPCTL };
-	uint32_t u4Idx, u4Size = sizeof(au4ExcludeRegs) / sizeof(uint32_t);
+	uint32_t u4Idx;
 
 	if (wlanIsChipNoAck(prAdapter))
 		return false;
@@ -953,7 +813,7 @@ bool asicIsValidRegAccess(IN struct ADAPTER *prAdapter, IN uint32_t u4Register)
 		return true;
 
 	/* only own control register can be accessed on fw own */
-	for (u4Idx = 0; u4Idx < u4Size; u4Idx++) {
+	for (u4Idx = 0; u4Idx < ARRAY_SIZE(au4ExcludeRegs); u4Idx++) {
 		if (u4Register == au4ExcludeRegs[u4Idx])
 			return true;
 	}
@@ -961,8 +821,8 @@ bool asicIsValidRegAccess(IN struct ADAPTER *prAdapter, IN uint32_t u4Register)
 	return false;
 }
 
-void asicGetMailboxStatus(IN struct ADAPTER *prAdapter,
-			  OUT uint32_t *pu4Val)
+void asicGetMailboxStatus(struct ADAPTER *prAdapter,
+			  uint32_t *pu4Val)
 {
 #define WF_MAILBOX_DBG (CONN_HIF_BASE + 0x11C)
 
@@ -987,22 +847,25 @@ void asicCheckDummyReg(struct GLUE_INFO *prGlueInfo)
 
 	prAdapter = prGlueInfo->prAdapter;
 	prHifInfo = &prGlueInfo->rHifInfo;
-	kalDevRegRead(prGlueInfo, CONN_DUMMY_CR, &u4Value);
+	HAL_MCR_RD(prAdapter, CONN_DUMMY_CR, &u4Value);
 	DBGLOG(HAL, TRACE, "Check sleep mode DummyReg[0x%x]\n", u4Value);
 	if (u4Value != PDMA_DUMMY_RESET_VALUE)
 		return;
 
-	for (u4Idx = 0; u4Idx < NUM_OF_TX_RING; u4Idx++)
+	for (u4Idx = 0; u4Idx < NUM_OF_TX_RING; u4Idx++) {
 		prHifInfo->TxRing[u4Idx].TxSwUsedIdx = 0;
+		prHifInfo->TxRing[u4Idx].u4UsedCnt = 0;
+		prHifInfo->TxRing[u4Idx].TxCpuIdx = 0;
+	}
 	DBGLOG(HAL, TRACE, "Weakup from sleep mode\n");
 
-	if (halWpdmaGetRxDmaDoneCnt(prGlueInfo, RX_RING_EVT_IDX_1)) {
+	if (halWpdmaGetRxDmaDoneCnt(prGlueInfo, RX_RING_EVT)) {
 		DBGLOG(HAL, TRACE, "Force to read RX event\n");
-		prAdapter->u4NoMoreRfb |= BIT(RX_RING_EVT_IDX_1);
+		KAL_SET_BIT(RX_RING_EVT, prAdapter->ulNoMoreRfb);
 	}
-	if (halWpdmaGetRxDmaDoneCnt(prGlueInfo, RX_RING_DATA_IDX_0)) {
+	if (halWpdmaGetRxDmaDoneCnt(prGlueInfo, RX_RING_DATA0)) {
 		DBGLOG(HAL, TRACE, "Force to read RX data\n");
-		prAdapter->u4NoMoreRfb |= BIT(RX_RING_DATA_IDX_0);
+		KAL_SET_BIT(RX_RING_DATA0, prAdapter->ulNoMoreRfb);
 	}
 	/* Write sleep mode magic num to dummy reg */
 	asicSetDummyReg(prGlueInfo);
@@ -1060,7 +923,7 @@ void asicPdmaRxRingExtCtrl(
 
 #if defined(_HIF_USB)
 /* DMS Scheduler Init */
-void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
+void asicUsbDmaShdlGroupInit(struct ADAPTER *prAdapter,
 			     uint32_t u4RefillGroup)
 {
 	uint32_t u4BaseAddr, u4MacVal = 0;
@@ -1097,11 +960,13 @@ void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_CFG_FILE
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup1MinQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(u4CfgVal);
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup1MaxQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal |= DMASHDL_MAX_QUOTA_NUM(u4CfgVal);
 #else /* CFG_SUPPORT_CFG_FILE */
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(
@@ -1115,11 +980,13 @@ void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_CFG_FILE
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup0MinQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(u4CfgVal);
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup0MaxQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal |= DMASHDL_MAX_QUOTA_NUM(u4CfgVal);
 #else /* CFG_SUPPORT_CFG_FILE */
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(
@@ -1133,11 +1000,13 @@ void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_CFG_FILE
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup2MinQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(u4CfgVal);
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup2MaxQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal |= DMASHDL_MAX_QUOTA_NUM(u4CfgVal);
 #else /* CFG_SUPPORT_CFG_FILE */
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(
@@ -1151,11 +1020,13 @@ void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_CFG_FILE
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup3MinQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(u4CfgVal);
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup3MaxQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal |= DMASHDL_MAX_QUOTA_NUM(u4CfgVal);
 #else /* CFG_SUPPORT_CFG_FILE */
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(
@@ -1169,11 +1040,13 @@ void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_CFG_FILE
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup4MinQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MIN_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(u4CfgVal);
 	u4CfgVal = wlanCfgGetUint32(prAdapter,
 				    "DmaShdlGroup4MaxQuota",
-				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA);
+				    USB_DMA_SHDL_GROUP_DEF_MAX_QUOTA,
+				    FEATURE_DEBUG_ONLY);
 	u4MacVal |= DMASHDL_MAX_QUOTA_NUM(u4CfgVal);
 #else /* CFG_SUPPORT_CFG_FILE */
 	u4MacVal = DMASHDL_MIN_QUOTA_NUM(
@@ -1234,7 +1107,7 @@ void asicUsbDmaShdlGroupInit(IN struct ADAPTER *prAdapter,
 		   u4MacVal);
 }
 
-void asicUsbDmaShdlInit(IN struct ADAPTER *prAdapter)
+void asicUsbDmaShdlInit(struct ADAPTER *prAdapter)
 {
 	uint32_t u4BaseAddr, u4MacVal;
 	struct mt66xx_chip_info *prChipInfo;
@@ -1287,15 +1160,15 @@ void asicUsbDmaShdlInit(IN struct ADAPTER *prAdapter)
 		   CONN_HIF_DMASHDL_OPTIONAL_CONTROL(u4BaseAddr), 0x7004801c);
 }
 
-u_int8_t asicUsbSuspend(IN struct ADAPTER *prAdapter,
-			IN struct GLUE_INFO *prGlueInfo)
+u_int8_t asicUsbSuspend(struct ADAPTER *prAdapter,
+			struct GLUE_INFO *prGlueInfo)
 {
 	uint32_t u4Value;
 	uint32_t count = 0;
 	int32_t ret = 0;
 	struct BUS_INFO *prBusInfo;
 
-	DBGLOG(HAL, INFO, "%s ---->\n", __func__);
+	TRACE_FUNC(HAL, DEBUG, "%s ---->\n");
 	prBusInfo = prAdapter->chip_info->bus_info;
 
 	/* Disable PDMA TX */
@@ -1309,7 +1182,7 @@ u_int8_t asicUsbSuspend(IN struct ADAPTER *prAdapter,
 	/* Polling PDMA_dmashdl_request done  */
 	while (count < PDMA_TX_IDLE_WAIT_COUNT) {
 		HAL_MCR_RD(prAdapter, PDMA_DEBUG_STATUS, &u4Value);
-		DBGLOG(HAL, INFO, "%s: 0x%08x = 0x%08x\n", __func__,
+		DBGLOG(HAL, DEBUG, "%s: 0x%08x = 0x%08x\n", __func__,
 		       PDMA_DEBUG_STATUS, u4Value);
 		if (!(u4Value & PDMA_DEBUG_DMASHDL_REQUEST_DONE_MASK)
 		    && (count >= 3))
@@ -1334,7 +1207,7 @@ u_int8_t asicUsbSuspend(IN struct ADAPTER *prAdapter,
 	count = 0;
 	while (count < PDMA_TX_IDLE_WAIT_COUNT) {
 		HAL_MCR_RD(prAdapter, PDMA_DEBUG_STATUS, &u4Value);
-		DBGLOG(HAL, INFO, "%s:: 0x%08x = 0x%08x\n",
+		DBGLOG(HAL, DEBUG, "%s:: 0x%08x = 0x%08x\n",
 		       __func__, PDMA_DEBUG_STATUS, u4Value);
 		if ((u4Value == PDMA_DEBUG_TX_STATUS_MASK)
 		    && (count >= 3)) {
@@ -1376,14 +1249,14 @@ u_int8_t asicUsbSuspend(IN struct ADAPTER *prAdapter,
 		HAL_MCR_RD(prAdapter, PDMA_IF_MISC, &u4Value);
 		u4Value |= PDMA_IF_MISC_TX_ENABLE_MASK;
 		HAL_MCR_WR(prAdapter, PDMA_IF_MISC, u4Value);
-		DBGLOG(HAL, INFO, "%s <----\n", __func__);
+		TRACE_FUNC(HAL, DEBUG, "%s <----\n");
 		return FALSE;
 	}
-	DBGLOG(HAL, INFO, "%s <----\n", __func__);
+	TRACE_FUNC(HAL, DEBUG, "%s <----\n");
 	return TRUE;
 }
 
-uint8_t asicUsbEventEpDetected(IN struct ADAPTER *prAdapter)
+uint8_t asicUsbEventEpDetected(struct ADAPTER *prAdapter)
 {
 	struct GL_HIF_INFO *prHifInfo = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
@@ -1423,7 +1296,7 @@ uint8_t asicUsbEventEpDetected(IN struct ADAPTER *prAdapter)
 			  "usb_readl() reports error: %x retry: %u\n", ret,
 			  ucRetryCount);
 		} else {
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"%s: Get ucEp5Disable = %d\n", __func__,
 			  ucEp5Disable);
 			if (ucEp5Disable)
@@ -1436,7 +1309,7 @@ uint8_t asicUsbEventEpDetected(IN struct ADAPTER *prAdapter)
 		return USB_EVENT_EP_IN;
 }
 
-void asicUdmaTxTimeoutEnable(IN struct ADAPTER *prAdapter)
+void asicUdmaTxTimeoutEnable(struct ADAPTER *prAdapter)
 {
 	struct BUS_INFO *prBusInfo;
 	uint32_t u4Value;
@@ -1457,8 +1330,8 @@ void asicUdmaTxTimeoutEnable(IN struct ADAPTER *prAdapter)
 		   u4Value);
 }
 
-void asicUdmaRxFlush(IN struct ADAPTER *prAdapter,
-		     IN u_int8_t bEnable)
+void asicUdmaRxFlush(struct ADAPTER *prAdapter,
+		     u_int8_t bEnable)
 {
 	struct BUS_INFO *prBusInfo;
 	uint32_t u4Value;
@@ -1475,8 +1348,8 @@ void asicUdmaRxFlush(IN struct ADAPTER *prAdapter,
 		   u4Value);
 }
 
-void asicPdmaHifReset(IN struct ADAPTER *prAdapter,
-		      IN u_int8_t bRelease)
+void asicPdmaHifReset(struct ADAPTER *prAdapter,
+		      u_int8_t bRelease)
 {
 	uint32_t u4Value;
 
@@ -1486,18 +1359,6 @@ void asicPdmaHifReset(IN struct ADAPTER *prAdapter,
 	else
 		u4Value &= ~DPMA_HIF_LOGIC_RESET_MASK;
 	HAL_MCR_WR(prAdapter, PDMA_HIF_RESET, u4Value);
-}
-
-void fillUsbHifTxDesc(IN uint8_t **pDest,
-		      IN uint16_t *pInfoBufLen)
-{
-	/*USB TX Descriptor (4 bytes)*/
-	/* BIT[15:0] - TX Bytes Count
-	 * (Not including USB TX Descriptor and 4-bytes zero padding.
-	 */
-	kalMemZero((void *)*pDest, sizeof(uint32_t));
-	kalMemCopy((void *)*pDest, (void *) pInfoBufLen,
-		   sizeof(uint16_t));
 }
 #endif /* _HIF_USB */
 
@@ -1545,7 +1406,7 @@ static void asicFillInitCmdTxdInfo(
 	if (pucSeqNum)
 		*pucSeqNum = prInitHifTxHeader->rInitWifiCmd.ucSeqNum;
 
-	DBGLOG_LIMITED(INIT, INFO, "TX CMD: ID[0x%02X] SEQ[%u] LEN[%u]\n",
+	DBGLOG_LIMITED(INIT, DEBUG, "TX CMD: ID[0x%02X] SEQ[%u] LEN[%u]\n",
 			prInitHifTxHeader->rInitWifiCmd.ucCID,
 			prInitHifTxHeader->rInitWifiCmd.ucSeqNum,
 			prInitHifTxHeader->u2TxByteCount);
@@ -1581,7 +1442,7 @@ static void asicFillCmdTxdInfo(
 	if (pucSeqNum)
 		*pucSeqNum = prWifiCmd->ucSeqNum;
 
-	DBGLOG_LIMITED(INIT, INFO,
+	DBGLOG_LIMITED(INIT, DEBUG,
 			"TX CMD: ID[0x%02X] SEQ[%u] SET[%u] LEN[%u]\n",
 			prWifiCmd->ucCID, prWifiCmd->ucSeqNum,
 			prWifiCmd->ucSetQuery, prWifiCmd->u2Length);
@@ -1641,8 +1502,6 @@ void asicInitTxdHook(
 	prTxDescOps->nic_txd_fill_by_pkt_option =
 		nic_txd_v1_fill_by_pkt_option;
 	prTxDescOps->nic_txd_compose = nic_txd_v1_compose;
-	prTxDescOps->nic_txd_compose_security_frame =
-		nic_txd_v1_compose_security_frame;
 	prTxDescOps->nic_txd_set_pkt_fixed_rate_option_full =
 		nic_txd_v1_set_pkt_fixed_rate_option_full;
 	prTxDescOps->nic_txd_set_pkt_fixed_rate_option =
@@ -1680,52 +1539,57 @@ void asicInitRxdHook(
 }
 
 #if (CFG_SUPPORT_MSP == 1)
-void asicRxProcessRxvforMSP(IN struct ADAPTER *prAdapter,
-	IN OUT struct SW_RFB *prRetSwRfb)
+void asicRxGetRxv(struct SW_RFB *prRetSwRfb, uint32_t *prRxV)
 {
 	struct HW_MAC_RX_STS_GROUP_3 *prGroup3;
 
-	if (prRetSwRfb->ucStaRecIdx >= CFG_STA_REC_NUM) {
+	prGroup3 = prRetSwRfb->prRxStatusGroup3;
+	if (!prGroup3)
+		return;
+
+	prRxV[0] = HAL_RX_VECTOR_GET_RX_VECTOR(prGroup3, 0);
+	prRxV[1] = HAL_RX_VECTOR_GET_RX_VECTOR(prGroup3, 1);
+	prRxV[2] = HAL_RX_VECTOR_GET_RX_VECTOR(prGroup3, 2);
+	prRxV[3] = HAL_RX_VECTOR_GET_RX_VECTOR(prGroup3, 3);
+	prRxV[4] = HAL_RX_VECTOR_GET_RX_VECTOR(prGroup3, 4);
+}
+
+void asicRxProcessRxvforMSP(struct ADAPTER *prAdapter,
+	struct SW_RFB *prRetSwRfb)
+{
+	uint32_t *prRxV = NULL; /* pointer to destination buffer to store RxV */
+	uint8_t ucStaRecIdx;
+	uint8_t ucIdx;
+
+	ucStaRecIdx = prRetSwRfb->ucStaRecIdx;
+	if (ucStaRecIdx >= CFG_STA_REC_NUM) {
 		DBGLOG(RX, LOUD,
 		"prRetSwRfb->ucStaRecIdx(%d) >= CFG_STA_REC_NUM(%d)\n",
-			prRetSwRfb->ucStaRecIdx, CFG_STA_REC_NUM);
+			ucStaRecIdx, CFG_STA_REC_NUM);
 		return;
 	}
-	prGroup3 =
-		(struct HW_MAC_RX_STS_GROUP_3 *)prRetSwRfb->prRxStatusGroup3;
 
 	if (prRetSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_3)) {
-		prAdapter->arStaRec[
-			prRetSwRfb->ucStaRecIdx].u4RxVector0 =
-			HAL_RX_VECTOR_GET_RX_VECTOR(
-			prGroup3, 0);
+		prRxV = prAdapter->arStaRec[ucStaRecIdx].au4RxV;
 
-		prAdapter->arStaRec[
-			prRetSwRfb->ucStaRecIdx].u4RxVector1 =
-			HAL_RX_VECTOR_GET_RX_VECTOR(
-			prGroup3, 1);
+		asicRxGetRxv(prRetSwRfb, prRxV);
 
-		prAdapter->arStaRec[
-			prRetSwRfb->ucStaRecIdx].u4RxVector2 =
-			HAL_RX_VECTOR_GET_RX_VECTOR(
-			prGroup3, 2);
+		ucIdx = prAdapter->arStaRec[ucStaRecIdx].ucRxVRecordIdx;
+		if (ucIdx % RXV_RECORD_NUM == 0)
+			ucIdx = 0;
 
-		prAdapter->arStaRec[
-			prRetSwRfb->ucStaRecIdx].u4RxVector3 =
-			HAL_RX_VECTOR_GET_RX_VECTOR(
-			prGroup3, 3);
-
-		prAdapter->arStaRec[
-			prRetSwRfb->ucStaRecIdx].u4RxVector4 =
-			HAL_RX_VECTOR_GET_RX_VECTOR(
-			prGroup3, 4);
+		memcpy(prAdapter->arStaRec[ucStaRecIdx].au4RxVRecord[ucIdx],
+			prAdapter->arStaRec[ucStaRecIdx].au4RxV,
+			sizeof(uint32_t) * RXV_NUM);
+		ucIdx++;
+		prAdapter->arStaRec[ucStaRecIdx].ucRxVRecordIdx = ucIdx;
 	}
 }
 #endif /* CFG_SUPPORT_MSP */
 
 uint8_t asicRxGetRcpiValueFromRxv(
-	IN uint8_t ucRcpiMode,
-	IN struct SW_RFB *prSwRfb)
+	uint8_t ucRcpiMode,
+	struct SW_RFB *prSwRfb)
 {
 	uint8_t ucRcpi0, ucRcpi1;
 	uint8_t ucRcpiValue = 0;
@@ -1800,28 +1664,32 @@ uint8_t asicRxGetRcpiValueFromRxv(
 }
 
 #if (CFG_SUPPORT_PERF_IND == 1)
-void asicRxPerfIndProcessRXV(IN struct ADAPTER *prAdapter,
-			       IN struct SW_RFB *prSwRfb,
-			       IN uint8_t ucBssIndex)
+void asicRxPerfIndProcessRXV(struct ADAPTER *prAdapter,
+			       struct SW_RFB *prSwRfb,
+			       uint8_t ucBssIndex)
 {
 	/* This Feature First MP on MT6779 */
 	struct GLUE_INFO *prGlueInfo;
-	struct HW_MAC_RX_STS_GROUP_3 *prRxStatusGroup3;
+	struct HW_MAC_RX_STS_GROUP_3 *prRxStatusGroup3 = NULL;
 	uint32_t u4PhyRate;
 	uint8_t ucRCPI0 = 0, ucRCPI1 = 0;
 	uint16_t u2Rate = 0; /* Unit 500 Kbps */
-	struct RateInfo rRateInfo = {0};
+	struct RxRateInfo rRxRateInfo = {0};
 	int status;
 
 	ASSERT(prAdapter);
 	ASSERT(prSwRfb);
 
 	prGlueInfo = prAdapter->prGlueInfo;
-	status = wlanGetRxRate(prGlueInfo, ucBssIndex, &u4PhyRate, NULL,
-			&rRateInfo);
+	status = __wlanGetRxRateByBssid(prGlueInfo, ucBssIndex, &u4PhyRate,
+			NULL, &rRxRateInfo, FALSE);
 	/* ucRate(500kbs) = u4PhyRate(100kbps) */
 	if (status < 0 || u4PhyRate == 0)
 		return;
+
+	if (prSwRfb->prRxStatusGroup3 == NULL)
+		return;
+
 	u2Rate = u4PhyRate / 5;
 
 	/* RCPI */
@@ -1833,7 +1701,7 @@ void asicRxPerfIndProcessRXV(IN struct ADAPTER *prAdapter,
 	if (u2Rate > prGlueInfo->PerfIndCache.u2CurRxRate[ucBssIndex]) {
 		prGlueInfo->PerfIndCache.u2CurRxRate[ucBssIndex] = u2Rate;
 		prGlueInfo->PerfIndCache.ucCurRxNss[ucBssIndex] =
-								rRateInfo.u4Nss;
+							rRxRateInfo.u4Nss;
 		prGlueInfo->PerfIndCache.ucCurRxRCPI0[ucBssIndex] = ucRCPI0;
 		prGlueInfo->PerfIndCache.ucCurRxRCPI1[ucBssIndex] = ucRCPI1;
 	}
@@ -1847,17 +1715,103 @@ u_int8_t conn1_rst_L0_notify_step2(void)
 	typedef int (*p_bt_fun_type) (void);
 	p_bt_fun_type bt_func;
 	char *bt_func_name = "WF_rst_L0_notify_BT_step2";
+	void *pvAddr = NULL;
 
 	DBGLOG(INIT, STATE, "[SER][L0] %s\n", bt_func_name);
-	bt_func = (p_bt_fun_type)(uintptr_t) GLUE_LOOKUP_FUN(bt_func_name);
-	if (bt_func)
+	pvAddr = GLUE_SYMBOL_GET(bt_func_name);
+	if (pvAddr) {
+		bt_func = (p_bt_fun_type) pvAddr;
 		bt_func();
-	else {
+		GLUE_SYMBOL_PUT(bt_func_name);
+	} else {
 		DBGLOG(INIT, WARN, "[SER][L0] %s does not exist\n",
 							bt_func_name);
 		return FALSE;
 	}
 	return TRUE;
+}
+#endif
+
+int connsys_power_on(void)
+{
+	return 0;
+}
+
+int connsys_power_done(void)
+{
+	return 0;
+}
+
+void connsys_power_off(void)
+{
+}
+
+#if CFG_MTK_ANDROID_WMT
+static int wlanWmtCbGetBusCnt(void)
+{
+	struct wireless_dev *prWdev = gprWdev[0];
+	struct GLUE_INFO *prGlueInfo = NULL;
+
+	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
+	if (!prGlueInfo)
+		return 0;
+
+	return prGlueInfo->rHifInfo.u4HifCnt;
+}
+
+static int wlanWmtCbClrBusCnt(void)
+{
+	struct wireless_dev *prWdev = gprWdev[0];
+	struct GLUE_INFO *prGlueInfo = NULL;
+
+	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
+	if (prGlueInfo)
+		prGlueInfo->rHifInfo.u4HifCnt = 0;
+
+	return 0;
+}
+
+static int wlanWmtCbSetMpuProtect(bool enable)
+{
+	struct mt66xx_hif_driver_data *data = get_platform_driver_data();
+
+#if CFG_MTK_ANDROID_EMI
+	kalSetEmiMpuProtection(emi_mem_get_phy_base(data->chip_info),
+		enable);
+#endif
+	return 0;
+}
+
+static int wlanWmtCbIsWifiDrvOwn(void)
+{
+	struct wireless_dev *prWdev = gprWdev[0];
+	struct GLUE_INFO *prGlueInfo = NULL;
+
+	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
+	if (!prGlueInfo || !prGlueInfo->prAdapter)
+		return 0;
+
+	return (prGlueInfo->prAdapter->fgIsFwOwn == FALSE) ? 1 : 0;
+}
+
+void unregister_plat_connsys_cbs(void)
+{
+	mtk_wcn_wmt_wlan_unreg();
+}
+
+void register_plat_connsys_cbs(void)
+{
+	struct _MTK_WCN_WMT_WLAN_CB_INFO rWmtCb;
+
+	kalMemZero(&rWmtCb, sizeof(struct _MTK_WCN_WMT_WLAN_CB_INFO));
+	rWmtCb.wlan_probe_cb = wlanFuncOn;
+	rWmtCb.wlan_remove_cb = wlanFuncOff;
+	rWmtCb.wlan_bus_cnt_get_cb = wlanWmtCbGetBusCnt;
+	rWmtCb.wlan_bus_cnt_clr_cb = wlanWmtCbClrBusCnt;
+	rWmtCb.wlan_emi_mpu_set_protection_cb = wlanWmtCbSetMpuProtect;
+	rWmtCb.wlan_is_wifi_drv_own_cb = wlanWmtCbIsWifiDrvOwn;
+
+	mtk_wcn_wmt_wlan_reg(&rWmtCb);
 }
 #endif
 

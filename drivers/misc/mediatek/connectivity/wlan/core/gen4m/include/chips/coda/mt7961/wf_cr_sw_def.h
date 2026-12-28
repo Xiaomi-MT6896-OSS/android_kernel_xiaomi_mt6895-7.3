@@ -1,16 +1,9 @@
-/* [File] : wf_cr_sw_def.h */
-/* [Copyright] : Copyright (C) 2018 Mediatek Incorportion. All rights reserved.
-*/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
-/*******************************************************************************
-* Copyright (c) 2009 MediaTek Inc.
-*
-* All rights reserved. Copying, compilation, modification, distribution
-* or any other use whatsoever of this material is strictly prohibited
-* except in accordance with a Software License Agreement with
-* MediaTek Inc.
-********************************************************************************
-*/
+/* [File] : wf_cr_sw_def.h */
 
 /*******************************************************************************
 * LEGAL DISCLAIMER
@@ -59,7 +52,7 @@
 *
 ******************************************************************************
 */
-#define WF_SW_DEF_CR_BASE                0x00400E00
+#define WF_SW_DEF_CR_BASE                0x00401A00
 
 #define WF_SW_DEF_CR_SER_STATUS_ADDR \
 	(WF_SW_DEF_CR_BASE + 0x000) /* E00 */
@@ -81,7 +74,7 @@
 	(WF_SW_DEF_CR_BASE + 0x020) /* E20 */
 #define WF_SW_DEF_CR_LAMC_WISR7_BN1_STATUS_ADDR \
 	(WF_SW_DEF_CR_BASE + 0x024) /* E24 */
-#define WF_SW_DEF_CR_USB_MCU_EVENT_ADD \
+#define WF_SW_DEF_CR_USB_MCU_EVENT_ADDR \
 	(WF_SW_DEF_CR_BASE + 0x028) /* E28 */
 #define WF_SW_DEF_CR_USB_HOST_ACK_ADDR \
 	(WF_SW_DEF_CR_BASE + 0x02C) /* E2C */

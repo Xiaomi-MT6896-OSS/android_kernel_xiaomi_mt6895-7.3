@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 /*******************************************************************************
  *                         C O M P I L E R   F L A G S
  *******************************************************************************
@@ -12,13 +13,20 @@
  *******************************************************************************
  */
 #include "precomp.h"
+#if (CFG_SUPPORT_CONNFEM == 1)
 #include "connfem_api.h"
+#endif
 
 /*******************************************************************************
  *                              C O N S T A N T S
  *******************************************************************************
  */
 
+#define PALIGN_4(_value)             (((_value) + 3) & ~3u)
+
+#if (CFG_SUPPORT_CONNFEM == 1) && !defined(CONNFEM_API_VERSION)
+#define CONNFEM_API_VERSION 1
+#endif
 
 /*******************************************************************************
  *                            P U B L I C   D A T A
@@ -30,66 +38,267 @@
  *                           P R I V A T E   D A T A
  *******************************************************************************
  */
-
 #if CFG_MTK_ANDROID_EMI
 u_int8_t *gEmiCalResult;
-u_int32_t gEmiCalSize;
-u_int32_t gEmiCalOffset;
-u_int32_t gEmiGetCalOffset;
-bool gEmiCalUseEmiData;
+uint32_t gEmiCalSize;
+uint32_t gEmiCalOffset;
+u_int8_t gEmiCalNoUseEmiData;
 #endif
 
-struct wireless_dev *grWdev;
+static u_int8_t g_fgPreCal;
+static u_int8_t g_fgCalDisabled;
+#if CFG_MTK_ANDROID_WMT
+static u_int8_t g_fgEverCal = FALSE;
+#endif
 
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************
  */
 
-uint32_t wlanAccessCalibrationEMI(
+#if (CFG_SUPPORT_CONNFEM == 1)
+struct COM_FEM_TAG_FORMAT {
+	uint32_t tag_fem_info_id;
+	struct connfem_epaelna_pin_info tag_pin_info;
+#if (CFG_SUPPORT_CONNAC3X == 1)
+	struct connfem_epaelna_flags_common tag_flags_common;
+#endif
+};
+
+struct LAA_TAG_FORMAT {
+	struct connfem_epaelna_laa_pin_info tag_laa_pin_info;
+};
+#endif
+
+#if ((CFG_SUPPORT_CONNFEM == 1) && (CONNFEM_API_VERSION >= 2))
+
+#define PHYACT_MAX_FEM_NUM 8
+#define PHYACT_MAX_PIN_NUM 6
+
+#define PHYACT_MAX_STATE_NUM 32
+#define PHYACT_MAX_STATE_CAT_NUM 8
+#define PHYACT_MAX_ST_CAT_NUM 10
+#define PHYACT_MAX_USAGE_NUM 8
+#define HAL_PHY_EPA_CUS_LAYOUT_NUM 32
+
+
+enum PreCal_TagID {
+	PC_TAG_ID_NVRAM = 0,
+	PC_TAG_ID_CONNFEM = 1,
+	PC_TAG_ID_CAL = 2
+};
+
+enum ENUM_INICMD_CONN_FEM_HEADER_T {
+	ENUM_INICMD_CONN_FEM_HEADER_FEM     = 1,
+	ENUM_INICMD_CONN_FEM_HEADER_SPDT    = 2,
+	ENUM_INICMD_CONN_FEM_HEADER_WF      = 3,
+	ENUM_INICMD_CONN_FEM_HEADER_BT      = 4
+};
+
+
+
+struct PHYACT_CUS_PIN_T {
+	uint8_t u1AntSelNo;
+	uint8_t u1FemPin;
+	uint8_t u1Polarity;
+};
+
+
+/*******************************************************
+ ***************** FEM info *****************************
+ ********************************************************/
+
+struct PHYACT_FEM_TT_T {
+	uint8_t u1StateName;
+	uint8_t u1TruthTable;
+};
+
+struct PHYACT_FEM_INFO_T {
+	uint32_t u4FemId;
+	uint32_t u4Flag;
+	uint8_t u1PinNum;
+	uint8_t u1PinName[PHYACT_MAX_PIN_NUM];
+	uint8_t u1StateNum;
+	struct PHYACT_FEM_TT_T rState[PHYACT_MAX_STATE_NUM];
+};
+
+struct PHYACT_FEM_INFOS_T {
+	uint8_t u1FemCount;
+	uint8_t u1Reserve[3];
+	struct PHYACT_FEM_INFO_T rFem[PHYACT_MAX_FEM_NUM];
+};
+
+/*******************************************************
+ ***************** FEM layout usage *********************
+ ********************************************************/
+struct PHYACT_LAYOUT_USAGE_PIN_T {
+	uint8_t u1PinName;
+	uint8_t u1AntSelNo;
+	uint8_t u1Polarity;
+	uint8_t u1Reserve[1];    //4-byte alignment reserve
+};
+
+struct PHYACT_LAYOUT_USAGE_T {
+	uint8_t u1BandPathWf;
+	uint8_t u1BandPathBt;
+	uint8_t u1FemIdx;
+	uint8_t u1PinNum;
+	struct PHYACT_LAYOUT_USAGE_PIN_T rPin[PHYACT_MAX_PIN_NUM];
+};
+
+
+struct PHYACT_LAYOUT_USAGES_T {
+	uint8_t u1LayoutUsageCount;
+	uint8_t u1Reserve[3];
+	uint32_t u4Flag;
+	struct PHYACT_LAYOUT_USAGE_T rLayout[PHYACT_MAX_USAGE_NUM];
+};
+
+/*******************************************************
+ ***************** FEM used state usage *********************
+ ********************************************************/
+struct PHYACT_STATE_USAGE_CAT_T {
+	uint8_t u1Cat;   /* ENUM_INICMD_EFEM_STATE_CAT_T*/
+	uint8_t u1StateUsedNum;
+	uint8_t u1StateUsedName[PHYACT_MAX_ST_CAT_NUM];
+};
+
+struct PHYACT_STATE_USAGE_T {
+	uint8_t u1FemIdx;
+	uint8_t u1StateCatNum;
+	uint8_t u1Reserve[2];
+	struct PHYACT_STATE_USAGE_CAT_T u1StateCat[PHYACT_MAX_STATE_CAT_NUM];
+};
+
+struct PHYACT_STATE_USAGES_T {
+	uint8_t u1FemCount;
+	uint8_t u1Reserve[3];
+	struct PHYACT_STATE_USAGE_T rFem[PHYACT_MAX_FEM_NUM];
+};
+
+/*******************************************************
+ ***************** connfem  *********************
+ ********************************************************/
+
+struct PHYACT_CONN_FEM_HEADER_T {
+	uint8_t  u1Tag;
+	uint8_t  u1Version;
+	uint16_t u2Len;
+};
+
+struct PHYACT_CONN_FEM_FEM_V2_T {
+	struct PHYACT_CONN_FEM_HEADER_T header;
+
+	uint32_t u4LayoutId; /* still no used*/
+	struct PHYACT_FEM_INFOS_T rFemInfo;
+	struct PHYACT_LAYOUT_USAGES_T rLayoutUsage;
+};
+
+struct PHYACT_CONN_FEM_WF_V2_T {
+	struct PHYACT_CONN_FEM_HEADER_T header;
+	struct PHYACT_STATE_USAGES_T rStateUsage;
+
+};
+
+struct PHYACT_CONN_FEM_SPDT_V2_T {
+	struct PHYACT_CONN_FEM_HEADER_T header;
+
+    //V2 start
+	uint8_t u1SpdtInfo;
+	uint8_t u1SpdtInfo2;
+	uint8_t u1SpdtInfo3;
+	uint8_t u1SpdtInfo4;
+	uint8_t u1SpdtInfo5;
+	uint8_t u1PinNum;
+	struct PHYACT_CUS_PIN_T rPin[HAL_PHY_EPA_CUS_LAYOUT_NUM];
+
+};
+
+#endif /* #if(CONNFEM_API_VERSION >= 2) */
+
+void wlanDebugDumpCalibrationEMI(
+	uint8_t *pucEmiStartAddr,
+	uint32_t u4EmiSize)
+{
+#if CFG_MTK_ANDROID_EMI
+
+	uint32_t i, index = 0, u4ArrSize = 0;
+	uint32_t *p4ucSum = NULL;
+
+	u4ArrSize = (u4EmiSize/1000 + 1) * sizeof(uint32_t);
+
+	p4ucSum = kalMemAlloc(u4ArrSize, VIR_MEM_TYPE);
+
+	if (p4ucSum == NULL) {
+		DBGLOG(INIT, ERROR,
+			"puSum kalMemAlloc NULL\n");
+		return;
+	}
+
+	kalMemSet(p4ucSum, 0, u4ArrSize);
+
+	for (i = 0; i < u4EmiSize; i++) {
+		index = i/1000;
+		*(p4ucSum + index) += *(pucEmiStartAddr + i);
+	}
+
+	for (i = 0; i < (u4EmiSize/1000 + 1); i++)
+		DBGLOG(INIT, DEBUG, "Sum[%d]=0x%08x\n", i, *(p4ucSum + i));
+
+	kalMemFree(p4ucSum, VIR_MEM_TYPE, u4ArrSize);
+#endif
+}
+
+uint32_t wlanAccessCalibrationEMI(struct ADAPTER *prAdapter,
 	struct INIT_EVENT_PHY_ACTION_RSP *pCalEvent,
 	uint8_t backupEMI)
 {
 	uint32_t u4Status = WLAN_STATUS_FAILURE;
 
 #if CFG_MTK_ANDROID_EMI
-	uint8_t __iomem *pucEmiBaseAddr = NULL;
+	struct mt66xx_chip_info *prChipInfo = prAdapter->chip_info;
+	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
+	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+	struct HIF_MEM_OPS *prMemOps = &prHifInfo->rMemOps;
+	struct HIF_MEM *prMem = NULL;
+	uint8_t *prEmi2Address = NULL;
 
-	if (!gConEmiPhyBaseFinal) {
-		DBGLOG(INIT, ERROR,
-		       "gConEmiPhyBaseFinal invalid\n");
-		return u4Status;
-	}
-
-	request_mem_region(gConEmiPhyBaseFinal, gConEmiSizeFinal, "WIFI-EMI");
-	kalSetEmiMpuProtection(gConEmiPhyBaseFinal, false);
-	pucEmiBaseAddr = ioremap(gConEmiPhyBaseFinal, gConEmiSizeFinal);
-	DBGLOG(INIT, INFO,
-	       "backupEMI(%d),gConEmiPhyBaseFinal(0x%x),gConEmiSizeFinal(0x%X),pucEmiBaseAddr(0x%x)\n",
-	       backupEMI, gConEmiPhyBaseFinal, gConEmiSizeFinal,
-	       pucEmiBaseAddr);
+	#define TURN_ON_EMI_BACKUP 1
+	#define DUMP_PRE_CAL_RESULT 0
 
 	do {
-		if (!pucEmiBaseAddr) {
-			DBGLOG(INIT, ERROR, "ioremap failed\n");
-			break;
-		}
-
 		if (backupEMI == TRUE) {
+			if (!pCalEvent) {
+				DBGLOG(INIT, ERROR, "pCalEvent null\n");
+				break;
+			}
+
+			if (pCalEvent->u4EmiLength == 0) {
+				DBGLOG(INIT, ERROR, "gEmiCalSize 0\n");
+				break;
+			}
+
+			if (g_fgCalDisabled) {
+				DBGLOG(INIT, ERROR, "Calibration disabled.\n");
+				break;
+			}
+
+			gEmiCalOffset = emi_mem_offset_convert(
+				pCalEvent->u4EmiAddress);
+			gEmiCalSize = pCalEvent->u4EmiLength;
+
+			/*** backup calibration result ******/
+			if (gEmiCalNoUseEmiData == TRUE) {
+				DBGLOG(INIT, DEBUG, "No EMI backup.\n");
+				u4Status = WLAN_STATUS_SUCCESS;
+				break;
+			}
+
 			if (gEmiCalResult != NULL) {
 				kalMemFree(gEmiCalResult,
 					VIR_MEM_TYPE,
 					gEmiCalSize);
 				gEmiCalResult = NULL;
-			}
-
-			gEmiCalOffset = pCalEvent->u4EmiAddress &
-				WIFI_EMI_ADDR_MASK;
-			gEmiCalSize = pCalEvent->u4EmiLength;
-
-			if (gEmiCalSize == 0) {
-				DBGLOG(INIT, ERROR, "gEmiCalSize 0\n");
-				break;
 			}
 
 			gEmiCalResult = kalMemAlloc(gEmiCalSize, VIR_MEM_TYPE);
@@ -100,180 +309,135 @@ uint32_t wlanAccessCalibrationEMI(
 				break;
 			}
 
-			kalMemCopyFromIo(gEmiCalResult,
-				(pucEmiBaseAddr + gEmiCalOffset),
+			DBGLOG(INIT, DEBUG,
+				"Offset(0x%x), Size(0x%x), NoUse(%d), backup(%d)\n",
+					gEmiCalOffset, gEmiCalSize,
+					gEmiCalNoUseEmiData, backupEMI);
+
+#if (TURN_ON_EMI_BACKUP == 1)
+			if (prMemOps->getWifiMiscRsvEmi) {
+				prMem = prMemOps->getWifiMiscRsvEmi(prChipInfo,
+					WIFI_MISC_MEM_BLOCK_PRECAL);
+				if (prMem != 0) {
+					prEmi2Address =
+						(uint8_t *)prMem->va;
+					if (prEmi2Address == NULL) {
+						DBGLOG(INIT, ERROR,
+							"PreCal EMI2 Address is NULL(1)\n");
+						break;
+					}
+
+					/* backup force cal result data of emi2
+					 * to driver buffer
+					 */
+					kalMemCopyFromIo(gEmiCalResult,
+						prEmi2Address, gEmiCalSize);
+
+					/* dump cal result for debug */
+#if (DUMP_PRE_CAL_RESULT == 1)
+					wlanDebugDumpCalibrationEMI(
+						gEmiCalResult,
+						gEmiCalSize);
+#endif
+				} else {
+					DBGLOG(INIT, DEBUG,
+						"precal prMem(1) = 0x%x\n",
+						prMem);
+
+					emi_mem_read(prAdapter->chip_info,
+					gEmiCalOffset, gEmiCalResult,
+					gEmiCalSize);
+				}
+			} else {
+				DBGLOG(INIT, ERROR,
+					"getWifiMiscRsvEmi is null(1)\n");
+
+				emi_mem_read(prAdapter->chip_info,
+				gEmiCalOffset, gEmiCalResult,
 				gEmiCalSize);
+			}
+#endif
 
 			u4Status = WLAN_STATUS_SUCCESS;
-			break;
-		}
-
-		/* else, put calibration data to EMI */
-
-		if (gEmiCalResult == NULL) {
-			DBGLOG(INIT, ERROR, "gEmiCalResult NULL\n");
-			break;
-		}
-
-		if (gEmiCalUseEmiData == TRUE) {
-			DBGLOG(INIT, INFO, "No Write back to EMI\n");
-			break;
-		}
-
-		kalMemCopyToIo((pucEmiBaseAddr + gEmiCalOffset),
-			gEmiCalResult,
-			gEmiCalSize);
-
-		u4Status = WLAN_STATUS_SUCCESS;
-	} while (FALSE);
-
-	kalSetEmiMpuProtection(gConEmiPhyBaseFinal, true);
-	iounmap(pucEmiBaseAddr);
-	release_mem_region(gConEmiPhyBaseFinal, gConEmiSizeFinal);
-#endif /* CFG_MTK_ANDROID_EMI */
-	return u4Status;
-}
-
-int wlanGetCalResultCb(uint32_t *pEmiCalOffset, uint32_t *pEmiCalSize)
-{
-	uint32_t u4Status = WLAN_STATUS_FAILURE;
-
-	/* Shift 4 for bypass Cal result CRC */
-	*pEmiCalOffset = gEmiGetCalOffset + 0x4;
-
-	/* 2k size for RFCR backup */
-	*pEmiCalSize = 2048;
-
-	DBGLOG(INIT, INFO,
-				"EMI_GET_CAL emiAddr[0x%x]emiLen[%d]\n",
-				*pEmiCalOffset,
-				*pEmiCalSize);
-
-	u4Status = WLAN_STATUS_SUCCESS;
-	return u4Status;
-}
-
-uint32_t wlanRcvPhyActionRsp(struct ADAPTER *prAdapter,
-	uint8_t ucCmdSeqNum)
-{
-	struct mt66xx_chip_info *prChipInfo;
-	uint8_t *aucBuffer;
-	uint32_t u4EventSize;
-	struct INIT_WIFI_EVENT *prInitEvent;
-	struct HAL_PHY_ACTION_TLV_HEADER *prPhyTlvHeader;
-	struct HAL_PHY_ACTION_TLV *prPhyTlv;
-	struct INIT_EVENT_PHY_ACTION_RSP *prPhyEvent;
-	uint32_t u4RxPktLength;
-	uint32_t u4Status = WLAN_STATUS_FAILURE;
-	uint8_t ucPortIdx = IMG_DL_STATUS_PORT_IDX;
-
-	ASSERT(prAdapter);
-	prChipInfo = prAdapter->chip_info;
-
-	u4EventSize = prChipInfo->rxd_size +
-		prChipInfo->init_event_size +
-		sizeof(struct HAL_PHY_ACTION_TLV_HEADER) +
-		sizeof(struct HAL_PHY_ACTION_TLV) +
-		sizeof(struct INIT_EVENT_PHY_ACTION_RSP);
-	aucBuffer = kalMemAlloc(u4EventSize, PHY_MEM_TYPE);
-	if (aucBuffer == NULL) {
-		DBGLOG(INIT, ERROR, "kalMemAlloc failed\n");
-		return WLAN_STATUS_FAILURE;
-	}
-
-	do {
-		if (kalIsCardRemoved(prAdapter->prGlueInfo) == TRUE
-		    || fgIsBusAccessFailed == TRUE) {
-			DBGLOG(INIT, ERROR, "kalIsCardRemoved failed\n");
-			break;
-		}
-
-		if (nicRxWaitResponseByWaitingInterval(prAdapter, ucPortIdx,
-					aucBuffer, u4EventSize,
-					&u4RxPktLength,
-					CFG_PRE_CAL_SLEEP_WAITING_INTERVAL,
-					CFG_PRE_CAL_RX_RESPONSE_TIMEOUT) !=
-			   WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, ERROR, "nicRxWaitResponse failed\n");
-			break;
-		}
-
-		prInitEvent = (struct INIT_WIFI_EVENT *)
-			(aucBuffer + prChipInfo->rxd_size);
-
-		/* EID / SeqNum check */
-		if (prInitEvent->ucEID != INIT_EVENT_ID_PHY_ACTION) {
-			DBGLOG(INIT, ERROR,
-				"INIT_EVENT_ID_PHY_ACTION failed\n");
-			break;
-		}
-
-		if (prInitEvent->ucSeqNum != ucCmdSeqNum) {
-			DBGLOG(INIT, ERROR, "ucCmdSeqNum failed\n");
-			break;
-		}
-
-		prPhyTlvHeader = (struct HAL_PHY_ACTION_TLV_HEADER *)
-			prInitEvent->aucBuffer;
-
-		if (prPhyTlvHeader->u4MagicNum != HAL_PHY_ACTION_MAGIC_NUM) {
-			DBGLOG(INIT, ERROR,
-				"HAL_PHY_ACTION_MAGIC_NUM failed\n");
-			break;
-		}
-
-		prPhyTlv =
-			(struct HAL_PHY_ACTION_TLV *)prPhyTlvHeader->aucBuffer;
-
-		prPhyEvent = (struct INIT_EVENT_PHY_ACTION_RSP *)
-			prPhyTlv->aucBuffer;
-
-		if (prPhyTlv->u2Tag == HAL_PHY_ACTION_TAG_CAL) {
-
-			DBGLOG(INIT, INFO,
-				"HAL_PHY_ACTION_TAG_CAL ucEvent[0x%x]status[0x%x]emiAddr[0x%x]emiLen[0x%x]\n",
-				prPhyEvent->ucEvent,
-				prPhyEvent->ucStatus,
-				prPhyEvent->u4EmiAddress,
-				prPhyEvent->u4EmiLength);
-
-			if ((prPhyEvent->ucEvent ==
-				HAL_PHY_ACTION_CAL_FORCE_CAL_RSP &&
-				prPhyEvent->ucStatus ==
-				HAL_PHY_ACTION_STATUS_SUCCESS) ||
-				(prPhyEvent->ucEvent ==
-				HAL_PHY_ACTION_CAL_USE_BACKUP_RSP &&
-				prPhyEvent->ucStatus ==
-				HAL_PHY_ACTION_STATUS_RECAL)) {
-
-				/* Get Emi address and send to Conninfra */
-				gEmiGetCalOffset = prPhyEvent->u4EmiAddress &
-					WIFI_EMI_ADDR_MASK;
-
-				/* read from EMI, backup in driver */
-				wlanAccessCalibrationEMI(prPhyEvent,
-					TRUE);
+		} else {
+			if (gEmiCalNoUseEmiData == TRUE) {
+				DBGLOG(INIT, DEBUG, "No EMI restore.\n");
+				u4Status = WLAN_STATUS_SUCCESS;
+				break;
 			}
 
-			u4Status = WLAN_STATUS_SUCCESS;
-		} else if (prPhyTlv->u2Tag == HAL_PHY_ACTION_TAG_NVRAM) {
+			if (gEmiCalOffset == 0 || gEmiCalSize == 0) {
+				DBGLOG(INIT, DEBUG, "No EMI restore data.\n");
+				break;
+			}
 
-			DBGLOG(INIT, INFO,
-				"HAL_PHY_ACTION_TAG_NVRAM status[0x%x]\n",
-				prPhyEvent->ucStatus);
+			if (gEmiCalResult == NULL) {
+				DBGLOG(INIT, ERROR,
+					"gEmiCalResult NULL\n");
+				break;
+			}
 
-			u4Status = WLAN_STATUS_SUCCESS;
-		} else if (prPhyTlv->u2Tag == HAL_PHY_ACTION_TAG_COM_FEM) {
+			DBGLOG(INIT, DEBUG,
+				"Offset(0x%x), Size(0x%x), NoUse(%d), backup(%d)\n",
+				gEmiCalOffset, gEmiCalSize,
+				gEmiCalNoUseEmiData, backupEMI);
 
-			DBGLOG(INIT, INFO,
-				"HAL_PHY_ACTION_TAG_COM_FEM status[0x%x]\n",
-				prPhyEvent->ucStatus);
+#if (TURN_ON_EMI_BACKUP == 1)
+			/*** restore calibration result ******/
+			if (prMemOps->getWifiMiscRsvEmi) {
+				prMem = prMemOps->getWifiMiscRsvEmi(
+					prChipInfo,
+					WIFI_MISC_MEM_BLOCK_PRECAL);
+				if (prMem != 0) {
+					prEmi2Address =
+						(uint8_t *)prMem->va;
+					if (prEmi2Address == NULL) {
+						DBGLOG(INIT, ERROR,
+							"PreCal EMI2 Address is NULL(2)\n");
+						break;
+					}
+
+					/* Restore force cal result data of
+					 * driver buffer overwrite to emi2
+					 */
+					kalMemCopyToIo(prEmi2Address,
+						gEmiCalResult,
+						gEmiCalSize);
+
+					/* dump cal result for debug */
+#if (DUMP_PRE_CAL_RESULT == 1)
+					wlanDebugDumpCalibrationEMI(
+						prEmi2Address,
+						gEmiCalSize);
+#endif
+				} else {
+					DBGLOG(INIT, DEBUG,
+					"precal prMem(2) = 0x%x\n",
+					prMem);
+
+					emi_mem_write(
+						prAdapter->chip_info,
+						gEmiCalOffset,
+						gEmiCalResult,
+						gEmiCalSize);
+				}
+			} else {
+				DBGLOG(INIT, ERROR,
+					"getWifiMiscRsvEmi is null(2)\n");
+
+				emi_mem_write(
+					prAdapter->chip_info,
+					gEmiCalOffset,
+					gEmiCalResult,
+					gEmiCalSize);
+			}
+#endif
 
 			u4Status = WLAN_STATUS_SUCCESS;
 		}
 	} while (FALSE);
+#endif /* CFG_MTK_ANDROID_EMI */
 
-	kalMemFree(aucBuffer, PHY_MEM_TYPE, u4EventSize);
 	return u4Status;
 }
 
@@ -282,19 +446,15 @@ void wlanGetEpaElnaFromNvram(
 	uint32_t *pu4DataLen)
 {
 #define MAX_NVRAM_READY_COUNT 10
-#define MAX_NVRAM_FEM_MAX 512
+#define MAX_NVRAM_FEM_MAX 1024
 
 	/* ePA /eLNA */
-	uint8_t u1TypeID;
-	uint8_t u1LenLSB;
-	uint8_t u1LenMSB;
+	uint8_t u1TypeID, u1LenLSB, u1LenMSB;
+	uint8_t cnt1, u1NeedAdd;
 	uint8_t u1Total_Size_LSB, u1Total_Size_MSB;
-	uint32_t u4Tag7_9_data_len = 0, u46GCOMM_len = 0;
-#ifdef SOC5_0
-	uint32_t u4ANTSEL_CTRL_len = 0, u4Section_len = 0;
-#endif
+	uint32_t u4Tag_len = 0;
 	uint16_t u2NVRAM_Toal_Size = 0;
-	uint32_t u4NvramStartOffset = 0, u4NvramOffset = 0;
+	uint32_t u4NvramOffset = 0;
 	uint8_t *pu1Addr;
 	struct WIFI_NVRAM_TAG_FORMAT *prTagDataCurr;
 	int retryCount = 0;
@@ -315,9 +475,6 @@ void wlanGetEpaElnaFromNvram(
 		NVRAM_TAG_5G_WF0_AUX_PATH = 13,
 		NVRAM_TAG_2G4_WF1_AUX_PATH = 14,
 		NVRAM_TAG_5G_WF1_AUX_PATH = 15,
-#ifdef SOC5_0
-		NVRAM_TAG_ANTSEL_CTRL = 16,
-#endif
 		NVRAM_TAG_6G_TX_POWER = 16,
 		NVRAM_TAG_6G_WF0_PATH = 17,
 		NVRAM_TAG_6G_WF1_PATH = 18,
@@ -326,6 +483,9 @@ void wlanGetEpaElnaFromNvram(
 		NVRAM_TAG_6G_COMMON = 21,
 		NVRAM_TAG_NUMBER
 	};
+
+	uint8_t au1NeedTags[] = {NVRAM_TAG_2G4_COMMON, NVRAM_TAG_5G_COMMON,
+		NVRAM_TAG_6G_COMMON, NVRAM_TAG_SYSTEM};
 
 	while (g_NvramFsm != NVRAM_STATE_READY) {
 		kalMsleep(100);
@@ -372,55 +532,30 @@ void wlanGetEpaElnaFromNvram(
 			break;
 		}
 
-		/*check Type ID is exist on NVRAM*/
-		if (u1TypeID == NVRAM_TAG_2G4_COMMON) {
-			u4NvramStartOffset = u4NvramOffset;
-			DBGLOG(INIT, TRACE,
-			"NVRAM tag(%d) exist! ofst %x\n",
-			u1TypeID, u4NvramStartOffset);
-		}
+		//check if the tag needs to be added in phy action
+		u1NeedAdd = 0;
+		//rule1 : predefined need tags
+		for (cnt1 = 0; cnt1 < ARRAY_SIZE(au1NeedTags); ++cnt1)
+			if (u1TypeID == au1NeedTags[cnt1]) {
+				u1NeedAdd = 1;
+				break;
+			}
 
-		if (u1TypeID == NVRAM_TAG_CO_ANT) {
-			*pu1DataPointer = pu1Addr + u4NvramStartOffset;
-			*pu4DataLen = u4NvramOffset - u4NvramStartOffset;
-			DBGLOG(INIT, TRACE,
-			"NVRAM datapointer %x tag7 ofst %x tag7-9 Len %x\n",
-			*pu1DataPointer, u4NvramStartOffset, *pu4DataLen);
-			kalMemCopy(&g_aucNvram_OnlyPreCal[0],
-				&g_aucNvram[u4NvramStartOffset], *pu4DataLen);
-			u4Tag7_9_data_len = *pu4DataLen;
-		}
 
-		if (u1TypeID == NVRAM_TAG_6G_COMMON) {
-			/* Only to get 6G COMMON TLV */
-			*pu1DataPointer = pu1Addr + u4NvramOffset;
-			u46GCOMM_len = sizeof(struct WIFI_NVRAM_TAG_FORMAT);
-			u46GCOMM_len += (u1LenMSB << 8) | (u1LenLSB);
-			kalMemCopy(&g_aucNvram_OnlyPreCal[u4Tag7_9_data_len],
-			 &g_aucNvram[u4NvramOffset], u46GCOMM_len);
-			*pu4DataLen += u46GCOMM_len;
-			DBGLOG(INIT, TRACE,
-				"NVRAM tag(%d) u46GCOMM_len %d, u4NvramOffset %d, pu4DataLen %d\n",
-				u1TypeID, u46GCOMM_len, pu4DataLen);
-		}
+		// rule2 : if tag id with valid bit , add in phy action
+		if (u1TypeID & 0x80)
+			u1NeedAdd = 1;
 
-#ifdef SOC5_0
-		if (u1TypeID == NVRAM_TAG_ANTSEL_CTRL) {
-			/* Only to get ANTSEL CTRL TLV */
-			*pu1DataPointer = pu1Addr + u4NvramOffset;
-			u4Section_len = sizeof(struct WIFI_NVRAM_TAG_FORMAT);
-			u4Section_len += (u1LenMSB << 8) | (u1LenLSB);
-			u4ANTSEL_CTRL_len = u4Tag7_9_data_len+u46GCOMM_len;
-			kalMemCopy(
-				&g_aucNvram_OnlyPreCal[u4ANTSEL_CTRL_len],
-				&g_aucNvram[u4NvramOffset],
-				u4Section_len);
-			*pu4DataLen += u4Section_len;
+		if (u1NeedAdd) {
+			u4Tag_len = sizeof(struct WIFI_NVRAM_TAG_FORMAT);
+			u4Tag_len += (u1LenMSB << 8) | (u1LenLSB);
+			kalMemCopy(&g_aucNvram_OnlyPreCal[*pu4DataLen],
+			 &g_aucNvram[u4NvramOffset], u4Tag_len);
+			*pu4DataLen += u4Tag_len;
 			DBGLOG(INIT, TRACE,
-			"NVRAM tag(%d) sectionLen %x, offset %x, dataLen %x\n",
-			u1TypeID, u4Section_len, u4NvramOffset, *pu4DataLen);
+			"Add tag(%d),len(%d),Offset(%d),PhyActLen(%d)\n",
+			u1TypeID, u4Tag_len, u4NvramOffset, *pu4DataLen);
 		}
-#endif
 
 		u4NvramOffset += sizeof(struct WIFI_NVRAM_TAG_FORMAT);
 		u4NvramOffset += (u1LenMSB << 8) | (u1LenLSB);
@@ -453,62 +588,480 @@ void wlanGetEpaElnaFromNvram(
 	DBGLOG_MEM8(INIT, TRACE, *pu1DataPointer, *pu4DataLen);
 }
 
-struct COM_FEM_TAG_FORMAT {
-	uint32_t tag_fem_info_id;
-	struct connfem_epaelna_pin_info tag_pin_info;
-};
+uint32_t wlanRcvPhyActionRsp(struct ADAPTER *prAdapter,
+	struct HAL_PHY_ACTION_TLV_HEADER *prPhyTlvHeader)
+{
+	struct HAL_PHY_ACTION_TLV *prPhyTlv;
+	struct INIT_EVENT_PHY_ACTION_RSP *prPhyEvent;
+	uint32_t u4Status = WLAN_STATUS_FAILURE;
 
-struct LAA_TAG_FORMAT {
-	struct connfem_epaelna_laa_pin_info tag_laa_pin_info;
-};
+	if (prPhyTlvHeader->u4MagicNum != HAL_PHY_ACTION_MAGIC_NUM) {
+		DBGLOG(INIT, ERROR, "HAL_PHY_ACTION_MAGIC_NUM failed\n");
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
+	}
+
+	prPhyTlv =
+		(struct HAL_PHY_ACTION_TLV *)prPhyTlvHeader->aucBuffer;
+
+	prPhyEvent = (struct INIT_EVENT_PHY_ACTION_RSP *)
+		prPhyTlv->aucBuffer;
+
+	if (prPhyTlv->u2Tag == HAL_PHY_ACTION_TAG_CAL) {
+		DBGLOG(INIT, TRACE,
+			"HAL_PHY_ACTION_TAG_CAL ucEvent[0x%x]status[0x%x]emiAddr[0x%x]emiLen[0x%x]\n",
+			prPhyEvent->ucEvent,
+			prPhyEvent->ucStatus,
+			prPhyEvent->u4EmiAddress,
+			prPhyEvent->u4EmiLength);
+
+		if ((prPhyEvent->ucEvent == HAL_PHY_ACTION_CAL_FORCE_CAL_RSP &&
+		     prPhyEvent->ucStatus == HAL_PHY_ACTION_STATUS_SUCCESS) ||
+		    (prPhyEvent->ucEvent == HAL_PHY_ACTION_CAL_USE_BACKUP_RSP &&
+		     prPhyEvent->ucStatus == HAL_PHY_ACTION_STATUS_RECAL)) {
+			/* read from EMI, backup in driver */
+			wlanAccessCalibrationEMI(prAdapter,
+				prPhyEvent,
+				TRUE);
+		}
+
+		u4Status = WLAN_STATUS_SUCCESS;
+	} else if (prPhyTlv->u2Tag == HAL_PHY_ACTION_TAG_NVRAM) {
+		DBGLOG(INIT, TRACE,
+			"HAL_PHY_ACTION_TAG_NVRAM status[0x%x]\n",
+			prPhyEvent->ucStatus);
+
+		u4Status = WLAN_STATUS_SUCCESS;
+	} else if (prPhyTlv->u2Tag == HAL_PHY_ACTION_TAG_COM_FEM) {
+		DBGLOG(INIT, TRACE,
+			"HAL_PHY_ACTION_TAG_COM_FEM status[0x%x]\n",
+			prPhyEvent->ucStatus);
+
+		u4Status = WLAN_STATUS_SUCCESS;
+	}
+
+exit:
+	return u4Status;
+}
+
+#if ((CFG_SUPPORT_CONNFEM == 1) && (CONNFEM_API_VERSION >= 2))
+
+uint8_t _AddConnfemSkuTag(struct ADAPTER *prAdapter,
+	uint8_t *au1TagBuf,
+	uint32_t *pu4TagLen)
+{
+	uint32_t u4TagLen = 0, u4TagLenBk;
+	const struct connfem_sku *pSku = NULL;
+	uint8_t cnt1, cnt2, cnt3;
+	uint8_t u1SpdtInfo = 0;
+
+	struct PHYACT_CONN_FEM_HEADER_T *pPlvHeader;
+	struct PHYACT_FEM_INFOS_T *pFemInfos;
+	struct PHYACT_LAYOUT_USAGES_T *pLayoutUsage;
+	struct PHYACT_STATE_USAGES_T *pStateUsage;
+	struct PHYACT_CONN_FEM_SPDT_V2_T *pSpdt;
+	struct PHYACT_STATE_USAGE_CAT_T *pUsageCat;
+
+	if ((pu4TagLen == NULL) || (au1TagBuf == NULL)) {
+		DBGLOG(INIT, ERROR, "_AddConnfemTag fail");
+		return 1;
+	}
+
+	/* init */
+	*pu4TagLen = 0;
+
+	/*get connfem sku data*/
+	connfem_sku_data(&pSku);
+
+	if (pSku == NULL) {
+		DBGLOG(INIT, ERROR, "sku null");
+		return 1;
+	}
+
+	/* header */
+	pPlvHeader = (struct PHYACT_CONN_FEM_HEADER_T *) &au1TagBuf[u4TagLen];
+	pPlvHeader->u1Tag = ENUM_INICMD_CONN_FEM_HEADER_FEM;
+	pPlvHeader->u1Version = 2;
+	//pPlvHeader->u2Len = ;
+	u4TagLen += sizeof(struct PHYACT_CONN_FEM_HEADER_T);
+	u4TagLenBk = u4TagLen;
+
+	/****** FEM INFO **********/
+	/* layout id */
+	au1TagBuf[u4TagLen] = 0;
+	au1TagBuf[u4TagLen] = 0;
+	au1TagBuf[u4TagLen] = 0;
+	au1TagBuf[u4TagLen] = 0;
+	u4TagLen += 4;
+
+	/* fem count */
+	pFemInfos = (struct PHYACT_FEM_INFOS_T *) &au1TagBuf[u4TagLen];
+	pFemInfos->u1FemCount = pSku->fem_count;
+	u4TagLen += sizeof(uint32_t);
+
+	for (cnt1 = 0 ; cnt1 < pFemInfos->u1FemCount ; cnt1++) {
+		/* vid/pid */
+		pFemInfos->rFem[cnt1].u4FemId =
+			(pSku->fem[cnt1].info.vid << 16) |
+			pSku->fem[cnt1].info.pid;
+		pFemInfos->rFem[cnt1].u4Flag = pSku->fem[cnt1].info.flag;
+
+		/* pin */
+		pFemInfos->rFem[cnt1].u1PinNum = pSku->fem[cnt1].ctrl_pin.count;
+		for (cnt2 = 0; cnt2 < pFemInfos->rFem[cnt1].u1PinNum; cnt2++) {
+			pFemInfos->rFem[cnt1].u1PinName[cnt2] =
+				pSku->fem[cnt1].ctrl_pin.id[cnt2];
+		}
+
+		/* state */
+		pFemInfos->rFem[cnt1].u1StateNum =
+			pSku->fem[cnt1].tt.logic_count;
+		for (cnt2 = 0; cnt2 < pFemInfos->rFem[cnt1].u1StateNum;
+			cnt2++) {
+			pFemInfos->rFem[cnt1].rState[cnt2].u1StateName =
+				pSku->fem[cnt1].tt.logic[cnt2].op;
+			pFemInfos->rFem[cnt1].rState[cnt2].u1TruthTable =
+				pSku->fem[cnt1].tt.logic[cnt2].binary;
+		}
+
+	}
+	u4TagLen += sizeof(struct PHYACT_FEM_INFO_T) * pFemInfos->u1FemCount;
+
+	/****** LAYOUT USAGE **********/
+	pLayoutUsage = (struct PHYACT_LAYOUT_USAGES_T *) &au1TagBuf[u4TagLen];
+	pLayoutUsage->u1LayoutUsageCount = pSku->layout_count;
+	pLayoutUsage->u4Flag = pSku->layout_flag;
+	u4TagLen += sizeof(uint32_t) * 2;
+
+	for (cnt1 = 0; cnt1 < pLayoutUsage->u1LayoutUsageCount; cnt1++) {
+		pLayoutUsage->rLayout[cnt1].u1BandPathWf =
+			pSku->layout[cnt1].bandpath[1];
+		pLayoutUsage->rLayout[cnt1].u1BandPathBt =
+			pSku->layout[cnt1].bandpath[2];
+		pLayoutUsage->rLayout[cnt1].u1FemIdx =
+			pSku->layout[cnt1].fem_idx;
+		pLayoutUsage->rLayout[cnt1].u1PinNum =
+			pSku->layout[cnt1].pin_count;
+
+		for (cnt2 = 0; cnt2 < pLayoutUsage->rLayout[cnt1].u1PinNum;
+			cnt2++) {
+			pLayoutUsage->rLayout[cnt1].rPin[cnt2].u1PinName =
+				pSku->layout[cnt1].pinmap[cnt2].pin2;
+			pLayoutUsage->rLayout[cnt1].rPin[cnt2].u1AntSelNo =
+				pSku->layout[cnt1].pinmap[cnt2].pin1;
+			pLayoutUsage->rLayout[cnt1].rPin[cnt2].u1Polarity =
+				pSku->layout[cnt1].pinmap[cnt2].flag;
+		}
+	}
+	u4TagLen += (sizeof(struct PHYACT_LAYOUT_USAGE_T) *
+				pLayoutUsage->u1LayoutUsageCount);
+
+	pPlvHeader->u2Len = u4TagLen - u4TagLenBk;
+
+	/* header */
+	pPlvHeader = (struct PHYACT_CONN_FEM_HEADER_T *) &au1TagBuf[u4TagLen];
+	pPlvHeader->u1Tag = ENUM_INICMD_CONN_FEM_HEADER_WF;
+	pPlvHeader->u1Version = 2;
+	//pPlvHeader->u2Len = ;
+	u4TagLen += sizeof(struct PHYACT_CONN_FEM_HEADER_T);
+	u4TagLenBk = u4TagLen;
+
+	/****** STATE USAGE **********/
+	pStateUsage = (struct PHYACT_STATE_USAGES_T *) &au1TagBuf[u4TagLen];
+	pStateUsage->u1FemCount = pSku->fem_count;
+	u4TagLen += sizeof(uint32_t);
+
+	for (cnt1 = 0 ; cnt1 < pStateUsage->u1FemCount ; cnt1++) {
+		/* vid/pid */
+		pStateUsage->rFem[cnt1].u1FemIdx = cnt1;
+		pStateUsage->rFem[cnt1].u1StateCatNum =
+			pSku->fem[cnt1].tt_usage_wf.cat_count;
+		for (cnt2 = 0; cnt2 < pStateUsage->rFem[cnt1].u1StateCatNum;
+			cnt2++) {
+
+			pUsageCat =
+				&pStateUsage->rFem[cnt1].u1StateCat[cnt2];
+			pUsageCat->u1Cat =
+				pSku->fem[cnt1].tt_usage_wf.cat[cnt2].id;
+			pUsageCat->u1StateUsedNum =
+				pSku->fem[cnt1].tt_usage_wf.cat[cnt2].op_count;
+
+			for (cnt3 = 0;
+			    cnt3 < pUsageCat->u1StateUsedNum;
+				cnt3++) {
+				pUsageCat->u1StateUsedName[cnt3] =
+				pSku->fem[cnt1].tt_usage_wf.cat[cnt2].op[cnt3];
+			}
+		}
+	}
+
+	u4TagLen += sizeof(struct PHYACT_STATE_USAGE_T) *
+		pStateUsage->u1FemCount;
+
+	pPlvHeader->u2Len = u4TagLen - u4TagLenBk;
+
+	/* header */
+	pPlvHeader = (struct PHYACT_CONN_FEM_HEADER_T *) &au1TagBuf[u4TagLen];
+	pPlvHeader->u1Tag = ENUM_INICMD_CONN_FEM_HEADER_SPDT;
+	pPlvHeader->u1Version = 2;
+	//pPlvHeader->u2Len = ;
+	u4TagLenBk = u4TagLen + sizeof(struct PHYACT_CONN_FEM_HEADER_T);
+	pSpdt = (struct PHYACT_CONN_FEM_SPDT_V2_T *) &au1TagBuf[u4TagLen];
+
+	/****** SPDT **********/
+	connfem_sku_flag_u8(CONNFEM_SUBSYS_NONE, "fe-ant-cnt",
+		&u1SpdtInfo);
+	pSpdt->u1SpdtInfo = u1SpdtInfo;
+
+	connfem_sku_flag_u8(CONNFEM_SUBSYS_NONE, "fe-conn-dpdt-sp3t",
+		&u1SpdtInfo);
+	pSpdt->u1SpdtInfo2 = u1SpdtInfo;
+
+	connfem_sku_flag_u8(CONNFEM_SUBSYS_NONE, "fe-conn-spdt",
+		&u1SpdtInfo);
+	pSpdt->u1SpdtInfo3 = u1SpdtInfo;
+
+	connfem_sku_flag_u8(CONNFEM_SUBSYS_NONE, "fe-bt-wf-usage",
+		&u1SpdtInfo);
+	pSpdt->u1SpdtInfo4 = u1SpdtInfo;
+
+	connfem_sku_flag_u8(CONNFEM_SUBSYS_NONE, "fe-conn-spdt-2",
+		&u1SpdtInfo);
+	pSpdt->u1SpdtInfo5 = u1SpdtInfo;
+
+	pSpdt->u1PinNum = pSku->spdt.pin_count;
+	for (cnt1 = 0 ; cnt1 < pSku->spdt.pin_count; cnt1++) {
+		pSpdt->rPin[cnt1].u1AntSelNo = pSku->spdt.pinmap[cnt1].pin1;
+		pSpdt->rPin[cnt1].u1FemPin = pSku->spdt.pinmap[cnt1].pin2;
+		pSpdt->rPin[cnt1].u1Polarity = pSku->spdt.pinmap[cnt1].flag;
+	}
+
+	u4TagLen += sizeof(struct PHYACT_CONN_FEM_SPDT_V2_T);
+	pPlvHeader->u2Len = u4TagLen - u4TagLenBk;
+
+	DBGLOG(INIT, TRACE, "_AddConnfemTag , Len=%d", u4TagLen);
+	DBGLOG_MEM8(INIT, TRACE, au1TagBuf, u4TagLen);
+
+	*pu4TagLen = u4TagLen;
+	return 0;
+}
+
+
+uint32_t wlanSendPhyActionV2(struct ADAPTER *prAdapter,
+	uint16_t u2Tag,
+	uint8_t ucCalCmd)
+{
+
+#define CMD_MAX_BUF_SIZE 2248
+
+	struct HAL_PHY_ACTION_TLV_HEADER *prCmd = NULL;
+	struct HAL_PHY_ACTION_TLV_HEADER *prEvent = NULL;
+	struct HAL_PHY_ACTION_TLV *prPhyTlv;
+	struct INIT_CMD_PHY_ACTION_CAL *prPhyCal;
+	uint8_t *u1EpaELnaDataPointer = NULL;
+	uint8_t u1EpaElnaDummyArray[10] = {0};
+	uint32_t u4EpaELnaDataSize = 0;
+
+	uint32_t u4CmdSize = 0, u4TagSize = 0;
+	uint32_t u4EvtSize = 0, u4TmpSize;
+	uint8_t  u1TagNum, cnt1;
+	uint8_t *pu1TagBuf = NULL;
+	uint32_t u4Status = WLAN_STATUS_SUCCESS;
+	uint8_t  au1TagList[10];
+
+	/* 1. Allocate CMD Info Packet and its Buffer. */
+	prCmd = kalMemAlloc(CMD_MAX_BUF_SIZE, VIR_MEM_TYPE);
+	if (!prCmd) {
+		DBGLOG(INIT, ERROR, "Alloc cmd packet failed");
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
+	}
+
+	/* Allocate Tag Buffer  */
+	pu1TagBuf = kalMemAlloc(CMD_MAX_BUF_SIZE, VIR_MEM_TYPE);
+	if (!pu1TagBuf) {
+		DBGLOG(INIT, ERROR, "Alloc pu1TagBuf failed");
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
+	}
+
+	u4EvtSize = sizeof(struct HAL_PHY_ACTION_TLV_HEADER) +
+			sizeof(struct HAL_PHY_ACTION_TLV) +
+			sizeof(struct INIT_EVENT_PHY_ACTION_RSP);
+	prEvent = kalMemAlloc(u4EvtSize, VIR_MEM_TYPE);
+	if (!prEvent) {
+		DBGLOG(INIT, ERROR, "Alloc event packet failed");
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
+	}
+
+	/* 2. TLV handle */
+	if (u2Tag == HAL_PHY_ACTION_TAG_COM_FEM) {
+		u1TagNum = 1;
+		au1TagList[0] = PC_TAG_ID_CONNFEM;
+	} else if (u2Tag == HAL_PHY_ACTION_TAG_CAL) {
+		u1TagNum = 2;
+		au1TagList[0] = PC_TAG_ID_NVRAM;
+		au1TagList[1] = PC_TAG_ID_CAL;
+	} else {
+		DBGLOG(INIT, DEBUG, "unknown tag");
+		goto exit;
+	}
+
+	/* Process TLV Header Part1 */
+	prCmd->u4MagicNum = HAL_PHY_ACTION_MAGIC_NUM;
+	prCmd->ucVersion = HAL_PHY_ACTION_VERSION;
+	prCmd->ucTagNums = u1TagNum;
+
+	u4CmdSize = sizeof(struct HAL_PHY_ACTION_TLV_HEADER);
+
+	for (cnt1 = 0; cnt1 < u1TagNum; cnt1++) {
+
+		u4TmpSize = u4CmdSize -
+			sizeof(struct HAL_PHY_ACTION_TLV_HEADER);
+		prPhyTlv = (struct HAL_PHY_ACTION_TLV *)
+			&prCmd->aucBuffer[u4TmpSize];
+
+		switch (au1TagList[cnt1]) {
+		case PC_TAG_ID_CONNFEM:
+			_AddConnfemSkuTag(prAdapter, pu1TagBuf, &u4TagSize);
+
+			//u4TagSize = u4EpaELnaDataSize;
+
+			prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_COM_FEM;
+			prPhyTlv->u2BufLength = PALIGN_4(u4TagSize);
+			kalMemCopy(prPhyTlv->aucBuffer,
+				pu1TagBuf, u4TagSize);
+
+			break;
+		case PC_TAG_ID_NVRAM:
+			wlanGetEpaElnaFromNvram(&u1EpaELnaDataPointer,
+				&u4EpaELnaDataSize);
+			if (u1EpaELnaDataPointer == NULL) {
+				DBGLOG(INIT, WARN, "Get pointer failed");
+
+				u1EpaELnaDataPointer = u1EpaElnaDummyArray;
+				u4EpaELnaDataSize = 0;
+			}
+			u4TagSize = u4EpaELnaDataSize;
+
+			prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_NVRAM;
+			prPhyTlv->u2BufLength = PALIGN_4(u4EpaELnaDataSize);
+			kalMemCopy(prPhyTlv->aucBuffer,
+				u1EpaELnaDataPointer, u4EpaELnaDataSize);
+
+			break;
+		case PC_TAG_ID_CAL:
+
+			prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_CAL;
+			prPhyTlv->u2BufLength =
+				sizeof(struct INIT_CMD_PHY_ACTION_CAL);
+			prPhyCal =
+			(struct INIT_CMD_PHY_ACTION_CAL *)prPhyTlv->aucBuffer;
+			prPhyCal->ucCmd = ucCalCmd;
+#if CFG_MTK_ANDROID_WMT
+			prPhyCal->ucCalSaveResult = 1;
+#else
+			prPhyCal->ucCalSaveResult = 0;
+#endif
+			prPhyCal->ucSkipCal = g_fgCalDisabled;
+
+			break;
+		default:
+			break;
+		}
+
+		u4CmdSize += sizeof(struct HAL_PHY_ACTION_TLV) + u4TagSize;
+
+		DBGLOG(INIT, TRACE, "Tag=%d, Len=%d",
+			au1TagList[cnt1], u4TagSize);
+		DBGLOG_MEM8(INIT, TRACE, (uint8_t *)prPhyTlv, u4TagSize);
+	}
+
+	/* 1. Allocate CMD Info Packet and its Buffer. */
+	/* u2Tag  */
+	u4Status = wlanSendInitSetQueryCmdImpl(prAdapter,
+		INIT_CMD_ID_PHY_ACTION, prCmd, u4CmdSize,
+		TRUE, FALSE,
+		INIT_EVENT_ID_PHY_ACTION, prEvent, u4EvtSize,
+		CFG_PRE_CAL_SLEEP_WAITING_INTERVAL,
+		CFG_PRE_CAL_RX_RESPONSE_TIMEOUT);
+	if (u4Status != WLAN_STATUS_SUCCESS)
+		goto exit;
+
+	u4Status = wlanRcvPhyActionRsp(prAdapter, prEvent);
+
+exit:
+	if (prCmd)
+		kalMemFree(prCmd, VIR_MEM_TYPE, u4CmdSize);
+
+	if (prEvent)
+		kalMemFree(prEvent, VIR_MEM_TYPE, u4EvtSize);
+
+	if (pu1TagBuf)
+		kalMemFree(pu1TagBuf, VIR_MEM_TYPE, u4EvtSize);
+
+	return u4Status;
+}
+
+#endif /* #if(CONNFEM_API_VERSION >= 2) */
 
 uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 	uint16_t u2Tag,
 	uint8_t ucCalCmd)
 {
-	struct CMD_INFO *prCmdInfo;
-	uint8_t ucTC, ucCmdSeqNum;
-	uint32_t u4CmdSize;
-	uint32_t u4Status = WLAN_STATUS_SUCCESS;
-	struct mt66xx_chip_info *prChipInfo;
-	struct HAL_PHY_ACTION_TLV_HEADER *prPhyTlvHeader;
+	struct HAL_PHY_ACTION_TLV_HEADER *prCmd = NULL;
+	struct HAL_PHY_ACTION_TLV_HEADER *prEvent = NULL;
 	struct HAL_PHY_ACTION_TLV *prPhyTlv;
 	struct INIT_CMD_PHY_ACTION_CAL *prPhyCal;
-	uint8_t *u1EpaELnaDataPointer = NULL;
-	uint32_t u4EpaELnaDataSize = 0;
+#if (CFG_SUPPORT_CONNFEM == 1)
 	struct COM_FEM_TAG_FORMAT *prTagDataComFEM;
 	struct LAA_TAG_FORMAT *prTagDataLAA;
 	struct connfem_epaelna_fem_info fem_info;
 	struct connfem_epaelna_pin_info pin_info;
 	struct connfem_epaelna_laa_pin_info laa_pin_info;
+#if (CFG_SUPPORT_CONNAC3X == 1)
+	struct connfem_epaelna_flags_common flags_common = {0};
+#endif
+#endif
+	uint8_t *u1EpaELnaDataPointer = NULL;
+	uint8_t u1EpaElnaDummyArray[10] = {0};
+	uint32_t u4EpaELnaDataSize = 0, u4CmdSize = 0, u4EvtSize = 0;
+	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 
-	DBGLOG(INIT, INFO, "SendPhyAction begin\n");
+	DBGLOG(INIT, TRACE, "SendPhyAction begin, tag: %d, cmd: %d, skip: %d\n",
+		u2Tag, ucCalCmd, g_fgCalDisabled);
 
 	ASSERT(prAdapter);
-	prChipInfo = prAdapter->chip_info;
 
 	wlanGetEpaElnaFromNvram(&u1EpaELnaDataPointer,
 		&u4EpaELnaDataSize);
 
 	if (u1EpaELnaDataPointer == NULL) {
 		DBGLOG(INIT, ERROR, "Get u1EpaELnaDataPointer failed\n");
-		return WLAN_STATUS_FAILURE;
+#if (CFG_MTK_ANDROID_WMT == 1)
+		KAL_WARN_ON(TRUE);
+#endif
+		u1EpaELnaDataPointer = u1EpaElnaDummyArray;
+		u4EpaELnaDataSize = 0;
 	}
 
+#if (CFG_SUPPORT_CONNFEM == 1)
 	/* Get data from connfem_api */
 	connfem_epaelna_get_fem_info(&fem_info);
 	connfem_epaelna_get_pin_info(&pin_info);
 	connfem_epaelna_laa_get_pin_info(&laa_pin_info);
+#if (CFG_SUPPORT_CONNAC3X == 1)
+	connfem_epaelna_get_flags(CONNFEM_SUBSYS_NONE, &flags_common);
+#endif
+#endif
 
 	/* 1. Allocate CMD Info Packet and its Buffer. */
 	if (u2Tag == HAL_PHY_ACTION_TAG_NVRAM) {
 		u4CmdSize = sizeof(struct HAL_PHY_ACTION_TLV_HEADER) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
-			u4EpaELnaDataSize +
-			sizeof(struct HAL_PHY_ACTION_TLV) +
-			sizeof(struct COM_FEM_TAG_FORMAT) +
-			sizeof(struct HAL_PHY_ACTION_TLV) +
-			sizeof(struct LAA_TAG_FORMAT);
+			u4EpaELnaDataSize;
+#if (CFG_SUPPORT_CONNFEM == 1)
 	} else if (u2Tag == HAL_PHY_ACTION_TAG_COM_FEM) {
 		u4CmdSize = sizeof(struct HAL_PHY_ACTION_TLV_HEADER) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
@@ -525,12 +1078,15 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 			sizeof(struct COM_FEM_TAG_FORMAT) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct LAA_TAG_FORMAT);
+#endif
 	} else {
 		u4CmdSize = sizeof(struct HAL_PHY_ACTION_TLV_HEADER) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
-			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
-			sizeof(struct HAL_PHY_ACTION_TLV) +
+			sizeof(struct INIT_CMD_PHY_ACTION_CAL);
+#if (CFG_SUPPORT_CONNFEM == 1)
+		u4CmdSize += sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct COM_FEM_TAG_FORMAT);
+#endif
 	}
 
 	if ((ucCalCmd == HAL_PHY_ACTION_CAL_FORCE_CAL_REQ) ||
@@ -539,59 +1095,59 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
-			u4EpaELnaDataSize +
-			sizeof(struct HAL_PHY_ACTION_TLV) +
+			u4EpaELnaDataSize;
+#if (CFG_SUPPORT_CONNFEM == 1)
+		u4CmdSize += sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct COM_FEM_TAG_FORMAT) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct LAA_TAG_FORMAT);
-	}
-
-	prCmdInfo = cmdBufAllocateCmdInfo(prAdapter,
-		sizeof(struct INIT_HIF_TX_HEADER) +
-		sizeof(struct INIT_HIF_TX_HEADER_PENDING_FOR_HW_32BYTES) +
-		u4CmdSize);
-
-	if (!prCmdInfo) {
-		DBGLOG(INIT, ERROR, "cmdBufAllocateCmdInfo failed\n");
-		return WLAN_STATUS_FAILURE;
-	}
-
-	prCmdInfo->u2InfoBufLen = sizeof(struct INIT_HIF_TX_HEADER) +
-		sizeof(struct INIT_HIF_TX_HEADER_PENDING_FOR_HW_32BYTES) +
-		u4CmdSize;
-
-#if (CFG_USE_TC4_RESOURCE_FOR_INIT_CMD == 1)
-	/* 2. Always use TC4 (TC4 as CPU) */
-	ucTC = TC4_INDEX;
-#else
-	/* 2. Use TC0's resource to send patch finish command.
-	 * Only TC0 is allowed because SDIO HW always reports
-	 * MCU's TXQ_CNT at TXQ0_CNT in CR4 architecutre)
-	 */
-	ucTC = TC0_INDEX;
 #endif
+	}
 
-	NIC_FILL_CMD_TX_HDR(prAdapter,
-		prCmdInfo->pucInfoBuffer,
-		prCmdInfo->u2InfoBufLen,
-		INIT_CMD_ID_PHY_ACTION,
-		INIT_CMD_PACKET_TYPE_ID,
-		&ucCmdSeqNum,
-		FALSE,
-		(void **)&prPhyTlvHeader,
-		TRUE, 0, S2D_INDEX_CMD_H2N);
+	prCmd = kalMemAlloc(u4CmdSize, VIR_MEM_TYPE);
+	if (!prCmd) {
+		DBGLOG(INIT, ERROR, "Alloc cmd packet failed.\n");
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
+	}
 
-	/*process TLV Header Part1 */
-	prPhyTlvHeader->u4MagicNum = HAL_PHY_ACTION_MAGIC_NUM;
-	prPhyTlvHeader->ucVersion = HAL_PHY_ACTION_VERSION;
+	u4EvtSize = sizeof(struct HAL_PHY_ACTION_TLV_HEADER) +
+		sizeof(struct HAL_PHY_ACTION_TLV) +
+		sizeof(struct INIT_EVENT_PHY_ACTION_RSP);
+	prEvent = kalMemAlloc(u4EvtSize, VIR_MEM_TYPE);
+	if (!prEvent) {
+		DBGLOG(INIT, ERROR, "Alloc event packet failed.\n");
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
+	}
 
-	if (u2Tag == HAL_PHY_ACTION_TAG_NVRAM ||
-	    u2Tag == HAL_PHY_ACTION_TAG_COM_FEM ||
-	    u2Tag == HAL_PHY_ACTION_TAG_LAA) {
-		/*process TLV Header Part2 */
+	/* Process TLV Header Part1 */
+	prCmd->u4MagicNum = HAL_PHY_ACTION_MAGIC_NUM;
+	prCmd->ucVersion = HAL_PHY_ACTION_VERSION;
+
+	if (u2Tag == HAL_PHY_ACTION_TAG_NVRAM) {
+		/* Process TLV Header Part2 */
+		/* Process HAL_PHY_ACTION_TAG_NVRAM only */
+		prCmd->ucTagNums = 1;
+		prCmd->u2BufLength =
+			sizeof(struct HAL_PHY_ACTION_TLV) +
+			u4EpaELnaDataSize;
+
+		/* Process TLV Content */
+		/* TAG HAL_PHY_ACTION_TAG_NVRAM */
+		prPhyTlv =
+			(struct HAL_PHY_ACTION_TLV *)prCmd->aucBuffer;
+		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_NVRAM;
+		prPhyTlv->u2BufLength = u4EpaELnaDataSize;
+		kalMemCopy(prPhyTlv->aucBuffer,
+			u1EpaELnaDataPointer, u4EpaELnaDataSize);
+#if (CFG_SUPPORT_CONNFEM == 1)
+	} else if (u2Tag == HAL_PHY_ACTION_TAG_COM_FEM ||
+		u2Tag == HAL_PHY_ACTION_TAG_LAA) {
+		/* Process TLV Header Part2 */
 		/* Add HAL_PHY_ACTION_TAG_COM_FEM and HAL_PHY_ACTION_TAG_LAA */
-		prPhyTlvHeader->ucTagNums = 3;
-		prPhyTlvHeader->u2BufLength =
+		prCmd->ucTagNums = 3;
+		prCmd->u2BufLength =
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			u4EpaELnaDataSize +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
@@ -599,19 +1155,19 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct LAA_TAG_FORMAT);
 
-		/*process TLV Content*/
-		/*TAG HAL_PHY_ACTION_TAG_NVRAM*/
+		/* Process TLV Content */
+		/* TAG HAL_PHY_ACTION_TAG_NVRAM */
 		prPhyTlv =
-			(struct HAL_PHY_ACTION_TLV *)prPhyTlvHeader->aucBuffer;
+			(struct HAL_PHY_ACTION_TLV *)prCmd->aucBuffer;
 		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_NVRAM;
 		prPhyTlv->u2BufLength = u4EpaELnaDataSize;
 		kalMemCopy(prPhyTlv->aucBuffer,
 			u1EpaELnaDataPointer, u4EpaELnaDataSize);
 
-		/*TAG HAL_PHY_ACTION_TAG_COM_FEM*/
+		/* TAG HAL_PHY_ACTION_TAG_COM_FEM */
 		prPhyTlv =
 			(struct HAL_PHY_ACTION_TLV *)
-			(prPhyTlvHeader->aucBuffer +
+			(prCmd->aucBuffer +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			u4EpaELnaDataSize);
 		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_COM_FEM;
@@ -621,11 +1177,16 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 		prTagDataComFEM->tag_fem_info_id = fem_info.id;
 		kalMemCopy(&prTagDataComFEM->tag_pin_info,
 			&pin_info, sizeof(struct connfem_epaelna_pin_info));
+#if (CFG_SUPPORT_CONNAC3X == 1)
+		kalMemCopy(&prTagDataComFEM->tag_flags_common,
+			&flags_common,
+			sizeof(struct connfem_epaelna_flags_common));
+#endif
 
-		/*TAG HAL_PHY_ACTION_TAG_LAA*/
+		/* TAG HAL_PHY_ACTION_TAG_LAA */
 		prPhyTlv =
 			(struct HAL_PHY_ACTION_TLV *)
-			(prPhyTlvHeader->aucBuffer +
+			(prCmd->aucBuffer +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			u4EpaELnaDataSize +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
@@ -637,14 +1198,23 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 		kalMemCopy(&prTagDataLAA->tag_laa_pin_info,
 			&laa_pin_info,
 			sizeof(struct connfem_epaelna_laa_pin_info));
-	}  else if (
+#endif
+	} else if (
 		(ucCalCmd == HAL_PHY_ACTION_CAL_FORCE_CAL_REQ) ||
 		(ucCalCmd == HAL_PHY_ACTION_CAL_USE_BACKUP_REQ)) {
-		/*process TLV Header Part2 */
+		/* Process TLV Header Part2 */
+		/* Add HAL_PHY_ACTION_TAG_NVRAM */
+		prCmd->ucTagNums = 2;
+		prCmd->u2BufLength =
+			sizeof(struct HAL_PHY_ACTION_TLV) +
+			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
+			sizeof(struct HAL_PHY_ACTION_TLV) +
+			u4EpaELnaDataSize;
+#if (CFG_SUPPORT_CONNFEM == 1)
 		/* Add HAL_PHY_ACTION_TAG_NVRAM, HAL_PHY_ACTION_TAG_COM_FEM */
 		/* and HAL_PHY_ACTION_TAG_LAA */
-		prPhyTlvHeader->ucTagNums = 4;
-		prPhyTlvHeader->u2BufLength =
+		prCmd->ucTagNums = 4;
+		prCmd->u2BufLength =
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
@@ -653,21 +1223,28 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 			sizeof(struct COM_FEM_TAG_FORMAT) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct LAA_TAG_FORMAT);
+#endif
 
-		/*process TLV Content*/
-		/*TAG HAL_PHY_ACTION_TAG_CAL*/
+		/* Process TLV Content */
+		/* TAG HAL_PHY_ACTION_TAG_CAL */
 		prPhyTlv =
-			(struct HAL_PHY_ACTION_TLV *)prPhyTlvHeader->aucBuffer;
+			(struct HAL_PHY_ACTION_TLV *)prCmd->aucBuffer;
 		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_CAL;
 		prPhyTlv->u2BufLength = sizeof(struct INIT_CMD_PHY_ACTION_CAL);
 		prPhyCal =
 			(struct INIT_CMD_PHY_ACTION_CAL *)prPhyTlv->aucBuffer;
 		prPhyCal->ucCmd = ucCalCmd;
+#if CFG_MTK_ANDROID_WMT
+		prPhyCal->ucCalSaveResult = 1;
+#else
+		prPhyCal->ucCalSaveResult = 0;
+#endif
+		prPhyCal->ucSkipCal = g_fgCalDisabled;
 
-		/*TAG HAL_PHY_ACTION_TAG_NVRAM*/
+		/* TAG HAL_PHY_ACTION_TAG_NVRAM */
 		prPhyTlv =
 			(struct HAL_PHY_ACTION_TLV *)
-			(prPhyTlvHeader->aucBuffer +
+			(prCmd->aucBuffer +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL));
 		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_NVRAM;
@@ -675,10 +1252,11 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 		kalMemCopy(prPhyTlv->aucBuffer,
 		u1EpaELnaDataPointer, u4EpaELnaDataSize);
 
-		/*TAG HAL_PHY_ACTION_TAG_COM_FEM*/
+#if (CFG_SUPPORT_CONNFEM == 1)
+		/* TAG HAL_PHY_ACTION_TAG_COM_FEM */
 		prPhyTlv =
 			(struct HAL_PHY_ACTION_TLV *)
-			(prPhyTlvHeader->aucBuffer +
+			(prCmd->aucBuffer +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
@@ -690,11 +1268,16 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 		prTagDataComFEM->tag_fem_info_id = fem_info.id;
 		kalMemCopy(&prTagDataComFEM->tag_pin_info,
 			&pin_info, sizeof(struct connfem_epaelna_pin_info));
+#if (CFG_SUPPORT_CONNAC3X == 1)
+		kalMemCopy(&prTagDataComFEM->tag_flags_common,
+			&flags_common,
+			sizeof(struct connfem_epaelna_flags_common));
+#endif
 
-		/*TAG HAL_PHY_ACTION_TAG_LAA*/
+		/* TAG HAL_PHY_ACTION_TAG_LAA */
 		prPhyTlv =
 			(struct HAL_PHY_ACTION_TLV *)
-			(prPhyTlvHeader->aucBuffer +
+			(prCmd->aucBuffer +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
@@ -708,29 +1291,43 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 		kalMemCopy(&prTagDataLAA->tag_laa_pin_info,
 			&laa_pin_info,
 			sizeof(struct connfem_epaelna_laa_pin_info));
+#endif
 	} else {
-		/*process TLV Header Part2 */
-		prPhyTlvHeader->ucTagNums = 2;
-		prPhyTlvHeader->u2BufLength =
+		/* Process TLV Header Part2 */
+		prCmd->ucTagNums = 1;
+		prCmd->u2BufLength =
+			sizeof(struct HAL_PHY_ACTION_TLV) +
+			sizeof(struct INIT_CMD_PHY_ACTION_CAL);
+#if (CFG_SUPPORT_CONNFEM == 1)
+		prCmd->ucTagNums = 2;
+		prCmd->u2BufLength =
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL) +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct COM_FEM_TAG_FORMAT);
+#endif
 
-		/*process TLV Content*/
-		/*TAG HAL_PHY_ACTION_TAG_CAL*/
+		/* Process TLV Content */
+		/* TAG HAL_PHY_ACTION_TAG_CAL */
 		prPhyTlv =
-			(struct HAL_PHY_ACTION_TLV *)prPhyTlvHeader->aucBuffer;
+			(struct HAL_PHY_ACTION_TLV *)prCmd->aucBuffer;
 		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_CAL;
 		prPhyTlv->u2BufLength = sizeof(struct INIT_CMD_PHY_ACTION_CAL);
 		prPhyCal =
 			(struct INIT_CMD_PHY_ACTION_CAL *)prPhyTlv->aucBuffer;
 		prPhyCal->ucCmd = ucCalCmd;
+#if CFG_MTK_ANDROID_WMT
+		prPhyCal->ucCalSaveResult = 1;
+#else
+		prPhyCal->ucCalSaveResult = 0;
+#endif
+		prPhyCal->ucSkipCal = g_fgCalDisabled;
 
-		/*TAG HAL_PHY_ACTION_TAG_COM_FEM*/
+#if (CFG_SUPPORT_CONNFEM == 1)
+		/* TAG HAL_PHY_ACTION_TAG_COM_FEM */
 		prPhyTlv =
 			(struct HAL_PHY_ACTION_TLV *)
-			(prPhyTlvHeader->aucBuffer +
+			(prCmd->aucBuffer +
 			sizeof(struct HAL_PHY_ACTION_TLV) +
 			sizeof(struct INIT_CMD_PHY_ACTION_CAL));
 		prPhyTlv->u2Tag = HAL_PHY_ACTION_TAG_COM_FEM;
@@ -740,509 +1337,341 @@ uint32_t wlanSendPhyAction(struct ADAPTER *prAdapter,
 		prTagDataComFEM->tag_fem_info_id = fem_info.id;
 		kalMemCopy(&prTagDataComFEM->tag_pin_info,
 			&pin_info, sizeof(struct connfem_epaelna_pin_info));
+#if (CFG_SUPPORT_CONNAC3X == 1)
+		kalMemCopy(&prTagDataComFEM->tag_flags_common,
+			&flags_common,
+			sizeof(struct connfem_epaelna_flags_common));
+#endif
+#endif
 	}
 
-	DBGLOG_MEM8(INIT, TRACE, prPhyTlvHeader, u4CmdSize);
+	u4Status = wlanSendInitSetQueryCmdImpl(prAdapter,
+		INIT_CMD_ID_PHY_ACTION, prCmd, u4CmdSize,
+		TRUE, FALSE,
+		INIT_EVENT_ID_PHY_ACTION, prEvent, u4EvtSize,
+		CFG_PRE_CAL_SLEEP_WAITING_INTERVAL,
+		CFG_PRE_CAL_RX_RESPONSE_TIMEOUT);
+	if (u4Status != WLAN_STATUS_SUCCESS)
+		goto exit;
 
-	/* 5. Send WIFI start command */
-	while (1) {
-
-		/* 5.1 Acquire TX Resource */
-		if (nicTxAcquireResource(prAdapter, ucTC,
-					 nicTxGetPageCount(prAdapter,
-					 prCmdInfo->u2InfoBufLen, TRUE),
-					 TRUE) == WLAN_STATUS_RESOURCES) {
-			if (nicTxPollingResource(prAdapter,
-						 ucTC) != WLAN_STATUS_SUCCESS) {
-				u4Status = WLAN_STATUS_FAILURE;
-				DBGLOG(INIT, ERROR,
-				       "nicTxPollingResource failed\n");
-				goto exit;
-			}
-			continue;
-		}
-
-		/* 5.2 Send CMD Info Packet */
-		if (nicTxInitCmd(prAdapter, prCmdInfo,
-				 prChipInfo->u2TxInitCmdPort) !=
-				 WLAN_STATUS_SUCCESS) {
-			u4Status = WLAN_STATUS_FAILURE;
-			DBGLOG(INIT, ERROR,
-			       "nicTxInitCmd failed\n");
-			goto exit;
-		}
-
-		break;
-	};
-
-	u4Status = wlanRcvPhyActionRsp(prAdapter, ucCmdSeqNum);
+	u4Status = wlanRcvPhyActionRsp(prAdapter, prEvent);
 
 exit:
-	/* 6. Free CMD Info Packet. */
-	cmdBufFreeCmdInfo(prAdapter, prCmdInfo);
+	if (prCmd)
+		kalMemFree(prCmd, VIR_MEM_TYPE, u4CmdSize);
+
+	if (prEvent)
+		kalMemFree(prEvent, VIR_MEM_TYPE, u4EvtSize);
 
 	return u4Status;
 }
 
-uint32_t wlanPhyAction(IN struct ADAPTER *prAdapter)
+uint32_t wlanPhyAction(struct ADAPTER *prAdapter)
 {
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 
-	/* Setup calibration data from backup file */
-	if (wlanAccessCalibrationEMI(NULL, FALSE) ==
-		WLAN_STATUS_SUCCESS)
-		u4Status = wlanSendPhyAction(prAdapter,
-			HAL_PHY_ACTION_TAG_CAL,
-			HAL_PHY_ACTION_CAL_USE_BACKUP_REQ);
-	else
-		u4Status = wlanSendPhyAction(prAdapter,
+	DBGLOG(INIT, TRACE, "fgPreCal = %d\n", g_fgPreCal);
+
+	if (g_fgPreCal == FALSE) {
+		/* Setup calibration data from backup file */
+#if (CFG_SUPPORT_CONNFEM == 1)
+#if (CONNFEM_API_VERSION >= 2)
+		if (connfem_is_available(CONNFEM_TYPE_SKU)) {
+			DBGLOG(INIT, TRACE, "connfem sku support");
+
+			wlanSendPhyActionV2(prAdapter,
+				HAL_PHY_ACTION_TAG_COM_FEM,
+				0);
+		} else
+			wlanSendPhyAction(prAdapter,
+			HAL_PHY_ACTION_TAG_COM_FEM,
+			0);
+#endif /* #if(CONNFEM_API_VERSION >= 2) */
+#endif /*#if (CFG_SUPPORT_CONNFEM == 1) */
+
+#if CFG_MTK_ANDROID_WMT
+		if (wlanAccessCalibrationEMI(prAdapter, NULL, FALSE) ==
+			WLAN_STATUS_SUCCESS)
+			u4Status = wlanSendPhyAction(prAdapter,
+				HAL_PHY_ACTION_TAG_CAL,
+				HAL_PHY_ACTION_CAL_USE_BACKUP_REQ);
+		else
+#endif
+			u4Status = wlanSendPhyAction(prAdapter,
+				HAL_PHY_ACTION_TAG_CAL,
+				HAL_PHY_ACTION_CAL_FORCE_CAL_REQ);
+	} else {
+#if (CFG_SUPPORT_CONNFEM == 1)
+
+#if (CONNFEM_API_VERSION >= 2)
+		if (connfem_is_available(CONNFEM_TYPE_SKU)) {
+			DBGLOG(INIT, TRACE, "connfem sku support");
+
+			wlanSendPhyActionV2(prAdapter,
+				HAL_PHY_ACTION_TAG_COM_FEM,
+				0);
+		} else
+			wlanSendPhyAction(prAdapter,
+			HAL_PHY_ACTION_TAG_COM_FEM,
+			0);
+#else /* #if(CONNFEM_API_VERSION >= 2) */
+		wlanSendPhyAction(prAdapter,
+			HAL_PHY_ACTION_TAG_COM_FEM,
+			0);
+#endif /* #if(CONNFEM_API_VERSION >= 2) */
+
+#else /* #if (CFG_SUPPORT_CONNFEM == 1) */
+		wlanSendPhyAction(prAdapter,
+			HAL_PHY_ACTION_TAG_NVRAM,
+			0);
+#endif /* #if (CFG_SUPPORT_CONNFEM == 1) */
+		wlanSendPhyAction(prAdapter,
 			HAL_PHY_ACTION_TAG_CAL,
 			HAL_PHY_ACTION_CAL_FORCE_CAL_REQ);
+	}
 
 	return u4Status;
 }
 
-int wlanPreCalPwrOn(void)
+#if CFG_MTK_ANDROID_WMT
+int wlan_precal_get_res(uint32_t *pEmiCalOffset, uint32_t *pEmiCalSize)
 {
-#define MAX_PRE_ON_COUNT 5
-#define MAX_NVRAM_READY_COUNT 10
+#if CFG_MTK_ANDROID_EMI
+	/* Shift 4 for bypass Cal result CRC */
+	*pEmiCalOffset = gEmiCalOffset + 0x4;
 
-	int retryCount = 0;
-	void *pvData = NULL;
-	enum ENUM_POWER_ON_INIT_FAIL_REASON {
-		NET_CREATE_FAIL,
-		BUS_SET_IRQ_FAIL,
-		ALLOC_ADAPTER_MEM_FAIL,
-		DRIVER_OWN_FAIL,
-		INIT_ADAPTER_FAIL,
-		INIT_HIFINFO_FAIL,
-		ROM_PATCH_DOWNLOAD_FAIL,
-		POWER_ON_INIT_DONE
-	} eFailReason;
-	uint32_t i = 0, j = 0;
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	struct mt66xx_hif_driver_data *prDriverData =
-		get_platform_driver_data();
-	struct mt66xx_chip_info *prChipInfo;
-	struct timespec64 time;
-	uint32_t rStatus = 0;
+	/* 2k size for RFCR backup */
+	*pEmiCalSize = 2048;
+#endif
 
-	retryCount = 0;
-	while (g_NvramFsm != NVRAM_STATE_READY) {
-		kalMsleep(100);
-		retryCount++;
+	DBGLOG(INIT, DEBUG, "EMI_GET_CAL emiAddr[0x%x]emiLen[%d]\n",
+		*pEmiCalOffset,
+		*pEmiCalSize);
 
-		if (retryCount > MAX_NVRAM_READY_COUNT) {
-			DBGLOG(INIT, WARN, "g_NvramFsm != NVRAM_STATE_READY\n");
-			return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
+	return WLAN_STATUS_SUCCESS;
+}
+
+int wlan_precal_pwron_v1(void)
+{
+	DBGLOG(INIT, DEBUG, "ever = %d\n", g_fgEverCal);
+
+	if (g_fgEverCal == TRUE)
+		return 1;
+
+#if CFG_MTK_ANDROID_EMI
+	/* CONNAC 2 use backup /restore EMI */
+	gEmiCalNoUseEmiData = FALSE;
+#endif
+
+	wfsys_lock();
+
+	return 0;
+}
+
+int wlan_precal_docal_v1(void)
+{
+	int32_t ret = 0;
+
+	DBGLOG(INIT, DEBUG, "ever = %d\n", g_fgEverCal);
+
+	if (!g_fgEverCal) {
+		update_pre_cal_status(1);
+		g_fgPreCal = TRUE;
+
+		ret = wlanFuncOnImpl();
+		if (ret) {
+			DBGLOG(INIT, ERROR, "failed, ret=%d\n", ret);
+			goto exit;
 		}
-	}
 
-	while (update_wr_mtx_down_up_status(0, 0)) {
-		if (get_wifi_process_status())
-			return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-		kalMsleep(50);
-	}
+		wlanFuncOffImpl();
 
-	if (get_wifi_powered_status()) {
-		update_wr_mtx_down_up_status(1, 0);
-		return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-	}
+exit:
+		g_fgPreCal = FALSE;
+		update_pre_cal_status(0);
+		g_fgEverCal = TRUE;
+		wlan_precal_done_notify();
 
-	prChipInfo = prDriverData->chip_info;
-	pvData = (void *)prChipInfo->pdev;
+		wfsys_unlock();
+	}
+	return ret;
+}
+
+int wlan_precal_pwron_v2(void)
+{
+
+#ifdef MT6639
+
+	int32_t ret = 0;
+
+	DBGLOG(INIT, DEBUG, "\n");
+
+#if CFG_MTK_ANDROID_EMI
+	// CONNAC 3 , no use backup /restore EMI
+	// (FW no use CRC , can't change region)
+	gEmiCalNoUseEmiData = TRUE;
+#endif
+
+	if (!wfsys_is_locked())
+		wfsys_lock();
+	else
+		wfsys_lock_extend();
+
 	update_pre_cal_status(1);
+	g_fgPreCal = TRUE;
 
-	retryCount = 0;
-	while (g_u4WlanInitFlag == 0) {
-		DBGLOG(INIT, WARN,
-			"g_u4WlanInitFlag(%d) retryCount(%d)",
-			g_u4WlanInitFlag,
-			retryCount);
+	ret = wlanFuncOnImpl();
+	if (ret)
+		goto exit;
 
-		kalMsleep(100);
-		retryCount++;
+	wlanFuncOffImpl();
 
-		if (retryCount > MAX_PRE_ON_COUNT) {
-			update_pre_cal_status(0);
-			update_wr_mtx_down_up_status(1, 0);
-			return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-		}
-	}
-
-	/* wf driver power on */
-	if (asicConnac2xPwrOnWmMcu(prChipInfo) != 0) {
-		update_pre_cal_status(0);
-		update_wr_mtx_down_up_status(1, 0);
-		return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-	}
-
-	/* Download patch and send PHY action */
-	do {
-		retryCount = 0;
-		while (g_prPlatDev == NULL) {
-			DBGLOG(INIT, WARN,
-				"g_prPlatDev(0x%x) retryCount(%d)",
-				g_prPlatDev,
-				retryCount);
-
-			kalMsleep(100);
-			retryCount++;
-
-			if (retryCount > MAX_PRE_ON_COUNT) {
-				update_pre_cal_status(0);
-				update_wr_mtx_down_up_status(1, 0);
-				return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-			}
-		}
-
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-		wlanDebugTC4Init();
-#endif
-
-		/* Create network device, Adapter, KalInfo,
-		*		prDevHandler(netdev)
-		*/
-		grWdev = wlanNetCreate(pvData, (void *)prDriverData);
-
-		if (grWdev == NULL) {
-			DBGLOG(INIT, ERROR, "wlanNetCreate Error\n");
-			eFailReason = NET_CREATE_FAIL;
-			break;
-		}
-
-		/* Set the ioaddr to HIF Info */
-		WIPHY_PRIV(grWdev->wiphy, prGlueInfo);
-
-		/* Should we need this??? to be conti... */
-		gPrDev = prGlueInfo->prDevHandler;
-
-		/* Setup IRQ */
-		if (glBusSetIrq(grWdev->netdev, NULL, prGlueInfo)
-			!= WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, ERROR, "glBusSetIrq error\n");
-			eFailReason = BUS_SET_IRQ_FAIL;
-			break;
-		}
-
-		prGlueInfo->i4DevIdx = 0;
-		prAdapter = prGlueInfo->prAdapter;
-
-		if (prChipInfo->asicCapInit != NULL)
-			prChipInfo->asicCapInit(prAdapter);
-
-		prAdapter->fgIsFwOwn = TRUE;
-		if (wlanAcquirePowerControl(prAdapter) != WLAN_STATUS_SUCCESS) {
-			eFailReason = DRIVER_OWN_FAIL;
-			break;
-		}
-
-		prAdapter->u4OwnFailedCount = 0;
-		prAdapter->u4OwnFailedLogCount = 0;
-
-		/* Additional with chip reset optimize*/
-		prAdapter->ucCmdSeqNum = 0;
-
-		QUEUE_INITIALIZE(&(prAdapter->rPendingCmdQueue));
-#if CFG_SUPPORT_MULTITHREAD
-		QUEUE_INITIALIZE(&prAdapter->rTxCmdQueue);
-		QUEUE_INITIALIZE(&prAdapter->rTxCmdDoneQueue);
-#if CFG_FIX_2_TX_PORT
-		QUEUE_INITIALIZE(&prAdapter->rTxP0Queue);
-		QUEUE_INITIALIZE(&prAdapter->rTxP1Queue);
-#else
-		for (i = 0; i < BSS_DEFAULT_NUM; i++)
-			for (j = 0; j < TX_PORT_NUM; j++)
-				QUEUE_INITIALIZE(&prAdapter->rTxPQueue[i][j]);
-#endif
-		QUEUE_INITIALIZE(&prAdapter->rRxQueue);
-		QUEUE_INITIALIZE(&prAdapter->rTxDataDoneQueue);
-#endif
-
-		/* reset fgIsBusAccessFailed */
-		fgIsBusAccessFailed = FALSE;
-
-		/* Allocate mandatory resource for TX/RX */
-		if (nicAllocateAdapterMemory(prAdapter) !=
-			WLAN_STATUS_SUCCESS) {
-
-			DBGLOG(INIT, ERROR,
-				"nicAllocateAdapterMemory Error!\n");
-			eFailReason = ALLOC_ADAPTER_MEM_FAIL;
-			break;
-		}
-
-		/* should we need this?  to be conti... */
-		prAdapter->u4OsPacketFilter = PARAM_PACKET_FILTER_SUPPORTED;
-
-		/* Initialize the Adapter:
-		*		verify chipset ID, HIF init...
-		*		the code snippet just do the copy thing
-		*/
-		if (nicInitializeAdapter(prAdapter) != WLAN_STATUS_SUCCESS) {
-
-			DBGLOG(INIT, ERROR,
-				"nicInitializeAdapter failed!\n");
-			eFailReason = INIT_ADAPTER_FAIL;
-			break;
-		}
-
-		nicInitSystemService(prAdapter, FALSE);
-
-		/* Initialize Tx */
-		nicTxInitialize(prAdapter);
-
-		/* Initialize Rx */
-		nicRxInitialize(prAdapter);
-
-		/* HIF SW info initialize */
-		if (!halHifSwInfoInit(prAdapter)) {
-
-			DBGLOG(INIT, ERROR,
-				"halHifSwInfoInit failed!\n");
-			eFailReason = INIT_HIFINFO_FAIL;
-			break;
-		}
-
-		/* Enable HIF  cut-through to N9 mode */
-		HAL_ENABLE_FWDL(prAdapter, TRUE);
-
-		/* Disable interrupt, download is done by polling mode only */
-		nicDisableInterrupt(prAdapter);
-
-		/* Initialize Tx Resource to fw download state */
-		nicTxInitResetResource(prAdapter);
-
-		if (prChipInfo->pwrondownload) {
-			uint32_t ret;
-
-			ret = prChipInfo->pwrondownload(prAdapter,
-				ENUM_WLAN_POWER_ON_DOWNLOAD_ROM_PATCH);
-			if (ret != WLAN_STATUS_SUCCESS &&
-					ret != WLAN_STATUS_NOT_SUPPORTED) {
-				DBGLOG(INIT, ERROR,
-					"pwrondownload failed!\n");
-				eFailReason = ROM_PATCH_DOWNLOAD_FAIL;
-				break;
-			}
-		}
-
-	if (prChipInfo->chip_capability & BIT(CHIP_CAPA_FW_LOG_TIME_SYNC)) {
-		ktime_get_real_ts64(&time);
-		rStatus = kalSyncTimeToFW(prAdapter, TRUE,
-			(unsigned int)time.tv_sec,
-			(unsigned int)NSEC_TO_USEC(time.tv_nsec));
-
-		if (rStatus != WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, WARN,
-				"Failed to sync kernel time to FW: unhandled CMD ID 0x%x.\n",
-					INIT_CMD_ID_LOG_TIME_SYNC);
-		} else {
-			prGlueInfo->prAdapter->u4FWLastUpdateTime =
-				(unsigned int)time.tv_sec;
-		}
-	}
-
-		wlanSendPhyAction(prAdapter,
-			HAL_PHY_ACTION_TAG_NVRAM,
-			0);
-
-		eFailReason = POWER_ON_INIT_DONE;
-	} while (FALSE);
-
-	DBGLOG(INIT, INFO,
-		"wlanPreCalPwrOn end(%d)\n",
-		eFailReason);
-
-	if (eFailReason != POWER_ON_INIT_DONE) {
-		u_int8_t fgResult;
-
-		HAL_LP_OWN_SET(prAdapter, &fgResult);
-		update_pre_cal_status(0);
-		update_wr_mtx_down_up_status(1, 0);
-	}
-
-	switch (eFailReason) {
-	case NET_CREATE_FAIL:
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-		wlanDebugTC4Uninit();  /* Uninit for TC4 debug */
-#endif
-		break;
-
-	case BUS_SET_IRQ_FAIL:
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-		wlanDebugTC4Uninit();  /* Uninit for TC4 debug */
-#endif
-		wlanWakeLockUninit(prGlueInfo);
-		wlanNetDestroy(grWdev);
-		break;
-
-	case ALLOC_ADAPTER_MEM_FAIL:
-	case DRIVER_OWN_FAIL:
-	case INIT_ADAPTER_FAIL:
-		glBusFreeIrq(grWdev->netdev,
-			*((struct GLUE_INFO **) netdev_priv(grWdev->netdev)));
-
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-		wlanDebugTC4Uninit();  /* Uninit for TC4 debug */
-#endif
-
-		wlanWakeLockUninit(prGlueInfo);
-
-		if (eFailReason == INIT_ADAPTER_FAIL)
-			nicReleaseAdapterMemory(prAdapter);
-
-		wlanNetDestroy(grWdev);
-		break;
-
-	case INIT_HIFINFO_FAIL:
-		nicRxUninitialize(prAdapter);
-		nicTxRelease(prAdapter, FALSE);
-
-		/* System Service Uninitialization */
-		nicUninitSystemService(prAdapter);
-
-		glBusFreeIrq(grWdev->netdev,
-			*((struct GLUE_INFO **)netdev_priv(grWdev->netdev)));
-
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-		wlanDebugTC4Uninit();  /* Uninit for TC4 debug */
-#endif
-
-		wlanWakeLockUninit(prGlueInfo);
-		nicReleaseAdapterMemory(prAdapter);
-		wlanNetDestroy(grWdev);
-		break;
-
-	case ROM_PATCH_DOWNLOAD_FAIL:
-		HAL_ENABLE_FWDL(prAdapter, FALSE);
-		halHifSwInfoUnInit(prGlueInfo);
-		nicRxUninitialize(prAdapter);
-		nicTxRelease(prAdapter, FALSE);
-
-		/* System Service Uninitialization */
-		nicUninitSystemService(prAdapter);
-
-		glBusFreeIrq(grWdev->netdev,
-			*((struct GLUE_INFO **)netdev_priv(grWdev->netdev)));
-
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-		wlanDebugTC4Uninit();  /* Uninit for TC4 debug */
-#endif
-
-		wlanWakeLockUninit(prGlueInfo);
-		nicReleaseAdapterMemory(prAdapter);
-		wlanNetDestroy(grWdev);
-		break;
-
-	case POWER_ON_INIT_DONE:
-		/* pre-cal release resouce */
-		break;
-	}
-
-	if (eFailReason != POWER_ON_INIT_DONE) {
-		if (prChipInfo->dumpBusHangCr)
-			prChipInfo->dumpBusHangCr(NULL);
-		return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-	}
-
-	return CONNINFRA_CB_RET_CAL_PASS_POWER_OFF;
-}
-
-int wlanPreCal(void)
-{
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	struct mt66xx_chip_info *prChipInfo = NULL;
-	u_int8_t fgResult;
-
-	if (get_pre_cal_status() == 0)
-		return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-
-	if (g_u4WlanInitFlag == 0) {
-		DBGLOG(INIT, WARN,
-			"g_u4WlanInitFlag(%d)",
-			g_u4WlanInitFlag);
-
-		update_pre_cal_status(0);
-		update_wr_mtx_down_up_status(1, 0);
-		return CONNINFRA_CB_RET_CAL_FAIL_POWER_OFF;
-	}
-
-	DBGLOG(INIT, INFO, "PreCal begin\n");
-
-	/* Set the ioaddr to HIF Info */
-	WIPHY_PRIV(grWdev->wiphy, prGlueInfo);
-	prAdapter = prGlueInfo->prAdapter;
-	glGetChipInfo((void **)&prChipInfo);
-
-	/* Disable interrupt, download is done by polling mode only */
-	nicDisableInterrupt(prAdapter);
-
-	wlanSendPhyAction(prAdapter,
-		HAL_PHY_ACTION_TAG_CAL,
-		HAL_PHY_ACTION_CAL_FORCE_CAL_REQ);
-
-	HAL_LP_OWN_SET(prAdapter, &fgResult);
-
-	HAL_ENABLE_FWDL(prAdapter, FALSE);
-	halHifSwInfoUnInit(prGlueInfo);
-	nicRxUninitialize(prAdapter);
-	nicTxRelease(prAdapter, FALSE);
-
-	/* System Service Uninitialization */
-	nicUninitSystemService(prAdapter);
-
-	glBusFreeIrq(grWdev->netdev,
-		*((struct GLUE_INFO **)netdev_priv(grWdev->netdev)));
-
-#if (CFG_SUPPORT_TRACE_TC4 == 1)
-	wlanDebugTC4Uninit();  /* Uninit for TC4 debug */
-#endif
-
-	wlanWakeLockUninit(prGlueInfo);
-	nicReleaseAdapterMemory(prAdapter);
-	wlanNetDestroy(grWdev);
-
-	if (prChipInfo->wmmcupwroff)
-		prChipInfo->wmmcupwroff();
-
-	DBGLOG(INIT, INFO, "PreCal end\n");
-
+exit:
+	g_fgPreCal = FALSE;
 	update_pre_cal_status(0);
-	update_wr_mtx_down_up_status(1, 0);
 
-	return CONNINFRA_CB_RET_CAL_PASS_POWER_OFF;
+	if (ret) {
+		DBGLOG(INIT, ERROR, "failed, ret=%d\n", ret);
+		wfsys_unlock();
+	}
+
+	return ret;
+
+#else /* #ifdef MT6639 */
+
+	DBGLOG(INIT, DEBUG, "ever = %d\n", g_fgEverCal);
+
+	if (g_fgEverCal == TRUE)
+		return 1;
+
+#if CFG_MTK_ANDROID_EMI
+	/* CONNAC 2 use backup /restore EMI */
+	gEmiCalNoUseEmiData = FALSE;
+#endif
+
+	if (!wfsys_is_locked())
+		wfsys_lock();
+	else
+		wfsys_lock_extend();
+
+	return 0;
+
+#endif /* #ifdef MT6639 */
+
 }
 
-uint8_t *wlanGetCalResult(uint32_t *prCalSize)
+int wlan_precal_docal_v2(void)
 {
-	*prCalSize = gEmiCalSize;
 
-	return gEmiCalResult;
+#ifdef MT6639
+
+	DBGLOG(INIT, DEBUG, "\n");
+
+	if (!g_fgEverCal) {
+		g_fgEverCal = TRUE;
+	}
+
+	if (wfsys_is_locked())
+		wfsys_unlock();
+
+	return 0;
+
+#else /* #ifdef MT6639 */
+
+	int32_t ret = 0;
+
+	DBGLOG(INIT, DEBUG, "ever = %d\n", g_fgEverCal);
+
+	if (!g_fgEverCal) {
+		update_pre_cal_status(1);
+		g_fgPreCal = TRUE;
+
+		ret = wlanFuncOnImpl();
+		if (ret) {
+			DBGLOG(INIT, ERROR, "failed, ret=%d\n", ret);
+			goto exit;
+		}
+
+		wlanFuncOffImpl();
+
+exit:
+		g_fgPreCal = FALSE;
+		update_pre_cal_status(0);
+		g_fgEverCal = TRUE;
+
+		if (wfsys_is_locked())
+			wfsys_unlock();
+	}
+	return ret;
+
+#endif /* #ifdef MT6639 */
 }
+
+int wlan_precal_err(void)
+{
+	DBGLOG(INIT, DEBUG, "\n");
+
+	if (!g_fgEverCal) {
+		g_fgEverCal = TRUE;
+		wlan_precal_done_notify();
+	}
+
+	if (wfsys_is_locked())
+		wfsys_unlock();
+
+	return 0;
+}
+
+void set_cal_enabled(u_int8_t enabled)
+{
+	if (enabled)
+		g_fgCalDisabled = FALSE;
+	else
+		g_fgCalDisabled = TRUE;
+}
+
+u_int8_t is_cal_flow_finished(void)
+{
+#if (CFG_WLAN_CONNAC3_DEV == 1)
+	return TRUE;
+#else
+	return g_fgEverCal;
+#endif
+}
+
+void wlan_precal_done_notify(void)
+{
+	DBGLOG(RFTEST, DEBUG, "wlan precal done\n");
+
+#if CFG_TESTMODE_WMT_WIFI_ON_SUPPORT
+	/* prevent turn on wifi by wmt driver before precal finished */
+	/* so we register cb function after precal done */
+	register_set_wifi_test_mode_fwdl_handler(set_wifi_test_mode_fwdl);
+#endif
+
+}
+
+#endif
 
 void wlanCalDebugCmd(uint32_t cmd, uint32_t para)
 {
+#if CFG_MTK_ANDROID_EMI
 	switch (cmd) {
 	case 0:
-		if (gEmiCalResult != NULL) {
-			kalMemFree(gEmiCalResult,
-				VIR_MEM_TYPE,
-				gEmiCalSize);
-			gEmiCalResult = NULL;
-		}
+		gEmiCalOffset = 0;
+		gEmiCalSize = 0;
 		break;
 
 	case 1:
 		if (para == 1)
-			gEmiCalUseEmiData = TRUE;
+			gEmiCalNoUseEmiData = TRUE;
 		else
-			gEmiCalUseEmiData = FALSE;
+			gEmiCalNoUseEmiData = FALSE;
 		break;
 	}
 
-	DBGLOG(RFTEST, INFO, "gEmiCalResult(0x%x), gEmiCalUseEmiData(%d)\n",
-			gEmiCalResult, gEmiCalUseEmiData);
+	DBGLOG(RFTEST, DEBUG,
+		"gEmiCalOffset(0x%x), gEmiCalSize(0x%x), gEmiCalNoUseEmiData(%d)\n",
+		gEmiCalOffset, gEmiCalSize, gEmiCalNoUseEmiData);
+#endif
 }

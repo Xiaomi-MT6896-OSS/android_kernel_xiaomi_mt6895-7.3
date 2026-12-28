@@ -2,7 +2,9 @@
 /*
  * Copyright (C) 2020 MediaTek Inc.
  */
-
+#ifdef pr_fmt
+#undef pr_fmt
+#endif
 #define pr_fmt(fmt) "[hf_manager]" fmt
 
 #include <linux/kernel.h>
@@ -22,11 +24,6 @@
 
 #include "hf_manager.h"
 
-
-static int major;
-static struct class *hf_manager_class;
-static struct task_struct *task;
-
 struct coordinate {
 	int8_t sign[3];
 	uint8_t map[3];
@@ -44,8 +41,84 @@ static const struct coordinate coordinates[] = {
 	{ { -1, -1, -1}, {1, 0, 2} },
 };
 
+static int hf_manager_major;
+static struct class *hf_manager_class;
+static uint8_t hf_manager_debug_sensor_type;
+
 static DECLARE_BITMAP(sensor_list_bitmap, SENSOR_TYPE_SENSOR_MAX);
 static struct hf_core hfcore;
+
+/*
+ * The xaga SCP firmware speaks the original xaga sensor-type numbering,
+ * while the Aristotle sensor HAL (sensors.mediatek.V2.0.so) was built with
+ * a newer MTK numbering.  The HAL discovers sensors 1..95 by type, matches
+ * them by name, and drops templates whose type it cannot resolve, so the
+ * sensors whose IDs changed between the two versions disappear.
+ *
+ * Only the sensor HAL process is translated.  Other /dev/hf_manager clients
+ * (notably audio.service.m for elliptic_fusion at type 90) keep using the
+ * xaga numbering.
+ *
+ * elliptic_fusion is mapped outside the HAL's 1..95 scan range because the
+ * Aristotle HAL does not expose it (xaga uses the separate Elliptic subhal
+ * and the audio service consumes the fusion sensor directly).
+ */
+struct hf_type_translation {
+	uint8_t kernel_type;
+	uint8_t user_type;
+};
+
+static const struct hf_type_translation hf_type_translations[] = {
+	{ 71, 56 },	/* lsm6dso_temp */
+	{ 77, 68 },	/* als_factory_str */
+	{ 78, 69 },	/* elevator_detect */
+	{ 81, 72 },	/* NonUi Wakeup */
+	{ 88, 79 },	/* dbtap */
+	{ 90, 96 },	/* elliptic_fusion */
+	{ 91, 82 },	/* tcs3408_cct */
+	{ 92, 83 },	/* cct_factory_str */
+	{ 98, 87 },	/* oem_treadmill */
+	{ 101, 90 },	/* pocket */
+	{ 104, 93 },	/* screen_down */
+};
+
+static int hf_type_user_to_kernel(const struct hf_client *client,
+		uint8_t user_type)
+{
+	unsigned int i;
+
+	if (!client->translate_types)
+		return user_type;
+
+	for (i = 0; i < ARRAY_SIZE(hf_type_translations); i++) {
+		if (hf_type_translations[i].user_type == user_type)
+			return hf_type_translations[i].kernel_type;
+	}
+
+	/* Old IDs that were remapped above must not alias back. */
+	for (i = 0; i < ARRAY_SIZE(hf_type_translations); i++) {
+		if (hf_type_translations[i].kernel_type == user_type)
+			return -EINVAL;
+	}
+
+	return user_type;
+}
+
+static uint8_t hf_type_kernel_to_user(const struct hf_client *client,
+		uint8_t kernel_type)
+{
+	unsigned int i;
+
+	if (!client->translate_types)
+		return kernel_type;
+
+	for (i = 0; i < ARRAY_SIZE(hf_type_translations); i++) {
+		if (hf_type_translations[i].kernel_type == kernel_type)
+			return hf_type_translations[i].user_type;
+	}
+
+	return kernel_type;
+}
 
 #define print_s64(l) (((l) == S64_MAX) ? -1 : (l))
 static int hf_manager_find_client(struct hf_core *core,
@@ -60,7 +133,7 @@ static void init_hf_core(struct hf_core *core)
 	for (i = 0; i < SENSOR_TYPE_SENSOR_MAX; ++i) {
 		core->state[i].delay = S64_MAX;
 		core->state[i].latency = S64_MAX;
-		atomic64_set(&core->state[i].start_time, S64_MAX);
+		core->state[i].start_time = S64_MAX;
 	}
 
 	spin_lock_init(&core->client_lock);
@@ -68,8 +141,6 @@ static void init_hf_core(struct hf_core *core)
 
 	mutex_init(&core->device_lock);
 	INIT_LIST_HEAD(&core->device_list);
-
-	kthread_init_worker(&core->kworker);
 }
 
 void coordinate_map(unsigned char direction, int32_t *data)
@@ -111,6 +182,15 @@ static int hf_manager_report_event(struct hf_client *client,
 	int64_t hang_time = 0;
 	const int64_t max_hang_time = 1000000000LL;
 	struct hf_client_fifo *hf_fifo = &client->hf_fifo;
+	struct hf_manager_event translated;
+	struct hf_manager_event *ev = event;
+
+	if (client->translate_types) {
+		translated = *event;
+		translated.sensor_type =
+			hf_type_kernel_to_user(client, event->sensor_type);
+		ev = &translated;
+	}
 
 	spin_lock_irqsave(&hf_fifo->buffer_lock, flags);
 	if (unlikely(hf_fifo->buffull == true)) {
@@ -120,14 +200,14 @@ static int hf_manager_report_event(struct hf_client *client,
 			hf_fifo->buffull = false;
 			hf_fifo->head = 0;
 			hf_fifo->tail = 0;
-			pr_err_ratelimited("[%s][%d:%d] buffer reset %lld\n",
+			pr_err_ratelimited("[%s][%d:%d] Buffer reset %lld\n",
 				client->proc_comm, client->leader_pid,
 				client->ppid, hang_time);
 		} else {
-			pr_err_ratelimited("[%s][%d:%d] buffer full %d %lld\n",
+			pr_err_ratelimited("[%s][%d:%d] Buffer full %d %lld\n",
 				client->proc_comm, client->leader_pid,
-				client->ppid, event->sensor_type,
-				event->timestamp);
+				client->ppid, ev->sensor_type,
+				ev->timestamp);
 			spin_unlock_irqrestore(&hf_fifo->buffer_lock, flags);
 			wake_up_interruptible(&hf_fifo->wait);
 			/*
@@ -138,11 +218,11 @@ static int hf_manager_report_event(struct hf_client *client,
 		}
 	}
 	/* only data action run filter event */
-	if (likely(event->action == DATA_ACTION) &&
-			unlikely(filter_event_by_timestamp(hf_fifo, event))) {
-		pr_err_ratelimited("[%s][%d:%d] buffer filter %d %lld\n",
+	if (likely(ev->action == DATA_ACTION) &&
+			unlikely(filter_event_by_timestamp(hf_fifo, ev))) {
+		pr_err_ratelimited("[%s][%d:%d] Buffer filter %d %lld\n",
 			client->proc_comm, client->leader_pid,
-			client->ppid, event->sensor_type, event->timestamp);
+			client->ppid, ev->sensor_type, ev->timestamp);
 		spin_unlock_irqrestore(&hf_fifo->buffer_lock, flags);
 		/*
 		 * must return 0 when timestamp filtered, tell caller data
@@ -150,7 +230,7 @@ static int hf_manager_report_event(struct hf_client *client,
 		 */
 		return 0;
 	}
-	hf_fifo->buffer[hf_fifo->head++] = *event;
+	hf_fifo->buffer[hf_fifo->head++] = *ev;
 	hf_fifo->head &= hf_fifo->bufsize - 1;
 	/* remain 1 count */
 	next = hf_fifo->head + 1;
@@ -175,14 +255,23 @@ static int hf_manager_report_event(struct hf_client *client,
 static void hf_manager_io_schedule(struct hf_manager *manager,
 		int64_t timestamp)
 {
+	unsigned char device_bus = READ_ONCE(manager->hf_dev->device_bus);
+	unsigned char device_worker = READ_ONCE(manager->hf_dev->device_worker);
+
 	if (!atomic_read(&manager->io_enabled))
 		return;
 	set_interrupt_timestamp(manager, timestamp);
-	if (READ_ONCE(manager->hf_dev->device_bus) == HF_DEVICE_IO_ASYNC)
+	if (device_bus == HF_DEVICE_IO_ASYNC) {
 		tasklet_schedule(&manager->io_work_tasklet);
-	else if (READ_ONCE(manager->hf_dev->device_bus) == HF_DEVICE_IO_SYNC)
-		kthread_queue_work(&manager->core->kworker,
-			&manager->io_kthread_work);
+	} else if (device_bus == HF_DEVICE_IO_SYNC) {
+		if (device_worker == HF_DEVICE_COMMON_WORKER) {
+			kthread_queue_work(manager->core->kworker,
+				&manager->io_kthread_work);
+		} else if (device_worker == HF_DEVICE_SINGLE_WORKER) {
+			kthread_queue_work(manager->kworker,
+				&manager->io_kthread_work);
+		}
+	}
 }
 
 static int hf_manager_io_report(struct hf_manager *manager,
@@ -288,6 +377,7 @@ int hf_manager_create(struct hf_device *device)
 	int i = 0, err = 0;
 	uint32_t gain = 0;
 	struct hf_manager *manager = NULL;
+	struct sched_param param = { .sched_priority = MAX_RT_PRIO / 2 };
 
 	if (!device || !device->dev_name ||
 			!device->support_list || !device->support_size)
@@ -316,12 +406,24 @@ int hf_manager_create(struct hf_device *device)
 	manager->report = hf_manager_io_report;
 	manager->complete = hf_manager_io_complete;
 
-	if (device->device_bus == HF_DEVICE_IO_ASYNC)
+	if (device->device_bus == HF_DEVICE_IO_ASYNC) {
 		tasklet_init(&manager->io_work_tasklet,
 			hf_manager_io_tasklet, (unsigned long)manager);
-	else if (device->device_bus == HF_DEVICE_IO_SYNC)
+	} else if (device->device_bus == HF_DEVICE_IO_SYNC) {
 		kthread_init_work(&manager->io_kthread_work,
 			hf_manager_io_kthread_work);
+		if (device->device_worker == HF_DEVICE_SINGLE_WORKER) {
+			manager->kworker = kthread_create_worker(0,
+				"hf_manager_%s", device->dev_name);
+			if (IS_ERR(manager->kworker)) {
+				err = PTR_ERR(manager->kworker);
+				manager->kworker = NULL;
+				goto out_err;
+			}
+			sched_setscheduler_nocheck(manager->kworker->task,
+				SCHED_FIFO, &param);
+		}
+	}
 
 	for (i = 0; i < device->support_size; ++i) {
 		sensor_type = device->support_list[i].sensor_type;
@@ -381,10 +483,16 @@ void hf_manager_destroy(struct hf_manager *manager)
 	mutex_unlock(&manager->core->manager_lock);
 	if (device->device_poll == HF_DEVICE_IO_POLLING)
 		hrtimer_cancel(&manager->io_poll_timer);
-	if (device->device_bus == HF_DEVICE_IO_ASYNC)
+	if (device->device_bus == HF_DEVICE_IO_ASYNC) {
 		tasklet_kill(&manager->io_work_tasklet);
-	else if (device->device_bus == HF_DEVICE_IO_SYNC)
-		kthread_flush_work(&manager->io_kthread_work);
+	} else if (device->device_bus == HF_DEVICE_IO_SYNC) {
+		if (device->device_worker == HF_DEVICE_COMMON_WORKER) {
+			/* common kworker only flush itself's work */
+			kthread_flush_work(&manager->io_kthread_work);
+		} else if (device->device_worker == HF_DEVICE_SINGLE_WORKER) {
+			kthread_destroy_worker(manager->kworker);
+		}
+	}
 
 	while (test_bit(HF_MANAGER_IO_IN_PROGRESS, &manager->flags))
 		cpu_relax();
@@ -411,71 +519,90 @@ void hf_device_unregister_manager_destroy(struct hf_device *device)
 }
 EXPORT_SYMBOL_GPL(hf_device_unregister_manager_destroy);
 
+static void down_sample_update(struct hf_core *core, uint8_t sensor_type)
+{
+	unsigned long flags;
+	struct hf_client *client = NULL;
+	struct sensor_state *request = NULL;
+	int64_t min_delay = core->state[sensor_type].delay;
+
+	spin_lock_irqsave(&core->client_lock, flags);
+	list_for_each_entry(client, &core->client_list, list) {
+		request = &client->request[sensor_type];
+		if (request->enable && request->down_sample) {
+			request->down_sample_cnt = 0;
+			if (min_delay)
+				request->down_sample_div =
+					div64_s64(request->delay, min_delay);
+			else
+				request->down_sample_div = 0;
+		}
+	}
+	spin_unlock_irqrestore(&core->client_lock, flags);
+}
+
+static inline bool down_sample_estimate(struct sensor_state *request)
+{
+	if (!request->down_sample)
+		return false;
+
+	if (!request->down_sample_div) {
+		request->down_sample_cnt = 0;
+		return false;
+	}
+	if (++request->down_sample_cnt >= request->down_sample_div) {
+		request->down_sample_cnt = 0;
+		return false;
+	}
+	return true;
+}
+
 static int hf_manager_distinguish_event(struct hf_client *client,
 		struct hf_manager_event *event)
 {
 	int err = 0;
-	unsigned long flags;
 	struct sensor_state *request = &client->request[event->sensor_type];
 
 	switch (event->action) {
 	case DATA_ACTION:
 		/* must relay on enable status client requested */
-		if (READ_ONCE(request->enable) &&
-				(event->timestamp >
-					atomic64_read(&request->start_time)))
+		if (request->enable && !down_sample_estimate(request) &&
+				(event->timestamp > request->start_time))
 			err = hf_manager_report_event(client, event);
 		break;
 	case FLUSH_ACTION:
-		/*
-		 * flush relay on flush count client requested,
-		 * must not relay on enable status.
-		 * flush may report both by looper thread and disable thread.
-		 * spinlock prevent flush count report more than request.
-		 * sequence:
-		 * flush = 1
-		 * looper thread flush > 0
-		 *    looper thread hf_manager_report_event
-		 *        disable thread flush > 0
-		 *            disable thread hf_manager_report_event
-		 * flush complete report 2 times but request is 1.
-		 */
-		spin_lock_irqsave(&client->request_lock, flags);
-		if (atomic_read(&request->flush) > 0) {
+		/* must relay on flush count client requested */
+		if (request->flush > 0) {
 			err = hf_manager_report_event(client, event);
 			/* return < 0, don't decrease flush count */
-			if (err < 0) {
-				spin_unlock_irqrestore(&client->request_lock,
-					flags);
+			if (err < 0)
 				return err;
-			}
-			atomic_dec_if_positive(&request->flush);
+			request->flush--;
 		}
-		spin_unlock_irqrestore(&client->request_lock, flags);
 		break;
 	case BIAS_ACTION:
 		/* relay on status client requested, don't check return */
-		if (READ_ONCE(request->bias))
+		if (request->bias)
 			hf_manager_report_event(client, event);
 		break;
 	case CALI_ACTION:
 		/* cali on status client requested, don't check return */
-		if (READ_ONCE(request->cali))
+		if (request->cali)
 			hf_manager_report_event(client, event);
 		break;
 	case TEMP_ACTION:
 		/* temp on status  client requested, don't check return */
-		if (READ_ONCE(request->temp))
+		if (request->temp)
 			hf_manager_report_event(client, event);
 		break;
 	case TEST_ACTION:
 		/* test on status client requested, don't check return */
-		if (READ_ONCE(request->test))
+		if (request->test)
 			hf_manager_report_event(client, event);
 		break;
 	case RAW_ACTION:
 		/* raw on status client requested, don't check return */
-		if (READ_ONCE(request->raw))
+		if (request->raw)
 			hf_manager_report_event(client, event);
 		break;
 	default:
@@ -525,56 +652,154 @@ static struct hf_manager *hf_manager_find_manager(struct hf_core *core,
 	return NULL;
 }
 
-static void hf_manager_update_client_param(struct hf_client *client,
+static inline void hf_manager_save_update_enable(struct hf_client *client,
 		struct hf_manager_cmd *cmd, struct sensor_state *old)
 {
+	unsigned long flags;
 	struct hf_manager_batch *batch = (struct hf_manager_batch *)cmd->data;
 	struct sensor_state *request = &client->request[cmd->sensor_type];
 
+	spin_lock_irqsave(&client->core->client_lock, flags);
 	/* only enable disable update action delay and latency */
 	if (cmd->action == HF_MANAGER_SENSOR_ENABLE) {
-		/* save enable delay latency and start_time to old */
+		/*
+		 * NOTE: save significant parameter to old
+		 * remember mustn't save flush bias raw etc
+		 * down_sample_cnt and down_sample_div mustn't save due to
+		 * own_sample_update called in hf_manager_device_enable
+		 * when enable disable and batch device success
+		 */
 		old->enable = request->enable;
+		old->down_sample = request->down_sample;
 		old->delay = request->delay;
 		old->latency = request->latency;
-		atomic64_set(&old->start_time,
-			atomic64_read(&request->start_time));
+		old->start_time = request->start_time;
 		/* update new */
 		if (!request->enable)
-			atomic64_set(&request->start_time,
-				ktime_get_boottime_ns());
+			request->start_time = ktime_get_boottime_ns();
 		request->enable = true;
+		request->down_sample = cmd->down_sample;
 		request->delay = batch->delay;
 		request->latency = batch->latency;
 	} else if (cmd->action == HF_MANAGER_SENSOR_DISABLE) {
-		atomic64_set(&request->start_time, S64_MAX);
 		request->enable = false;
+		request->down_sample = false;
 		request->delay = S64_MAX;
 		request->latency = S64_MAX;
+		request->start_time = S64_MAX;
 	}
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
 }
 
-static void hf_manager_clear_client_param(struct hf_client *client,
+static inline void hf_manager_restore_enable(struct hf_client *client,
 		struct hf_manager_cmd *cmd, struct sensor_state *old)
 {
+	unsigned long flags;
 	struct sensor_state *request = &client->request[cmd->sensor_type];
 
+	spin_lock_irqsave(&client->core->client_lock, flags);
 	if (cmd->action == HF_MANAGER_SENSOR_ENABLE) {
 		/*
-		 * restore enable delay latency and start_time
-		 * remember must not restore bias raw etc
+		 * NOTE: restore significant parameter from old
+		 * remember mustn't restore flush bias raw etc
+		 * down_sample_cnt and down_sample_div mustn't restore due to
+		 * down_sample_update called in hf_manager_device_enable
+		 * when enable disable and batch device success
 		 */
-		atomic64_set(&request->start_time,
-			atomic64_read(&old->start_time));
 		request->enable = old->enable;
+		request->down_sample = old->down_sample;
 		request->delay = old->delay;
 		request->latency = old->latency;
+		request->start_time = old->start_time;
 	} else if (cmd->action == HF_MANAGER_SENSOR_DISABLE) {
-		atomic64_set(&request->start_time, S64_MAX);
 		request->enable = false;
+		request->down_sample = false;
 		request->delay = S64_MAX;
 		request->latency = S64_MAX;
+		request->start_time = S64_MAX;
 	}
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_inc_flush(struct hf_client *client,
+		uint8_t sensor_type)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].flush++;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_dec_flush(struct hf_client *client,
+		uint8_t sensor_type)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	if (client->request[sensor_type].flush > 0)
+		client->request[sensor_type].flush--;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_update_bias(struct hf_client *client,
+		uint8_t sensor_type, bool enable)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].bias = enable;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_update_cali(struct hf_client *client,
+		uint8_t sensor_type, bool enable)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].cali = enable;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_update_temp(struct hf_client *client,
+		uint8_t sensor_type, bool enable)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].temp = enable;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_update_test(struct hf_client *client,
+		uint8_t sensor_type, bool enable)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].test = enable;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_update_raw(struct hf_client *client,
+		uint8_t sensor_type, bool enable)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].raw = enable;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
+}
+
+static inline void hf_manager_clear_raw(struct hf_client *client,
+		uint8_t sensor_type)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&client->core->client_lock, flags);
+	client->request[sensor_type].raw = false;
+	spin_unlock_irqrestore(&client->core->client_lock, flags);
 }
 
 static void hf_manager_find_best_param(struct hf_core *core,
@@ -650,7 +875,7 @@ static inline bool device_redisable(struct hf_core *core, uint8_t sensor_type,
 	return false;
 }
 
-static inline void device_request_update(struct hf_core *core,
+static inline void device_state_save(struct hf_core *core,
 		uint8_t sensor_type, struct sensor_state *old)
 {
 	/* save enable delay and latency to old */
@@ -659,7 +884,7 @@ static inline void device_request_update(struct hf_core *core,
 	old->latency = core->state[sensor_type].latency;
 }
 
-static inline void device_request_clear(struct hf_core *core,
+static inline void device_state_restore(struct hf_core *core,
 		uint8_t sensor_type, struct sensor_state *old)
 {
 	/*
@@ -724,15 +949,15 @@ static int hf_manager_device_enable(struct hf_device *device,
 		&best_delay, &best_latency);
 
 	if (best_enable) {
-		device_request_update(core, sensor_type, &old);
+		device_state_save(core, sensor_type, &old);
 		if (device_rebatch(core, sensor_type,
 				best_delay, best_latency)) {
 			err = device->batch(device, sensor_type,
 				best_delay, best_latency);
 			/* handle error to return when batch fail */
 			if (err < 0) {
-				device_request_clear(core, sensor_type, &old);
-				return err;
+				device_state_restore(core, sensor_type, &old);
+				goto out;
 			}
 		}
 		if (device_reenable(core, sensor_type, best_enable)) {
@@ -746,8 +971,8 @@ static int hf_manager_device_enable(struct hf_device *device,
 				 * rebatch success and enable fail.
 				 * update prev request from old.
 				 */
-				device_request_clear(core, sensor_type, &old);
-				return err;
+				device_state_restore(core, sensor_type, &old);
+				goto out;
 			}
 		}
 		if (device->device_poll == HF_DEVICE_IO_POLLING)
@@ -769,6 +994,12 @@ static int hf_manager_device_enable(struct hf_device *device,
 			tasklet_kill(&manager->io_work_tasklet);
 	}
 
+out:
+	/*
+	 * enable, batch or disable success we update down sample.
+	 */
+	if (!err)
+		down_sample_update(core, sensor_type);
 	return err;
 }
 
@@ -815,6 +1046,9 @@ static int hf_manager_device_rawdata(struct hf_device *device,
 	struct sensor_state *request = NULL;
 	bool best_enable = false;
 
+	if (!device->rawdata)
+		return 0;
+
 	spin_lock_irqsave(&core->client_lock, flags);
 	list_for_each_entry(client, &core->client_list, list) {
 		request = &client->request[sensor_type];
@@ -823,8 +1057,6 @@ static int hf_manager_device_rawdata(struct hf_device *device,
 	}
 	spin_unlock_irqrestore(&core->client_lock, flags);
 
-	if (!device->rawdata)
-		return 0;
 	if (core->state[sensor_type].raw == best_enable)
 		return 0;
 	core->state[sensor_type].raw = best_enable;
@@ -873,6 +1105,91 @@ err_out:
 	return ret;
 }
 
+static int hf_manager_drive_device(struct hf_client *client,
+		struct hf_manager_cmd *cmd)
+{
+	int err = 0;
+	struct sensor_state old;
+	struct hf_manager *manager = NULL;
+	struct hf_device *device = NULL;
+	struct hf_core *core = client->core;
+	struct hf_manager_cmd translated;
+	uint8_t sensor_type;
+
+	if (client->translate_types) {
+		int kernel_type =
+			hf_type_user_to_kernel(client, cmd->sensor_type);
+
+		if (kernel_type < 0)
+			return -EINVAL;
+		translated = *cmd;
+		translated.sensor_type = kernel_type;
+		cmd = &translated;
+	}
+	sensor_type = cmd->sensor_type;
+
+	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+
+	if (unlikely(cmd->length > sizeof(cmd->data)))
+		return -EINVAL;
+
+	mutex_lock(&core->manager_lock);
+	manager = hf_manager_find_manager(core, sensor_type);
+	if (!manager) {
+		mutex_unlock(&core->manager_lock);
+		return -EINVAL;
+	}
+	device = manager->hf_dev;
+	if (!device || !device->dev_name) {
+		mutex_unlock(&core->manager_lock);
+		return -EINVAL;
+	}
+
+#ifdef HF_MANAGER_DEBUG
+	pr_notice("Drive device:%s command %u %u\n",
+		device->dev_name, cmd->sensor_type, cmd->action);
+#endif
+
+	switch (cmd->action) {
+	case HF_MANAGER_SENSOR_ENABLE:
+	case HF_MANAGER_SENSOR_DISABLE:
+		hf_manager_save_update_enable(client, cmd, &old);
+		err = hf_manager_device_enable(device, sensor_type);
+		if (err < 0)
+			hf_manager_restore_enable(client, cmd, &old);
+		break;
+	case HF_MANAGER_SENSOR_FLUSH:
+		hf_manager_inc_flush(client, sensor_type);
+		err = hf_manager_device_flush(device, sensor_type);
+		if (err < 0)
+			hf_manager_dec_flush(client, sensor_type);
+		break;
+	case HF_MANAGER_SENSOR_ENABLE_CALI:
+		err = hf_manager_device_calibration(device, sensor_type);
+		break;
+	case HF_MANAGER_SENSOR_CONFIG_CALI:
+		err = hf_manager_device_config_cali(device,
+			sensor_type, cmd->data, cmd->length);
+		break;
+	case HF_MANAGER_SENSOR_SELFTEST:
+		err = hf_manager_device_selftest(device, sensor_type);
+		break;
+	case HF_MANAGER_SENSOR_RAWDATA:
+		hf_manager_update_raw(client, sensor_type, cmd->data[0]);
+		err = hf_manager_device_rawdata(device, sensor_type);
+		if (err < 0)
+			hf_manager_clear_raw(client, sensor_type);
+		break;
+	default:
+		pr_err("Unknown action %u\n", cmd->action);
+		err = -EINVAL;
+		break;
+	}
+	mutex_unlock(&core->manager_lock);
+	return err;
+}
+
 static int hf_manager_custom_cmd(struct hf_client *client,
 		uint8_t sensor_type, struct custom_cmd *cust_cmd)
 {
@@ -903,89 +1220,93 @@ err_out:
 	return ret;
 }
 
-static int hf_manager_drive_device(struct hf_client *client,
-		struct hf_manager_cmd *cmd)
+static int hf_manager_debug(struct hf_client *client, uint8_t sensor_type,
+		void *debug_buffer, uint32_t debug_len)
 {
-	int err = 0;
-	struct sensor_state old;
 	struct hf_manager *manager = NULL;
 	struct hf_device *device = NULL;
-	struct hf_core *core = client->core;
-	uint8_t sensor_type = cmd->sensor_type;
+	int ret = 0;
 
-	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
-		return -EINVAL;
-
-	mutex_lock(&core->manager_lock);
-	manager = hf_manager_find_manager(core, sensor_type);
+	mutex_lock(&client->core->manager_lock);
+	manager = hf_manager_find_manager(client->core, sensor_type);
 	if (!manager) {
-		mutex_unlock(&core->manager_lock);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto err_out;
 	}
 	device = manager->hf_dev;
 	if (!device || !device->dev_name) {
-		mutex_unlock(&core->manager_lock);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto err_out;
 	}
-
-#ifdef HF_MANAGER_DEBUG
-	pr_notice("Drive device:%s command %u %u %u\n",
-		device->dev_name, cmd->sensor_type, cmd->action,
-		cmd->padding);
-#endif
-
-	/*
-	 * Newer MTK libhfmanager packs down_sample flag into bit 4 of
-	 * cmd->action (0x10 | ENABLE = 17, 0x10 | DISABLE = 16).
-	 * Mask upper flag bits so the base action is handled cleanly.
-	 */
-	cmd->action &= 0x0f;
-
-	switch (cmd->action) {
-	case HF_MANAGER_SENSOR_ENABLE:
-	case HF_MANAGER_SENSOR_DISABLE:
-		hf_manager_update_client_param(client, cmd, &old);
-		err = hf_manager_device_enable(device, sensor_type);
-		if (err < 0)
-			hf_manager_clear_client_param(client, cmd, &old);
-		break;
-	case HF_MANAGER_SENSOR_FLUSH:
-		atomic_inc(&client->request[sensor_type].flush);
-		err = hf_manager_device_flush(device, sensor_type);
-		if (err < 0)
-			atomic_dec_if_positive(
-				&client->request[sensor_type].flush);
-		break;
-	case HF_MANAGER_SENSOR_ENABLE_CALI:
-		err = hf_manager_device_calibration(device, sensor_type);
-		break;
-	case HF_MANAGER_SENSOR_CONFIG_CALI:
-		err = hf_manager_device_config_cali(device,
-			sensor_type, cmd->data, cmd->length);
-		break;
-	case HF_MANAGER_SENSOR_SELFTEST:
-		err = hf_manager_device_selftest(device, sensor_type);
-		break;
-	case HF_MANAGER_SENSOR_RAWDATA:
-		client->request[sensor_type].raw =
-			cmd->data[0] ? true : false;
-		err = hf_manager_device_rawdata(device, sensor_type);
-		if (err < 0)
-			client->request[sensor_type].raw = false;
-		break;
-	default:
-		pr_err("Unknown action %u\n", cmd->action);
-		err = -EINVAL;
-		break;
-	}
-	mutex_unlock(&core->manager_lock);
-	return err;
+	if (device->debug)
+		ret = device->debug(device, sensor_type,
+			debug_buffer, debug_len);
+err_out:
+	mutex_unlock(&client->core->manager_lock);
+	return ret;
 }
 
-static int hf_manager_get_sensor_info(struct hf_client *client,
-		uint8_t sensor_type, struct sensor_info *info)
+static int hf_manager_custom_data(struct hf_client *client,
+		uint8_t sensor_type, uint8_t command,
+		void *tx_buf, uint32_t tx_len,
+		void *rx_buf, uint32_t rx_len)
 {
-	return hf_manager_device_info(client, sensor_type, info);
+	struct hf_manager *manager = NULL;
+	struct hf_device *device = NULL;
+	int ret = 0;
+
+	mutex_lock(&client->core->manager_lock);
+	manager = hf_manager_find_manager(client->core, sensor_type);
+	if (!manager) {
+		ret = -EINVAL;
+		goto err_out;
+	}
+	device = manager->hf_dev;
+	if (!device || !device->dev_name) {
+		ret = -EINVAL;
+		goto err_out;
+	}
+	if (device->custom_data)
+		ret = device->custom_data(device, sensor_type, command,
+			tx_buf, tx_len, rx_buf, rx_len);
+err_out:
+	mutex_unlock(&client->core->manager_lock);
+	return ret;
+}
+
+static int hf_client_destroy_disable(struct hf_client *client,
+		uint8_t sensor_type)
+{
+	struct hf_manager *manager = NULL;
+	struct hf_device *device = NULL;
+
+#ifdef HF_MANAGER_DEBUG
+	pr_notice("Client destroy disable %u\n", sensor_type);
+#endif
+
+	manager = hf_manager_find_manager(client->core, sensor_type);
+	if (!manager)
+		return -EINVAL;
+	device = manager->hf_dev;
+	if (!device || !device->dev_name)
+		return -EINVAL;
+
+	return hf_manager_device_enable(device, sensor_type);
+}
+
+static int hf_client_destroy_disable_all(struct hf_client *client)
+{
+	int i = 0;
+
+	mutex_lock(&client->core->manager_lock);
+	for (i = 0; i < SENSOR_TYPE_SENSOR_MAX; ++i) {
+		/* no need modify enable due to we list_del firstly */
+		if (client->request[i].enable)
+			hf_client_destroy_disable(client, i);
+	}
+	mutex_unlock(&client->core->manager_lock);
+
+	return 0;
 }
 
 struct hf_client *hf_client_create(void)
@@ -1003,6 +1324,13 @@ struct hf_client *hf_client_create(void)
 	client->leader_pid = current->group_leader->pid;
 	client->pid = current->pid;
 	client->core = &hfcore;
+	/*
+	 * The Aristotle sensor HAL is the only userspace component that uses
+	 * the newer MTK sensor-type numbering.  Its comm is truncated to
+	 * "android.hardwar" in the kernel.
+	 */
+	client->translate_types =
+		!strcmp(client->proc_comm, "android.hardwar");
 
 #ifdef HF_MANAGER_DEBUG
 	pr_notice("Client create\n");
@@ -1048,6 +1376,9 @@ void hf_client_destroy(struct hf_client *client)
 	list_del(&client->list);
 	spin_unlock_irqrestore(&client->core->client_lock, flags);
 
+	/* after list_del then disable all enabled sensor on this client */
+	hf_client_destroy_disable_all(client);
+
 	kfree(client->hf_fifo.buffer);
 	kfree(client);
 }
@@ -1055,9 +1386,12 @@ EXPORT_SYMBOL_GPL(hf_client_destroy);
 
 int hf_client_find_sensor(struct hf_client *client, uint8_t sensor_type)
 {
-	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+	int kernel_type = hf_type_user_to_kernel(client, sensor_type);
+
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
 		return -EINVAL;
-	if (!test_bit(sensor_type, sensor_list_bitmap))
+	if (!test_bit(kernel_type, sensor_list_bitmap))
 		return -EINVAL;
 	return 0;
 }
@@ -1066,33 +1400,43 @@ EXPORT_SYMBOL_GPL(hf_client_find_sensor);
 int hf_client_get_sensor_info(struct hf_client *client,
 		uint8_t sensor_type, struct sensor_info *info)
 {
-	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+	int kernel_type = hf_type_user_to_kernel(client, sensor_type);
+	int ret;
+
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
 		return -EINVAL;
-	if (!test_bit(sensor_type, sensor_list_bitmap))
+	if (!test_bit(kernel_type, sensor_list_bitmap))
 		return -EINVAL;
-	return hf_manager_device_info(client, sensor_type, info);
+	ret = hf_manager_device_info(client, kernel_type, info);
+	if (!ret)
+		info->sensor_type = sensor_type;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(hf_client_get_sensor_info);
 
 int hf_client_request_sensor_cali(struct hf_client *client,
 		uint8_t sensor_type, unsigned int cmd, bool status)
 {
-	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+	int kernel_type = hf_type_user_to_kernel(client, sensor_type);
+
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
 		return -EINVAL;
-	if (!test_bit(sensor_type, sensor_list_bitmap))
+	if (!test_bit(kernel_type, sensor_list_bitmap))
 		return -EINVAL;
 	switch (cmd) {
 	case HF_MANAGER_REQUEST_BIAS_DATA:
-		client->request[sensor_type].bias = status;
+		hf_manager_update_bias(client, kernel_type, status);
 		break;
 	case HF_MANAGER_REQUEST_CALI_DATA:
-		client->request[sensor_type].cali = status;
+		hf_manager_update_cali(client, kernel_type, status);
 		break;
 	case HF_MANAGER_REQUEST_TEMP_DATA:
-		client->request[sensor_type].temp = status;
+		hf_manager_update_temp(client, kernel_type, status);
 		break;
 	case HF_MANAGER_REQUEST_TEST_DATA:
-		client->request[sensor_type].test = status;
+		hf_manager_update_test(client, kernel_type, status);
 		break;
 	default:
 		pr_err("Unknown command %u\n", cmd);
@@ -1163,13 +1507,49 @@ EXPORT_SYMBOL_GPL(hf_client_poll_sensor_timeout);
 int hf_client_custom_cmd(struct hf_client *client,
 		uint8_t sensor_type, struct custom_cmd *cust_cmd)
 {
-	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+	int kernel_type = hf_type_user_to_kernel(client, sensor_type);
+
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
 		return -EINVAL;
-	if (!test_bit(sensor_type, sensor_list_bitmap))
+	if (!test_bit(kernel_type, sensor_list_bitmap))
 		return -EINVAL;
-	return hf_manager_custom_cmd(client, sensor_type, cust_cmd);
+	return hf_manager_custom_cmd(client, kernel_type, cust_cmd);
 }
 EXPORT_SYMBOL_GPL(hf_client_custom_cmd);
+
+int hf_client_debug(struct hf_client *client, uint8_t sensor_type,
+		void *debug_buffer, uint32_t debug_len)
+{
+	int kernel_type = hf_type_user_to_kernel(client, sensor_type);
+
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	if (!test_bit(kernel_type, sensor_list_bitmap))
+		return -EINVAL;
+	if (!debug_buffer || !debug_len)
+		return -EINVAL;
+	return hf_manager_debug(client, kernel_type, debug_buffer, debug_len);
+}
+EXPORT_SYMBOL_GPL(hf_client_debug);
+
+int hf_client_custom_data(struct hf_client *client,
+		uint8_t sensor_type, uint8_t command,
+		void *tx_buf, uint32_t tx_len,
+		void *rx_buf, uint32_t rx_len)
+{
+	int kernel_type = hf_type_user_to_kernel(client, sensor_type);
+
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	if (!test_bit(kernel_type, sensor_list_bitmap))
+		return -EINVAL;
+	return hf_manager_custom_data(client, kernel_type, command,
+		tx_buf, tx_len, rx_buf, rx_len);
+}
+EXPORT_SYMBOL_GPL(hf_client_custom_data);
 
 static int hf_manager_open(struct inode *inode, struct file *filp)
 {
@@ -1254,89 +1634,332 @@ static unsigned int hf_manager_poll(struct file *filp,
 	return mask;
 }
 
-static long hf_manager_ioctl(struct file *filp,
+static long hf_manager_ioctl_request_register(struct file *filp,
 			unsigned int cmd, unsigned long arg)
 {
 	struct hf_client *client = filp->private_data;
 	unsigned int size = _IOC_SIZE(cmd);
 	void __user *ubuf = (void __user *)arg;
-	uint8_t sensor_type = 0;
-	struct ioctl_packet packet;
-	struct sensor_info info;
-	struct custom_cmd *cust_cmd = NULL;
+	struct common_packet packet;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	if (unlikely(packet.sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	packet.status = (hf_client_find_sensor(client,
+			packet.sensor_type) == 0);
+	if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		return -EFAULT;
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_bias(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct common_packet packet;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	hf_manager_update_bias(client, kernel_type, packet.status);
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_cali(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct common_packet packet;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	hf_manager_update_cali(client, kernel_type, packet.status);
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_temp(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct common_packet packet;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	hf_manager_update_temp(client, kernel_type, packet.status);
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_test(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct common_packet packet;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	hf_manager_update_test(client, kernel_type, packet.status);
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_info(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct info_packet packet;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	if (hf_client_get_sensor_info(client, packet.sensor_type,
+			&packet.info))
+		return -EINVAL;
+	if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		return -EFAULT;
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_cust_cmd(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct cust_packet packet;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	if (!test_bit(kernel_type, sensor_list_bitmap))
+		return -EINVAL;
+	if (hf_manager_custom_cmd(client, kernel_type, &packet.cust_cmd))
+		return -EINVAL;
+	if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		return -EFAULT;
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_ready(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	void __user *ubuf = (void __user *)arg;
+	struct common_packet packet;
 	struct hf_device *device = NULL;
 
-	memset(&packet, 0, sizeof(packet));
-
-	if (_IOC_TYPE(cmd) != 'a' || size == 0 ||
-	    size > sizeof(struct ioctl_packet))
+	if (size != sizeof(packet))
 		return -EINVAL;
-	if (copy_from_user(&packet, ubuf, size))
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
 		return -EFAULT;
-	sensor_type = packet.sensor_type;
-	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+	mutex_lock(&client->core->device_lock);
+	packet.status = true;
+	list_for_each_entry(device, &client->core->device_list, list) {
+		if (!READ_ONCE(device->ready)) {
+			pr_err_ratelimited("Device:%s not ready\n",
+				device->dev_name);
+			packet.status = false;
+			break;
+		}
+	}
+	mutex_unlock(&client->core->device_lock);
+	if (copy_to_user(ubuf, &packet, sizeof(packet)))
+		return -EFAULT;
+
+	return 0;
+}
+
+static long hf_manager_ioctl_request_debug(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	int ret = 0;
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	struct debug_packet packet;
+	void __user *ubuf = (void __user *)arg;
+	void *rx_buf = NULL;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	if (!test_bit(kernel_type, sensor_list_bitmap))
+		return -EINVAL;
+	if (!packet.rx_buf || !packet.rx_len)
 		return -EINVAL;
 
-	switch (_IOC_NR(cmd)) {
-	case _IOC_NR(HF_MANAGER_REQUEST_REGISTER_STATUS):
-		packet.status = test_bit(sensor_type, sensor_list_bitmap);
-		if (copy_to_user(ubuf, &packet, size))
-			return -EFAULT;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_BIAS_DATA):
-		client->request[sensor_type].bias = packet.status;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_CALI_DATA):
-		client->request[sensor_type].cali = packet.status;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_TEMP_DATA):
-		client->request[sensor_type].temp = packet.status;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_TEST_DATA):
-		client->request[sensor_type].test = packet.status;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_SENSOR_INFO):
-		if (!test_bit(sensor_type, sensor_list_bitmap))
-			return -EINVAL;
-		memset(&info, 0, sizeof(info));
-		if (hf_manager_get_sensor_info(client, sensor_type, &info))
-			return -EINVAL;
-		if (sizeof(packet.byte) < sizeof(info))
-			return -EINVAL;
-		memcpy(packet.byte, &info, sizeof(info));
-		if (copy_to_user(ubuf, &packet, size))
-			return -EFAULT;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_CUST_DATA):
-		if (!test_bit(sensor_type, sensor_list_bitmap))
-			return -EINVAL;
-		if (sizeof(packet.byte) < sizeof(*cust_cmd))
-			return -EINVAL;
-		cust_cmd = (struct custom_cmd *)packet.byte;
-		if (hf_manager_custom_cmd(client, sensor_type, cust_cmd))
-			return -EINVAL;
-		if (copy_to_user(ubuf, &packet, size))
-			return -EFAULT;
-		break;
-	case _IOC_NR(HF_MANAGER_REQUEST_READY_STATUS):
-		mutex_lock(&client->core->device_lock);
-		packet.status = true;
-		list_for_each_entry(device, &client->core->device_list, list) {
-			if (!READ_ONCE(device->ready)) {
-				pr_err_ratelimited("Device:%s not ready\n",
-					device->dev_name);
-				packet.status = false;
-				break;
-			}
+	rx_buf = kzalloc(packet.rx_len, GFP_KERNEL);
+	if (!rx_buf)
+		return -ENOMEM;
+	ret = hf_manager_debug(client, kernel_type,
+			rx_buf, packet.rx_len);
+	if (ret < 0)
+		goto err_out;
+	if (copy_to_user(packet.rx_buf, rx_buf, ret)) {
+		ret = -EFAULT;
+		goto err_out;
+	}
+	packet.rx_len = ret;
+	if (copy_to_user(ubuf, &packet, sizeof(packet))) {
+		ret = -EFAULT;
+		goto err_out;
+	}
+
+err_out:
+	kfree(rx_buf);
+	return ret;
+}
+
+static long hf_manager_ioctl_request_cust_data(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	int ret = 0;
+	struct hf_client *client = filp->private_data;
+	unsigned int size = _IOC_SIZE(cmd);
+	struct inout_packet packet;
+	void __user *ubuf = (void __user *)arg;
+	void *tx_buf = NULL, *rx_buf = NULL;
+	uint8_t tx_len = 0, rx_len = 0;
+	int kernel_type;
+
+	if (size != sizeof(packet))
+		return -EINVAL;
+	if (copy_from_user(&packet, ubuf, sizeof(packet)))
+		return -EFAULT;
+	kernel_type = hf_type_user_to_kernel(client, packet.sensor_type);
+	if (unlikely(kernel_type < 0 ||
+			kernel_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	if (!test_bit(kernel_type, sensor_list_bitmap))
+		return -EINVAL;
+
+	if (packet.tx_buf && packet.tx_len) {
+		tx_buf = kzalloc(packet.tx_len, GFP_KERNEL);
+		if (!tx_buf)
+			return -ENOMEM;
+		if (copy_from_user(tx_buf,
+				packet.tx_buf, packet.tx_len)) {
+			ret = -EFAULT;
+			goto err_out;
 		}
-		mutex_unlock(&client->core->device_lock);
-		if (copy_to_user(ubuf, &packet, size))
-			return -EFAULT;
-		break;
+		tx_len = packet.tx_len;
+	}
+	if (packet.rx_buf && packet.rx_len) {
+		rx_buf = kzalloc(packet.rx_len, GFP_KERNEL);
+		if (!rx_buf)
+			return -ENOMEM;
+		rx_len = packet.rx_len;
+	}
+	ret = hf_manager_custom_data(client,
+			kernel_type, packet.command,
+			tx_buf, tx_len, rx_buf, rx_len);
+	if (ret < 0)
+		goto err_out;
+	if (packet.rx_buf && rx_buf && ret) {
+		if (copy_to_user(packet.rx_buf, rx_buf, ret)) {
+			ret = -EFAULT;
+			goto err_out;
+		}
+	}
+	packet.rx_len = ret;
+	if (copy_to_user(ubuf, &packet, sizeof(packet))) {
+		ret = -EFAULT;
+		goto err_out;
+	}
+
+err_out:
+	kfree(tx_buf);
+	kfree(rx_buf);
+	return ret;
+}
+
+static long hf_manager_ioctl(struct file *filp,
+			unsigned int cmd, unsigned long arg)
+{
+	switch (cmd) {
+	case HF_MANAGER_REQUEST_REGISTER_STATUS:
+		return hf_manager_ioctl_request_register(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_BIAS_DATA:
+		return hf_manager_ioctl_request_bias(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_CALI_DATA:
+		return hf_manager_ioctl_request_cali(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_TEMP_DATA:
+		return hf_manager_ioctl_request_temp(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_TEST_DATA:
+		return hf_manager_ioctl_request_test(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_SENSOR_INFO:
+		return hf_manager_ioctl_request_info(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_CUST_CMD:
+		return hf_manager_ioctl_request_cust_cmd(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_READY_STATUS:
+		return hf_manager_ioctl_request_ready(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_DEBUG_INFO:
+		return hf_manager_ioctl_request_debug(filp, cmd, arg);
+	case HF_MANAGER_REQUEST_CUST_DATA:
+		return hf_manager_ioctl_request_cust_data(filp, cmd, arg);
 	default:
 		pr_err("Unknown command %u\n", cmd);
 		return -EINVAL;
 	}
+
 	return 0;
 }
 
@@ -1351,7 +1974,7 @@ static const struct file_operations hf_manager_fops = {
 	.compat_ioctl   = hf_manager_ioctl,
 };
 
-static int hf_manager_proc_show(struct seq_file *m, void *v)
+static int hf_manager_proc_show_manager(struct seq_file *m, void *v)
 {
 	int i = 0, j = 0, k = 0;
 	uint8_t sensor_type = 0;
@@ -1376,10 +1999,11 @@ static int hf_manager_proc_show(struct seq_file *m, void *v)
 			atomic_read(&manager->io_enabled),
 			print_s64((int64_t)atomic64_read(
 				&manager->io_poll_interval)));
-		seq_printf(m, " device:%s poll:%s bus:%s online\n",
+		seq_printf(m, " device:%s poll:%s bus:%s worker:%s online\n",
 			device->dev_name,
 			device->device_poll ? "io_polling" : "io_interrupt",
-			device->device_bus ? "io_async" : "io_sync");
+			device->device_bus ? "io_async" : "io_sync",
+			device->device_worker ? "single" : "common");
 		for (i = 0; i < device->support_size; ++i) {
 			sensor_type = device->support_list[i].sensor_type;
 			seq_printf(m, "  (%d) type:%u info:[%u,%s,%s]\n",
@@ -1407,13 +2031,16 @@ static int hf_manager_proc_show(struct seq_file *m, void *v)
 		for (i = 0; i < SENSOR_TYPE_SENSOR_MAX; ++i) {
 			if (!client->request[i].enable)
 				continue;
-			seq_printf(m, " (%d) type:%d param:[%lld,%lld,%lld]\n",
+			seq_printf(m, " (%d) type:%d param:[%lld,%lld,%lld]",
 				k++,
 				i,
 				client->request[i].delay,
 				client->request[i].latency,
-				(int64_t)atomic64_read(
-					&client->request[i].start_time));
+				client->request[i].start_time);
+			seq_printf(m, " ds:[%u,%u,%u]\n",
+				client->request[i].down_sample,
+				client->request[i].down_sample_cnt,
+				client->request[i].down_sample_div);
 		}
 	}
 	spin_unlock_irqrestore(&core->client_lock, flags);
@@ -1442,7 +2069,7 @@ static int hf_manager_proc_show(struct seq_file *m, void *v)
 			continue;
 		if (device->debug(device, SENSOR_TYPE_INVALID, debug_buffer,
 				debug_len) > 0) {
-			seq_printf(m, "Debug Sub Module: %s\n",
+			seq_printf(m, "Debug Host Sub Module: %s\n",
 				device->dev_name);
 			seq_printf(m, "%s\n", debug_buffer);
 		}
@@ -1452,29 +2079,94 @@ static int hf_manager_proc_show(struct seq_file *m, void *v)
 	return 0;
 }
 
+static int hf_manager_proc_show_sensor(struct seq_file *m, void *v,
+		uint8_t sensor_type)
+{
+	struct hf_core *core = (struct hf_core *)m->private;
+	struct hf_manager *manager = NULL;
+	struct hf_device *device = NULL;
+	const unsigned int debug_len = 4096;
+	uint8_t *debug_buffer = NULL;
+
+	seq_puts(m, "**************************************************\n");
+	seq_printf(m, "Debug Host Sensor Type: %u\n", sensor_type);
+	mutex_lock(&core->manager_lock);
+	manager = hf_manager_find_manager(core, sensor_type);
+	if (!manager)
+		goto out;
+	device = READ_ONCE(manager->hf_dev);
+	if (!device || !device->dev_name)
+		goto out;
+	debug_buffer = kzalloc(debug_len, GFP_KERNEL);
+	if (device->debug(device, sensor_type, debug_buffer,
+			debug_len) > 0) {
+		seq_printf(m, "On Host Sub Module: %s\n", device->dev_name);
+		seq_printf(m, "%s\n", debug_buffer);
+	}
+	kfree(debug_buffer);
+out:
+	mutex_unlock(&core->manager_lock);
+
+	return 0;
+}
+
+static int hf_manager_proc_show(struct seq_file *m, void *v)
+{
+	uint8_t sensor_type = READ_ONCE(hf_manager_debug_sensor_type);
+
+	if (sensor_type == SENSOR_TYPE_INVALID)
+		hf_manager_proc_show_manager(m, v);
+	else
+		hf_manager_proc_show_sensor(m, v, sensor_type);
+
+	return 0;
+}
+
 static int hf_manager_proc_open(struct inode *inode, struct file *filp)
 {
 	return single_open(filp, hf_manager_proc_show, pde_data(inode));
 }
 
+static ssize_t hf_manager_proc_write(struct file *file,
+		const char __user *user_buf, size_t count, loff_t *ppos)
+{
+	uint32_t sensor_type = 0;
+	char recv_str[16] = {0}, kbuf[64] = {0};
+	const char *debug = "debug";
+	size_t buf_size = min(count, sizeof(kbuf));
+
+	if (copy_from_user(kbuf, user_buf, buf_size))
+		return -EFAULT;
+	if (sscanf(kbuf, "%5s %u", recv_str, &sensor_type) != 2)
+		return -EINVAL;
+	if (strncmp(debug, recv_str, strlen(debug)))
+		return -EINVAL;
+	if (unlikely(sensor_type >= SENSOR_TYPE_SENSOR_MAX))
+		return -EINVAL;
+	WRITE_ONCE(hf_manager_debug_sensor_type, sensor_type);
+	return count;
+}
+
 static const struct proc_ops hf_manager_proc_fops = {
 	.proc_open           = hf_manager_proc_open,
+	.proc_write          = hf_manager_proc_write,
 	.proc_release        = single_release,
 	.proc_read           = seq_read,
-	.proc_lseek         = seq_lseek,
+	.proc_lseek          = seq_lseek,
 };
 
 static int __init hf_manager_init(void)
 {
 	int ret;
 	struct device *dev;
+	struct sched_param param = { .sched_priority = MAX_RT_PRIO / 2 };
 
 	init_hf_core(&hfcore);
 
-	major = register_chrdev(0, "hf_manager", &hf_manager_fops);
-	if (major < 0) {
+	hf_manager_major = register_chrdev(0, "hf_manager", &hf_manager_fops);
+	if (hf_manager_major < 0) {
 		pr_err("Unable to get major\n");
-		ret = major;
+		ret = hf_manager_major;
 		goto err_exit;
 	}
 
@@ -1485,7 +2177,7 @@ static int __init hf_manager_init(void)
 		goto err_chredev;
 	}
 
-	dev = device_create(hf_manager_class, NULL, MKDEV(major, 0),
+	dev = device_create(hf_manager_class, NULL, MKDEV(hf_manager_major, 0),
 		NULL, "hf_manager");
 	if (IS_ERR(dev)) {
 		pr_err("Failed to create device\n");
@@ -1493,36 +2185,36 @@ static int __init hf_manager_init(void)
 		goto err_class;
 	}
 
-	if (!proc_create_data("hf_manager", 0440, NULL,
+	if (!proc_create_data("hf_manager", 0600, NULL,
 			&hf_manager_proc_fops, &hfcore))
 		pr_err("Failed to create proc\n");
 
-	task = kthread_run(kthread_worker_fn,
-			&hfcore.kworker, "hf_manager");
-	if (IS_ERR(task)) {
+	hfcore.kworker = kthread_create_worker(0, "hf_manager");
+	if (IS_ERR(hfcore.kworker)) {
 		pr_err("Failed to create kthread\n");
-		ret = PTR_ERR(task);
+		ret = PTR_ERR(hfcore.kworker);
+		hfcore.kworker = NULL;
 		goto err_device;
 	}
-	sched_set_fifo(task);
+	sched_setscheduler_nocheck(hfcore.kworker->task, SCHED_FIFO, &param);
 	return 0;
 
 err_device:
-	device_destroy(hf_manager_class, MKDEV(major, 0));
+	device_destroy(hf_manager_class, MKDEV(hf_manager_major, 0));
 err_class:
 	class_destroy(hf_manager_class);
 err_chredev:
-	unregister_chrdev(major, "hf_manager");
+	unregister_chrdev(hf_manager_major, "hf_manager");
 err_exit:
 	return ret;
 }
 
 static void __exit hf_manager_exit(void)
 {
-	kthread_stop(task);
-	device_destroy(hf_manager_class, MKDEV(major, 0));
+	kthread_destroy_worker(hfcore.kworker);
+	device_destroy(hf_manager_class, MKDEV(hf_manager_major, 0));
 	class_destroy(hf_manager_class);
-	unregister_chrdev(major, "hf_manager");
+	unregister_chrdev(hf_manager_major, "hf_manager");
 }
 
 subsys_initcall(hf_manager_init);

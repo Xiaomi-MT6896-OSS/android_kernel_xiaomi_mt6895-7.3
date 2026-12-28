@@ -1,8 +1,9 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
+#if (CFG_SUPPORT_NAN == 1)
 
 #include "wpa_supp/FourWayHandShake.h"
 #include "wpa_supp/src/ap/wpa_auth_glue.h"
@@ -65,12 +66,6 @@ struct wpa_authenticator g_rNanWpaAuth;
  */
 uint8_t g_aucNanSecAttrBuffer[NAN_IE_BUF_MAX_SIZE];
 
-uint8_t g_aucTmpKdeAttrBufffer[NAN_KDE_ATTR_BUF_SIZE];
-uint8_t g_aucAuthTokenBuf[NAN_AUTH_TOKEN_LEN];
-uint8_t g_aucMicMaterialBuffer[NAN_MIC_BUF_SIZE];
-
-
-
 /*******************************************************************************
  *                                 M A C R O S
  *******************************************************************************
@@ -85,26 +80,30 @@ uint8_t g_aucMicMaterialBuffer[NAN_MIC_BUF_SIZE];
  *                              F U N C T I O N S
  *******************************************************************************
  */
+void nanResetWpaSm(void)
+{
+	kalMemZero(g_arNanWpaSm, sizeof(g_arNanWpaSm));
+}
 
 /************************************************
  *               Set Key Related
  ************************************************
  */
 uint32_t
-nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
-		      IN uint32_t u4SetBufferLen) {
+nan_sec_wlanSetAddKey(struct ADAPTER *prAdapter, void *pvSetBuffer,
+		      uint32_t u4SetBufferLen) {
 
 	struct CMD_802_11_KEY *prCmdFWKey;
-	struct CMD_INFO *prCmdInfo;
-	struct CMD_802_11_KEY *prCmdKey;
-	uint8_t ucCmdSeqNum;
+	struct CMD_802_11_KEY rCmdKey;
+	struct CMD_802_11_KEY *prCmdKey = &rCmdKey;
 	struct BSS_INFO *prBssInfo;
 	struct STA_RECORD *prStaRec = NULL;
-	struct mt66xx_chip_info *prChipInfo;
-	uint16_t cmd_size;
+#if 0
+	unsigned char fgNoHandshakeSec = FALSE;
+#endif
 
 	prCmdFWKey = (struct CMD_802_11_KEY *)pvSetBuffer;
-	DEBUGFUNC("wlanSetAddKey");
+
 	DBGLOG(REQ, LOUD, "\n");
 
 	if (!prAdapter) {
@@ -121,7 +120,7 @@ nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prCmdFWKey->ucBssIdx);
 
 	if (!prBssInfo) {
-		DBGLOG(REQ, INFO, "BSS Info not exist !!\n");
+		DBGLOG(REQ, DEBUG, "BSS Info not exist !!\n");
 		return WLAN_STATUS_SUCCESS;
 	}
 
@@ -144,7 +143,7 @@ nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 			cnmGetStaRecByAddress(prAdapter, prBssInfo->ucBssIndex,
 					      prCmdFWKey->aucPeerAddr);
 		if (!prStaRec) { /* Already disconnected ? */
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[wlan] No sta_rec, bssIdx:%d, PeerAddr:" MACSTR
 			       "\n",
 			       prBssInfo->ucBssIndex,
@@ -153,49 +152,6 @@ nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 			return WLAN_STATUS_SUCCESS;
 		}
 	}
-
-	prChipInfo = prAdapter->chip_info;
-
-	if (!prChipInfo) {
-		DBGLOG(NAN, ERROR, "prChipInfo error!\n");
-		return WLAN_STATUS_FAILURE;
-	}
-	cmd_size = prChipInfo->u2CmdTxHdrSize + sizeof(struct CMD_802_11_KEY);
-
-	prCmdInfo = cmdBufAllocateCmdInfo(prAdapter, cmd_size);
-
-	if (!prCmdInfo) {
-		DBGLOG(INIT, ERROR, "Allocate CMD_INFO_T ==> FAILED.\n");
-		return WLAN_STATUS_FAILURE;
-	}
-	/* increase command sequence number */
-	ucCmdSeqNum = nicIncreaseCmdSeqNum(prAdapter);
-	DBGLOG(REQ, INFO, "ucCmdSeqNum = %d\n", ucCmdSeqNum);
-
-	/* compose CMD_802_11_KEY cmd pkt */
-	prCmdInfo->eCmdType = COMMAND_TYPE_NETWORK_IOCTL;
-	prCmdInfo->u2InfoBufLen = cmd_size;
-#if CFG_SUPPORT_REPLAY_DETECTION
-	prCmdInfo->pfCmdDoneHandler = nicCmdEventSetAddKey;
-	prCmdInfo->pfCmdTimeoutHandler = nicOidCmdTimeoutSetAddKey;
-#else
-	prCmdInfo->pfCmdDoneHandler = NULL;
-	prCmdInfo->pfCmdTimeoutHandler = NULL;
-#endif
-	prCmdInfo->fgIsOid = FALSE;
-	prCmdInfo->ucCID = CMD_ID_ADD_REMOVE_KEY;
-	prCmdInfo->fgSetQuery = TRUE;
-	prCmdInfo->fgNeedResp = FALSE;
-	prCmdInfo->ucCmdSeqNum = ucCmdSeqNum;
-	prCmdInfo->u4SetInfoLen = u4SetBufferLen;
-	prCmdInfo->pvInformationBuffer = pvSetBuffer;
-	prCmdInfo->u4InformationBufferLength = u4SetBufferLen;
-
-	NIC_FILL_CMD_TX_HDR(prAdapter, prCmdInfo->pucInfoBuffer,
-			    prCmdInfo->u2InfoBufLen, prCmdInfo->ucCID,
-			    CMD_PACKET_TYPE_ID, &prCmdInfo->ucCmdSeqNum,
-			    prCmdInfo->fgSetQuery, &prCmdKey, FALSE, 0,
-			    S2D_INDEX_CMD_H2N);
 
 	/* Setup WIFI_CMD_T */
 	kalMemZero(prCmdKey, sizeof(struct CMD_802_11_KEY));
@@ -211,7 +167,9 @@ nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 	prCmdKey->ucKeyId = prCmdFWKey->ucKeyId;
 
 	/* Note: the key length may not correct for WPA-None */
-	prCmdKey->ucKeyLen = prCmdFWKey->ucKeyLen;
+	prCmdKey->ucKeyLen = (prCmdFWKey->ucKeyLen >
+		sizeof(prCmdKey->aucKeyMaterial)) ?
+		sizeof(prCmdKey->aucKeyMaterial) : prCmdFWKey->ucKeyLen;
 
 	kalMemCopy(prCmdKey->aucKeyMaterial, prCmdFWKey->aucKeyMaterial,
 		   prCmdKey->ucKeyLen);
@@ -273,8 +231,15 @@ nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 				prCmdKey->ucWlanIndex;
 			prBssInfo->wepkeyUsed
 				[prCmdKey->ucKeyId] = TRUE;
-		} else
+		}
 #endif
+
+		if (prCmdKey->ucKeyId > sizeof(prBssInfo->ucBMCWlanIndexS)-1) {
+			DBGLOG(NAN, ERROR,
+			"Index of array, ucKeyId, exceeds the max len of array\n");
+			return WLAN_STATUS_FAILURE;
+		}
+
 		if (!prBssInfo->prStaRecOfAP) {
 			/* AP WPA/RSN */
 			prBssInfo->ucBMCWlanIndexS
@@ -304,54 +269,58 @@ nan_sec_wlanSetAddKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 	}
 
 #if 1 /* DBG */
-	DBGLOG(NAN, INFO, "Add key cmd to wlan index %d:",
+	DBGLOG(NAN, DEBUG, "Add key cmd to wlan index %d:",
 	       prCmdKey->ucWlanIndex);
-	DBGLOG(NAN, INFO, "(BSS = %d) " MACSTR "\n", prCmdKey->ucBssIdx,
+	DBGLOG(NAN, DEBUG, "(BSS = %d) " MACSTR "\n", prCmdKey->ucBssIdx,
 	       MAC2STR(prCmdKey->aucPeerAddr));
-	DBGLOG(NAN, INFO, "Tx = %d type = %d Auth = %d\n", prCmdKey->ucTxKey,
+	DBGLOG(NAN, DEBUG, "Tx = %d type = %d Auth = %d\n", prCmdKey->ucTxKey,
 	       prCmdKey->ucKeyType, prCmdKey->ucIsAuthenticator);
-	DBGLOG(NAN, INFO, "cipher = %d keyid = %d keylen = %d\n",
+	DBGLOG(NAN, DEBUG, "cipher = %d keyid = %d keylen = %d\n",
 	       prCmdKey->ucAlgorithmId, prCmdKey->ucKeyId, prCmdKey->ucKeyLen);
 	DBGLOG_MEM8(RSN, INFO, prCmdKey->aucKeyMaterial, prCmdKey->ucKeyLen);
 
-	DBGLOG(NAN, INFO, "wepkeyUsed = %d\n",
+	DBGLOG(NAN, DEBUG, "wepkeyUsed = %d\n",
 	       prBssInfo->wepkeyUsed[prCmdKey->ucKeyId]);
-	DBGLOG(NAN, INFO, "wepkeyWlanIdx = %d:", prBssInfo->wepkeyWlanIdx);
-	DBGLOG(NAN, INFO, "ucBMCWlanIndexSUsed = %d\n",
+	DBGLOG(NAN, DEBUG, "wepkeyWlanIdx = %d:", prBssInfo->wepkeyWlanIdx);
+	DBGLOG(NAN, DEBUG, "ucBMCWlanIndexSUsed = %d\n",
 	       prBssInfo->ucBMCWlanIndexSUsed[prCmdKey->ucKeyId]);
-	DBGLOG(NAN, INFO, "ucBMCWlanIndexS = %d:",
+	DBGLOG(NAN, DEBUG, "ucBMCWlanIndexS = %d:",
 	       prBssInfo->ucBMCWlanIndexS[prCmdKey->ucKeyId]);
 #endif
+	return wlanSendSetQueryCmd(prAdapter,
+			  CMD_ID_ADD_REMOVE_KEY,
+			  TRUE,
+			  FALSE,
+			  FALSE,
+#if CFG_SUPPORT_REPLAY_DETECTION
+			  nicCmdEventSetAddKey,
+			  nicOidCmdTimeoutSetAddKey,
+#else
+			  NULL,
+			  NULL,
+#endif
+			  sizeof(struct CMD_802_11_KEY),
+			  (uint8_t *)&rCmdKey,
+			  pvSetBuffer,
+			  u4SetBufferLen);
 
-	/* insert into prCmdQueue */
-	kalEnqueueCommand(prAdapter->prGlueInfo, (struct QUE_ENTRY *)prCmdInfo);
-
-	/* wakeup txServiceThread later */
-	GLUE_SET_EVENT(prAdapter->prGlueInfo);
-	return WLAN_STATUS_PENDING;
 }
 
 uint32_t
-nan_sec_wlanSetRemoveKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
-			 IN uint32_t u4SetBufferLen) {
+nan_sec_wlanSetRemoveKey(struct ADAPTER *prAdapter, void *pvSetBuffer,
+			 uint32_t u4SetBufferLen) {
 	struct GLUE_INFO *prGlueInfo;
-	struct CMD_INFO *prCmdInfo;
-	/* P_PARAM_REMOVE_KEY_T prRemovedKey; */
-	struct CMD_802_11_KEY *prCmdKey;
+	struct CMD_802_11_KEY rCmdKey;
+	struct CMD_802_11_KEY *prCmdKey = &rCmdKey;
 	struct CMD_802_11_KEY *prCmdFWKey;
-	uint8_t ucCmdSeqNum;
-	struct WLAN_TABLE *prWlanTable;
 	struct STA_RECORD *prStaRec = NULL;
 	struct BSS_INFO *prBssInfo;
-	/* UINT_8 i = 0; */
 	unsigned char fgRemoveWepKey = FALSE;
 	uint32_t ucRemoveBCKeyAtIdx = WTBL_RESERVED_ENTRY;
 	uint32_t u4KeyIndex;
-	struct mt66xx_chip_info *prChipInfo;
-	uint16_t cmd_size;
 
 	prCmdFWKey = (struct CMD_802_11_KEY *)pvSetBuffer;
-	DEBUGFUNC("wlanoidSetRemoveKey");
+
 	DBGLOG(RSN, INFO, "wlanSetRemoveKeybyFW\n");
 	if (!prAdapter) {
 		DBGLOG(NAN, ERROR, "prAdapter error!\n");
@@ -385,7 +354,7 @@ nan_sec_wlanSetRemoveKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 #endif
 
 	if (u4KeyIndex >= 4) {
-		DBGLOG(RSN, INFO, "Remove bip key Index : 0x%08lx\n",
+		DBGLOG(RSN, INFO, "Remove bip key Index : 0x%08x\n",
 		       u4KeyIndex);
 		return WLAN_STATUS_SUCCESS;
 	}
@@ -452,50 +421,6 @@ nan_sec_wlanSetRemoveKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 			return WLAN_STATUS_SUCCESS;
 	}
 
-	prChipInfo = prAdapter->chip_info;
-
-	if (!prChipInfo) {
-		DBGLOG(NAN, ERROR, "prChipInfo error!\n");
-		return WLAN_STATUS_FAILURE;
-	}
-	cmd_size = prChipInfo->u2CmdTxHdrSize + sizeof(struct CMD_802_11_KEY);
-
-	prCmdInfo = cmdBufAllocateCmdInfo(prAdapter, cmd_size);
-
-	if (!prCmdInfo) {
-		DBGLOG(INIT, ERROR, "Allocate CMD_INFO_T ==> FAILED.\n");
-		return WLAN_STATUS_FAILURE;
-	}
-
-	prWlanTable = prAdapter->rWifiVar.arWtbl;
-	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prCmdFWKey->ucBssIdx);
-
-	/* increase command sequence number */
-	ucCmdSeqNum = nicIncreaseCmdSeqNum(prAdapter);
-
-	/* compose CMD_802_11_KEY cmd pkt */
-	prCmdInfo->eCmdType = COMMAND_TYPE_NETWORK_IOCTL;
-	/* prCmdInfo->ucBssIndex = prRemovedKey->ucBssIdx; */
-	prCmdInfo->u2InfoBufLen = cmd_size;
-	prCmdInfo->pfCmdDoneHandler = NULL;
-	prCmdInfo->pfCmdTimeoutHandler = NULL;
-	prCmdInfo->fgIsOid = FALSE;
-	prCmdInfo->ucCID = CMD_ID_ADD_REMOVE_KEY;
-	prCmdInfo->fgSetQuery = TRUE;
-	prCmdInfo->fgNeedResp = FALSE;
-	/* prCmdInfo->fgDriverDomainMCR = FALSE; */
-	prCmdInfo->ucCmdSeqNum = ucCmdSeqNum;
-	prCmdInfo->u4SetInfoLen = sizeof(struct PARAM_REMOVE_KEY);
-	prCmdInfo->pvInformationBuffer = pvSetBuffer;
-	prCmdInfo->u4InformationBufferLength = u4SetBufferLen;
-	/* Setup WIFI_CMD_T */
-
-	NIC_FILL_CMD_TX_HDR(prAdapter, prCmdInfo->pucInfoBuffer,
-			    prCmdInfo->u2InfoBufLen, prCmdInfo->ucCID,
-			    CMD_PACKET_TYPE_ID, &prCmdInfo->ucCmdSeqNum,
-			    prCmdInfo->fgSetQuery, &prCmdKey, FALSE, 0,
-			    S2D_INDEX_CMD_H2N);
-
 	kalMemZero((uint8_t *)prCmdKey, sizeof(struct CMD_802_11_KEY));
 
 	prCmdKey->ucAddRemove = 0; /* Remove */
@@ -516,13 +441,17 @@ nan_sec_wlanSetRemoveKey(IN struct ADAPTER *prAdapter, IN void *pvSetBuffer,
 		return WLAN_STATUS_FAILURE;
 	}
 
-	/* insert into prCmdQueue */
-	kalEnqueueCommand(prGlueInfo, (struct QUE_ENTRY *)prCmdInfo);
-
-	/* wakeup txServiceThread later */
-	GLUE_SET_EVENT(prGlueInfo);
-
-	return WLAN_STATUS_PENDING;
+	return wlanSendSetQueryCmd(prAdapter,
+		  CMD_ID_ADD_REMOVE_KEY,
+		  TRUE,
+		  FALSE,
+		  FALSE,
+		  NULL,
+		  NULL,
+		  sizeof(struct CMD_802_11_KEY),
+		  (uint8_t *)&rCmdKey,
+		  pvSetBuffer,
+		  u4SetBufferLen);
 }
 
 int
@@ -540,9 +469,9 @@ nan_sec_wpas_setkey_glue(bool fgIsAp, u8 u1BssIdx, enum wpa_alg alg,
 
 	/* TODO_CJ: every NAN should be STA and currently no GTK */
 
-	DBGLOG(NAN, INFO,
-	       "[%s]Enter, fgIsAp:%d, u1BssIdx:%d, alg:%d, key_idx:%d, key_len:%d\n",
-	       __func__, fgIsAp, u1BssIdx, alg, key_idx,
+	DBGLOG(NAN, DEBUG,
+	       "[%s]Enter, fgIsAp:%d, u1BssIdx:%hhu, alg:%d, key_idx:%d, key_len:%zu\n",
+	       __func__, fgIsAp ? 1 : 0, u1BssIdx, alg, key_idx,
 	       key_len); /* dump outside */
 
 	/* _wpa_hexdump_ram(MSG_INFO, "addr", addr, 6, 1, 0); */
@@ -550,7 +479,7 @@ nan_sec_wpas_setkey_glue(bool fgIsAp, u8 u1BssIdx, enum wpa_alg alg,
 	/* _wpa_hexdump_ram(MSG_INFO, "key", key, key_len, 1, 0); */
 
 	if (kalMemCmp(addr, aucBCAddr, ETH_ALEN) == 0) {
-		DBGLOG(NAN, INFO, "[%s] broadcast addr", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] broadcast addr", __func__);
 		fgIsBC = TRUE;
 	}
 
@@ -614,7 +543,7 @@ nan_sec_wpas_setkey_glue(bool fgIsAp, u8 u1BssIdx, enum wpa_alg alg,
 
 	if (!rCmdkey.ucKeyType) {
 		if (prBssInfo->ucBMCWlanIndex >= MAX_WTBL_ENTRY_NUM) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] WARN! Unknown ucBMCWlanIndex:%d, u1BssIdx:%d",
 			       __func__, prBssInfo->ucBMCWlanIndex, u1BssIdx);
 			rCmdkey.ucWlanIndex = (MAX_WTBL_ENTRY_NUM - 1);
@@ -628,6 +557,12 @@ nan_sec_wpas_setkey_glue(bool fgIsAp, u8 u1BssIdx, enum wpa_alg alg,
 	}
 
 	if (key != NULL) {
+		if (sizeof(rCmdkey.aucKeyMaterial) < key_len) {
+			DBGLOG(NAN, ERROR,
+				   "Copy overflow is detected before calling kalMemCopy()\n");
+			return WLAN_STATUS_FAILURE;
+		}
+
 		if ((key_len == 32) &&
 		    (rCmdkey.ucAlgorithmId == CIPHER_SUITE_TKIP) &&
 		    (rCmdkey.ucIsAuthenticator == FALSE)) {
@@ -679,7 +614,7 @@ nan_sec_wpa_supplicant_set_key(void *_wpa_s, enum wpa_alg alg, const u8 *addr,
 			       size_t seq_len, const u8 *key, size_t key_len) {
 	struct wpa_supplicant *prWpa_s = (struct wpa_supplicant *)_wpa_s;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	nan_sec_wpas_setkey_glue(FALSE, prWpa_s->u1BssIdx, alg, addr, key_idx,
 				 key, key_len);
@@ -692,7 +627,7 @@ nan_sec_hostapd_wpa_auth_set_key(void *ctx, int vlan_id, enum wpa_alg alg,
 				 size_t key_len) {
 	/* struct hostapd_data *hapd = (struct hostapd_data *) ctx; */
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 #if 0 /* set key after NDP alloc sta_rec */
 	nan_sec_wpas_setkey_glue(TRUE, hapd->u1BssIdx, alg,
 							 addr, idx,
@@ -710,34 +645,38 @@ nan_sec_wpa_eapol_key_mic(const u8 *key, size_t key_len, u32 cipher,
 			  const u8 *buf, size_t len, u8 *mic) {
 	u8 hash[NAN_SHA384_MAC_LEN];
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
-	DBGLOG(NAN, INFO, "[%s] KCK len:%d\n", __func__, key_len);
+	DBGLOG(NAN, DEBUG, "[%s] KCK len:%zu\n", __func__, key_len);
 	dumpMemory8((uint8_t *)key, key_len);
 
-	DBGLOG(NAN, INFO, "[%s] BUF_len:%d\n", __func__, len);
+	DBGLOG(NAN, DEBUG, "[%s] BUF_len:%zu\n", __func__, len);
 	dumpMemory8((uint8_t *)buf, len);
+
+	DBGLOG(NAN, INFO, "[%s] cipher:%d\n", __func__, cipher);
 
 	if (cipher == NAN_CIPHER_SUITE_ID_NCS_SK_GCM_256) {
 		if (wpa_hmac_sha384(key, key_len, buf, len, hash)) {
-			DBGLOG(NAN, INFO, "[%s] ERROR! wpa_hmac_sha384() failed",
+			DBGLOG(NAN, DEBUG, "[%s] ERROR! wpa_hmac_sha384() failed",
 			       __func__);
 			return WLAN_STATUS_FAILURE;
 		}
 		os_memcpy(mic, hash, NCS_SK_256_MIC_LEN);
 
-		DBGLOG(NAN, INFO, "[%s] Result MIC:\n", __func__);
+		DBGLOG(NAN, DEBUG,
+		       "[%s] wpa_hmac_sha384() Result MIC:\n", __func__);
 		dumpMemory8(mic, NCS_SK_256_MIC_LEN);
 	} else {
 		/* NAN_CIPHER_SUITE_ID_NCS_SK_CCM_128 */
 		if (wpa_hmac_sha256(key, key_len, buf, len, hash)) {
-			DBGLOG(NAN, INFO, "[%s] ERROR! wpa_hmac_sha256() failed",
+			DBGLOG(NAN, DEBUG, "[%s] ERROR! wpa_hmac_sha256() failed",
 			       __func__);
 			return WLAN_STATUS_FAILURE;
 		}
 		os_memcpy(mic, hash, NCS_SK_128_MIC_LEN);
 
-		DBGLOG(NAN, INFO, "[%s] Result MIC:\n", __func__);
+		DBGLOG(NAN, DEBUG,
+		       "[%s] wpa_hmac_sha256() Result MIC:\n", __func__);
 		dumpMemory8(mic, NCS_SK_128_MIC_LEN);
 	}
 
@@ -758,7 +697,7 @@ nan_sec_wpa_supplicant_send_2_of_4(struct wpa_sm *sm, const unsigned char *dst,
 	struct _NAN_SEC_KDE_ATTR_HDR *prNanSecKdeAttrHdr = NULL;
 	uint32_t u4TotalLen = 0;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 #if 0
 	if (wpa_ie == NULL) {
@@ -784,22 +723,18 @@ nan_sec_wpa_supplicant_send_2_of_4(struct wpa_sm *sm, const unsigned char *dst,
 #endif
 
 	u4TotalLen = sizeof(struct _NAN_SEC_KDE_ATTR_HDR) + hdrlen;
-	memset(g_aucTmpKdeAttrBufffer, 0, NAN_KDE_ATTR_BUF_SIZE);
 
-	sm->pu1TmpKdeAttrBuf = g_aucTmpKdeAttrBufffer;
 	sm->u4TmpKdeAttrLen = u4TotalLen;
 
-	if (sm->pu1TmpKdeAttrBuf == NULL)
-		return -1;
-
+	kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 	prNanSecKdeAttrHdr =
-		(struct _NAN_SEC_KDE_ATTR_HDR *)sm->pu1TmpKdeAttrBuf;
+		(struct _NAN_SEC_KDE_ATTR_HDR *)sm->au1TmpKdeAttrBuf;
 	prNanSecKdeAttrHdr->u1AttrId = NAN_ATTR_ID_SHARED_KEY_DESCRIPTOR;
 	prNanSecKdeAttrHdr->u2AttrLen = hdrlen + 1; /*1:publishId*/
 	prNanSecKdeAttrHdr->u1PublishId =
 		((struct _NAN_NDP_INSTANCE_T *)(sm->pvNdp))->ucPublishId;
 
-	reply = (struct wpa_eapol_key *)(sm->pu1TmpKdeAttrBuf +
+	reply = (struct wpa_eapol_key *)(sm->au1TmpKdeAttrBuf +
 					 sizeof(struct _NAN_SEC_KDE_ATTR_HDR));
 
 	reply192 = (struct wpa_eapol_key_192 *)reply;
@@ -866,7 +801,7 @@ nan_sec_wpa_supplicant_send_4_of_4(struct wpa_sm *sm, const unsigned char *dst,
 	struct _NAN_SEC_KDE_ATTR_HDR *prNanSecKdeAttrHdr = NULL;
 	uint32_t u4TotalLen = 0;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	mic_len = wpa_mic_len(sm->key_mgmt);
 	hdrlen = mic_len == 24 ? sizeof(*reply192) : sizeof(*reply);
@@ -878,22 +813,18 @@ nan_sec_wpa_supplicant_send_4_of_4(struct wpa_sm *sm, const unsigned char *dst,
 		return -1;
 #endif
 	u4TotalLen = sizeof(struct _NAN_SEC_KDE_ATTR_HDR) + hdrlen;
-	memset(g_aucTmpKdeAttrBufffer, 0, NAN_KDE_ATTR_BUF_SIZE);
 
-	sm->pu1TmpKdeAttrBuf = g_aucTmpKdeAttrBufffer;
 	sm->u4TmpKdeAttrLen = u4TotalLen;
 
-	if (sm->pu1TmpKdeAttrBuf == NULL)
-		return -1;
-
+	kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 	prNanSecKdeAttrHdr =
-		(struct _NAN_SEC_KDE_ATTR_HDR *)sm->pu1TmpKdeAttrBuf;
+		(struct _NAN_SEC_KDE_ATTR_HDR *)sm->au1TmpKdeAttrBuf;
 	prNanSecKdeAttrHdr->u1AttrId = NAN_ATTR_ID_SHARED_KEY_DESCRIPTOR;
 	prNanSecKdeAttrHdr->u2AttrLen = hdrlen + 1; /* 1:publishId */
 	prNanSecKdeAttrHdr->u1PublishId =
 		((struct _NAN_NDP_INSTANCE_T *)(sm->pvNdp))->ucPublishId;
 
-	reply = (struct wpa_eapol_key *)(sm->pu1TmpKdeAttrBuf +
+	reply = (struct wpa_eapol_key *)(sm->au1TmpKdeAttrBuf +
 					 sizeof(struct _NAN_SEC_KDE_ATTR_HDR));
 
 	reply192 = (struct wpa_eapol_key_192 *)reply;
@@ -957,7 +888,7 @@ nan_sec_wpa_send_eapol(
 	struct _NAN_SEC_KDE_ATTR_HDR *prNanSecKdeAttrHdr = NULL;
 	uint32_t u4TotalLen = 0;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	mic_len = wpa_mic_len(sm->wpa_key_mgmt);
 	keyhdrlen = mic_len == 24 ? sizeof(*key192) : sizeof(*key);
@@ -1004,27 +935,23 @@ nan_sec_wpa_send_eapol(
 	u4TotalLen =
 		sizeof(struct _NAN_SEC_KDE_ATTR_HDR) + keyhdrlen + key_data_len;
 
-	memset(g_aucTmpKdeAttrBufffer, 0, NAN_KDE_ATTR_BUF_SIZE);
 	if (u4TotalLen > NAN_KDE_ATTR_BUF_SIZE)
 		DBGLOG(NAN, ERROR, "[%s] Invalid length\n", __func__);
 
-	sm->pu1TmpKdeAttrBuf = g_aucTmpKdeAttrBufffer;
 	sm->u4TmpKdeAttrLen = u4TotalLen;
 
-	if (sm->pu1TmpKdeAttrBuf == NULL)
-		return WLAN_STATUS_FAILURE;
-
+	kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 	prNanSecKdeAttrHdr =
-		(struct _NAN_SEC_KDE_ATTR_HDR *)sm->pu1TmpKdeAttrBuf;
+		(struct _NAN_SEC_KDE_ATTR_HDR *)sm->au1TmpKdeAttrBuf;
 	prNanSecKdeAttrHdr->u1AttrId = NAN_ATTR_ID_SHARED_KEY_DESCRIPTOR;
 	prNanSecKdeAttrHdr->u2AttrLen =
 		keyhdrlen + key_data_len + 1; /*1:publishId*/
 	prNanSecKdeAttrHdr->u1PublishId =
 		((struct _NAN_NDP_INSTANCE_T *)(sm->pvNdp))->ucPublishId;
 
-	DBGLOG(NAN, INFO, "[%s] u4TotalLen:%d\n", __func__, u4TotalLen);
+	DBGLOG(NAN, DEBUG, "[%s] u4TotalLen:%d\n", __func__, u4TotalLen);
 
-	key = (struct wpa_eapol_key *)(sm->pu1TmpKdeAttrBuf +
+	key = (struct wpa_eapol_key *)(sm->au1TmpKdeAttrBuf +
 				       sizeof(struct _NAN_SEC_KDE_ATTR_HDR));
 
 	key192 = (struct wpa_eapol_key_192 *)key;
@@ -1196,11 +1123,11 @@ nan_sec_wpa_verify_key_mic(int akmp, struct wpa_ptk *PTK, u8 *data,
 
 	struct _NAN_SEC_KDE_ATTR_HDR *hdr;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	DBGLOG(NAN, INFO, "Enter\n");
 
 	if (data_len < sizeof(*hdr) + sizeof(struct wpa_eapol_key)) {
 		DBGLOG(NAN, ERROR,
-		       "[%s] ERROR! size mis-match, data_len:%d, hdr+key:%d",
+		       "[%s] ERROR! size mis-match, data_len:%zu, hdr+key:%zu",
 		       __func__, data_len,
 		       sizeof(*hdr) + sizeof(struct wpa_eapol_key));
 		return -1;
@@ -1254,11 +1181,11 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 	mic_len = wpa_mic_len(sm->key_mgmt);
 	keyhdrlen = mic_len == 24 ? sizeof(*key192) : sizeof(*key);
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	if (len < sizeof(*prNanSecKdeHdr) + keyhdrlen) {
-		DBGLOG(NAN, INFO,
-		       "[%s] Quit1. len:%d, sizeof(*prNanSecKdeHdr):%d, keyhdrlen:%d\n",
+		DBGLOG(NAN, DEBUG,
+		       "[%s] Quit1. len:%zu, sizeof(*prNanSecKdeHdr):%zu, keyhdrlen:%zu\n",
 		       __func__, len, sizeof(*prNanSecKdeHdr), keyhdrlen);
 
 		return WLAN_STATUS_FAILURE;
@@ -1273,7 +1200,7 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 	data_len = plen + sizeof(*prNanSecKdeHdr);
 
 #if 0
-	DBGLOG(NAN, INFO, "[%s] IEEE 802.1X RX: version=%d type=%d length=%lu",
+	DBGLOG(NAN, DEBUG, "[%s] IEEE 802.1X RX: version=%d type=%d length=%lu",
 		   __func__, hdr->version, hdr->type, (unsigned long) plen);
 
 	if (hdr->version < EAPOL_VERSION)
@@ -1291,7 +1218,7 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 #endif
 
 	if (prNanSecKdeHdr->u1AttrId != NAN_ATTR_ID_SHARED_KEY_DESCRIPTOR) {
-		DBGLOG(NAN, INFO,
+		DBGLOG(NAN, DEBUG,
 		       "[%s] Error! attribute id is not for KDE:0x%x\n",
 		       __func__, prNanSecKdeHdr->u1AttrId);
 		goto out;
@@ -1365,8 +1292,8 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 #endif
 
 	if (key_data_len > plen - keyhdrlen) {
-		DBGLOG(NAN, INFO,
-		       "[%s] Quit2. key_data_len:%d, plen:%d, keyhdrlen:%d\n",
+		DBGLOG(NAN, DEBUG,
+		       "[%s] Quit2. key_data_len:%zu, plen:%zu, keyhdrlen:%zu\n",
 		       __func__, key_data_len, plen, keyhdrlen);
 		goto out;
 	}
@@ -1410,6 +1337,7 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 		if (ver != WPA_KEY_INFO_TYPE_AES_128_CMAC &&
 			sm->key_mgmt != WPA_KEY_MGMT_OSEN &&
 			!wpa_key_mgmt_suite_b(sm->key_mgmt)) {
+
 			goto out;
 		}
 	} else
@@ -1433,9 +1361,9 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 			 * CCMP is not used for them.
 			 */
 			/* wpa_msg(sm->ctx->msg_ctx, MSG_DEBUG,
-			 *      "WPA: Backwards compatibility:
-			 *      allow invalid version for
-			 *		non-CCMP group keys");
+			 *	"WPA: Backwards compatibility:
+			 *	allow invalid version for
+			 *	non-CCMP group keys");
 			 */
 			} else if (ver == WPA_KEY_INFO_TYPE_AES_128_CMAC) {
 				wpa_msg(sm->ctx->msg_ctx, MSG_DEBUG,
@@ -1456,8 +1384,8 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 		os_memcmp(key->replay_counter, sm->rx_replay_counter,
 				  WPA_REPLAY_COUNTER_LEN) <= 0) {
 		/* wpa_msg(sm->ctx->msg_ctx, MSG_WARNING,
-		 *		"WPA: EAPOL-Key Replay Counter did not
-		 *      increase - dropping packet");
+		 *	"WPA: EAPOL-Key Replay Counter did not
+		 *	increase - dropping packet");
 		 */
 		goto out;
 	}
@@ -1479,7 +1407,7 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 	if ((key_info & WPA_KEY_INFO_MIC) && !peerkey &&
 	    wpa_supplicant_verify_eapol_key_mic(sm, key192, ver, tmp,
 						data_len)) {
-		DBGLOG(NAN, INFO, "[%s] Quit3. MIC error!\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] Quit3. MIC error!\n", __func__);
 		goto out;
 	}
 
@@ -1487,7 +1415,7 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 	    (key_info & WPA_KEY_INFO_ENCR_KEY_DATA)) {
 		if (wpa_supplicant_decrypt_key_data(sm, key, ver, key_data,
 						    &key_data_len)) {
-			DBGLOG(NAN, INFO, "[%s] Quit4. decrypt data error!\n",
+			DBGLOG(NAN, DEBUG, "[%s] Quit4. decrypt data error!\n",
 			       __func__);
 			goto out;
 		}
@@ -1499,7 +1427,7 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 			 *		"WPA: Ignored EAPOL-Key (Pairwise) with
 			 *		non-zero key index");
 			 */
-			DBGLOG(NAN, INFO, "[%s] Quit5. non-zero key index\n",
+			DBGLOG(NAN, DEBUG, "[%s] Quit5. non-zero key index\n",
 			       __func__);
 			goto out;
 		}
@@ -1520,11 +1448,11 @@ nan_sec_wpa_sm_rx_eapol(struct wpa_sm *sm, const u8 *src_addr) {
 				key_data, key_data_len, ver);
 		} else {
 			/* wpa_msg(sm->ctx->msg_ctx, MSG_WARNING,
-			 *		"WPA: EAPOL-Key (Group) without
-			 *      Mic bit - dropped");
+			 *	"WPA: EAPOL-Key (Group) without
+			 *	Mic bit - dropped");
 			 */
-			DBGLOG(NAN, INFO, "[%s] Quit6. Group without Mic bit\n",
-			       __func__);
+			DBGLOG(NAN, DEBUG,
+			       "[%s] Quit6. Group without Mic bit\n", __func__);
 		}
 	}
 
@@ -1570,6 +1498,7 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 	kde.wpa_ie_len = 0;
 	kde.mac_addr = NULL;
 #endif
+	kde.mac_addr = NULL;
 
 	mic_len = wpa_mic_len(sm->wpa_key_mgmt);
 	keyhdrlen = mic_len == 24 ? sizeof(*key192) : sizeof(*key);
@@ -1590,8 +1519,8 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 		key_data_length = WPA_GET_BE16(key->key_data_length);
 	}
 	if (key_data_length > data_len - sizeof(*hdr) - keyhdrlen) {
-		DBGLOG(NAN, INFO,
-		       "[%s] Quit1. key_data_length:%d, data_len:%d, sizeof(*hdr):%d, keyhdrlen:%d\n",
+		DBGLOG(NAN, DEBUG,
+		       "[%s] Quit1. key_data_length:%hu, data_len:%zu, sizeof(*hdr):%zu, keyhdrlen:%zu\n",
 		       __func__, key_data_length, data_len, sizeof(*hdr),
 		       sizeof(*hdr));
 		return WLAN_STATUS_FAILURE;
@@ -1603,13 +1532,13 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 			 * msg 4/4 with incorrect type value in WPA2 mode.
 			 */
 		} else if (key->type != EAPOL_KEY_TYPE_RSN) {
-			DBGLOG(NAN, INFO, "[%s] Quit2. key->type:%d\n",
+			DBGLOG(NAN, DEBUG, "[%s] Quit2. key->type:%d\n",
 			       __func__, key->type);
 			return WLAN_STATUS_FAILURE;
 		}
 	} else {
 		if (key->type != EAPOL_KEY_TYPE_WPA) {
-			DBGLOG(NAN, INFO, "[%s] Quit3. key->type:%d\n",
+			DBGLOG(NAN, DEBUG, "[%s] Quit3. key->type:%d\n",
 			       __func__, key->type);
 			return WLAN_STATUS_FAILURE;
 		}
@@ -1617,13 +1546,16 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 
 	wpa_hexdump(MSG_DEBUG, "WPA: Received Key Nonce", key->key_nonce,
 		    WPA_NONCE_LEN);
-	DBGLOG(NAN, INFO, "[%s] Received Key Nonce\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] Received Key Nonce\n", __func__);
 	dumpMemory8(key->key_nonce, WPA_NONCE_LEN);
 
 	wpa_hexdump(MSG_DEBUG, "WPA: Received Replay Counter",
 		    key->replay_counter, WPA_REPLAY_COUNTER_LEN);
-	DBGLOG(NAN, INFO, "[%s] Received Replay Counter\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] Received Replay Counter\n", __func__);
 	dumpMemory8(key->replay_counter, WPA_REPLAY_COUNTER_LEN);
+
+	DBGLOG(NAN, DEBUG, "key info\n");
+	dumpMemory8(key->key_info, 2);
 
 	/* FIX: verify that the EAPOL-Key frame was encrypted if pairwise keys
 	 *		are set
@@ -1655,14 +1587,19 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 		msgtxt = "2/4 Pairwise";
 	}
 #endif
-	if (os_memcmp(zero_nonce, key->key_nonce, WPA_NONCE_LEN)) {
+	DBGLOG(NAN, INFO, "Mic Len=%u, Key Data Len=%u\n",
+						mic_len, key_data_length);
+	if ((mic_len == 0 && key_data_length > 16) ||
+		(mic_len > 0 && key_data_length == 0 &&
+		!(key_info & WPA_KEY_INFO_SECURE) &&
+		os_memcmp(zero_nonce, key->key_nonce, WPA_NONCE_LEN))) {
 		msg = PAIRWISE_2;
 		msgtxt = "2/4 Pairwise";
-		DBGLOG(NAN, INFO, "[%s] Judge as M2\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] Judge as M2\n", __func__);
 	} else {
 		msg = PAIRWISE_4;
 		msgtxt = "4/4 Pairwise";
-		DBGLOG(NAN, INFO, "[%s] Judge as M4\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] Judge as M4\n", __func__);
 	}
 
 #if 0 /* Skip eapol version check for NAN special case */
@@ -1713,7 +1650,7 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 			 *		"received EAPOL-Key request with
 			 *		replayed counter");
 			 */
-			DBGLOG(NAN, INFO, "[%s] Quit4. replayed counter\n",
+			DBGLOG(NAN, DEBUG, "[%s] Quit4. replayed counter\n",
 			       __func__);
 
 			return WLAN_STATUS_FAILURE;
@@ -1786,7 +1723,7 @@ nan_sec_wpa_receive(struct wpa_authenticator *wpa_auth, /* AP */
 		wpa_hexdump(MSG_DEBUG, "received replay counter",
 			    key->replay_counter, WPA_REPLAY_COUNTER_LEN);
 
-		DBGLOG(NAN, INFO, "[%s] Quit5. replay counter invalid\n",
+		DBGLOG(NAN, DEBUG, "[%s] Quit5. replay counter invalid\n",
 		       __func__);
 
 		return WLAN_STATUS_FAILURE;
@@ -1804,7 +1741,7 @@ continue_processing:
 			 *	 invalid state (%d) - dropped",
 			 *	 sm->wpa_ptk_state);
 			 */
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] Quit6. invalid wpa_ptk_state:%d\n",
 			       __func__, sm->wpa_ptk_state);
 
@@ -1874,7 +1811,7 @@ continue_processing:
 			 *	 invalid state (%d) - dropped",
 			 *	 sm->wpa_ptk_state);
 			 */
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] Quit7. invalid wpa_ptk_state:%d\n",
 			       __func__, sm->wpa_ptk_state);
 
@@ -1889,7 +1826,7 @@ continue_processing:
 			 *		 invalid state (%d) - dropped",
 			 *		 sm->wpa_ptk_group_state);
 			 */
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] Quit8. invalid wpa_ptk_state:%d\n",
 			       __func__, sm->wpa_ptk_state);
 
@@ -1945,7 +1882,7 @@ continue_processing:
 			 *	"received EAPOL-Key request with
 			 *	invalid MIC");
 			 */
-			DBGLOG(NAN, INFO, "[%s] Quit9. invalid MIC\n",
+			DBGLOG(NAN, DEBUG, "[%s] Quit9. invalid MIC\n",
 			       __func__);
 
 			return WLAN_STATUS_FAILURE;
@@ -1965,7 +1902,7 @@ continue_processing:
 				    wpa_auth, sm,
 				    !(key_info & WPA_KEY_INFO_KEY_TYPE)) > 0) {
 
-				DBGLOG(NAN, INFO,
+				DBGLOG(NAN, DEBUG,
 				       "[%s] Quit10. STA entry was removed\n",
 				       __func__);
 				return WLAN_STATUS_FAILURE;
@@ -2038,9 +1975,13 @@ struct wpa_sm *
 nan_sec_wpa_sm_init(struct wpa_sm_ctx *ctx, struct _NAN_NDP_INSTANCE_T *prNdp) {
 	struct wpa_sm *sm;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	sm = prNdp->prResponderSecSmInfo;
+	DBGLOG(NAN, DEBUG,
+	       "init prResponderSecSmInfo=%p, fgIsAllocRxMsgForM1=%u, pu1GetRxMsgBodyBuf=%p, pu1GetRxMsgKdeBuf=%p\n",
+	       sm, sm->fgIsAllocRxMsgForM1,
+	       sm->pu1GetRxMsgBodyBuf, sm->pu1GetRxMsgKdeBuf);
 
 	if (sm == NULL)
 		return NULL;
@@ -2131,7 +2072,7 @@ nan_sec_wpa_init(const u8 *addr, struct wpa_auth_config *conf,
 		 struct wpa_auth_callbacks *cb, int u1BssIdx) {
 	struct wpa_authenticator *wpa_auth;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	wpa_auth = &g_rNanWpaAuth;
 	os_memset(wpa_auth, 0, sizeof(struct wpa_authenticator));
@@ -2198,8 +2139,8 @@ nan_sec_hostapd_setup_wpa(struct hostapd_data *hapd) {
 
 	hapd->wpa_auth->u1BssIdx = hapd->u1BssIdx;
 
-	DBGLOG(NAN, INFO, "[%s] hapd->wpa_auth->u1BssIdx:%d, hapd->u1BssIdx:%d",
-	       __func__, hapd->wpa_auth->u1BssIdx, hapd->u1BssIdx);
+	DBGLOG(NAN, DEBUG, "hapd->wpa_auth->u1BssIdx:%d, hapd->u1BssIdx:%d\n",
+	       hapd->wpa_auth->u1BssIdx, hapd->u1BssIdx);
 
 	return 0;
 }
@@ -2246,7 +2187,7 @@ nan_sec_hostapd_notif_assoc(struct hostapd_data *hapd, const u8 *addr,
 		 * running, so better make sure we stop processing such an
 		 * event here.
 		 */
-		DBGLOG(NAN, INFO,
+		DBGLOG(NAN, DEBUG,
 		       "hostapd_notif_assoc: Skip event with no address");
 		return -1;
 	}
@@ -2259,19 +2200,19 @@ nan_sec_hostapd_notif_assoc(struct hostapd_data *hapd, const u8 *addr,
 	if (elems.wps_ie) {
 		ie = elems.wps_ie - 2;
 		ielen = elems.wps_ie_len + 2;
-		DBGLOG(NAN, INFO, "STA included WPS IE in (Re)AssocReq");
+		DBGLOG(NAN, DEBUG, "STA included WPS IE in (Re)AssocReq");
 	} else if (elems.rsn_ie) {
 		ie = elems.rsn_ie - 2;
 		ielen = elems.rsn_ie_len + 2;
-		DBGLOG(NAN, INFO, "STA included RSN IE in (Re)AssocReq");
+		DBGLOG(NAN, DEBUG, "STA included RSN IE in (Re)AssocReq");
 	} else if (elems.wpa_ie) {
 		ie = elems.wpa_ie - 2;
 		ielen = elems.wpa_ie_len + 2;
-		DBGLOG(NAN, INFO, "STA included WPA IE in (Re)AssocReq");
+		DBGLOG(NAN, DEBUG, "STA included WPA IE in (Re)AssocReq");
 	} else {
 		ie = NULL;
 		ielen = 0;
-		DBGLOG(NAN, INFO,
+		DBGLOG(NAN, DEBUG,
 		       "STA did not include WPS/RSN/WPA IE in (Re)AssocReq");
 	}
 
@@ -2289,7 +2230,7 @@ nan_sec_hostapd_notif_assoc(struct hostapd_data *hapd, const u8 *addr,
 	if (hapd->conf->wpa) {
 		if (ie == NULL || ielen == 0) {
 
-			DBGLOG(NAN, INFO, "No WPA/RSN IE from STA");
+			DBGLOG(NAN, DEBUG, "No WPA/RSN IE from STA");
 			return -1;
 		}
 
@@ -2308,7 +2249,7 @@ nan_sec_hostapd_notif_assoc(struct hostapd_data *hapd, const u8 *addr,
 		/* res	= WPA_IE_OK; */
 		/* The IE is from driver */
 		if (res != WPA_IE_OK) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 				   "WPA/RSN information element rejected? (res %u)",
 				   res);
 			wpa_hexdump(MSG_DEBUG, "IE", ie, ielen);
@@ -2357,16 +2298,20 @@ nan_sec_hostapd_notif_assoc(struct hostapd_data *hapd, const u8 *addr,
  ************************************************
  */
 void
-nan_sec_wpa_supplicant_start(void) {
-	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
+nan_sec_wpa_supplicant_start(struct GLUE_INFO *prGlueInfo) {
+	struct ADAPTER *prAdapter = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
-	/* Get prAdapter */
-	prNetDevPrivate =
-		(struct NETDEV_PRIVATE_GLUE_INFO *)netdev_priv(gPrDev);
-	if (prNetDevPrivate != NULL)
-		g_prAdapter = prNetDevPrivate->prGlueInfo->prAdapter;
+	if (prGlueInfo == NULL) {
+		DBGLOG(INIT, ERROR, "prGlueInfo is NULL.\n");
+		return;
+	}
+	prAdapter = prGlueInfo->prAdapter;
+	if (prAdapter == NULL) {
+		DBGLOG(INIT, ERROR, "prAdapter is NULL.\n");
+		return;
+	}
 
 	/* CTX */
 	kalMemZero(&g_rNanSecCtx, sizeof(struct _NAN_SEC_CTX));
@@ -2388,15 +2333,15 @@ nan_sec_wpa_supplicant_start(void) {
  ************************************************
  */
 uint32_t
-nanSecGetNdpCsidAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp,
-		     OUT uint32_t *pu4CsidAttrLen,
-		     OUT uint8_t **ppu1CsidAttrBuf) {
+nanSecGetNdpCsidAttr(struct _NAN_NDP_INSTANCE_T *prNdp,
+		     uint32_t *pu4CsidAttrLen,
+		     uint8_t **ppu1CsidAttrBuf) {
 	struct _NAN_SEC_CSID_ATTR_HDR *prCsidAttrHdr = NULL;
 	struct _NAN_SEC_CSID_ATTR_LIST *prCsidAttrListHdr = NULL;
 	uint32_t u4TotalLen = 0;
 	uint8_t *pucBuf;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	u4TotalLen = sizeof(struct _NAN_SEC_CSID_ATTR_HDR) +
 		     sizeof(struct _NAN_SEC_CSID_ATTR_LIST);
@@ -2421,7 +2366,7 @@ nanSecGetNdpCsidAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 	*ppu1CsidAttrBuf = pucBuf;
 	*pu4CsidAttrLen = u4TotalLen;
 
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG,
 	       "[%s] output, *ppu1CsidAttrBuf:0x%p,  *pu4CsidAttrLen:%d\n",
 	       __func__, *ppu1CsidAttrBuf, *pu4CsidAttrLen);
 #if (ENABLE_SEC_UT_LOG == 1)
@@ -2432,16 +2377,16 @@ nanSecGetNdpCsidAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 }
 
 uint32_t
-nanSecGetNdpScidAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp,
-		     OUT uint32_t *pu4ScidAttrLen,
-		     OUT uint8_t **ppu1ScidAttrBuf) {
+nanSecGetNdpScidAttr(struct _NAN_NDP_INSTANCE_T *prNdp,
+		     uint32_t *pu4ScidAttrLen,
+		     uint8_t **ppu1ScidAttrBuf) {
 	struct _NAN_SEC_SCID_ATTR_HDR *prScidAttrHdr = NULL;
 	struct _NAN_SEC_SCID_ATTR_ENTRY *pr1ScidAttrListHdr = NULL;
 	uint32_t u4TotalLen = 0;
 	uint8_t *pu1ScidPtr = NULL;
 	uint8_t *pucBuf;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	u4TotalLen = sizeof(struct _NAN_SEC_SCID_ATTR_HDR) +
 		     sizeof(struct _NAN_SEC_SCID_ATTR_ENTRY) +
@@ -2465,14 +2410,13 @@ nanSecGetNdpScidAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 	/* pu1ScidPtr = &pr1ScidAttrListHdr->u1PublishId + 1; */
 	pu1ScidPtr = pucBuf +
 		sizeof(struct _NAN_SEC_SCID_ATTR_HDR) +
-		sizeof(struct _NAN_SEC_SCID_ATTR_ENTRY) +
-		1;
+		sizeof(struct _NAN_SEC_SCID_ATTR_ENTRY);
 	kalMemCopy(pu1ScidPtr, prNdp->au1Scid, sizeof(prNdp->au1Scid));
 
 	*ppu1ScidAttrBuf = pucBuf;
 	*pu4ScidAttrLen = u4TotalLen;
 
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG,
 	       "[%s] output, *ppu1ScidAttrBuf:0x%p,  *pu4ScidAttrLen:%d\n",
 	       __func__, *ppu1ScidAttrBuf, *pu4ScidAttrLen);
 
@@ -2491,15 +2435,15 @@ nanSecGetCsidAttr(uint32_t *pu4CsidAttrLen, uint8_t **ppu1CsidAttrBuf) {
 	uint32_t u4CipherListLen = 0;
 	struct _NAN_SEC_CIPHER_ENTRY *prCipherEntry = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	u4CipherListLen = sizeof(struct _NAN_SEC_CSID_ATTR_LIST) *
 			  (g_rNanSecCtx.rNanSecCipherList.u4NumElem);
 	u4TotalLen = sizeof(struct _NAN_SEC_CSID_ATTR_HDR) + u4CipherListLen;
 
 #if (ENABLE_SEC_UT_LOG == 1)
-	DBGLOG(NAN, INFO,
-	       "[%s] len_ATTR_LIST:%d, len_ATTR_HDR:%d, u4NumElem:%d, u4CipherListLen:%d, u4TotalLen:%d\n",
+	DBGLOG(NAN, DEBUG,
+	       "[%s] len_ATTR_LIST:%zu, len_ATTR_HDR:%zu, u4NumElem:%u, u4CipherListLen:%u, u4TotalLen:%u\n",
 	       __func__, sizeof(struct _NAN_SEC_CSID_ATTR_LIST),
 	       sizeof(struct _NAN_SEC_CSID_ATTR_HDR),
 	       (g_rNanSecCtx.rNanSecCipherList.u4NumElem), u4CipherListLen,
@@ -2529,8 +2473,8 @@ nanSecGetCsidAttr(uint32_t *pu4CsidAttrLen, uint8_t **ppu1CsidAttrBuf) {
 	prCsidAttrListHdr = (struct _NAN_SEC_CSID_ATTR_LIST
 				     *)(g_rNanSecCtx.pu1CsidAttrBuf +
 					sizeof(struct _NAN_SEC_CSID_ATTR_HDR));
-	prCipherEntry = (struct _NAN_SEC_CIPHER_ENTRY *)QUEUE_GET_HEAD(
-		&g_rNanSecCtx.rNanSecCipherList);
+	prCipherEntry = (struct _NAN_SEC_CIPHER_ENTRY *)
+		QUEUE_GET_HEAD(&g_rNanSecCtx.rNanSecCipherList);
 
 	while (prCipherEntry != NULL) {
 		prCsidAttrListHdr->u1CipherType = prCipherEntry->u4CipherType;
@@ -2539,15 +2483,14 @@ nanSecGetCsidAttr(uint32_t *pu4CsidAttrLen, uint8_t **ppu1CsidAttrBuf) {
 		prCsidAttrListHdr =
 			prCsidAttrListHdr +
 			1; /* sizeof(struct _NAN_SEC_CSID_ATTR_LIST) */
-		prCipherEntry =
-			(struct _NAN_SEC_CIPHER_ENTRY *)QUEUE_GET_NEXT_ENTRY(
-				&prCipherEntry->rQueEntry);
+		prCipherEntry = (struct _NAN_SEC_CIPHER_ENTRY *)
+			QUEUE_GET_NEXT_ENTRY(&prCipherEntry->rQueEntry);
 	}
 
 	*ppu1CsidAttrBuf = g_rNanSecCtx.pu1CsidAttrBuf;
 	*pu4CsidAttrLen = g_rNanSecCtx.u4CsidAttrLen;
 
-	DBGLOG(NAN, INFO,
+	DBGLOG(NAN, DEBUG,
 	       "[%s] output, *ppu1CsidAttrBuf:0x%p,  *pu4CsidAttrLen:%d\n",
 	       __func__, *ppu1CsidAttrBuf, *pu4CsidAttrLen);
 
@@ -2559,22 +2502,22 @@ nanSecGetCsidAttr(uint32_t *pu4CsidAttrLen, uint8_t **ppu1CsidAttrBuf) {
 }
 
 uint32_t
-nanSecInsertCipherList(IN uint32_t u4CipherType, IN uint16_t u2PublishId) {
+nanSecInsertCipherList(uint32_t u4CipherType, uint16_t u2PublishId) {
 	struct _NAN_SEC_CIPHER_ENTRY *prCipherEntry = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter, u4CipherType:0x%x, u2PublishId:0x%x\n",
+	DBGLOG(NAN, DEBUG, "[%s] Enter, u4CipherType:0x%x, u2PublishId:0x%x\n",
 	       __func__, u4CipherType, u2PublishId);
 
 	if (u4CipherType == 0)
 		return WLAN_STATUS_NOT_ACCEPTED;
 
 	/* Duplicate case handling */
-	prCipherEntry = (struct _NAN_SEC_CIPHER_ENTRY *)QUEUE_GET_HEAD(
-		&g_rNanSecCtx.rNanSecCipherList);
+	prCipherEntry = (struct _NAN_SEC_CIPHER_ENTRY *)
+		QUEUE_GET_HEAD(&g_rNanSecCtx.rNanSecCipherList);
 
 	while (prCipherEntry != NULL) {
 		if (prCipherEntry->u2PublishId == u2PublishId) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] Find duplicate, old u4CipherType:0x%x, old u2PublishId:0x%x\n",
 			       __func__, prCipherEntry->u4CipherType,
 			       prCipherEntry->u2PublishId);
@@ -2583,9 +2526,8 @@ nanSecInsertCipherList(IN uint32_t u4CipherType, IN uint16_t u2PublishId) {
 			return 0;
 		}
 
-		prCipherEntry =
-			(struct _NAN_SEC_CIPHER_ENTRY *)QUEUE_GET_NEXT_ENTRY(
-				&prCipherEntry->rQueEntry);
+		prCipherEntry = (struct _NAN_SEC_CIPHER_ENTRY *)
+			QUEUE_GET_NEXT_ENTRY(&prCipherEntry->rQueEntry);
 	}
 
 	/* Insert the new one */
@@ -2609,7 +2551,7 @@ uint32_t
 nanSecFlushCipherList(void) {
 	struct _NAN_SEC_CIPHER_ENTRY *prCipherEntry = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	while (QUEUE_IS_NOT_EMPTY(&g_rNanSecCtx.rNanSecCipherList)) {
 		QUEUE_REMOVE_HEAD(&g_rNanSecCtx.rNanSecCipherList,
@@ -2631,8 +2573,8 @@ nanSecFlushCipherList(void) {
 }
 
 uint32_t
-nanSecSetCipherType(IN struct _NAN_NDP_INSTANCE_T *prNdp,
-		    IN uint32_t u4CipherType) {
+nanSecSetCipherType(struct _NAN_NDP_INSTANCE_T *prNdp,
+		    uint32_t u4CipherType) {
 	/* UINT_8  i; */
 	int32_t i4TmpKeyMgmt = 0, i4TmpCipher = 0, i4TmpProto = 0,
 	       i4TmpAuthAlg = 0, i4TmpKeyInfo = 0;
@@ -2696,8 +2638,8 @@ nanSecSetCipherType(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 }
 
 uint32_t
-nanSecSetPmk(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint32_t u4PmkLen,
-	     IN uint8_t *pu1Pmk) {
+nanSecSetPmk(struct _NAN_NDP_INSTANCE_T *prNdp, uint32_t u4PmkLen,
+	     uint8_t *pu1Pmk) {
 	DBGLOG(NAN, INFO, "[%s] Enter, u4PmkLen:%d, eNDPRole:%d\n", __func__,
 	       u4PmkLen, prNdp->eNDPRole);
 
@@ -2723,7 +2665,7 @@ nanSecSetPmk(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint32_t u4PmkLen,
 }
 
 uint32_t
-nanSecNotify4wayBegin(IN struct _NAN_NDP_INSTANCE_T *prNdp) {
+nanSecNotify4wayBegin(struct _NAN_NDP_INSTANCE_T *prNdp) {
 	DBGLOG(NAN, INFO, "[%s] Enter, eNDPRole:%d, NDPID:%d\n", __func__,
 	       prNdp->eNDPRole, prNdp->ucNDPID);
 
@@ -2785,8 +2727,8 @@ nanSecNotify4wayBegin(IN struct _NAN_NDP_INSTANCE_T *prNdp) {
 }
 
 uint32_t
-nanSecNotify4wayTerminate(IN struct _NAN_NDP_INSTANCE_T *prNdp) {
-	DBGLOG(NAN, INFO, "[%s] Enter, eNDPRole:%d, NDPID:%d\n", __func__,
+nanSecNotify4wayTerminate(struct _NAN_NDP_INSTANCE_T *prNdp) {
+	DBGLOG(NAN, DEBUG, "[%s] Enter, eNDPRole:%d, NDPID:%d\n", __func__,
 	       prNdp->eNDPRole, prNdp->ucNDPID);
 
 	if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR) {
@@ -2807,30 +2749,11 @@ nanSecNotify4wayTerminate(IN struct _NAN_NDP_INSTANCE_T *prNdp) {
 		g_prNanHapdData->conf->ssid.wpa_psk = NULL;
 	} else { /* NAN_NDP_RESPONDER */
 		/* Orignal clean up */
-		if (g_prNanWpaSupp == NULL || g_prNanWpaSupp->wpa == NULL) {
-			DBGLOG(NAN, ERROR,
-				"[%s] g_prNanWpaSupp is NULL\n",
-				__func__);
-			return 0;
-		}
-
-		g_prNanWpaSupp->wpa->rx_replay_counter_set = 0;
-		os_memset(g_prNanWpaSupp->wpa->rx_replay_counter, 0,
-			  WPA_REPLAY_COUNTER_LEN);
-		g_prNanWpaSupp->wpa->msg_3_of_4_ok = 0;
-
-		g_prNanWpaSupp->wpa->ptk_set = 0;
-		os_memset(&g_prNanWpaSupp->wpa->ptk, 0,
-			  sizeof(g_prNanWpaSupp->wpa->ptk));
-		g_prNanWpaSupp->wpa->tptk_set = 0;
-		os_memset(&g_prNanWpaSupp->wpa->tptk, 0,
-			  sizeof(g_prNanWpaSupp->wpa->tptk));
-		os_memset(&g_prNanWpaSupp->wpa->gtk, 0,
-			  sizeof(g_prNanWpaSupp->wpa->gtk));
 
 		/* NAN clean up */
 		nanSecStaSmBufReset(prNdp->prResponderSecSmInfo);
-		kalMemZero(prNdp->prResponderSecSmInfo, sizeof(struct wpa_sm));
+		DBGLOG(NAN, DEBUG, "reset prResponderSecSmInfo=%p\n",
+				prNdp->prResponderSecSmInfo);
 
 		/* Keep NDP index info */
 		prNdp->prResponderSecSmInfo->pvNdp = (void *)prNdp;
@@ -2842,26 +2765,26 @@ nanSecNotify4wayTerminate(IN struct _NAN_NDP_INSTANCE_T *prNdp) {
 }
 
 uint32_t
-nanSecTxKdeAttrDone(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1DstMsg) {
+nanSecTxKdeAttrDone(struct _NAN_NDP_INSTANCE_T *prNdp, uint8_t u1DstMsg) {
 	u8 u1SmCurMsg = 0;
-	u8 **ppu1SmTmpKdeAttrBuf = NULL;
+	u8 *pu1SmTmpKdeAttrBuf = NULL;
 	u32 *pu4SmTmpKdeAttrLen = NULL;
 	bool *pfgIsTxDone = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter, eNDPRole:%d, u1DstMsg:%d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] Enter, eNDPRole:%d, u1DstMsg:%d\n", __func__,
 	       prNdp->eNDPRole, u1DstMsg);
 
 	if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR) {
 		u1SmCurMsg = prNdp->prInitiatorSecSmInfo->u1CurMsg;
-		ppu1SmTmpKdeAttrBuf =
-			&prNdp->prInitiatorSecSmInfo->pu1TmpKdeAttrBuf;
+		pu1SmTmpKdeAttrBuf =
+			prNdp->prInitiatorSecSmInfo->au1TmpKdeAttrBuf;
 		pu4SmTmpKdeAttrLen =
 			&prNdp->prInitiatorSecSmInfo->u4TmpKdeAttrLen;
 		pfgIsTxDone = &prNdp->prInitiatorSecSmInfo->fgIsTxDone;
 	} else { /* NAN_NDP_RESPONDER */
 		u1SmCurMsg = prNdp->prResponderSecSmInfo->u1CurMsg;
-		ppu1SmTmpKdeAttrBuf =
-			&prNdp->prResponderSecSmInfo->pu1TmpKdeAttrBuf;
+		pu1SmTmpKdeAttrBuf =
+			prNdp->prResponderSecSmInfo->au1TmpKdeAttrBuf;
 		pu4SmTmpKdeAttrLen =
 			&prNdp->prResponderSecSmInfo->u4TmpKdeAttrLen;
 		pfgIsTxDone = &prNdp->prResponderSecSmInfo->fgIsTxDone;
@@ -2873,7 +2796,8 @@ nanSecTxKdeAttrDone(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1DstMsg) {
 		return -1;
 	}
 
-	*ppu1SmTmpKdeAttrBuf = NULL;
+	kalMemZero(pu1SmTmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
+
 	*pu4SmTmpKdeAttrLen = 0;
 	*pfgIsTxDone = TRUE;
 
@@ -2889,9 +2813,9 @@ nanSecTxKdeAttrDone(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1DstMsg) {
 }
 
 uint32_t
-nanSecRxKdeAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1SrcMsg,
-		IN uint32_t u4KdeAttrLen, IN uint8_t *pu1KdeAttrBuf,
-		IN uint32_t u4RxMsgLen, IN uint8_t *pu1RxMsgBuf) {
+nanSecRxKdeAttr(struct _NAN_NDP_INSTANCE_T *prNdp, uint8_t u1SrcMsg,
+		uint32_t u4KdeAttrLen, uint8_t *pu1KdeAttrBuf,
+		uint32_t u4RxMsgLen, uint8_t *pu1RxMsgBuf) {
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	u32 cipher;
 
@@ -2905,7 +2829,8 @@ nanSecRxKdeAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1SrcMsg,
 #endif
 
 	if (u1SrcMsg == NAN_SEC_END) {
-		DBGLOG(NAN, INFO, "[%s] Rcv NDP terminate, return\n", __func__);
+		DBGLOG(NAN, DEBUG,
+		       "[%s] Rcv NDP terminate, return\n", __func__);
 		return rStatus;
 	}
 
@@ -2925,32 +2850,56 @@ nanSecRxKdeAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1SrcMsg,
 	} else { /* NAN_NDP_RESPONDER */
 
 		if (u1SrcMsg == NAN_SEC_M1) {
-			if (prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf !=
-			    NULL)
+			if (prNdp->prResponderSecSmInfo->fgIsAllocRxMsgForM1 &&
+			    prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf) {
+				DBGLOG(NAN, DEBUG,
+				       "M1 free prResponderSecSmInfo=%p, pu1GetRxMsgBodyBuf=%p\n",
+				       prNdp->prResponderSecSmInfo,
+				       prNdp->prResponderSecSmInfo
+					    ->pu1GetRxMsgBodyBuf);
 				os_free(prNdp->prResponderSecSmInfo
 						->pu1GetRxMsgBodyBuf);
+			}
 			prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf =
 				os_zalloc(u4RxMsgLen);
+			DBGLOG(NAN, DEBUG,
+			       "M1 zalloc prResponderSecSmInfo=%p, pu1GetRxMsgBodyBuf=%p\n",
+			       prNdp->prResponderSecSmInfo,
+			       prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf);
 			kalMemCopy(
 				prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf,
 				pu1RxMsgBuf, u4RxMsgLen);
 			prNdp->prResponderSecSmInfo->u4GetRxMsgBodyLen =
 				u4RxMsgLen;
-			prNdp->prResponderSecSmInfo->fgIsAllocRxMsgForM1 = TRUE;
 
-			if (prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf !=
-			    NULL)
+			if (prNdp->prResponderSecSmInfo->fgIsAllocRxMsgForM1 &&
+			    prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf) {
+				DBGLOG(NAN, DEBUG,
+				       "M1 free prResponderSecSmInfo=%p, pu1GetRxMsgKdeBuf=%p\n",
+				       prNdp->prResponderSecSmInfo,
+				       prNdp->prResponderSecSmInfo
+					    ->pu1GetRxMsgKdeBuf);
 				os_free(prNdp->prResponderSecSmInfo
 						->pu1GetRxMsgKdeBuf);
+			}
 			prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf =
 				os_zalloc(u4KdeAttrLen);
+			DBGLOG(NAN, DEBUG,
+			       "M1 zalloc prResponderSecSmInfo=%p, pu1GetRxMsgKdeBuf=%p\n",
+			       prNdp->prResponderSecSmInfo,
+			       prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf);
 			kalMemCopy(
 				prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf,
 				pu1KdeAttrBuf, u4KdeAttrLen);
 			prNdp->prResponderSecSmInfo->u4GetRxMsgKdeLen =
 				u4KdeAttrLen;
 
-			DBGLOG(NAN, INFO,
+			prNdp->prResponderSecSmInfo->fgIsAllocRxMsgForM1 = TRUE;
+			DBGLOG(NAN, DEBUG, "set fgIsAllocRxMsgForM1=%u\n",
+			       prNdp->prResponderSecSmInfo
+					->fgIsAllocRxMsgForM1);
+
+			DBGLOG(NAN, DEBUG,
 			       "[%s] prResponderSecSmInfo:0x%p, u4GetRxKdeAttrLen:%d\n",
 			       __func__, prNdp->prResponderSecSmInfo,
 			       u4KdeAttrLen);
@@ -2959,20 +2908,42 @@ nanSecRxKdeAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1SrcMsg,
 			if (prNdp->prResponderSecSmInfo->fgIsAllocRxMsgForM1) {
 				os_free(prNdp->prResponderSecSmInfo
 						->pu1GetRxMsgBodyBuf);
+				DBGLOG(NAN, DEBUG,
+				       "M3 free prResponderSecSmInfo=%p, pu1GetRxMsgBodyBuf=%p\n",
+					prNdp->prResponderSecSmInfo,
+					prNdp->prResponderSecSmInfo
+						->pu1GetRxMsgBodyBuf);
 				os_free(prNdp->prResponderSecSmInfo
 						->pu1GetRxMsgKdeBuf);
+				DBGLOG(NAN, DEBUG,
+				       "M3 free prResponderSecSmInfo=%p, pu1GetRxMsgKdeBuf=%p\n",
+				       prNdp->prResponderSecSmInfo,
+				       prNdp->prResponderSecSmInfo
+					    ->pu1GetRxMsgKdeBuf);
 
 				prNdp->prResponderSecSmInfo
 					->fgIsAllocRxMsgForM1 = FALSE;
+				DBGLOG(NAN, DEBUG,
+				       "set fgIsAllocRxMsgForM1=%u\n",
+					prNdp->prResponderSecSmInfo
+					 ->fgIsAllocRxMsgForM1);
 			}
 #endif
 			prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf =
 				pu1RxMsgBuf;
+			DBGLOG(NAN, DEBUG,
+			       "M3 set prResponderSecSmInfo=%p, pu1GetRxMsgBodyBuf=%p\n",
+			       prNdp->prResponderSecSmInfo,
+			       prNdp->prResponderSecSmInfo->pu1GetRxMsgBodyBuf);
 			prNdp->prResponderSecSmInfo->u4GetRxMsgBodyLen =
 				u4RxMsgLen;
 
 			prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf =
 				pu1KdeAttrBuf;
+			DBGLOG(NAN, DEBUG,
+			       "M3 set prResponderSecSmInfo=%p, pu1GetRxMsgKdeBuf=%p\n",
+			       prNdp->prResponderSecSmInfo,
+			       prNdp->prResponderSecSmInfo->pu1GetRxMsgKdeBuf);
 			prNdp->prResponderSecSmInfo->u4GetRxMsgKdeLen =
 				u4KdeAttrLen;
 
@@ -2986,9 +2957,9 @@ nanSecRxKdeAttr(IN struct _NAN_NDP_INSTANCE_T *prNdp, IN uint8_t u1SrcMsg,
 }
 
 uint32_t
-nanSecNotifyMsgBodyRdy(IN struct _NAN_NDP_INSTANCE_T *prNdp,
-		IN uint8_t u1SrcMsg, IN OUT uint32_t u4TxMsgLen,
-		IN OUT uint8_t *pu1TxMsgBuf) {
+nanSecNotifyMsgBodyRdy(struct _NAN_NDP_INSTANCE_T *prNdp,
+		uint8_t u1SrcMsg, uint32_t u4TxMsgLen,
+		uint8_t *pu1TxMsgBuf) {
 	u8 u1SmCurMsg = 0;
 	u8 **ppu1SmGetMsgBodyBuf = NULL;
 	u32 *pu4SmGetMsgBodyLen = NULL;
@@ -3021,22 +2992,22 @@ nanSecNotifyMsgBodyRdy(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 	*ppu1SmGetMsgBodyBuf = pu1TxMsgBuf;
 	*pu4SmGetMsgBodyLen = u4TxMsgLen;
 
-	if (u1SrcMsg == NAN_SEC_M1) {
-		memset(g_aucAuthTokenBuf, 0, NAN_AUTH_TOKEN_LEN);
+	/* Mark the flag before adding MIC */
+	if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR) {
+		prNdp->prInitiatorSecSmInfo->fgIsTxDone = TRUE;
+	} else { /* NAN_NDP_RESPONDER */
+		prNdp->prResponderSecSmInfo->fgIsTxDone = TRUE;
+	}
 
-		prNdp->prInitiatorSecSmInfo->pu1AuthTokenBuf =
-			g_aucAuthTokenBuf;
-		if (prNdp->prInitiatorSecSmInfo->pu1AuthTokenBuf == NULL) {
-			DBGLOG(NAN, ERROR,
-			       "[%s] os_zalloc failed for pu1AuthTokenBuf\n",
-			       __func__);
-			return WLAN_STATUS_FAILURE;
-		}
+	if (u1SrcMsg == NAN_SEC_M1) {
+		kalMemZero(
+			prNdp->prInitiatorSecSmInfo->au1AuthTokenBuf,
+			NAN_AUTH_TOKEN_LEN);
 
 		rStatus = nanSecGenAuthToken(
 			prNdp->prInitiatorSecSmInfo->u4SelCipherType,
 			pu1TxMsgBuf, u4TxMsgLen,
-			prNdp->prInitiatorSecSmInfo->pu1AuthTokenBuf);
+			prNdp->prInitiatorSecSmInfo->au1AuthTokenBuf);
 
 	} else { /* M2, M3, M4 */
 		if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR) {
@@ -3055,17 +3026,10 @@ nanSecNotifyMsgBodyRdy(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 					return WLAN_STATUS_FAILURE;
 				}
 
-				memset(g_aucAuthTokenBuf, 0,
+				kalMemZero(
+					prNdp->prInitiatorSecSmInfo
+						->au1AuthTokenBuf,
 					NAN_AUTH_TOKEN_LEN);
-				prNdp->prResponderSecSmInfo->pu1AuthTokenBuf =
-					g_aucAuthTokenBuf;
-				if (prNdp->prResponderSecSmInfo
-					    ->pu1AuthTokenBuf == NULL) {
-					DBGLOG(NAN, ERROR,
-					       "[%s] os_zalloc failed for pu1AuthTokenBuf\n",
-					       __func__);
-					return WLAN_STATUS_FAILURE;
-				}
 
 				rStatus = nanSecGenAuthToken(
 					prNdp->prResponderSecSmInfo
@@ -3075,7 +3039,7 @@ nanSecNotifyMsgBodyRdy(IN struct _NAN_NDP_INSTANCE_T *prNdp,
 					prNdp->prResponderSecSmInfo
 						->u4GetRxMsgBodyLen,
 					prNdp->prResponderSecSmInfo
-						->pu1AuthTokenBuf);
+						->au1AuthTokenBuf);
 			}
 
 			rStatus = nanSecMicCalStaSmStep(
@@ -3092,7 +3056,7 @@ nanSecNotifyMsgBodyRdy(IN struct _NAN_NDP_INSTANCE_T *prNdp,
  */
 uint32_t
 nanSecUpdatePmk(struct _NAN_NDP_INSTANCE_T *prNdp) {
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR) {
 		if (g_prNanHapdData->conf->ssid.wpa_psk == NULL)
@@ -3121,7 +3085,7 @@ nanSecSelPtkKeyId(struct _NAN_NDP_INSTANCE_T *prNdp, uint8_t *pu1PeerAddr) {
 	int8_t i1CurMaxPtkKeyId = -1;
 	uint8_t i;
 
-	/* DBGLOG(NAN, INFO, "[%s] Enter, u1NdpIdx:%d", __func__, u1NdpIdx); */
+	/* DBGLOG(NAN, DEBUG, "[%s] Enter, u1NdpIdx:%d", __func__, u1NdpIdx); */
 
 	if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR) {
 		for (i = 0; i < MAX_NDP_NUM; i++) {
@@ -3182,10 +3146,10 @@ nanSecMicCalStaSmStep(struct wpa_sm *sm) /* Send M2, M4 */
 	}
 
 	case NAN_SEC_MIC_CAL_WAIT: {
-		DBGLOG(NAN, INFO, "[%s] CAL_MIC_BEGIN\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] CAL_MIC_BEGIN\n", __func__);
 
 		reply = (struct wpa_eapol_key_192
-				 *)(sm->pu1TmpKdeAttrBuf +
+				 *)(sm->au1TmpKdeAttrBuf +
 				    sizeof(struct _NAN_SEC_KDE_ATTR_HDR));
 
 		if (sm->u1CurMsg == NAN_SEC_M2) {
@@ -3200,7 +3164,7 @@ nanSecMicCalStaSmStep(struct wpa_sm *sm) /* Send M2, M4 */
 			    pu1Kck, u1KckLen, sm->u4SelCipherType,
 			    sm->pu1GetTxMsgBodyBuf, sm->u4GetTxMsgBodyLen,
 			    reply->key_mic)) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] ERROR! nan_wpa_eapol_key_mic_wpa() failed\n",
 			       __func__);
 			sm->u1MicCalState = NAN_SEC_MIC_CAL_ERROR;
@@ -3208,7 +3172,7 @@ nanSecMicCalStaSmStep(struct wpa_sm *sm) /* Send M2, M4 */
 		}
 
 		/* Fill-in KDE for NDP */
-		kalMemCopy(sm->pu1GetTxMsgKdeBuf, sm->pu1TmpKdeAttrBuf,
+		kalMemCopy(sm->pu1GetTxMsgKdeBuf, sm->au1TmpKdeAttrBuf,
 			   sm->u4TmpKdeAttrLen);
 
 		sm->u1MicCalState = NAN_SEC_MIC_CAL_DONE;
@@ -3217,21 +3181,21 @@ nanSecMicCalStaSmStep(struct wpa_sm *sm) /* Send M2, M4 */
 		/* TODO_CJ */
 		rStatus = WLAN_STATUS_SUCCESS; /* notify NDP */
 
-		DBGLOG(NAN, INFO, "[%s] CAL_MIC_DONE\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] CAL_MIC_DONE\n", __func__);
 
 		break;
 	}
 
 	case NAN_SEC_MIC_CAL_DONE: {
 		if (!sm->fgIsTxDone) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] Quit this time. Step Done must after TxDone\n",
 			       __func__);
 			rStatus = WLAN_STATUS_PENDING;
 			break;
 		}
 
-		sm->pu1TmpKdeAttrBuf = NULL;
+		kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 		sm->u4TmpKdeAttrLen = 0;
 		sm->u1MicCalState = NAN_SEC_MIC_CAL_IDLE;
 
@@ -3253,11 +3217,11 @@ nanSecMicCalStaSmStep(struct wpa_sm *sm) /* Send M2, M4 */
 
 uint32_t
 nanSecStaSmBufReset(struct wpa_sm *sm) {
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
-	sm->pu1AuthTokenBuf = NULL;
+	kalMemZero(sm->au1AuthTokenBuf, NAN_AUTH_TOKEN_LEN);
 
-	sm->pu1M3MicMaterialBuf = NULL;
+	kalMemZero(sm->au1M3MicMaterialBuf, NAN_MIC_BUF_SIZE);
 	sm->u4M3MicMaterialLen = 0;
 
 	/* os_free(sm->pu1GetTxMsgBodyBuf); */
@@ -3269,20 +3233,30 @@ nanSecStaSmBufReset(struct wpa_sm *sm) {
 #if 1
 	if (sm->fgIsAllocRxMsgForM1) {
 		os_free(sm->pu1GetRxMsgBodyBuf);
+		DBGLOG(NAN, DEBUG, "free sm=%p, pu1GetRxMsgBodyBuf=%p\n",
+		       sm, sm->pu1GetRxMsgBodyBuf);
 
 		os_free(sm->pu1GetRxMsgKdeBuf);
+		DBGLOG(NAN, DEBUG, "free sm=%p, pu1GetRxMsgKdeBuf=%p\n",
+		       sm, sm->pu1GetRxMsgKdeBuf);
 
 		sm->fgIsAllocRxMsgForM1 = FALSE;
+		DBGLOG(NAN, DEBUG, "free sm=%p, fgIsAllocRxMsgForM1=%u\n",
+		       sm, sm->fgIsAllocRxMsgForM1);
 	}
 #endif
 
 	sm->pu1GetRxMsgBodyBuf = NULL;
+	DBGLOG(NAN, DEBUG, "reset sm=%p, pu1GetRxMsgBodyBuf=%p\n",
+	       sm, sm->pu1GetRxMsgBodyBuf);
 	sm->u4GetRxMsgBodyLen = 0;
 
 	sm->pu1GetRxMsgKdeBuf = NULL;
+	DBGLOG(NAN, DEBUG, "reset sm=%p, pu1GetRxMsgKdeBuf=%p\n",
+	       sm, sm->pu1GetRxMsgKdeBuf);
 	sm->u4GetRxMsgKdeLen = 0;
 
-	sm->pu1TmpKdeAttrBuf = NULL;
+	kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 	sm->u4TmpKdeAttrLen = 0;
 
 	kalMemZero(sm, sizeof(struct wpa_sm));
@@ -3309,7 +3283,7 @@ nanSecMicCalApSmStep(struct wpa_state_machine *sm) /* Send M1, M3 */
 	switch (sm->u1MicCalState) {
 	case NAN_SEC_MIC_CAL_IDLE: {
 		if (sm->u1CurMsg == NAN_SEC_M1) {
-			DBGLOG(NAN, INFO, "[%s] for M1, direct send out\n",
+			DBGLOG(NAN, DEBUG, "[%s] for M1, direct send out\n",
 			       __func__);
 			sm->u1MicCalState = NAN_SEC_MIC_CAL_DONE;
 		} else
@@ -3318,31 +3292,25 @@ nanSecMicCalApSmStep(struct wpa_state_machine *sm) /* Send M1, M3 */
 	}
 
 	case NAN_SEC_MIC_CAL_WAIT: {
-		if (sm->pu1TmpKdeAttrBuf == NULL) {
-			DBGLOG(NAN, INFO,
-			       "[%s] ERROR!! pu1TmpKdeAttrBuf is NULL\n",
-			       __func__);
-			return WLAN_STATUS_FAILURE;
-		}
 		reply = (struct wpa_eapol_key_192
-				 *)(sm->pu1TmpKdeAttrBuf +
+				 *)(sm->au1TmpKdeAttrBuf +
 				    sizeof(struct _NAN_SEC_KDE_ATTR_HDR));
 
 		/* Gen (auth token||M3 body) */
 		rStatus = nanSecGenM3MicMaterial(
-			sm->pu1AuthTokenBuf, sm->pu1GetTxMsgBodyBuf,
-			sm->u4GetTxMsgBodyLen, &sm->pu1M3MicMaterialBuf,
+			sm->au1AuthTokenBuf, sm->pu1GetTxMsgBodyBuf,
+			sm->u4GetTxMsgBodyLen, sm->au1M3MicMaterialBuf,
 			&sm->u4M3MicMaterialLen);
 
 		if (rStatus != WLAN_STATUS_SUCCESS)
 			return WLAN_STATUS_FAILURE;
 
-		/* MIC calulation */
+		/* MIC calculation */
 		if (nan_sec_wpa_eapol_key_mic(
 			    sm->PTK.kck, sm->PTK.kck_len, sm->u4SelCipherType,
-			    sm->pu1M3MicMaterialBuf, sm->u4M3MicMaterialLen,
+			    sm->au1M3MicMaterialBuf, sm->u4M3MicMaterialLen,
 			    reply->key_mic)) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] ERROR! nan_wpa_eapol_key_mic_wpa() failed",
 			       __func__);
 			sm->u1MicCalState = NAN_SEC_MIC_CAL_ERROR;
@@ -3350,7 +3318,7 @@ nanSecMicCalApSmStep(struct wpa_state_machine *sm) /* Send M1, M3 */
 		}
 
 		/* Fill-in KDE for NDP */
-		kalMemCopy(sm->pu1GetTxMsgKdeBuf, sm->pu1TmpKdeAttrBuf,
+		kalMemCopy(sm->pu1GetTxMsgKdeBuf, sm->au1TmpKdeAttrBuf,
 			   sm->u4TmpKdeAttrLen);
 
 		sm->u1MicCalState = NAN_SEC_MIC_CAL_DONE;
@@ -3363,7 +3331,7 @@ nanSecMicCalApSmStep(struct wpa_state_machine *sm) /* Send M1, M3 */
 
 	case NAN_SEC_MIC_CAL_DONE: {
 		if (!sm->fgIsTxDone) {
-			DBGLOG(NAN, INFO,
+			DBGLOG(NAN, DEBUG,
 			       "[%s] Quit this time. Step Done must after TxDone\n",
 			       __func__);
 			rStatus = WLAN_STATUS_PENDING;
@@ -3372,14 +3340,14 @@ nanSecMicCalApSmStep(struct wpa_state_machine *sm) /* Send M1, M3 */
 
 		sm->u1MicCalState = NAN_SEC_MIC_CAL_IDLE;
 
-		sm->pu1TmpKdeAttrBuf = NULL;
+		kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 		sm->u4TmpKdeAttrLen = 0;
 
 		sm->pu1GetTxMsgBodyBuf = NULL;
 		sm->u4GetTxMsgBodyLen = 0;
 		sm->pu1GetTxMsgKdeBuf = NULL;
 
-		sm->pu1M3MicMaterialBuf = NULL;
+		kalMemZero(sm->au1M3MicMaterialBuf, NAN_MIC_BUF_SIZE);
 		sm->u4M3MicMaterialLen = 0;
 
 		rStatus = WLAN_STATUS_SUCCESS;
@@ -3396,26 +3364,26 @@ nanSecMicCalApSmStep(struct wpa_state_machine *sm) /* Send M1, M3 */
 
 uint32_t
 nanSecApSmBufReset(struct wpa_state_machine *sm) {
-	DBGLOG(NAN, INFO, "[%s] Enter, sm:0x%p\n", __func__, sm);
+	DBGLOG(NAN, DEBUG, "[%s] Enter, sm:0x%p\n", __func__, sm);
 
-	DBGLOG(NAN, INFO, "[%s] pu1AuthTokenBuf:0x%p\n", __func__,
-	       sm->pu1AuthTokenBuf);
-	if (sm->pu1AuthTokenBuf != NULL)
-		dumpMemory8(sm->pu1AuthTokenBuf, NAN_AUTH_TOKEN_LEN);
+	DBGLOG(NAN, DEBUG, "[%s] au1AuthTokenBuf:0x%p\n", __func__,
+	       sm->au1AuthTokenBuf);
+	dumpMemory8(sm->au1AuthTokenBuf, NAN_AUTH_TOKEN_LEN);
 
-	DBGLOG(NAN, INFO, "[%s] pu1M3MicMaterialBuf:0x%p\n", __func__,
-	       sm->pu1M3MicMaterialBuf);
-	if (sm->pu1M3MicMaterialBuf != NULL)
-		dumpMemory8(sm->pu1M3MicMaterialBuf, sm->u4M3MicMaterialLen);
+	DBGLOG(NAN, DEBUG, "[%s] au1M3MicMaterialBuf:0x%p\n", __func__,
+	       sm->au1M3MicMaterialBuf);
+	dumpMemory8(sm->au1M3MicMaterialBuf, sm->u4M3MicMaterialLen);
 
-	DBGLOG(NAN, INFO, "[%s] pu1TmpKdeAttrBuf:0x%p\n", __func__,
-	       sm->pu1TmpKdeAttrBuf);
-	if (sm->pu1TmpKdeAttrBuf != NULL)
-		dumpMemory8(sm->pu1TmpKdeAttrBuf, sm->u4TmpKdeAttrLen);
+	DBGLOG(NAN, DEBUG, "[%s] dump au1TmpKdeAttrBuf:\n", __func__);
+	dumpMemory8(sm->au1TmpKdeAttrBuf, sm->u4TmpKdeAttrLen);
 
-	sm->pu1AuthTokenBuf = NULL;
+	kalMemZero(
+		sm->au1AuthTokenBuf,
+		NAN_AUTH_TOKEN_LEN);
 
-	sm->pu1M3MicMaterialBuf = NULL;
+	kalMemZero(
+		sm->au1M3MicMaterialBuf,
+		NAN_MIC_BUF_SIZE);
 	sm->u4M3MicMaterialLen = 0;
 
 	/* os_free(sm->pu1GetTxMsgBodyBuf); */
@@ -3427,14 +3395,18 @@ nanSecApSmBufReset(struct wpa_state_machine *sm) {
 	/* os_free(sm->pu1GetRxMsgBodyBuf); */
 	/* Buf from NDP */
 	sm->pu1GetRxMsgBodyBuf = NULL;
+	DBGLOG(NAN, DEBUG, "reset sm=%p, pu1GetRxMsgBodyBuf=%p\n",
+	       sm, sm->pu1GetRxMsgBodyBuf);
 	sm->u4GetRxMsgBodyLen = 0;
 
 	/* os_free(sm->pu1GetRxMsgKdeBuf); */
 	/* Buf from NDP */
 	sm->pu1GetRxMsgKdeBuf = NULL;
+	DBGLOG(NAN, DEBUG, "reset sm=%p, pu1GetRxMsgKdeBuf=%p\n",
+	       sm, sm->pu1GetRxMsgKdeBuf);
 	sm->u4GetRxMsgKdeLen = 0;
 
-	sm->pu1TmpKdeAttrBuf = NULL;
+	kalMemZero(sm->au1TmpKdeAttrBuf, NAN_KDE_ATTR_BUF_SIZE);
 	sm->u4TmpKdeAttrLen = 0;
 
 	kalMemZero(sm,
@@ -3449,10 +3421,10 @@ nanSecGenAuthToken(u32 cipher, const u8 *auth_token_data,
 		   size_t auth_token_data_len, u8 *auth_token) {
 	u8 hash[SHA384_MAC_LEN];
 
-	DBGLOG(NAN, INFO, "[%s] Enter, cipher:%d\n", __func__, cipher);
+	DBGLOG(NAN, DEBUG, "[%s] Enter, cipher:%d\n", __func__, cipher);
 
 	if ((auth_token_data == NULL) || (auth_token_data_len == 0))
-		DBGLOG(NAN, INFO, "[%s] ERROR! auth_token_data is NULL\n",
+		DBGLOG(NAN, DEBUG, "[%s] ERROR! auth_token_data is NULL\n",
 		       __func__);
 
 #if (ENABLE_SEC_UT_LOG == 1)
@@ -3462,7 +3434,7 @@ nanSecGenAuthToken(u32 cipher, const u8 *auth_token_data,
 	if (cipher == NAN_CIPHER_SUITE_ID_NCS_SK_GCM_256) {
 		if (sha384_vector(1, &auth_token_data, &auth_token_data_len,
 				  hash)) {
-			DBGLOG(NAN, INFO, "[%s] ERROR! sha256_vector() failed",
+			DBGLOG(NAN, DEBUG, "[%s] ERROR! sha256_vector() failed",
 			       __func__);
 			return WLAN_STATUS_FAILURE;
 		}
@@ -3475,7 +3447,7 @@ nanSecGenAuthToken(u32 cipher, const u8 *auth_token_data,
 		/* NAN_CIPHER_SUITE_ID_NCS_SK_CCM_128 */
 		if (sha256_vector(1, &auth_token_data, &auth_token_data_len,
 				  hash)) {
-			DBGLOG(NAN, INFO, "[%s] ERROR! sha256_vector() failed",
+			DBGLOG(NAN, DEBUG, "[%s] ERROR! sha256_vector() failed",
 			       __func__);
 			return WLAN_STATUS_FAILURE;
 		}
@@ -3490,14 +3462,14 @@ nanSecGenAuthToken(u32 cipher, const u8 *auth_token_data,
 }
 
 uint32_t
-nanSecGenM3MicMaterial(IN uint8_t *pu1AuthTokenBuf, IN const u8 *pu1M3bodyBuf,
-		       IN uint32_t u4M3BodyLen,
-		       OUT uint8_t **ppu1M3MicMaterialBuf,
-		       OUT uint32_t *pu4M3MicMaterialLen) {
+nanSecGenM3MicMaterial(uint8_t *pu1AuthTokenBuf, const u8 *pu1M3bodyBuf,
+		       uint32_t u4M3BodyLen,
+		       uint8_t *pu1M3MicMaterialBuf,
+		       uint32_t *pu4M3MicMaterialLen) {
 	uint32_t u4TotalLen = 0;
 	uint8_t *pu1MicMaterialBuf = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	if (pu1AuthTokenBuf == NULL) {
 		DBGLOG(NAN, ERROR, "[%s] ERROR! pu1MicMaterialBuf is NULL",
@@ -3507,33 +3479,24 @@ nanSecGenM3MicMaterial(IN uint8_t *pu1AuthTokenBuf, IN const u8 *pu1M3bodyBuf,
 
 	u4TotalLen = u4M3BodyLen + NAN_AUTH_TOKEN_LEN;
 
-	memset(g_aucMicMaterialBuffer, 0, NAN_MIC_BUF_SIZE);
 	if (u4TotalLen > NAN_MIC_BUF_SIZE)
 		DBGLOG(NAN, ERROR, "[%s] Invalid length\n", __func__);
 
-	pu1MicMaterialBuf = g_aucMicMaterialBuffer;
 
-	if (pu1MicMaterialBuf == NULL) {
-		DBGLOG(NAN, ERROR,
-		       "[%s] ERROR! os_zalloc failed for pu1MicMaterialBuf",
-		       __func__);
-		return WLAN_STATUS_FAILURE;
-	}
-
-	*ppu1M3MicMaterialBuf = pu1MicMaterialBuf;
+	pu1MicMaterialBuf = pu1M3MicMaterialBuf;
 	*pu4M3MicMaterialLen = u4TotalLen;
 
 	kalMemCopy(pu1MicMaterialBuf, pu1AuthTokenBuf, NAN_AUTH_TOKEN_LEN);
 	kalMemCopy(pu1MicMaterialBuf + NAN_AUTH_TOKEN_LEN, pu1M3bodyBuf,
 		   u4M3BodyLen);
 
-	DBGLOG(NAN, INFO, "[%s] pu1AuthTokenBuf:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] pu1AuthTokenBuf:\n", __func__);
 	dumpMemory8(pu1AuthTokenBuf, NAN_AUTH_TOKEN_LEN);
 
-	DBGLOG(NAN, INFO, "[%s] pu1M3bodyBuf:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] pu1M3bodyBuf:\n", __func__);
 	dumpMemory8((uint8_t *)pu1M3bodyBuf, u4M3BodyLen);
 
-	DBGLOG(NAN, INFO, "[%s] pu1MicMaterialBuf:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] pu1MicMaterialBuf:\n", __func__);
 	dumpMemory8(pu1MicMaterialBuf, u4TotalLen);
 
 	return WLAN_STATUS_SUCCESS;
@@ -3565,13 +3528,13 @@ nanSecAppendKdeAttrFunc(struct _NAN_NDP_INSTANCE_T *prNdp,
 	    NAN_PROTOCOL_INITIATOR) {
 	    /* TODO: integrate with nan_base defines */
 		pu1TmpKdeAttrBuf =
-			prNdp->prInitiatorSecSmInfo->pu1TmpKdeAttrBuf;
+			prNdp->prInitiatorSecSmInfo->au1TmpKdeAttrBuf;
 		u4TmpKdeAttrLen = prNdp->prInitiatorSecSmInfo->u4TmpKdeAttrLen;
 
 		prNdp->prInitiatorSecSmInfo->pu1GetTxMsgKdeBuf = pu1MsduKdePos;
 	} else {
 		pu1TmpKdeAttrBuf =
-			prNdp->prResponderSecSmInfo->pu1TmpKdeAttrBuf;
+			prNdp->prResponderSecSmInfo->au1TmpKdeAttrBuf;
 		u4TmpKdeAttrLen = prNdp->prResponderSecSmInfo->u4TmpKdeAttrLen;
 
 		prNdp->prResponderSecSmInfo->pu1GetTxMsgKdeBuf = pu1MsduKdePos;
@@ -3608,7 +3571,7 @@ nanSecInstallTk(struct _NAN_NDP_INSTANCE_T *prNdp,
 	uint32_t u4Cipher;
 	enum wpa_alg alg;
 
-	DBGLOG(NAN, INFO, "[%s] Enter, StaIdx:%d, BssIdx:%d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] Enter, StaIdx:%d, BssIdx:%d\n", __func__,
 	       prStaRec->ucIndex, prStaRec->ucBssIndex);
 
 	prStaRec->rPmfCfg.fgApplyPmf = TRUE;
@@ -3649,37 +3612,37 @@ nanSecUnload(void) {
 
 void
 nanSecDumpEapolKey(struct wpa_eapol_key *key) {
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
-	DBGLOG(NAN, INFO, "[%s] type:0x%x\n", __func__, key->type);
-	DBGLOG(NAN, INFO, "[%s] key_info:0x%x, 0x%x\n", __func__,
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
+	DBGLOG(NAN, DEBUG, "[%s] type:0x%x\n", __func__, key->type);
+	DBGLOG(NAN, DEBUG, "[%s] key_info:0x%x, 0x%x\n", __func__,
 	       key->key_info[0], key->key_info[1]);
-	DBGLOG(NAN, INFO, "[%s] key_length:0x%x, 0x%x\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] key_length:0x%x, 0x%x\n", __func__,
 	       key->key_length[0], key->key_length[1]);
 
-	DBGLOG(NAN, INFO, "[%s] replay counter:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] replay counter:\n", __func__);
 	dumpMemory8(key->replay_counter, WPA_REPLAY_COUNTER_LEN);
 
-	DBGLOG(NAN, INFO, "[%s] key_nonce:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] key_nonce:\n", __func__);
 	dumpMemory8(key->key_nonce, WPA_NONCE_LEN);
 
-	DBGLOG(NAN, INFO, "[%s] key_iv:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] key_iv:\n", __func__);
 	dumpMemory8(key->key_iv, 16);
 
-	DBGLOG(NAN, INFO, "[%s] key_rsc:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] key_rsc:\n", __func__);
 	dumpMemory8(key->key_rsc, WPA_KEY_RSC_LEN);
 
-	DBGLOG(NAN, INFO, "[%s] key_id:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] key_id:\n", __func__);
 	dumpMemory8(key->key_id, 8);
 
-	DBGLOG(NAN, INFO, "[%s] key_mic:\n", __func__);
+	DBGLOG(NAN, DEBUG, "[%s] key_mic:\n", __func__);
 	dumpMemory8(key->key_mic, 16);
 
-	DBGLOG(NAN, INFO, "[%s] key_data_length:0x%x, 0x%x\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] key_data_length:0x%x, 0x%x\n", __func__,
 	       key->key_data_length[0], key->key_data_length[1]);
 }
 
 void
-nanSecUpdateAttrCmd(IN struct ADAPTER *prAdapter, uint8_t aucAttrId,
+nanSecUpdateAttrCmd(struct ADAPTER *prAdapter, uint8_t aucAttrId,
 		    uint8_t *aucAttrBuf, uint16_t u2AttrLen) {
 	uint32_t rStatus;
 	void *prCmdBuffer;
@@ -3688,7 +3651,7 @@ nanSecUpdateAttrCmd(IN struct ADAPTER *prAdapter, uint8_t aucAttrId,
 	struct _CMD_EVENT_TLV_ELEMENT_T *prTlvElement = NULL;
 	struct _NAN_CMD_UPDATE_ATTR_STRUCT *prCmdNanCmdUpdateAttr = NULL;
 
-	DBGLOG(NAN, INFO, "[%s] Enter, aucAttrId:0x%x, aucAttrLen:%d\n",
+	DBGLOG(NAN, DEBUG, "[%s] Enter, aucAttrId:0x%x, aucAttrLen:%d\n",
 	       __func__, aucAttrId, u2AttrLen);
 
 	u4CmdBufferLen = sizeof(struct _CMD_EVENT_TLV_COMMOM_T) +
@@ -3705,18 +3668,17 @@ nanSecUpdateAttrCmd(IN struct ADAPTER *prAdapter, uint8_t aucAttrId,
 
 	prTlvCommon->u2TotalElementNum = 0;
 
-	rStatus = nicAddNewTlvElement(
-		NAN_CMD_UPDATE_ATTR, sizeof(struct _NAN_CMD_UPDATE_ATTR_STRUCT),
-		u4CmdBufferLen, prCmdBuffer);
-
+	rStatus = nicNanAddNewTlvElement(NAN_CMD_UPDATE_ATTR,
+				sizeof(struct _NAN_CMD_UPDATE_ATTR_STRUCT),
+				u4CmdBufferLen, prCmdBuffer);
 	if (rStatus != WLAN_STATUS_SUCCESS) {
 		DBGLOG(TX, ERROR, "Add new Tlv element fail\n");
 		cnmMemFree(prAdapter, prCmdBuffer);
 		return;
 	}
 
-	prTlvElement = nicGetTargetTlvElement(1, prCmdBuffer);
-
+	prTlvElement = nicNanGetTargetTlvElement(prTlvCommon->u2TotalElementNum,
+					      prCmdBuffer);
 	if (prTlvElement == NULL) {
 		DBGLOG(TX, ERROR, "Get target Tlv element fail\n");
 		cnmMemFree(prAdapter, prCmdBuffer);
@@ -3732,7 +3694,7 @@ nanSecUpdateAttrCmd(IN struct ADAPTER *prAdapter, uint8_t aucAttrId,
 
 	rStatus = wlanSendSetQueryCmd(prAdapter, CMD_ID_NAN_EXT_CMD, TRUE,
 				      FALSE, FALSE, NULL, NULL, u4CmdBufferLen,
-				      (uint8_t *)prCmdBuffer, NULL, 0);
+				      prCmdBuffer, NULL, 0);
 
 	cnmMemFree(prAdapter, prCmdBuffer);
 }
@@ -3740,7 +3702,7 @@ nanSecUpdateAttrCmd(IN struct ADAPTER *prAdapter, uint8_t aucAttrId,
 void
 nanSecUpdatePeerNDI(struct _NAN_NDP_INSTANCE_T *prNdp,
 		uint8_t *au1PeerNdiAddr) {
-	DBGLOG(NAN, INFO, "[%s] Enter, role:%d\n", __func__, prNdp->eNDPRole);
+	DBGLOG(NAN, DEBUG, "[%s] Enter, role:%d\n", __func__, prNdp->eNDPRole);
 
 	if (prNdp->eNDPRole == NAN_PROTOCOL_INITIATOR)
 		kalMemCopy(prNdp->prInitiatorSecSmInfo->addr, au1PeerNdiAddr,
@@ -3748,9 +3710,9 @@ nanSecUpdatePeerNDI(struct _NAN_NDP_INSTANCE_T *prNdp,
 }
 
 int32_t
-nanSecCompareSA(IN struct ADAPTER *prAdapter,
-		IN struct _NAN_NDP_INSTANCE_T *prNdp1,
-		IN struct _NAN_NDP_INSTANCE_T *prNdp2) {
+nanSecCompareSA(struct ADAPTER *prAdapter,
+		struct _NAN_NDP_INSTANCE_T *prNdp1,
+		struct _NAN_NDP_INSTANCE_T *prNdp2) {
 	uint32_t au4Rank[2];
 	struct _NAN_NDP_INSTANCE_T *aprNdp[2];
 	uint32_t u4Idx;
@@ -3787,13 +3749,13 @@ nanSecCompareSA(IN struct ADAPTER *prAdapter,
  ************************************************
  */
 uint32_t
-nanNdpGetMsgBody(IN uint8_t u1NdpIdx, IN uint8_t u1Msg, IN uint8_t u1MicMode,
-		 OUT uint32_t *pu4MsgBodyLen, OUT uint8_t **ppu1MsgBody) {
+nanNdpGetMsgBody(uint8_t u1NdpIdx, uint8_t u1Msg, uint8_t u1MicMode,
+		 uint32_t *pu4MsgBodyLen, uint8_t **ppu1MsgBody) {
 	return 0;
 }
 
 uint32_t
-nanNdpNotifySecAttrRdy(IN uint8_t u1NdpIdx) {
+nanNdpNotifySecAttrRdy(uint8_t u1NdpIdx) {
 	return 0;
 }
 
@@ -3907,7 +3869,7 @@ nanSecUtStaKdeAttr(void) {
 	/* Dump */
 	if (rStatus == WLAN_STATUS_SUCCESS) {
 		wpa_hexdump_dbg(MSG_INFO, "Dump STA KDE Attr",
-				sm->pu1TmpKdeAttrBuf, sm->u4TmpKdeAttrLen);
+				sm->au1TmpKdeAttrBuf, sm->u4TmpKdeAttrLen);
 	}
 
 	return rStatus;
@@ -3945,9 +3907,9 @@ nanSecUtApKdeAttr(void) {
 
 	if (rStatus == WLAN_STATUS_SUCCESS) {
 		wpa_hexdump_dbg(MSG_INFO, "Dump AP KDE Attr",
-				sm->pu1TmpKdeAttrBuf, sm->u4TmpKdeAttrLen);
+				sm->au1TmpKdeAttrBuf, sm->u4TmpKdeAttrLen);
 	} else {
-		DBGLOG(NAN, INFO, "[%s] gen KDE failed!\n", __func__);
+		DBGLOG(NAN, DEBUG, "[%s] gen KDE failed!\n", __func__);
 	}
 }
 
@@ -3960,7 +3922,7 @@ nanSecUtPbkdf256(void) {
 
 	unsigned char *key = os_zalloc(32); /* key_len:32 */
 
-	DBGLOG(NAN, INFO, "[%s] Enter, p_len:%d, s_len:%d\n", __func__,
+	DBGLOG(NAN, DEBUG, "[%s] Enter, p_len:%d, s_len:%d\n", __func__,
 	       sizeof(passphrase), sizeof(salt));
 
 	dumpMemory8(passphrase, sizeof(passphrase));
@@ -3975,7 +3937,7 @@ nanSecUtPbkdf256(void) {
 
 uint32_t
 nanSecUtMain(void) {
-	DBGLOG(NAN, INFO, "[%s] Enter\n", __func__);
+	TRACE_FUNC(NAN, DEBUG, "[%s] Enter\n");
 
 	nanSecUtStaKdeAttr();
 	nanSecUtApKdeAttr();
@@ -3984,3 +3946,5 @@ nanSecUtMain(void) {
 	return 0;
 }
 #endif
+
+#endif /* CFG_SUPPORT_NAN */

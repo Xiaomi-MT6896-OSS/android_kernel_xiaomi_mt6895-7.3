@@ -25,7 +25,11 @@ static unsigned char g_log_on = OFF;
 static unsigned char g_log_level = DEFAULT_LEVEL;
 static unsigned char g_log_current = OFF;
 
+#if IS_ENABLED(CONFIG_ARM64)
+#define BT_LOG_BUFFER_SIZE  512
+#else
 #define BT_LOG_BUFFER_SIZE  256
+#endif
 
 static struct cdev log_cdev;
 #if CREATE_NODE_DYNAMIC
@@ -283,7 +287,11 @@ int fw_log_bt_init(void)
 		goto error;
 
 #if CREATE_NODE_DYNAMIC /* mknod replace */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0))
 	log_class = class_create(BT_LOG_NODE_NAME);
+#else
+	log_class = class_create(THIS_MODULE, BT_LOG_NODE_NAME);
+#endif
 	if (IS_ERR(log_class))
 		goto error;
 

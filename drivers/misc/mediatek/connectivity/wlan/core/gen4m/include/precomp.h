@@ -1,56 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/include/precomp.h#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   precomp.h
@@ -78,18 +28,29 @@
  *                    E X T E R N A L   R E F E R E N C E S
  *******************************************************************************
  */
+
+#if CFG_MTK_ANDROID_WMT
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+#include "connv3.h"
+#endif
+#endif
+
 #include "hif_cmm.h"
 #include "gl_os.h"		/* Include "config.h" */
+#include "gl_sys_lock.h"
 #include "gl_cfg80211.h"
+#include "gl_concurrency_matrix.h"
 
 #if CFG_ENABLE_WIFI_DIRECT
 #include "gl_p2p_os.h"
 #endif
 
 #include "debug.h"
+#include "fw_log_parser.h"
 
 #include "link.h"
 #include "queue.h"
+#include "bitmap.h"
 
 /*------------------------------------------------------------------------------
  * .\include\mgmt
@@ -104,10 +65,6 @@
 
 #if (CFG_SUPPORT_802_11AX == 1)
 #include "he_ie.h"
-#endif
-
-#if (CFG_SUPPORT_802_11BE == 1)
-#include "eht_ie.h"
 #endif
 
 #if CFG_SUPPORT_SWCR
@@ -127,6 +84,9 @@
 /* Dependency:  mac.h (MAC_ADDR_LEN) */
 #include "nic_cmd_event.h"
 #include "nic_ext_cmd_event.h"
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+#include "nic_uni_cmd_event.h"
+#endif
 
 /* Dependency:  nic_cmd_event.h (P_EVENT_CONNECTION_STATUS) */
 #include "nic.h"
@@ -137,17 +97,31 @@
 #include "hif_tx.h"
 
 #include "nic_connac2x_tx.h"
+#include "nic_connac3x_tx.h"
+#include "nic_connac5x_tx.h"
 #include "nic_tx.h"
 #include "nic_txd_v1.h"
 #include "nic_txd_v2.h"
-#include "nic_rxd_v1.h"
+#include "nic_txd_v3.h"
+#include "nic_txd_v5.h"
+
+#if (CFG_SUPPORT_CONNAC2X == 1)
 #include "nic_rxd_v2.h"
+#elif (CFG_SUPPORT_CONNAC3X == 1)
+#include "nic_rxd_v3.h"
+#elif (CFG_SUPPORT_CONNAC5X == 1)
+#include "nic_rxd_v5.h"
+#else
+#include "nic_rxd_v1.h"
+#endif
 
+#include "hal.h"
 #include "nic_connac2x_rx.h"
+#include "nic_connac3x_rx.h"
+#include "nic_connac5x_rx.h"
 /* Dependency:  hif_rx.h (P_HIF_RX_HEADER_T) */
+/* Dependency:  hal.h (RRO_COUNTER_NUM) */
 #include "nic_rx.h"
-
-#include "nic_umac.h"
 
 #include "bss.h"
 
@@ -175,23 +149,26 @@
 
 #include "wlan_lib.h"
 #include "wlan_oid.h"
-#include "wlan_bow.h"
 
 #include "fw_dl.h"
+#if (CFG_SUPPORT_UNI_FWDL == 1)
+#include "uni_fw_dl.h"
+#endif /* CFG_SUPPORT_UNI_FWDL */
 
 #if CFG_ENABLE_WIFI_DIRECT
 #include "wlan_p2p.h"
 #endif
 
-#include "hal.h"
-
+#include "gl_emi.h"
 #include "mt66xx_reg.h"
 
 #include "connac_reg.h"
 #include "connac_dmashdl.h"
+#include "cmm_asic_common.h"
 #include "cmm_asic_connac.h"
 #include "cmm_asic_connac2x.h"
-
+#include "cmm_asic_connac3x.h"
+#include "cmm_asic_connac5x.h"
 #include "pre_cal.h"
 
 #if (CFG_SUPPORT_802_11AX == 1)
@@ -216,28 +193,32 @@
 #include "wnm.h"
 #include "rrm.h"
 
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+#include "fils.h"
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
+
 #include "qosmap.h"
 
 #include "aa_fsm.h"
 
 #include "que_mgt.h"
 
+#include "arp_mon.h"
+
 #include "wmm.h"
-#if CFG_ENABLE_BT_OVER_WIFI
-#include "bow.h"
-#include "bow_fsm.h"
-#endif
 
 #include "pwr_mgt.h"
 
-#if (CFG_SUPPORT_STATISTICS == 1)
 #include "stats.h"
-#endif /* CFG_SUPPORT_STATISTICS */
 
 #include "cnm.h"
 /* Dependency:  aa_fsm.h (ENUM_AA_STATE_T), p2p_fsm.h
  *   (WPS_ATTRI_MAX_LEN_DEVICE_NAME)
  */
+#if (CFG_SUPPORT_802_11BE_T2LM == 1)
+#include "t2lm.h"
+#endif
+
 #include "cnm_mem.h"
 #include "cnm_scan.h"
 
@@ -251,10 +232,11 @@
 #include "p2p_ie.h"
 #include "p2p_role.h"
 
-#include "p2p_func.h"
 #include "p2p_scan.h"
 #include "p2p_dev.h"
+#include "p2p_func.h"
 #include "p2p_fsm.h"
+#include "p2p_link.h"
 #endif
 
 #include "privacy.h"
@@ -267,25 +249,78 @@
 #if CFG_SUPPORT_NAN
 #include "gl_nan_os.h"
 #include "gl_vendor_nan.h"
+#include "nan_data_engine.h"
 #include "nanDiscovery.h"
+#include "nanInstantCommMode.h"
 #include "nanScheduler.h"
+#include "nanRescheduler.h"
 #include "nanReg.h"
 #include "nan_base.h"
-#include "nan_data_engine.h"
+#if CFG_SUPPORT_NAN_EXT
+#include "nan_ext.h"
+#include "nan_ext_log.h"
+#else
+#include "nan_log.h"
+#endif
 #include "nan_dev.h"
+#include "nan_link.h"
 #include "nan_intf.h"
 #include "nan_ranging.h"
+#include "nan_func.h"
+#endif
+
+#if CFG_SUPPORT_LOGGER
+#include "gl_vendor_logger.h"
 #endif
 
 #if CFG_SUPPORT_ROAMING
 #include "roaming_fsm.h"
 #endif /* CFG_SUPPORT_ROAMING */
 
+#if CFG_SUPPORT_PASSPOINT
+#include "hs20.h"
+#endif /* CFG_SUPPORT_PASSPOINT */
+
+/* Support AP Selection */
+#include "aps.h"
+
+#if (CFG_EXT_FEATURE == 1)
+#include "roaming_ext.h"
+#endif
+
 #include "ais_fsm.h"
+
+#if CFG_SUPPORT_RTT
+#include "rtt.h"
+#endif
+#if CFG_SUPPORT_PASN
+#include "pasn.h"
+#endif
+
+#include "gcm.h"
+
+#include "fw_log.h"
 
 #include "mscs.h"
 
+#include "ccm.h"
+
 #include "adapter.h"
+#include "ccif.h"
+
+#if (CFG_SUPPORT_UNI_FWDL == 1)
+#include "uni_fw_dl_hif_ops.h"
+#endif /* CFG_SUPPORT_UNI_FWDL */
+
+#if (CFG_SUPPORT_802_11BE == 1)
+#include "eht_ie.h"
+#endif
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+#include "mlo.h"
+#if (CFG_SUPPORT_802_11BE_EPCS == 1)
+#include "epcs.h"
+#endif
+#endif
 
 #include "que_mgt.h"
 #include "rftest.h"
@@ -296,11 +331,10 @@
 #include "wapi.h"
 #endif
 
-/* Support AP Selection */
-#include "ap_selection.h"
-
-#if (CFG_SUPPORT_POWER_THROTTLING == 1)
 #include "thrm.h"
+
+#if CFG_SUPPORT_MLR
+#include "mlr.h"
 #endif
 
 /*------------------------------------------------------------------------------
@@ -324,6 +358,7 @@
 
 #if CFG_SUPPORT_WIFI_SYSDVT
 #include "dvt_common.h"
+#include "dvt_phtput.h"
 #if (CFG_SUPPORT_DMASHDL_SYSDVT)
 #include "dvt_dmashdl.h"
 #endif
@@ -333,7 +368,50 @@
 #include "ut_lib.h"
 #endif
 
+#include "gl_wext_priv.h"
+
 #include "ie_sort.h"
+
+#if CFG_EXT_FEATURE
+#include "log_ext.h"
+#include "twt_ext.h"
+#include "debug_ext.h"
+#include "gl_sys.h"
+#include "p2p_ext.h"
+#endif
+
+#if CFG_SUPPORT_TDLS_AUTO
+#include "tdls_auto.h"
+#endif
+/*------------------------------------------------------------------------------
+ * Memory Prealloc
+ *------------------------------------------------------------------------------
+ */
+#ifdef CFG_PREALLOC_MEMORY
+#include "prealloc.h"
+#endif
+
+/*------------------------------------------------------------------------------
+ * chip reset
+ *------------------------------------------------------------------------------
+ */
+#if CFG_CHIP_RESET_KO_SUPPORT
+#include "reset.h"
+#endif
+
+/*------------------------------------------------------------------------------
+ * wed (wifi ethernet dispatch)
+ *------------------------------------------------------------------------------
+ */
+#if CFG_SUPPORT_WED_PROXY
+#include "hal_wed.h"
+#endif
+
+#if CFG_SUPPORT_CABLE_DETECT
+#include <linux/of_platform.h>
+#include <linux/of_device.h>
+#include <linux/of_gpio.h>
+#endif
 /*******************************************************************************
  *                              C O N S T A N T S
  *******************************************************************************
@@ -358,6 +436,7 @@
  *                                 M A C R O S
  *******************************************************************************
  */
+#define UNUSED(x) ((void)(x))
 
 /*******************************************************************************
  *                  F U N C T I O N   D E C L A R A T I O N S

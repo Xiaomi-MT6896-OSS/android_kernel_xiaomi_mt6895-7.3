@@ -1,57 +1,7 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
-** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/common/wlan_bow.c#1
-*/
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file wlan_bow.c
 *    \brief This file contains the 802.11 PAL commands processing routines for
@@ -142,14 +92,15 @@ const struct BOW_CMD arBowCmdTable[] = {
 */
 /*----------------------------------------------------------------------------*/
 uint32_t
-wlanoidSendSetQueryBowCmd(IN struct ADAPTER *prAdapter,
-			  IN uint8_t ucCID,
-			  IN uint8_t ucBssIdx,
-			  IN u_int8_t fgSetQuery,
-			  IN u_int8_t fgNeedResp,
-			  IN PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
-			  IN PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler,
-			  IN uint32_t u4SetQueryInfoLen, IN uint8_t *pucInfoBuffer, IN uint8_t ucSeqNumber)
+wlanoidSendSetQueryBowCmd(struct ADAPTER *prAdapter,
+			  uint8_t ucCID,
+			  uint8_t ucBssIdx,
+			  u_int8_t fgSetQuery,
+			  u_int8_t fgNeedResp,
+			  PFN_CMD_DONE_HANDLER pfCmdDoneHandler,
+			  PFN_CMD_TIMEOUT_HANDLER pfCmdTimeoutHandler,
+			  uint32_t u4SetQueryInfoLen, uint8_t *pucInfoBuffer,
+			  uint8_t ucSeqNumber)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct CMD_INFO *prCmdInfo;
@@ -196,7 +147,7 @@ wlanoidSendSetQueryBowCmd(IN struct ADAPTER *prAdapter,
 		&prCmdInfo->ucCmdSeqNum,
 		prCmdInfo->fgSetQuery,
 		&pWifiCmdBufAddr, FALSE, 0, S2D_INDEX_CMD_H2N);
-
+	prCmdInfo->pucSetInfoBuffer = pWifiCmdBufAddr;
 	if (u4SetQueryInfoLen > 0 && pucInfoBuffer != NULL)
 		kalMemCopy(pWifiCmdBufAddr, pucInfoBuffer, u4SetQueryInfoLen);
 	/* insert into prCmdQueue */
@@ -220,7 +171,8 @@ wlanoidSendSetQueryBowCmd(IN struct ADAPTER *prAdapter,
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t wlanbowHandleCommand(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t wlanbowHandleCommand(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	uint32_t retval = WLAN_STATUS_FAILURE;
@@ -228,7 +180,7 @@ uint32_t wlanbowHandleCommand(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WI
 
 	ASSERT(prAdapter);
 
-	for (i = 0; i < sizeof(arBowCmdTable) / sizeof(struct BOW_CMD); i++) {
+	for (i = 0; i < ARRAY_SIZE(arBowCmdTable); i++) {
 		if ((arBowCmdTable[i].uCmdID == prCmd->rHeader.ucCommandId) && arBowCmdTable[i].pfCmdHandle) {
 			retval = arBowCmdTable[i].pfCmdHandle(prAdapter, prCmd);
 			break;
@@ -254,7 +206,8 @@ uint32_t wlanbowHandleCommand(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WI
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdGetMacStatus(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdGetMacStatus(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BT_OVER_WIFI_EVENT *prEvent;
@@ -403,7 +356,8 @@ uint32_t bowCmdGetMacStatus(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdSetupConnection(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdSetupConnection(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BOW_SETUP_CONNECTION *prBowSetupConnection;
@@ -522,11 +476,13 @@ uint32_t bowCmdSetupConnection(IN struct ADAPTER *prAdapter, IN struct BT_OVER_W
 
 		cnmTimerInitTimer(prAdapter,
 				  &prBowFsmInfo->rStartingBeaconTimer,
-				  (PFN_MGMT_TIMEOUT_FUNC) bowSendBeacon, (unsigned long) NULL);
+				  bowSendBeacon,
+				  (uintptr_t)NULL);
 
 		cnmTimerInitTimer(prAdapter,
 				  &prBowFsmInfo->rChGrantedTimer,
-				  (PFN_MGMT_TIMEOUT_FUNC) bowChGrantedTimeout, (unsigned long) NULL);
+				  bowChGrantedTimeout,
+				  (uintptr_t)NULL);
 
 		/* Reset Global Variable */
 		g_u4Beaconing = 0;
@@ -539,7 +495,6 @@ uint32_t bowCmdSetupConnection(IN struct ADAPTER *prAdapter, IN struct BT_OVER_W
 #endif
 
 		/*Active BoW Network */
-		SET_NET_ACTIVE(prAdapter, prBowFsmInfo->ucBssIndex);
 		SET_NET_PWR_STATE_ACTIVE(prAdapter, prBowFsmInfo->ucBssIndex);
 		nicActivateNetwork(prAdapter, prBowFsmInfo->ucBssIndex);
 
@@ -575,7 +530,8 @@ uint32_t bowCmdSetupConnection(IN struct ADAPTER *prAdapter, IN struct BT_OVER_W
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdDestroyConnection(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdDestroyConnection(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BOW_DESTROY_CONNECTION *prBowDestroyConnection;
@@ -660,7 +616,8 @@ uint32_t bowCmdDestroyConnection(IN struct ADAPTER *prAdapter, IN struct BT_OVER
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdSetPTK(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdSetPTK(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BOW_SET_PTK *prBowSetPTK;
@@ -759,7 +716,8 @@ uint32_t bowCmdSetPTK(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMA
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdReadRSSI(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdReadRSSI(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BOW_READ_RSSI *prBowReadRSSI;
@@ -803,7 +761,8 @@ uint32_t bowCmdReadRSSI(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COM
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdReadLinkQuality(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdReadLinkQuality(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BOW_READ_LINK_QUALITY *prBowReadLinkQuality;
@@ -847,7 +806,8 @@ uint32_t bowCmdReadLinkQuality(IN struct ADAPTER *prAdapter, IN struct BT_OVER_W
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdShortRangeMode(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdShortRangeMode(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 #if 1				/* Marked for MT6630 */
 	struct BOW_SHORT_RANGE_MODE *prBowShortRangeMode;
@@ -949,7 +909,8 @@ uint32_t bowCmdShortRangeMode(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WI
 * \retval WLAN_STATUS_INVALID_LENGTH
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowCmdGetChannelList(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd)
+uint32_t bowCmdGetChannelList(struct ADAPTER *prAdapte,
+		struct BT_OVER_WIFI_COMMAND *prCmd)
 {
 	ASSERT(prAdapter);
 
@@ -970,7 +931,8 @@ uint32_t bowCmdGetChannelList(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WI
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventSetStatus(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WIFI_COMMAND *prCmd, IN uint8_t ucEventBuf)
+void wlanbowCmdEventSetStatus(struct ADAPTER *prAdapter,
+		struct BT_OVER_WIFI_COMMAND *prCmd, uint8_t ucEventBuf)
 {
 	struct BT_OVER_WIFI_EVENT *prEvent;
 	struct BOW_COMMAND_STATUS *prBowCmdStatus;
@@ -1005,7 +967,8 @@ void wlanbowCmdEventSetStatus(IN struct ADAPTER *prAdapter, IN struct BT_OVER_WI
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventSetCommon(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void wlanbowCmdEventSetCommon(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf)
 {
 	struct BT_OVER_WIFI_EVENT *prEvent;
 	struct BOW_COMMAND_STATUS *prBowCmdStatus;
@@ -1040,7 +1003,8 @@ void wlanbowCmdEventSetCommon(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventLinkConnected(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void wlanbowCmdEventLinkConnected(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf)
 {
 	struct BT_OVER_WIFI_EVENT *prEvent;
 	struct BOW_LINK_CONNECTED *prBowLinkConnected;
@@ -1113,7 +1077,8 @@ void wlanbowCmdEventLinkConnected(IN struct ADAPTER *prAdapter, IN struct CMD_IN
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventLinkDisconnected(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void wlanbowCmdEventLinkDisconnected(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf)
 {
 	struct BT_OVER_WIFI_EVENT *prEvent;
 	struct BOW_LINK_DISCONNECTED *prBowLinkDisconnected;
@@ -1204,18 +1169,6 @@ void wlanbowCmdEventLinkDisconnected(IN struct ADAPTER *prAdapter, IN struct CMD
 	}
 #endif
 
-#if 0
-	/* 3 <3>Stop this link; flush Tx;
-	 * send deAuthentication -> abort. SAA, AAA. need to check BOW table state == Connected.
-	 */
-	if (prAdapter->prGlueInfo->i4TxPendingFrameNum > 0)
-		kalFlushPendingTxPackets(prAdapter->prGlueInfo);
-
-	/* flush pending security frames */
-	if (prAdapter->prGlueInfo->i4TxPendingSecurityFrameNum > 0)
-		kalClearSecurityFrames(prAdapter->prGlueInfo);
-#endif
-
 	/*Update BoW table */
 	bowGetBowTableEntryByPeerAddress(prAdapter, prBowLinkDisconnected->aucPeerAddress, &ucBowTableIdx);
 	rBowTable.fgIsValid = FALSE;
@@ -1247,7 +1200,8 @@ void wlanbowCmdEventLinkDisconnected(IN struct ADAPTER *prAdapter, IN struct CMD
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventSetSetupConnection(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void wlanbowCmdEventSetSetupConnection(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf)
 {
 	struct BT_OVER_WIFI_EVENT *prEvent;
 	struct BOW_COMMAND_STATUS *prBowCmdStatus;
@@ -1293,7 +1247,8 @@ void wlanbowCmdEventSetSetupConnection(IN struct ADAPTER *prAdapter, IN struct C
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventReadLinkQuality(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void wlanbowCmdEventReadLinkQuality(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf)
 {
 	struct LINK_QUALITY *prLinkQuality;
 	struct BT_OVER_WIFI_EVENT *prEvent;
@@ -1330,7 +1285,8 @@ void wlanbowCmdEventReadLinkQuality(IN struct ADAPTER *prAdapter, IN struct CMD_
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdEventReadRssi(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+void wlanbowCmdEventReadRssi(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo, uint8_t *pucEventBuf)
 {
 	struct LINK_QUALITY *prLinkQuality;
 	struct BT_OVER_WIFI_EVENT *prEvent;
@@ -1367,7 +1323,8 @@ void wlanbowCmdEventReadRssi(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *p
 * \retval none
 */
 /*----------------------------------------------------------------------------*/
-void wlanbowCmdTimeoutHandler(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo)
+void wlanbowCmdTimeoutHandler(struct ADAPTER *prAdapter,
+		struct CMD_INFO *prCmdInfo)
 {
 	struct BT_OVER_WIFI_EVENT *prEvent;
 	struct BOW_COMMAND_STATUS *prBowCmdStatus;
@@ -1393,14 +1350,15 @@ void wlanbowCmdTimeoutHandler(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *
 }
 
 /* Bruce, 20140224 */
-uint8_t bowInit(IN struct ADAPTER *prAdapter)
+uint8_t bowInit(struct ADAPTER *prAdapter)
 {
 	struct BSS_INFO *prBowBssInfo;
 	struct BOW_FSM_INFO *prBowFsmInfo;
 
 	ASSERT(prAdapter);
 
-	prBowBssInfo = cnmGetBssInfoAndInit(prAdapter, NETWORK_TYPE_BOW, TRUE);
+	prBowBssInfo = cnmGetBssInfoAndInit(prAdapter,
+		NETWORK_TYPE_BOW, TRUE, INVALID_OMAC_IDX);
 
 	/*Initiate BSS_INFO_T - common part -move from bowstarting */
 	BSS_INFO_INIT(prAdapter, prBowBssInfo);
@@ -1418,7 +1376,7 @@ uint8_t bowInit(IN struct ADAPTER *prAdapter)
 }
 
 /* Bruce, 20140224 */
-void bowUninit(IN struct ADAPTER *prAdapter)
+void bowUninit(struct ADAPTER *prAdapter)
 {
 	struct BSS_INFO *prBowBssInfo;
 	struct BOW_FSM_INFO *prBowFsmInfo;
@@ -1429,7 +1387,7 @@ void bowUninit(IN struct ADAPTER *prAdapter)
 	cnmFreeBssInfo(prAdapter, prBowBssInfo);
 }
 
-void bowStopping(IN struct ADAPTER *prAdapter)
+void bowStopping(struct ADAPTER *prAdapter)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct BSS_INFO *prBowBssInfo;
@@ -1477,13 +1435,11 @@ void bowStopping(IN struct ADAPTER *prAdapter)
 		/*temp solution for FW hal_pwr_mgt.c#3037 ASSERT */
 		nicDeactivateNetwork(prAdapter, prBowBssInfo->ucBssIndex);
 		SET_NET_PWR_STATE_IDLE(prAdapter, prBowBssInfo->ucBssIndex);
-		UNSET_NET_ACTIVE(prAdapter, prBowBssInfo->ucBssIndex);
-
 	}
 
 }
 
-void bowStarting(IN struct ADAPTER *prAdapter)
+void bowStarting(struct ADAPTER *prAdapter)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct BSS_INFO *prBssInfo = (struct BSS_INFO *) NULL;
@@ -1671,7 +1627,7 @@ void bowStarting(IN struct ADAPTER *prAdapter)
 
 }
 
-void bowAssignSsid(IN uint8_t *pucSsid, IN uint8_t *puOwnMacAddr)
+void bowAssignSsid(uint8_t *pucSsid, uint8_t *puOwnMacAddr)
 {
 	uint8_t i;
 	uint8_t aucSSID[] = BOW_WILDCARD_SSID;
@@ -1709,7 +1665,8 @@ void bowAssignSsid(IN uint8_t *pucSsid, IN uint8_t *puOwnMacAddr)
 * @retval FALSE     Don't reply the Probe Response
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t bowValidateProbeReq(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb, OUT uint32_t *pu4ControlFlags)
+u_int8_t bowValidateProbeReq(struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb, uint32_t *pu4ControlFlags)
 {
 #if 1				/* Marked for MT6630 */
 
@@ -1736,7 +1693,8 @@ u_int8_t bowValidateProbeReq(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prS
 	prMgtHdr = (struct WLAN_MAC_MGMT_HEADER *) prSwRfb->pvHeader;
 
 	u2IELength = prSwRfb->u2PacketLen - prSwRfb->u2HeaderLen;
-	pucIE = (uint8_t *) (((unsigned long) prSwRfb->pvHeader) + prSwRfb->u2HeaderLen);
+	pucIE = (uint8_t *) (((uintptr_t) prSwRfb->pvHeader) +
+		prSwRfb->u2HeaderLen);
 
 	IE_FOR_EACH(pucIE, u2IELength, u2Offset) {
 		if (IE_ID(pucIE) == ELEM_ID_SSID) {
@@ -1786,7 +1744,7 @@ u_int8_t bowValidateProbeReq(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prS
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowSendBeacon(IN struct ADAPTER *prAdapter, IN unsigned long ulParamPtr)
+void bowSendBeacon(struct ADAPTER *prAdapter, uintptr_t ulParamPtr)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 
@@ -1811,7 +1769,7 @@ void bowSendBeacon(IN struct ADAPTER *prAdapter, IN unsigned long ulParamPtr)
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowResponderScan(IN struct ADAPTER *prAdapter)
+void bowResponderScan(struct ADAPTER *prAdapter)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct MSG_SCN_SCAN_REQ *prScanReqMsg;
@@ -1874,7 +1832,7 @@ void bowResponderScan(IN struct ADAPTER *prAdapter)
 * \return none
 */
 /*----------------------------------------------------------------------------*/
-void bowResponderScanDone(IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsgHdr)
+void bowResponderScanDone(struct ADAPTER *prAdapter, struct MSG_HDR *prMsgHdr)
 {
 #if 1				/* Marked for MT6630 */
 	struct MSG_SCN_SCAN_DONE *prScanDoneMsg;
@@ -1921,7 +1879,6 @@ void bowResponderScanDone(IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsg
 		DBGLOG(BOW, EVENT, "Sequence no. of BOW Responder scan done is not matched.\n");
 		return;
 	}
-	prConnSettings->fgIsScanReqIssued = FALSE;
 	prBssDesc = scanSearchBssDescByBssid(prAdapter, prBowFsmInfo->aucPeerAddress);
 	DBGLOG(BOW, EVENT, "End scan result searching.\n");
 	DBGLOG(BOW, EVENT, "prBowFsmInfo->aucPeerAddress: [" MACSTR "]\n", MAC2STR(prBowFsmInfo->aucPeerAddress));
@@ -1968,13 +1925,12 @@ void bowResponderScanDone(IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsg
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowResponderCancelScan(IN struct ADAPTER *prAdapter, IN u_int8_t fgIsChannelExtention)
+void bowResponderCancelScan(struct ADAPTER *prAdapter,
+		u_int8_t fgIsChannelExtention)
 {
 
 	struct MSG_SCN_SCAN_CANCEL *prScanCancel = (struct MSG_SCN_SCAN_CANCEL *) NULL;
 	struct BOW_FSM_INFO *prBowFsmInfo = (struct BOW_FSM_INFO *) NULL;
-
-	DEBUGFUNC("bowResponderCancelScan()");
 
 	do {
 		ASSERT(prAdapter);
@@ -2020,7 +1976,7 @@ void bowResponderCancelScan(IN struct ADAPTER *prAdapter, IN u_int8_t fgIsChanne
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowResponderJoin(IN struct ADAPTER *prAdapter, IN struct BSS_DESC *prBssDesc)
+void bowResponderJoin(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct BSS_INFO *prBssInfo;
@@ -2104,7 +2060,8 @@ void bowResponderJoin(IN struct ADAPTER *prAdapter, IN struct BSS_DESC *prBssDes
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowFsmRunEventJoinComplete(IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsgHdr)
+void bowFsmRunEventJoinComplete(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr)
 {
 #if 1				/* Marked for MT6630 */
 
@@ -2114,7 +2071,7 @@ void bowFsmRunEventJoinComplete(IN struct ADAPTER *prAdapter, IN struct MSG_HDR 
 	struct SW_RFB *prAssocRspSwRfb;
 	struct WLAN_ASSOC_RSP_FRAME *prAssocRspFrame = (struct WLAN_ASSOC_RSP_FRAME *) NULL;
 	uint16_t u2IELength;
-	uint8_t *pucIE;
+	const uint8_t *pucIE;
 	struct BSS_INFO *prBowBssInfo;
 
 	ASSERT(prAdapter);
@@ -2234,8 +2191,9 @@ void bowFsmRunEventJoinComplete(IN struct ADAPTER *prAdapter, IN struct MSG_HDR 
 */
 /*----------------------------------------------------------------------------*/
 void
-bowIndicationOfMediaStateToHost(IN struct ADAPTER *prAdapter,
-				IN enum ENUM_PARAM_MEDIA_STATE eConnectionState, IN u_int8_t fgDelayIndication)
+bowIndicationOfMediaStateToHost(struct ADAPTER *prAdapter,
+				enum ENUM_PARAM_MEDIA_STATE eConnectionState,
+				u_int8_t fgDelayIndication)
 {
 	struct EVENT_CONNECTION_STATUS rEventConnStatus;
 	struct CONNECTION_SETTINGS *prConnSettings;
@@ -2320,7 +2278,8 @@ bowIndicationOfMediaStateToHost(IN struct ADAPTER *prAdapter,
 		/* NOTE: Only delay the Indication of Disconnect Event */
 		ASSERT(eConnectionState == MEDIA_STATE_DISCONNECTED);
 
-		DBGLOG(BOW, INFO, "Postpone the indication of Disconnect for %d seconds\n",
+		DBGLOG(BOW, DEBUG,
+		       "Postpone the indication of Disconnect for %d seconds\n",
 		       prConnSettings->ucDelayTimeOfDisconnectEvent);
 
 		cnmTimerStartTimer(prAdapter,
@@ -2342,7 +2301,8 @@ bowIndicationOfMediaStateToHost(IN struct ADAPTER *prAdapter,
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowRunEventAAATxFail(IN struct ADAPTER *prAdapter, IN struct STA_RECORD *prStaRec)
+void bowRunEventAAATxFail(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec)
 {
 #if 1				/* Marked for MT6630 */
 	struct BSS_INFO *prBssInfo;
@@ -2372,7 +2332,8 @@ void bowRunEventAAATxFail(IN struct ADAPTER *prAdapter, IN struct STA_RECORD *pr
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-uint32_t bowRunEventAAAComplete(IN struct ADAPTER *prAdapter, IN struct STA_RECORD *prStaRec)
+uint32_t bowRunEventAAAComplete(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec)
 {
 #if 1				/* Marked for MT6630 */
 	struct BSS_INFO *prBssInfo;
@@ -2417,7 +2378,8 @@ uint32_t bowRunEventAAAComplete(IN struct ADAPTER *prAdapter, IN struct STA_RECO
 */
 /*----------------------------------------------------------------------------*/
 
-uint32_t bowRunEventRxDeAuth(IN struct ADAPTER *prAdapter, IN struct STA_RECORD *prStaRec, IN struct SW_RFB *prSwRfb)
+uint32_t bowRunEventRxDeAuth(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec, struct SW_RFB *prSwRfb)
 {
 #if 1				/* Marked for MT6630 */
 	struct BSS_INFO *prBowBssInfo;
@@ -2483,7 +2445,8 @@ uint32_t bowRunEventRxDeAuth(IN struct ADAPTER *prAdapter, IN struct STA_RECORD 
 * \note after receive deauth frame, callback function call this
 */
 /*----------------------------------------------------------------------------*/
-void bowDisconnectLink(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO *prMsduInfo, IN enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+void bowDisconnectLink(struct ADAPTER *prAdapter, struct MSDU_INFO *prMsduInfo,
+		enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct STA_RECORD *prStaRec;
@@ -2539,7 +2502,8 @@ void bowDisconnectLink(IN struct ADAPTER *prAdapter, IN struct MSDU_INFO *prMsdu
 * @retval FALSE     Don't reply the Assoc Resp
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t bowValidateAssocReq(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb, OUT uint16_t *pu2StatusCode)
+u_int8_t bowValidateAssocReq(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb,
+		uint16_t *pu2StatusCode)
 {
 #if 1				/* Marked for MT6630 */
 
@@ -2641,8 +2605,9 @@ u_int8_t bowValidateAssocReq(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prS
 */
 /*----------------------------------------------------------------------------*/
 u_int8_t
-bowValidateAuth(IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb, IN struct STA_RECORD **pprStaRec, OUT uint16_t *pu2StatusCode)
+bowValidateAuth(struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb, struct STA_RECORD **pprStaRec,
+		uint16_t *pu2StatusCode)
 {
 #if 1				/* Marked for MT6630 */
 	u_int8_t fgReplyAuth = FALSE;
@@ -2656,7 +2621,7 @@ bowValidateAuth(IN struct ADAPTER *prAdapter,
 	/* TODO(Kevin): Call BoW functions to check ..
 	 *  1. Check we are BoW now.
 	 *  2. Check we can accept connection from thsi peer
-	 *  3. Check Black List here.
+	 *  3. Check Block List here.
 	 */
 
 	prBowFsmInfo = &(prAdapter->rWifiVar.rBowFsmInfo);
@@ -2738,7 +2703,7 @@ bowValidateAuth(IN struct ADAPTER *prAdapter,
 * \return none
 */
 /*----------------------------------------------------------------------------*/
-void bowRunEventChGrant(IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsgHdr)
+void bowRunEventChGrant(struct ADAPTER *prAdapter, struct MSG_HDR *prMsgHdr)
 {
 #if 1				/* Marked for MT6630 */
 	struct BSS_INFO *prBowBssInfo;
@@ -2819,7 +2784,7 @@ void bowRunEventChGrant(IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsgHd
 * \return none
 */
 /*----------------------------------------------------------------------------*/
-void bowRequestCh(IN struct ADAPTER *prAdapter)
+void bowRequestCh(struct ADAPTER *prAdapter)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct MSG_CH_REQ *prMsgChReq;
@@ -2842,7 +2807,7 @@ void bowRequestCh(IN struct ADAPTER *prAdapter)
 
 		prMsgChReq->rMsgHdr.eMsgId = MID_MNY_CNM_CH_REQ;
 		prMsgChReq->ucBssIndex = prBowFsmInfo->ucBssIndex;
-		prMsgChReq->ucTokenID = ++prBowFsmInfo->ucSeqNumOfChReq;
+		prMsgChReq->ucTokenID = prBowFsmInfo->ucSeqNumOfChReq = cnmIncreaseTokenId(prAdapter);
 		prMsgChReq->eReqType = CH_REQ_TYPE_JOIN;
 #if 0
 		prMsgChReq->u4MaxInterval = BOW_JOIN_CH_REQUEST_INTERVAL;
@@ -2881,7 +2846,7 @@ void bowRequestCh(IN struct ADAPTER *prAdapter)
 * \return none
 */
 /*----------------------------------------------------------------------------*/
-void bowReleaseCh(IN struct ADAPTER *prAdapter)
+void bowReleaseCh(struct ADAPTER *prAdapter)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	struct MSG_CH_ABORT *prMsgChAbort;
@@ -2927,7 +2892,7 @@ void bowReleaseCh(IN struct ADAPTER *prAdapter)
 * @return (none)
 */
 /*----------------------------------------------------------------------------*/
-void bowChGrantedTimeout(IN struct ADAPTER *prAdapter, IN unsigned long ulParamPtr)
+void bowChGrantedTimeout(struct ADAPTER *prAdapter, uintptr_t ulParamPtr)
 {
 	struct BOW_FSM_INFO *prBowFsmInfo;
 	enum ENUM_BOW_DEVICE_STATE eFsmState;
@@ -2950,7 +2915,7 @@ void bowChGrantedTimeout(IN struct ADAPTER *prAdapter, IN unsigned long ulParamP
 
 #endif /* Marked for MT6630 */
 
-u_int8_t bowNotifyAllLinkDisconnected(IN struct ADAPTER *prAdapter)
+u_int8_t bowNotifyAllLinkDisconnected(struct ADAPTER *prAdapter)
 {
 #if 1				/* Marked for MT6630 */
 
@@ -3016,7 +2981,8 @@ u_int8_t bowNotifyAllLinkDisconnected(IN struct ADAPTER *prAdapter)
 */
 /*----------------------------------------------------------------------------*/
 
-u_int8_t bowCheckBowTableIfVaild(IN struct ADAPTER *prAdapter, IN uint8_t aucPeerAddress[6])
+u_int8_t bowCheckBowTableIfVaild(struct ADAPTER *prAdapter,
+		uint8_t aucPeerAddress[6])
 {
 	uint8_t idx;
 
@@ -3052,7 +3018,8 @@ u_int8_t bowCheckBowTableIfVaild(IN struct ADAPTER *prAdapter, IN uint8_t aucPee
 	return FALSE;
 }
 
-u_int8_t bowGetBowTableContent(IN struct ADAPTER *prAdapter, IN uint8_t ucBowTableIdx, OUT struct BOW_TABLE *prBowTable)
+u_int8_t bowGetBowTableContent(struct ADAPTER *prAdapter, uint8_t ucBowTableIdx,
+		struct BOW_TABLE *prBowTable)
 {
 	KAL_SPIN_LOCK_DECLARATION();
 	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_BOW_TABLE);
@@ -3074,7 +3041,8 @@ u_int8_t bowGetBowTableContent(IN struct ADAPTER *prAdapter, IN uint8_t ucBowTab
 	return FALSE;
 }
 
-u_int8_t bowSetBowTableContent(IN struct ADAPTER *prAdapter, IN uint8_t ucBowTableIdx, IN struct BOW_TABLE *prBowTable)
+u_int8_t bowSetBowTableContent(struct ADAPTER *prAdapter, uint8_t ucBowTableIdx,
+		struct BOW_TABLE *prBowTable)
 {
 	KAL_SPIN_LOCK_DECLARATION();
 	KAL_ACQUIRE_SPIN_LOCK(prAdapter, SPIN_LOCK_BOW_TABLE);
@@ -3099,7 +3067,8 @@ u_int8_t bowSetBowTableContent(IN struct ADAPTER *prAdapter, IN uint8_t ucBowTab
 }
 
 u_int8_t
-bowGetBowTableEntryByPeerAddress(IN struct ADAPTER *prAdapter, IN uint8_t aucPeerAddress[6], OUT uint8_t *pucBowTableIdx)
+bowGetBowTableEntryByPeerAddress(struct ADAPTER *prAdapter,
+		uint8_t aucPeerAddress[6], uint8_t *pucBowTableIdx)
 {
 	uint8_t idx;
 
@@ -3136,7 +3105,8 @@ bowGetBowTableEntryByPeerAddress(IN struct ADAPTER *prAdapter, IN uint8_t aucPee
 	return FALSE;
 }
 
-u_int8_t bowGetBowTableFreeEntry(IN struct ADAPTER *prAdapter, OUT uint8_t *pucBowTableIdx)
+u_int8_t bowGetBowTableFreeEntry(struct ADAPTER *prAdapter,
+		uint8_t *pucBowTableIdx)
 {
 	uint8_t idx;
 
@@ -3162,7 +3132,8 @@ u_int8_t bowGetBowTableFreeEntry(IN struct ADAPTER *prAdapter, OUT uint8_t *pucB
 	return FALSE;
 }
 
-enum ENUM_BOW_DEVICE_STATE bowGetBowTableState(IN struct ADAPTER *prAdapter, IN uint8_t aucPeerAddress[6])
+enum ENUM_BOW_DEVICE_STATE bowGetBowTableState(struct ADAPTER *prAdapter,
+		uint8_t aucPeerAddress[6])
 {
 	uint8_t idx;
 
@@ -3199,7 +3170,8 @@ enum ENUM_BOW_DEVICE_STATE bowGetBowTableState(IN struct ADAPTER *prAdapter, IN 
 	return BOW_DEVICE_STATE_DISCONNECTED;
 }
 
-u_int8_t bowSetBowTableState(IN struct ADAPTER *prAdapter, IN uint8_t aucPeerAddress[6], IN enum ENUM_BOW_DEVICE_STATE eState)
+u_int8_t bowSetBowTableState(struct ADAPTER *prAdapter,
+		uint8_t aucPeerAddress[6], enum ENUM_BOW_DEVICE_STATE eState)
 {
 	uint8_t ucBowTableIdx;
 

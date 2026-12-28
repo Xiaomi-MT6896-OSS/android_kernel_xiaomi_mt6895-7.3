@@ -1,18 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
- */
-/*
- ** Id: @(#) gl_nan.c@@
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
-/*! \file   gl_nan.c
+/*
  *    \brief  Main routines of Linux driver interface for Wi-Fi Aware
  *
  *    This file contains the main routines of Linux driver for MediaTek Inc.
  *    802.11 Wireless LAN Adapters.
  */
 
+#if (CFG_SUPPORT_NAN == 1)
 /*******************************************************************************
  *                         C O M P I L E R   F L A G S
  *******************************************************************************
@@ -35,6 +33,7 @@
 
 #include "gl_cfg80211.h"
 #include "gl_vendor.h"
+#include "gl_vendor_ndp.h"
 #include "nan/nan_sec.h"
 
 /*******************************************************************************
@@ -80,25 +79,6 @@ static const struct iw_priv_args rNANIwPrivTable[] = {
 	  "driver" },
 };
 
-#if 0
-const struct iw_handler_def mtk_p2p_wext_handler_def = {
-	.num_standard =
-		(__u16) sizeof(rP2PIwStandardHandler) / sizeof(iw_handler),
-	/* .num_private = */
-	/*(__u16)sizeof(rP2PIwPrivHandler)/sizeof(iw_handler), */
-	.num_private_args =
-		(__u16) sizeof(rP2PIwPrivTable) / sizeof(struct iw_priv_args),
-	.standard = rP2PIwStandardHandler,
-	/* .private            = rP2PIwPrivHandler, */
-	.private_args = rP2PIwPrivTable,
-#if CFG_SUPPORT_P2P_RSSI_QUERY
-	.get_wireless_stats = mtk_p2p_wext_get_wireless_stats,
-#else
-	.get_wireless_stats = NULL,
-#endif
-};
-#endif
-
 /*******************************************************************************
  *                                 M A C R O S
  *******************************************************************************
@@ -110,19 +90,24 @@ const struct iw_handler_def mtk_p2p_wext_handler_def = {
  */
 
 /* Net Device Hooks */
-static int nanOpen(IN struct net_device *prDev);
+static int nanOpen(struct net_device *prDev);
 
-static int nanStop(IN struct net_device *prDev);
+static int nanStop(struct net_device *prDev);
 
-static struct net_device_stats *nanGetStats(IN struct net_device *prDev);
+static struct net_device_stats *nanGetStats(struct net_device *prDev);
 
-static void nanSetMulticastList(IN struct net_device *prDev);
+static void nanSetMulticastList(struct net_device *prDev);
 
-static netdev_tx_t nanHardStartXmit(IN struct sk_buff *prSkb,
-				    IN struct net_device *prDev);
+static netdev_tx_t nanHardStartXmit(struct sk_buff *prSkb,
+				    struct net_device *prDev);
 
 static int nanDoIOCTL(struct net_device *prDev, struct ifreq *prIFReq,
 		      int i4Cmd);
+
+#if KERNEL_VERSION(5, 15, 0) <= CFG80211_VERSION_CODE
+static int nanDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
+		void __user *prData, int i4Cmd);
+#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -152,13 +137,16 @@ nanInit(struct net_device *prDev) {
  */
 /*----------------------------------------------------------------------------*/
 static void
-nanUninit(IN struct net_device *prDev) {}
+nanUninit(struct net_device *prDev) {}
 const struct net_device_ops nan_netdev_ops = {
 	.ndo_open = nanOpen,
 	.ndo_stop = nanStop,
 	.ndo_set_rx_mode = nanSetMulticastList,
 	.ndo_get_stats = nanGetStats,
 	.ndo_do_ioctl = nanDoIOCTL,
+#if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
+	.ndo_siocdevprivate = nanDoPrivIOCTL,
+#endif
 	.ndo_start_xmit = nanHardStartXmit,
 	.ndo_select_queue = wlanSelectQueue,
 	.ndo_init = nanInit,
@@ -169,6 +157,60 @@ const struct net_device_ops nan_netdev_ops = {
  *                              F U N C T I O N S
  *******************************************************************************
  */
+void nanSendLowPowerCtrlCommand(
+	struct ADAPTER *prAdapter)
+{
+	uint32_t rStatus;
+	void *prCmdBuffer;
+	uint32_t u4CmdBufferLen;
+	struct _CMD_EVENT_TLV_COMMOM_T *prTlvCommon = NULL;
+	struct _CMD_EVENT_TLV_ELEMENT_T *prTlvElement = NULL;
+	struct _NAN_CMD_LOWPOWER_CTRL_T *prCmd = NULL;
+
+	if (!g_ucNanLowPowerMode)
+		return;
+
+	g_ucNanLowPowerMode = FALSE;
+
+	u4CmdBufferLen = sizeof(struct _CMD_EVENT_TLV_COMMOM_T) +
+			 sizeof(struct _CMD_EVENT_TLV_ELEMENT_T) +
+			 sizeof(struct _NAN_CMD_LOWPOWER_CTRL_T);
+	prCmdBuffer = cnmMemAlloc(prAdapter, RAM_TYPE_BUF, u4CmdBufferLen);
+	if (!prCmdBuffer) {
+		DBGLOG(CNM, ERROR, "Memory allocation fail\n");
+		cnmMemFree(prAdapter, prCmdBuffer);
+		return;
+	}
+	prTlvCommon = (struct _CMD_EVENT_TLV_COMMOM_T *)prCmdBuffer;
+	prTlvCommon->u2TotalElementNum = 0;
+	rStatus =
+		nicNanAddNewTlvElement(
+			NAN_CMD_LOWPOWER_CTRL,
+			sizeof(struct _NAN_CMD_LOWPOWER_CTRL_T),
+			u4CmdBufferLen, prCmdBuffer);
+	if (rStatus != WLAN_STATUS_SUCCESS) {
+		DBGLOG(TX, ERROR, "Add new Tlv element fail\n");
+		cnmMemFree(prAdapter, prCmdBuffer);
+		return;
+	}
+	prTlvElement = nicNanGetTargetTlvElement(1, prCmdBuffer);
+	if (prTlvElement == NULL) {
+		DBGLOG(TX, ERROR, "Get target Tlv element fail\n");
+		cnmMemFree(prAdapter, prCmdBuffer);
+		return;
+	}
+	prCmd =
+		(struct _NAN_CMD_LOWPOWER_CTRL_T *)
+		prTlvElement->aucbody;
+	prCmd->ucEnabled = 1;
+
+	rStatus = wlanSendSetQueryCmd(prAdapter,
+		CMD_ID_NAN_EXT_CMD, TRUE,
+		FALSE, FALSE, NULL,
+		nicCmdTimeoutCommon, u4CmdBufferLen,
+		(uint8_t *)prCmdBuffer, NULL, 0);
+	cnmMemFree(prAdapter, prCmdBuffer);
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -181,7 +223,7 @@ const struct net_device_ops nan_netdev_ops = {
  */
 /*----------------------------------------------------------------------------*/
 unsigned char
-nanAllocInfo(IN struct GLUE_INFO *prGlueInfo, uint8_t ucRoleIdx)
+nanAllocInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucRoleIdx)
 {
 	struct ADAPTER *prAdapter = NULL;
 	struct WIFI_VAR *prWifiVar = NULL;
@@ -213,13 +255,13 @@ nanAllocInfo(IN struct GLUE_INFO *prGlueInfo, uint8_t ucRoleIdx)
 			kalMemZero(prGlueInfo->aprNANDevInfo[ucRoleIdx],
 				   sizeof(struct _GL_NAN_INFO_T));
 		} else {
-			DBGLOG(NAN, INFO, "alloc aprNANDevInfo fail\n");
+			DBGLOG(NAN, DEBUG, "alloc aprNANDevInfo fail\n");
 			goto err_alloc;
 		}
 
 		for (ucIdx = 0; ucIdx < NAN_BSS_INDEX_NUM; ucIdx++) {
 			prWifiVar->aprNanSpecificBssInfo[ucIdx] =
-				kalMemAlloc(
+				kalMemZAlloc(
 				sizeof(struct _NAN_SPECIFIC_BSS_INFO_T),
 				VIR_MEM_TYPE);
 		}
@@ -274,6 +316,8 @@ unsigned char
 nanFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucRoleIdx)
 {
 	struct ADAPTER *prAdapter;
+	struct WIFI_VAR *prWifiVar = NULL;
+	uint8_t ucIdx = 0;
 
 	if (!prGlueInfo) {
 		DBGLOG(NAN, ERROR, "prGlueInfo error\n");
@@ -281,21 +325,31 @@ nanFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucRoleIdx)
 	}
 
 	prAdapter = prGlueInfo->prAdapter;
+	prWifiVar = &(prAdapter->rWifiVar);
 
 	if (!prAdapter) {
 		DBGLOG(NAN, ERROR, "prAdapter error!\n");
 		return FALSE;
 	}
 
+	if (!prWifiVar) {
+		DBGLOG(NAN, ERROR, "prWifiVar error!\n");
+		return FALSE;
+	}
+
 	if (prGlueInfo->aprNANDevInfo[ucRoleIdx] != NULL) {
-		kalMemFree(prGlueInfo->prAdapter->rWifiVar
-				   .aprNanSpecificBssInfo[ucRoleIdx],
-			   VIR_MEM_TYPE, sizeof(_NAN_SPECIFIC_BSS_INFO_T));
-		prGlueInfo->prAdapter->rWifiVar
-			.aprNanSpecificBssInfo[ucRoleIdx] = NULL;
 		kalMemFree(prGlueInfo->aprNANDevInfo[ucRoleIdx], VIR_MEM_TYPE,
 			   sizeof(struct _GL_NAN_INFO_T *));
 		prGlueInfo->aprNANDevInfo[ucRoleIdx] = NULL;
+	}
+
+	for (ucIdx = 0; ucIdx < NAN_BSS_INDEX_NUM; ucIdx++) {
+		if (prWifiVar->aprNanSpecificBssInfo[ucIdx]) {
+			kalMemFree(prWifiVar->aprNanSpecificBssInfo[ucIdx],
+				VIR_MEM_TYPE, sizeof(_NAN_SPECIFIC_BSS_INFO_T));
+
+			prWifiVar->aprNanSpecificBssInfo[ucIdx] = NULL;
+		}
 	}
 
 	return TRUE;
@@ -306,9 +360,9 @@ nanNetRegister(struct GLUE_INFO *prGlueInfo,
 	    unsigned char fgIsRtnlLockAcquired)
 {
 	unsigned char fgDoRegister = FALSE;
-	unsigned char fgRollbackRtnlLock = FALSE;
 	unsigned char ret;
 	enum NAN_BSS_ROLE_INDEX eRole = NAN_BSS_INDEX_BAND0;
+	int32_t i4RetReg = 0;
 
 	GLUE_SPIN_LOCK_DECLARATION();
 
@@ -333,11 +387,6 @@ nanNetRegister(struct GLUE_INFO *prGlueInfo,
 	if (!fgDoRegister)
 		return TRUE;
 
-	if (fgIsRtnlLockAcquired && rtnl_is_locked()) {
-		fgRollbackRtnlLock = TRUE;
-		rtnl_unlock();
-	}
-
 	ret = TRUE;
 	/* net device initialize */
 	netif_carrier_off(
@@ -345,11 +394,22 @@ nanNetRegister(struct GLUE_INFO *prGlueInfo,
 	netif_tx_stop_all_queues(
 		prGlueInfo->aprNANDevInfo[eRole]->prDevHandler);
 
+	if (fgIsRtnlLockAcquired) {
+#if KERNEL_VERSION(5, 12, 0) <= CFG80211_VERSION_CODE
+		i4RetReg = cfg80211_register_netdevice(
+		    prGlueInfo->aprNANDevInfo[eRole]->prDevHandler);
+#else
+		i4RetReg = register_netdevice(
+		    prGlueInfo->aprNANDevInfo[eRole]->prDevHandler);
+#endif
+	} else {
+		i4RetReg = register_netdev(
+		    prGlueInfo->aprNANDevInfo[eRole]->prDevHandler);
+	}
+
 	/* register for net device */
-	if (register_netdev(
-		    prGlueInfo->aprNANDevInfo[eRole]->prDevHandler) <
-	    0) {
-		DBGLOG(INIT, WARN,
+	if (i4RetReg < 0) {
+		DBGLOG(NAN, WARN,
 		       "unable to register netdevice for nan\n");
 		/* trunk doesn't do free_netdev here */
 		free_netdev(
@@ -361,7 +421,8 @@ nanNetRegister(struct GLUE_INFO *prGlueInfo,
 			ENUM_NET_REG_STATE_REGISTERED;
 
 #if CFG_SUPPORT_NAN_CARRIER_ON_INIT
-		rtnl_lock();
+		if (!fgIsRtnlLockAcquired)
+			rtnl_lock();
 		dev_change_flags(
 			prGlueInfo->aprNANDevInfo[eRole]->prDevHandler,
 			prGlueInfo->aprNANDevInfo[eRole]
@@ -371,15 +432,12 @@ nanNetRegister(struct GLUE_INFO *prGlueInfo,
 				, NULL
 #endif
 				);
-		rtnl_unlock();
-
+		if (!fgIsRtnlLockAcquired)
+			rtnl_unlock();
 		netif_carrier_on(
 			prGlueInfo->aprNANDevInfo[eRole]->prDevHandler);
 #endif
 	}
-
-	if (fgRollbackRtnlLock)
-		rtnl_lock();
 
 	return ret;
 }
@@ -389,9 +447,9 @@ nanNetUnregister(struct GLUE_INFO *prGlueInfo,
 	    unsigned char fgIsRtnlLockAcquired)
 {
 	unsigned char fgDoUnregister = FALSE;
-	unsigned char fgRollbackRtnlLock = FALSE;
 	struct ADAPTER *prAdapter = NULL;
 	struct _GL_NAN_INFO_T *prNANInfo = NULL;
+	struct wireless_dev **pprWdev = NULL;
 	uint8_t ucIdx = NAN_BSS_INDEX_BAND0;
 
 	GLUE_SPIN_LOCK_DECLARATION();
@@ -418,40 +476,39 @@ nanNetUnregister(struct GLUE_INFO *prGlueInfo,
 	if (!fgDoUnregister)
 		return TRUE;
 
-	if (fgIsRtnlLockAcquired && rtnl_is_locked())
-		fgRollbackRtnlLock = TRUE;
-
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
 	prNANInfo = prGlueInfo->aprNANDevInfo[ucIdx];
 	if (prNANInfo == NULL)
 		return FALSE;
 
-#if CFG_ENABLE_UNIFY_WIPHY
 	{
 		/* don't unregister the dev that share with the AIS */
 		uint32_t u4Idx = 0;
 
 		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
 
-			if (gprWdev[u4Idx] &&
+			if (pprWdev && pprWdev[u4Idx] &&
 			    (prNANInfo->prDevHandler ==
-			     gprWdev[u4Idx]->netdev))
+			     pprWdev[u4Idx]->netdev))
 				return FALSE;
 		}
 	}
-#endif
 
 	if (netif_carrier_ok(prNANInfo->prDevHandler))
 		netif_carrier_off(prNANInfo->prDevHandler);
 
 	netif_tx_stop_all_queues(prNANInfo->prDevHandler);
 
-	if (fgRollbackRtnlLock)
-		rtnl_unlock();
+	if (fgIsRtnlLockAcquired) {
+#if KERNEL_VERSION(5, 12, 0) <= CFG80211_VERSION_CODE
+		cfg80211_unregister_netdevice(prNANInfo->prDevHandler);
+#else
+		unregister_netdevice(prNANInfo->prDevHandler);
+#endif
+	} else
+		unregister_netdev(prNANInfo->prDevHandler);
 
-	unregister_netdev(prNANInfo->prDevHandler);
-	DBGLOG(INIT, INFO, "unregister nandev\n");
-	if (fgRollbackRtnlLock)
-		rtnl_lock();
+	DBGLOG(NAN, DEBUG, "unregister nandev\n");
 
 	prGlueInfo->prAdapter->rNanNetRegState =
 		ENUM_NET_REG_STATE_UNREGISTERED;
@@ -482,11 +539,11 @@ glSetupNAN(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prNanWdev,
 	uint8_t ucBssIndex;
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv = NULL;
 
-	DBGLOG(INIT, INFO, "setup the nan dev\n");
+	DBGLOG(NAN, DEBUG, "setup the nan dev\n");
 
 	if ((prGlueInfo == NULL) || (prNanWdev == NULL) ||
 	    (prNanWdev->wiphy == NULL) || (prNanDev == NULL)) {
-		DBGLOG(INIT, ERROR, "parameter is NULL!!\n");
+		DBGLOG(NAN, ERROR, "parameter is NULL!!\n");
 		return -1;
 	}
 
@@ -494,20 +551,20 @@ glSetupNAN(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prNanWdev,
 	prAdapter = prGlueInfo->prAdapter;
 
 	if ((prAdapter == NULL) || (prHif == NULL)) {
-		DBGLOG(INIT, ERROR, "prAdapter/prHif is NULL!!\n");
+		DBGLOG(NAN, ERROR, "prAdapter/prHif is NULL!!\n");
 		return -1;
 	}
 
 	/*0. allocate naninfo */
 	if (nanAllocInfo(prGlueInfo, u4Idx) != TRUE) {
-		DBGLOG(INIT, WARN, "Allocate memory for nan FAILED\n");
+		DBGLOG(NAN, WARN, "Allocate memory for nan FAILED\n");
 		return -1;
 	}
 
 	prNANInfo = prGlueInfo->aprNANDevInfo[u4Idx];
 
 	if (!prAdapter->fgEnable5GBand)
-		prNanWdev->wiphy->bands[BAND_5G] = NULL;
+		prNanWdev->wiphy->bands[KAL_BAND_5GHZ] = NULL;
 	/* setup netdev */
 	/* Point to shared glue structure */
 	prNetDevPriv = (struct NETDEV_PRIVATE_GLUE_INFO *)netdev_priv(prNanDev);
@@ -518,7 +575,7 @@ glSetupNAN(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prNanWdev,
 
 	prNetDevPriv->ucIsNan = TRUE;
 	/* register callback functions */
-	prNanDev->needed_headroom += NIC_TX_HEAD_ROOM;
+	prNanDev->needed_headroom += wlanGetTxNeededHeadRoom(prAdapter);
 	prNanDev->netdev_ops = &nan_netdev_ops;
 
 #if defined(_HIF_SDIO)
@@ -542,14 +599,14 @@ glSetupNAN(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prNanWdev,
 	 * bind netdev pointer to netdev index
 	 */
 	prNANInfo->prDevHandler = prNanDev;
-	DBGLOG(INIT, INFO, "setup the nan dev\n");
+	DBGLOG(NAN, DEBUG, "setup the nan dev\n");
 
 	for (u4Idx = 0; u4Idx < NAN_BSS_INDEX_NUM; u4Idx++) {
 
 		ucBssIndex = nanDevInit(prGlueInfo->prAdapter, u4Idx);
 
-		if (ucBssIndex == MAX_BSS_INDEX) {
-			DBGLOG(INIT, ERROR, "No BSS can be used!!\n");
+		if (ucBssIndex == MAX_BSSID_NUM) {
+			DBGLOG(NAN, ERROR, "No BSS can be used!!\n");
 			nanFreeInfo(prGlueInfo, u4Idx);
 			return -1;
 		}
@@ -599,7 +656,7 @@ mtk_nan_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
 	}
 
 	if (!prDev || !prGlueInfo) {
-		DBGLOG(INIT, WARN,
+		DBGLOG(NAN, WARN,
 		       " abnormal dev or skb: prDev(0x%p), prGlueInfo(0x%p)\n",
 		       prDev, prGlueInfo);
 		return;
@@ -639,8 +696,8 @@ mtk_nan_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
 				kalMemCopy(
 					(prMCAddrList + i * ETH_ALEN),
 					GET_ADDR(ha), ETH_ALEN);
-				DBGLOG(NAN, INFO,
-				       "SEt Multicast Address List "
+				DBGLOG(NAN, DEBUG,
+				       "Set Multicast Address List "
 				       MACSTR "\n",
 				       MAC2STR(GET_ADDR(ha)));
 				i++;
@@ -661,14 +718,14 @@ mtk_nan_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
 			   MAX_NUM_GROUP_ADDR * ETH_ALEN);
 	}
 	g_aprNanMultiDev[ucRoleIdx].fgBMCFilterSet = FALSE;
-} /* end of p2pSetMulticastList() */
+}
 
 void
 nanSetMulticastListWorkQueueWrapper(struct GLUE_INFO *prGlueInfo)
 {
 
 	if (!prGlueInfo) {
-		DBGLOG(INIT, WARN, "abnormal dev or skb: prGlueInfo(0x%p)\n",
+		DBGLOG(NAN, WARN, "abnormal dev or skb: prGlueInfo(0x%p)\n",
 		       prGlueInfo);
 		return;
 	}
@@ -698,12 +755,9 @@ glRegisterNAN(struct GLUE_INFO *prGlueInfo, const char *prDevName)
 	struct net_device *prNanDev = NULL;
 	struct wiphy *prWiphy = NULL;
 	const char *prSetDevName;
-#if (CFG_ENABLE_UNIFY_WIPHY == 0)
-	struct GL_HIF_INFO *prHif = NULL;
-	struct device *prDev;
-#endif
 	struct _GL_NAN_INFO_T *prNANInfo = (struct _GL_NAN_INFO_T *)NULL;
 	enum NAN_BSS_ROLE_INDEX eRole = NAN_BSS_INDEX_BAND0;
+	uint8_t rMacAddrOverride[PARAM_MAC_ADDR_LEN] = {0};
 
 	if (!prGlueInfo) {
 		DBGLOG(NAN, ERROR, "prGlueInfo error!\n");
@@ -714,11 +768,11 @@ glRegisterNAN(struct GLUE_INFO *prGlueInfo, const char *prDevName)
 
 	glNanCreateWirelessDevice(prGlueInfo);
 	if (!g_aprNanRoleWdev[eRole]) {
-		DBGLOG(INIT, ERROR, "gprNanWdev is NULL\n");
+		DBGLOG(NAN, ERROR, "gprNanWdev is NULL\n");
 		return FALSE;
 	}
 
-	DBGLOG(INIT, INFO, "gprNanWdev\n");
+	DBGLOG(NAN, DEBUG, "gprNanWdev\n");
 	prNanWdev = g_aprNanRoleWdev[eRole];
 	prWiphy = prNanWdev->wiphy;
 	memset(prNanWdev, 0, sizeof(struct wireless_dev));
@@ -736,7 +790,7 @@ glRegisterNAN(struct GLUE_INFO *prGlueInfo, const char *prDevName)
 		ether_setup, CFG_MAX_TXQ_NUM);
 #endif
 	if (!prNanDev) {
-		DBGLOG(INIT, WARN, "unable to allocate ndev for nan\n");
+		DBGLOG(NAN, WARN, "unable to allocate ndev for nan\n");
 		goto err_alloc_netdev;
 	}
 
@@ -751,17 +805,28 @@ glRegisterNAN(struct GLUE_INFO *prGlueInfo, const char *prDevName)
 
 	/* change to local administrated address */
 	rRandMacAddr[0] ^= (eRole + 1) << 3;
+	if (prGlueInfo->prAdapter->rWifiVar.ucNanMacAddrOverride == 1) {
+		wlanHwAddrToBin(
+			prGlueInfo->prAdapter->rWifiVar.aucNanMacAddrStr,
+			rMacAddrOverride);
+		COPY_MAC_ADDR(rRandMacAddr, rMacAddrOverride);
+	}
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
 	eth_hw_addr_set(prNanDev, rRandMacAddr);
-	ether_addr_copy(prNanDev->perm_addr, prNanDev->dev_addr);
+#else
+	kalMemCopy(prNanDev->dev_addr, rRandMacAddr, ETH_ALEN);
+#endif
+	kalMemCopy(prNanDev->perm_addr, prNanDev->dev_addr, ETH_ALEN);
 
 	if (glSetupNAN(prGlueInfo, prNanWdev, prNanDev, eRole) != 0) {
-		DBGLOG(INIT, WARN, "glSetupnan FAILED\n");
+		DBGLOG(NAN, WARN, "glSetupnan FAILED\n");
 		free_netdev(prNanDev);
 		return FALSE;
 	}
 
 	/* initialize NAN Scheduler */
-	nanSchedInit(prAdapter);
+	if (prAdapter->rNanDiscType == NAN_EXISTING_DISC)
+		nanSchedInit(prAdapter);
 
 	/* initialize NAN Discovery Engine */
 	nanDiscInit(prAdapter);
@@ -769,13 +834,14 @@ glRegisterNAN(struct GLUE_INFO *prGlueInfo, const char *prDevName)
 	/* initialize NAN Data Engine */
 
 	prNANInfo = prAdapter->prGlueInfo->aprNANDevInfo[NAN_BSS_INDEX_BAND0];
-	nanDataEngineInit(prAdapter, (uint8_t *)prNANInfo->prDevHandler->dev_addr);
+	nanDataEngineInit(prAdapter,
+			(uint8_t *)prNANInfo->prDevHandler->dev_addr);
 
 	/* initialize NAN Ranging Engine */
 	nanRangingEngineInit(prAdapter);
 
 	/* initialize NAN Security Engine */
-	nan_sec_wpa_supplicant_start();
+	nan_sec_wpa_supplicant_start(prAdapter->prGlueInfo);
 	/*
 	 * Send request to CNM module
 	 *	- If DBDC is going to be enabled/disabled, the request will
@@ -790,12 +856,12 @@ err_alloc_netdev:
 	return FALSE;
 } /* end of glRegisterNAN() */
 
-#if CFG_ENABLE_UNIFY_WIPHY
 unsigned char
 glNanCreateWirelessDevice(struct GLUE_INFO *prGlueInfo)
 {
 	/* whsu, KAL_AIS_NUM at gprWdev */
-	struct wiphy *prWiphy = wlanGetWiphy();
+	struct wireless_dev **pprOrigWdev = wlanGetWirelessDevice(prGlueInfo);
+	struct wiphy *prWiphy = wlanGetWiphyByWdev(*pprOrigWdev);
 	struct wireless_dev *prWdev = NULL;
 	enum NAN_BSS_ROLE_INDEX eRole = NAN_BSS_INDEX_BAND0;
 
@@ -806,7 +872,7 @@ glNanCreateWirelessDevice(struct GLUE_INFO *prGlueInfo)
 
 	prWdev = kzalloc(sizeof(struct wireless_dev), GFP_KERNEL);
 	if (!prWdev) {
-		DBGLOG(NAN, ERROR, "allocate p2p wdev fail, no memory\n");
+		DBGLOG(NAN, ERROR, "allocate NAN wdev fail, no memory\n");
 		return FALSE;
 	}
 
@@ -814,12 +880,12 @@ glNanCreateWirelessDevice(struct GLUE_INFO *prGlueInfo)
 	prWdev->wiphy = prWiphy;
 
 	g_aprNanRoleWdev[eRole] = prWdev;
-	DBGLOG(NAN, INFO, "glNanCreateWirelessDevice (%x) %d\n",
+	DBGLOG(NAN, DEBUG, "%s (%p) %d\n", __func__,
 	       g_aprNanRoleWdev[eRole]->wiphy, eRole);
 
 	return TRUE;
 }
-#endif
+
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief Unregister Net Device for NAN
@@ -838,6 +904,7 @@ glUnregisterNAN(struct GLUE_INFO *prGlueInfo)
 {
 	struct ADAPTER *prAdapter;
 	struct _GL_NAN_INFO_T *prNANInfo = NULL;
+	struct wireless_dev **pprWdev = NULL;
 	uint8_t ucIdx = NAN_BSS_INDEX_BAND0;
 
 	if (!prGlueInfo) {
@@ -867,41 +934,44 @@ glUnregisterNAN(struct GLUE_INFO *prGlueInfo)
 	/* Clear pending cipher suite */
 	nanSecFlushCipherList();
 	/* uninitialize NAN Scheduler */
-	nanSchedUninit(prAdapter);
+	if (prAdapter->rNanDiscType == NAN_EXISTING_DISC)
+		nanSchedUninit(prAdapter);
 
-	/* 4 <1> Uninit NAN dev FSM
-	 * Uninit NAN device FSM
-	 * only do nanDevFsmUninit, when unregister all nan device
-	 */
+	prAdapter->rNanDiscType = NAN_UNINIT_DISC;
+
+	/* 4 <1> Uninit NAN dev FSM */
+	/* Uninit NAN device FSM */
+	/* only do nanDevFsmUninit, when unregister all nan device */
 	nanDevFsmUninit(prGlueInfo->prAdapter, ucIdx);
 
 	/* 4 <3> Free Wiphy & netdev */
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
 	prNANInfo = prGlueInfo->aprNANDevInfo[ucIdx];
 	if (prNANInfo == NULL)
 		return TRUE;
-
 	{
 		/* don't unregister the dev that share with the AIS */
 		uint32_t u4Idx = 0;
-
 		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
 
-			if (gprWdev[u4Idx] &&
+			if (pprWdev && pprWdev[u4Idx] &&
 			    prNANInfo->prDevHandler ==
-				    gprWdev[u4Idx]->netdev) {
-				free_netdev(prNANInfo->prDevHandler);
-				prNANInfo->prDevHandler = NULL;
+				    pprWdev[u4Idx]->netdev) {
+				if (prNANInfo->prDevHandler != NULL) {
+					free_netdev(prNANInfo->prDevHandler);
+					prNANInfo->prDevHandler = NULL;
+				}
 			}
 		}
 	}
-	/* 4 <4> Free P2P internal memory */
+	/* 4 <4> Free NAN internal memory */
 	if (!nanFreeInfo(prGlueInfo, ucIdx)) {
-		DBGLOG(INIT, ERROR, "nanFreeInfo FAILED\n");
+		DBGLOG(NAN, ERROR, "nanFreeInfo FAILED\n");
 		return FALSE;
 	}
 
 	return TRUE;
-} /* end of glUnregisterP2P() */
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -915,7 +985,7 @@ unsigned char
 nanLaunch(struct GLUE_INFO *prGlueInfo)
 {
 	if (prGlueInfo->prAdapter->fgIsNANRegistered == TRUE) {
-		DBGLOG(NAN, INFO, "NAN is already registered\n");
+		DBGLOG(NAN, DEBUG, "NAN is already registered\n");
 		return FALSE;
 	}
 
@@ -926,7 +996,7 @@ nanLaunch(struct GLUE_INFO *prGlueInfo)
 
 	prGlueInfo->prAdapter->fgIsNANRegistered = TRUE;
 
-	DBGLOG(NAN, INFO, "Launch success, fgIsNANRegistered TRUE\n");
+	DBGLOG(NAN, DEBUG, "Launch success, fgIsNANRegistered TRUE\n");
 	return TRUE;
 }
 
@@ -941,15 +1011,17 @@ nanLaunch(struct GLUE_INFO *prGlueInfo)
 unsigned char
 nanRemove(struct GLUE_INFO *prGlueInfo)
 {
+	struct wireless_dev **pprWdev = NULL;
 	uint8_t ucIdx = NAN_BSS_INDEX_BAND0;
 
 	if (prGlueInfo->prAdapter->fgIsNANRegistered == FALSE) {
-		DBGLOG(NAN, INFO, "nan is not registered\n");
+		DBGLOG(NAN, DEBUG, "nan is not registered\n");
 		return FALSE;
 	}
 
-	DBGLOG(NAN, INFO, "fgIsNANRegistered FALSE\n");
+	DBGLOG(NAN, DEBUG, "fgIsNANRegistered FALSE\n");
 	prGlueInfo->prAdapter->fgIsNANRegistered = FALSE;
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
 
 	glUnregisterNAN(prGlueInfo);
 
@@ -958,23 +1030,22 @@ nanRemove(struct GLUE_INFO *prGlueInfo)
 	if (g_aprNanRoleWdev[ucIdx] == NULL)
 		return TRUE;
 
-#if CFG_ENABLE_UNIFY_WIPHY
 {
 	/* don't unregister the dev that share with the AIS */
 	uint32_t u4Idx = 0;
 
 	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		if (gprWdev[u4Idx] &&
-		    g_aprNanRoleWdev[ucIdx] == gprWdev[u4Idx]) {
+		if (pprWdev && pprWdev[u4Idx] &&
+		    g_aprNanRoleWdev[ucIdx] == pprWdev[u4Idx]) {
 			/* This is AIS/AP Interface */
 			g_aprNanRoleWdev[ucIdx] = NULL;
 			continue;
 		}
 	}
 }
-#endif
 
-	DBGLOG(INIT, INFO, "Unregister g_aprNanRoleWdev[%d]\n", ucIdx);
+	nanUpdateAisBitmap(prGlueInfo->prAdapter, FALSE);
+	DBGLOG(NAN, DEBUG, "Unregister g_aprNanRoleWdev[%d]\n", ucIdx);
 
 	kfree(g_aprNanRoleWdev[ucIdx]);
 	g_aprNanRoleWdev[ucIdx] = NULL;
@@ -989,19 +1060,22 @@ nanSetSuspendMode(struct GLUE_INFO *prGlueInfo, unsigned char fgEnable)
 		return;
 
 	if (!prGlueInfo->prAdapter->fgIsNANRegistered) {
-		DBGLOG(NAN, INFO, "%s: NAN is not enabled, SKIP!\n", __func__);
+		DBGLOG(NAN, DEBUG, "%s: NAN is not enabled, SKIP!\n", __func__);
 		return;
 	}
 
 	prDev = prGlueInfo->aprNANDevInfo[0]->prDevHandler;
 	if (!prDev) {
-		DBGLOG(NAN, INFO, "%s: NAN  dev is not available, SKIP!\n",
+		DBGLOG(NAN, DEBUG, "%s: NAN  dev is not available, SKIP!\n",
 		       __func__);
 		return;
 	}
 
 	kalSetNetAddressFromInterface(prGlueInfo, prDev, fgEnable);
 	wlanNotifyFwSuspend(prGlueInfo, prDev, fgEnable);
+
+	if (!fgEnable)
+		nanSendLowPowerCtrlCommand(prGlueInfo->prAdapter);
 }
 
 /* Net Device Hooks */
@@ -1015,25 +1089,27 @@ nanSetSuspendMode(struct GLUE_INFO *prGlueInfo, unsigned char fgEnable)
  * \retval < 0   The execution failed.
  */
 /*----------------------------------------------------------------------------*/
-static int
-nanOpen(IN struct net_device *prDev)
+static int nanOpen(struct net_device *prDev)
 {
-	/* P_GLUE_INFO_T prGlueInfo = NULL; */
-	/* P_ADAPTER_T prAdapter = NULL; */
-	/* P_MSG_P2P_FUNCTION_SWITCH_T prFuncSwitch; */
+	struct GLUE_INFO *prGlueInfo;
 
 	if (!prDev) {
 		DBGLOG(NAN, ERROR, "prDev error!\n");
 		return -1;
 	}
 
+	prGlueInfo = *((struct GLUE_INFO **)netdev_priv(prDev));
+
 	/* 2. carrier on & start TX queue */
 	/*DFS todo 20161220_DFS*/
 
+	netif_carrier_on(prDev);
 	netif_tx_start_all_queues(prDev);
 
+	kalSetRpsMap(prGlueInfo, 0xff);
+
 	return 0; /* success */
-} /* end of p2pOpen() */
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1046,7 +1122,7 @@ nanOpen(IN struct net_device *prDev)
  */
 /*----------------------------------------------------------------------------*/
 static int
-nanStop(IN struct net_device *prDev)
+nanStop(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
@@ -1071,7 +1147,7 @@ nanStop(IN struct net_device *prDev)
 	}
 
 	if (!prAdapter->fgIsNANRegistered) {
-		DBGLOG(INIT, WARN, "fgIsNANRegistered == 0, and return\n");
+		DBGLOG(NAN, WARN, "fgIsNANRegistered == 0, and return\n");
 		return -EFAULT;
 	}
 
@@ -1082,7 +1158,7 @@ nanStop(IN struct net_device *prDev)
 	}
 
 	/* 0. Do the scan done and set parameter to abort if the scan pending
-	 * DBGLOG(INIT, INFO, "p2pStop and ucRoleIdx = %u\n", ucRoleIdx);
+	 * DBGLOG(NAN, DEBUG, "p2pStop and ucRoleIdx = %u\n", ucRoleIdx);
 	 * TODO flush the scan request
 	 * 1. stop TX queue
 	 * 3. stop queue and turn off carrier
@@ -1094,7 +1170,7 @@ nanStop(IN struct net_device *prDev)
 		netif_carrier_off(prDev);
 
 	return 0;
-} /* end of p2pStop() */
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1111,13 +1187,13 @@ nanStop(IN struct net_device *prDev)
  */
 /*----------------------------------------------------------------------------*/
 struct net_device_stats *
-nanGetStats(IN struct net_device *prDev)
+nanGetStats(struct net_device *prDev)
 {
 	return (struct net_device_stats *)kalGetStats(prDev);
 } /* end of nanGetStats() */
 
 static void
-nanSetMulticastList(IN struct net_device *prDev)
+nanSetMulticastList(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo = (struct GLUE_INFO *)NULL;
 	uint8_t ucRoleIdx = NAN_BSS_INDEX_BAND0;
@@ -1135,13 +1211,55 @@ nanSetMulticastList(IN struct net_device *prDev)
 	/* TO-DO MulticastList Support */
 	if (g_aprNanMultiDev[ucRoleIdx].fgBMCFilterSet == FALSE) {
 		g_aprNanMultiDev[ucRoleIdx].fgBMCFilterSet = TRUE;
-		/* Mark HALT, notify main thread to
-		 * finish current job
-		 */
+		/* Mark HALT, notify main thread to finish current job */
 		set_bit(GLUE_FLAG_NAN_MULTICAST_BIT,
 			&prGlueInfo->ulFlag);
 		/* wake up main thread */
 		wake_up_interruptible(&prGlueInfo->waitq);
+	}
+}
+
+static u_int8_t is_ipv6_neighbor_solicitation(struct sk_buff *prSkb,
+					      uint8_t aucUcastMacDestAddr[])
+{
+	struct ETH_FRAME *prEth = (struct ETH_FRAME *)prSkb->data;
+	struct IPV6_HEADER *prIpv6 = (struct IPV6_HEADER *)prEth->aucData;
+	struct ICMPV6_HEADER *prIcmpv6 = (struct ICMPV6_HEADER *)prIpv6->aucL4;
+	struct ICMPV6_NSNA_HEADER *prIcmp6NsNa;
+	uint8_t *pucTargetAddr;
+
+	if (htons(prEth->u2TypeLen) != ETH_P_IPV6)
+		return FALSE;
+
+	prIpv6 = (struct IPV6_HEADER *)prEth->aucData;
+	if (prIpv6->ucNextHeader != IPV6_PROTOCOL_ICMPV6)
+		return FALSE;
+
+	prIcmpv6 = (struct ICMPV6_HEADER *)prIpv6->aucL4;
+	if (prIcmpv6->ucType != ICMPV6_TYPE_NEIGHBOR_SOLICITATION)
+		return FALSE;
+
+	prIcmp6NsNa = (struct ICMPV6_NSNA_HEADER *)prIcmpv6;
+	pucTargetAddr = prIcmp6NsNa->aucTargetAddress;
+
+	kalMemCopy(&aucUcastMacDestAddr[0], &pucTargetAddr[8], 3);
+	kalMemCopy(&aucUcastMacDestAddr[3], &pucTargetAddr[13], 3);
+	aucUcastMacDestAddr[0] ^= EUI_64_U_BIT;
+
+	return TRUE;
+}
+
+static void __nanHardStartXmit(struct GLUE_INFO *prGlueInfo,
+			       struct net_device *prDev, uint8_t ucBssIndex,
+			       struct sk_buff *prSkb)
+{
+	kalResetPacket(prGlueInfo, prSkb);
+
+	if (kalHardStartXmit(prSkb, prDev, prGlueInfo, ucBssIndex) ==
+	    WLAN_STATUS_SUCCESS) {
+		/* Successfully enqueue to Tx queue */
+		if (netif_carrier_ok(prDev))
+			kalPerMonStart(prGlueInfo);
 	}
 }
 
@@ -1158,14 +1276,18 @@ nanSetMulticastList(IN struct net_device *prDev)
  */
 /*----------------------------------------------------------------------------*/
 netdev_tx_t
-nanHardStartXmit(IN struct sk_buff *prSkb, IN struct net_device *prDev)
+nanHardStartXmit(struct sk_buff *prSkb, struct net_device *prDev)
 {
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate =
 		(struct NETDEV_PRIVATE_GLUE_INFO *)NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint8_t ucBssIndex;
-	struct TX_PACKET_INFO prTxPktInfo;
 	struct STA_RECORD *prStaRec;
+	struct _NAN_SPECIFIC_BSS_INFO_T *prNANSpecInfo = NULL;
+	uint8_t aucMacDestAddr[MAC_ADDR_LEN];
+	uint8_t aucUcastMacDestAddr[MAC_ADDR_LEN] = {0};
+	struct sk_buff *prMcastSkb;
+	enum NAN_BSS_ROLE_INDEX eNdcBand;
 
 	if (!prSkb) {
 		DBGLOG(NAN, ERROR, "prSkb error!\n");
@@ -1180,30 +1302,81 @@ nanHardStartXmit(IN struct sk_buff *prSkb, IN struct net_device *prDev)
 	prGlueInfo = prNetDevPrivate->prGlueInfo;
 	ucBssIndex = prNetDevPrivate->ucBssIdx;
 
-#if (CFG_SUPPORT_DBDC == 1)
-	if (kalQoSFrameClassifierAndPacketInfo(
-			prGlueInfo, prSkb, &prTxPktInfo)) {
+	/* Get DA to determine BSS */
+	COPY_MAC_ADDR(aucMacDestAddr, prSkb->data);
 
-		if (IS_BMCAST_MAC_ADDR(prTxPktInfo.aucEthDestAddr)) {
-			DBGLOG(NAN, LOUD, "TX with DA = BMCAST\n");
-		} else {
-			prStaRec = nanGetStaRecByNDI(prGlueInfo->prAdapter,
-				prTxPktInfo.aucEthDestAddr);
-			if (prStaRec != NULL) {
-				ucBssIndex = prStaRec->ucBssIndex;
-				DBGLOG(NAN, LOUD, "Starec bssIndex:%d\n",
-							ucBssIndex);
+	if (IS_BMCAST_MAC_ADDR(aucMacDestAddr)) {
+		struct _NAN_SCHEDULER_T *prScheduler;
+
+		prScheduler = nanGetScheduler(prGlueInfo->prAdapter);
+
+		for (eNdcBand = NAN_BSS_INDEX_BAND0;
+		     eNdcBand < NAN_BSS_INDEX_NUM; eNdcBand++) {
+			if ((prScheduler->ucNdcBand & BIT(eNdcBand)) == 0)
+				continue;
+
+			prNANSpecInfo =
+				nanGetSpecificBssInfo(prGlueInfo->prAdapter,
+						      eNdcBand);
+
+			if (prNANSpecInfo == NULL) {
+				DBGLOG(NAN, ERROR, "prNANSpecInfo is NULL!\n");
+				/* return NETDEV_TX_BUSY; */
+				continue;
 			}
+
+			ucBssIndex = prNANSpecInfo->ucBssIndex;
+			prMcastSkb = kal_skb_copy(prSkb);
+			if (!prMcastSkb)
+				continue;
+			DBGLOG(NAN, TRACE,
+			       "TX with DA=" MACSTR ", ucBssIndex=%d\n",
+			       MAC2STR(aucMacDestAddr), ucBssIndex);
+			__nanHardStartXmit(prGlueInfo, prDev, ucBssIndex,
+					   prMcastSkb);
+		}
+
+		if (is_ipv6_neighbor_solicitation(prSkb, aucUcastMacDestAddr)) {
+			/* ICMPv6 NS, modify DA to make it a unicast frame */
+			DBGLOG(NAN, TRACE,
+			       "Find NS DA " MACSTR "for NAN multicast\n",
+			       MAC2STR(aucUcastMacDestAddr));
+			prStaRec = nanGetStaRecByNDI(prGlueInfo->prAdapter,
+						     aucUcastMacDestAddr);
+			if (prStaRec) { /* change DA */
+				COPY_MAC_ADDR(prSkb->data, aucUcastMacDestAddr);
+				DBGLOG(NAN, TRACE,
+				       "Found prStaRec->ucIndex=%d\n",
+				       prStaRec->ucIndex);
+			} else {
+				DBGLOG(NAN, WARN,
+				       "NS peer starec Not Found "MACSTR"\n",
+				       MAC2STR(aucUcastMacDestAddr));
+				dev_kfree_skb(prSkb);
+				prSkb = NULL;
+			}
+		} else {
+			dev_kfree_skb(prSkb);
+			prSkb = NULL;
 		}
 	}
-#endif
 
-	kalResetPacket(prGlueInfo, (void *)prSkb);
+	if (prSkb) { /* copied from BMC NS or UC from kernel */
+		prStaRec = nanGetStaRecByNDI(prGlueInfo->prAdapter,
+					     prSkb->data);
+		if (prStaRec) {
+			ucBssIndex = prStaRec->ucBssIndex;
+			DBGLOG(NAN, LOUD, "Starec bssIndex:%d\n",
+			       ucBssIndex);
+		}
 
-	kalHardStartXmit(prSkb, prDev, prGlueInfo, ucBssIndex);
+		__nanHardStartXmit(prGlueInfo, prDev, ucBssIndex, prSkb);
+	}
+
+	nanSendLowPowerCtrlCommand(prGlueInfo->prAdapter);
 
 	return NETDEV_TX_OK;
-} /* end of p2pHardStartXmit() */
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1270,7 +1443,7 @@ nanDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 		ret = android_private_support_driver_cmd(prDev, prIfReq, i4Cmd);
 #endif
 	else {
-		DBGLOG(INIT, WARN, "Unexpected ioctl command: 0x%04x\n", i4Cmd);
+		DBGLOG(NAN, WARN, "Unexpected ioctl command: 0x%04x\n", i4Cmd);
 		ret = -1;
 	}
 
@@ -1312,7 +1485,7 @@ nanDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 	case SIOCSIWMLME:
 		/* IW_MLME_DISASSOC used for disconnection */
 		if (prIwReq->u.data.length != sizeof(struct iw_mlme)) {
-			DBGLOG(INIT, INFO, "MLME buffer strange:%d\n",
+			DBGLOG(NAN, DEBUG, "MLME buffer strange:%d\n",
 			       prIwReq->u.data.length);
 			ret = -EINVAL;
 			break;
@@ -1387,7 +1560,16 @@ nanDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 #endif /* 0 */
 
 	return ret;
-} /* end of p2pDoIOCTL() */
+}
+
+#if KERNEL_VERSION(5, 15, 0) <= CFG80211_VERSION_CODE
+int nanDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
+		void __user *prData, int i4Cmd)
+{
+	return nanDoIOCTL(prDev, prIfReq, i4Cmd);
+}
+#endif
+
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1404,9 +1586,9 @@ nanDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
  */
 /*----------------------------------------------------------------------------*/
 int
-mtk_nan_wext_get_priv(IN struct net_device *prDev,
-		      IN struct iw_request_info *info,
-		      IN OUT union iwreq_data *wrqu, IN OUT char *extra)
+mtk_nan_wext_get_priv(struct net_device *prDev,
+		      struct iw_request_info *info,
+		      union iwreq_data *wrqu, char *extra)
 {
 	struct iw_point *prData = (struct iw_point *)&wrqu->data;
 	uint16_t u2BufferSize = 0;
@@ -1419,8 +1601,7 @@ mtk_nan_wext_get_priv(IN struct net_device *prDev,
 	u2BufferSize = prData->length;
 
 	/* update our private table size */
-	prData->length =
-		(__u16)sizeof(rNANIwPrivTable) / sizeof(struct iw_priv_args);
+	prData->length = (__u16)ARRAY_SIZE(rNANIwPrivTable);
 
 	if (u2BufferSize < prData->length)
 		return -E2BIG;
@@ -1432,4 +1613,5 @@ mtk_nan_wext_get_priv(IN struct net_device *prDev,
 	}
 
 	return 0;
-} /* end of mtk_p2p_wext_get_priv() */
+}
+#endif /* CFG_SUPPORT_NAN */

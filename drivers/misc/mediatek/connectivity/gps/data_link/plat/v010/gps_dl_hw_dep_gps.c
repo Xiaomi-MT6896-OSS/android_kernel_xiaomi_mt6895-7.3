@@ -62,6 +62,46 @@ void gps_dl_hw_dep_set_dsp_off(enum gps_dl_link_id_enum link_id)
 	}
 }
 
+void gps_dl_hw_dep_set_dsp_dpstop(enum gps_dl_link_id_enum link_id)
+{
+	if (GPS_DATA_LINK_ID0 == link_id) {
+		GDL_HW_SET_GPS_ENTRY(
+			GPS_RGU_ON_GPS_L1_CR_RGU_GPS_L1_SOFT_RST_B, 0);
+		GDL_HW_SET_GPS_ENTRY(
+			GPS_RGU_ON_GPS_L1_CR_RGU_GPS_L1_ON, 0);
+	} else if (GPS_DATA_LINK_ID1 == link_id) {
+		GDL_HW_SET_GPS_ENTRY(
+			GPS_RGU_ON_GPS_L5_CR_RGU_GPS_L5_SOFT_RST_B, 0);
+		GDL_HW_SET_GPS_ENTRY(
+			GPS_RGU_ON_GPS_L5_CR_RGU_GPS_L5_ON, 0);
+	}
+}
+
+void gps_dl_hw_dep_common_enter_dpstop_dsleep(void)
+{
+	/*no need in legacy project*/
+}
+
+void gps_dl_hw_dep_common_leave_dpstop_dsleep(void)
+{
+	/*no need in legacy project*/
+}
+
+void gps_dl_hw_dep_common_clear_wakeup_source(void)
+{
+	/*no need in legacy project*/
+}
+
+void gps_dl_hw_dep_common_dump_after_exit_dpstop_dsleep(void)
+{
+	/*no need in legacy project*/
+}
+
+void gps_dl_hw_dep_common_dump_before_enter_dpstop_dsleep(void)
+{
+	/*no need in legacy project*/
+}
+
 void gps_dl_hw_dep_cfg_dsp_mem(enum dsp_ctrl_enum ctrl)
 {
 	switch (ctrl) {

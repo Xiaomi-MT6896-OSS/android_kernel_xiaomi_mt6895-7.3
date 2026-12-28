@@ -15,6 +15,13 @@
 #include "gps_dl_isr.h"
 #include "gps_data_link_devices.h"
 #include "gps_each_link.h"
+#if GPS_DL_HAS_MCUDL
+#include "gps_mcudl_devices.h"
+#include "gps_mcudl_each_device.h"
+#endif
+#ifdef GPS_DL_HAS_MCUDL_HAL_STAT
+#include "gps_mcudl_hal_stat.h"
+#endif
 #if GPS_DL_HAS_PLAT_DRV
 #include "gps_dl_linux_plat_drv.h"
 #include "gps_dl_linux_reserved_mem.h"
@@ -24,6 +31,13 @@
 #endif
 #include "gps_dl_procfs.h"
 #include "gps_dl_subsys_reset.h"
+
+#if GPS_DL_GET_PLATFORM_CLOCK_FREQ
+#include "gps_dl_linux_clock_mng.h"
+#endif
+#if GPS_DL_GET_INFO_FROM_NODE
+#include "gps_dl_info_node.h"
+#endif
 
 #define GPS_DATA_LINK_DEV_NAME "gps_data_link_cdev"
 int gps_dl_devno_major;
@@ -64,6 +78,8 @@ int gps_dl_dma_buf_alloc(struct gps_dl_dma_buf *p_dma_buf, enum gps_dl_link_id_e
 	p_dma_buf->dev_index = link_id;
 	p_dma_buf->dir = dir;
 	p_dma_buf->len = len;
+	p_dma_buf->is_for_mcudl = false;
+	p_dma_buf->entry_l = GPS_DL_DMA_BUF_ENTRY_MAX;
 
 	GDL_LOGI_INI("p_linux_plat_dev = 0x%p", p_linux_plat_dev);
 	if (p_linux_plat_dev == NULL) {
@@ -214,9 +230,9 @@ int gps_dl_ctx_links_init(void)
 
 static void gps_dl_devices_exit(void)
 {
-	enum gps_dl_link_id_enum link_id;
-	dev_t devno = MKDEV(gps_dl_devno_major, gps_dl_devno_minor);
-	struct gps_each_device *p_dev = NULL;
+#if GPS_DL_GET_PLATFORM_CLOCK_FREQ
+	gps_dl_clock_mng_deinit();
+#endif
 
 	gps_dl_device_context_deinit();
 
@@ -224,16 +240,18 @@ static void gps_dl_devices_exit(void)
 	gps_dl_linux_plat_drv_unregister();
 #endif
 
-	for (link_id = 0; link_id < GPS_DATA_LINK_NUM; link_id++) {
-		p_dev = gps_dl_device_get(link_id);
-		gps_dl_cdev_cleanup(p_dev, link_id);
-	}
-
-	unregister_chrdev_region(devno, GPS_DATA_LINK_NUM);
 }
 
 void gps_dl_device_context_deinit(void)
 {
+	enum gps_dl_link_id_enum link_id;
+	dev_t devno = MKDEV(gps_dl_devno_major, gps_dl_devno_minor);
+	struct gps_each_device *p_dev = NULL;
+
+#if GPS_DL_GET_INFO_FROM_NODE
+	gps_dl_info_node_remove();
+#endif
+
 	gps_dl_procfs_remove();
 
 	gps_dl_unregister_conninfra_reset_cb();
@@ -248,8 +266,27 @@ void gps_dl_device_context_deinit(void)
 	gps_dl_mock_deinit();
 #endif
 
+#if GPS_DL_HAS_MCUDL
+	gps_mcudl_device_context_deinit();
+#endif
+#ifdef GPS_DL_HAS_MCUDL_HAL_STAT
+	gps_mcudl_stat_lp_ctx_deinit();
+	gps_mcudl_stat_mcu_ctx_deinit();
+#endif
+
 	gps_dl_ctx_links_deinit();
 	gps_dl_reserved_mem_deinit();
+
+#if GPS_DL_HAS_MCUDL
+	gps_mcudl_devices_exit();
+#endif
+
+	for (link_id = 0; link_id < GPS_DATA_LINK_NUM; link_id++) {
+		p_dev = gps_dl_device_get(link_id);
+		gps_dl_cdev_cleanup(p_dev, link_id);
+	}
+
+	unregister_chrdev_region(devno, GPS_DATA_LINK_NUM);
 }
 
 int gps_dl_irq_init(void)
@@ -261,6 +298,13 @@ int gps_dl_irq_init(void)
 		;
 #endif
 
+	/*
+	 * GPS_DL_IRQ_NUM == GPS_DL_IRQ_DMA+1 if GPS_DL_HAS_MCUDL
+	 * GPS_DL_IRQ_NUM == GPS_DL_IRQ_HIF_ON+1 if GPS_DL_HAS_MCUDL
+	 * we also uses GPS_DL_IRQ_NUM anyway,
+	 * gps_dl_linux_irq_index_to_id will return 0 if the irq does not defined in dts,
+	 * and than irq_register will be bypassed for it.
+	 */
 	gps_dl_linux_irqs_register(gps_dl_irq_get(0), GPS_DL_IRQ_NUM);
 
 	return 0;
@@ -274,6 +318,21 @@ int gps_dl_irq_deinit(void)
 
 static int gps_dl_devices_init(void)
 {
+#if GPS_DL_HAS_PLAT_DRV
+	gps_dl_linux_plat_drv_register();
+#else
+	gps_dl_device_context_init();
+#endif
+
+#if GPS_DL_GET_PLATFORM_CLOCK_FREQ
+	gps_dl_clock_mng_init();
+#endif
+
+	return 0;
+}
+
+void gps_dl_device_context_init(void)
+{
 	int result;
 	enum gps_dl_link_id_enum link_id;
 	dev_t devno = 0;
@@ -286,10 +345,10 @@ static int gps_dl_devices_init(void)
 
 	if (result < 0) {
 		GDL_LOGE_INI("fail to get major %d\n", gps_dl_devno_major);
-		return result;
+		return;
 	}
 
-	GDL_LOGW_INI("success to get major %d\n", gps_dl_devno_major);
+	GDL_LOGD_INI("success to get major %d\n", gps_dl_devno_major);
 
 	for (link_id = 0; link_id < GPS_DATA_LINK_NUM; link_id++) {
 		devno = MKDEV(gps_dl_devno_major, gps_dl_devno_minor + link_id);
@@ -299,24 +358,27 @@ static int gps_dl_devices_init(void)
 		if (result) {
 			/* error happened */
 			gps_dl_devices_exit();
-			return result;
+			return;
 		}
 	}
 
-
-#if GPS_DL_HAS_PLAT_DRV
-	gps_dl_linux_plat_drv_register();
-#else
-	gps_dl_device_context_init();
+#if GPS_DL_HAS_MCUDL
+	result = gps_mcudl_devices_init();
+	if (result) {
+		gps_dl_devices_exit();
+		return;
+	}
 #endif
 
-	return 0;
-}
-
-void gps_dl_device_context_init(void)
-{
 	gps_dl_reserved_mem_init();
 	gps_dl_ctx_links_init();
+#if GPS_DL_HAS_MCUDL
+	gps_mcudl_device_context_init();
+#endif
+#ifdef GPS_DL_HAS_MCUDL_HAL_STAT
+	gps_mcudl_stat_lp_ctx_init();
+	gps_mcudl_stat_mcu_ctx_init();
+#endif
 
 #if GPS_DL_MOCK_HAL
 	gps_dl_mock_init();
@@ -333,6 +395,10 @@ void gps_dl_device_context_init(void)
 	gps_dl_register_conninfra_reset_cb();
 
 	gps_dl_procfs_setup();
+
+#if GPS_DL_GET_INFO_FROM_NODE
+	gps_dl_info_node_setup();
+#endif
 }
 
 void mtk_gps_data_link_devices_exit(void)

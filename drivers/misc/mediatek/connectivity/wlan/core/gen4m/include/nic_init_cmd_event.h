@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/
- *      MT6620_WIFI_DRIVER_V2_3/include/nic_init_cmd_event.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "nic_init_cmd_event.h"
@@ -130,6 +79,7 @@
 #endif
 
 enum ENUM_INIT_CMD_ID {
+	/* 0 means firmware download */
 	INIT_CMD_ID_DOWNLOAD_CONFIG = 1,
 	INIT_CMD_ID_WIFI_START,
 	INIT_CMD_ID_ACCESS_REG,
@@ -141,11 +91,28 @@ enum ENUM_INIT_CMD_ID {
 	INIT_CMD_ID_LOG_TIME_SYNC,
 
 	INIT_CMD_ID_PATCH_SEMAPHORE_CONTROL = 0x10,
+	INIT_CMD_ID_BT_PATCH_SEMAPHORE_CONTROL = 0x11,
+	INIT_CMD_ID_ZB_PATCH_SEMAPHORE_CONTROL = 0x12,
+	INIT_CMD_ID_CO_PATCH_DOWNLOAD_CONFIG = 0x13,
 	INIT_CMD_ID_HIF_LOOPBACK = 0x20,
+	INIT_CMD_ID_LOG_BUF_CTRL = 0x21,
+	INIT_CMD_ID_QUERY_INFO = 0x22,
+	INIT_CMD_ID_EMI_FW_DOWNLOAD_CONFIG = 0x23,
+	INIT_CMD_ID_EMI_FW_TRIGGER_AXI_DMA = 0x24,
+	INIT_CMD_ID_DFD_INFO_QUERY = 0x25,
+
+#if (CFG_MTK_WIFI_SUPPORT_LEGACY_CBMCU_FWDL == 1)
+	INIT_CMD_ID_CB_QUERY_PATCH = 0x30,
+	INIT_CMD_ID_CB_DOWNLOAD_CONFIG = 0x31,
+	INIT_CMD_ID_CB_PATCH_FINISH = 0x32,
+#endif /* CFG_MTK_WIFI_SUPPORT_LEGACY_CBMCU_FWDL */
 
 #if (CFG_DOWNLOAD_DYN_MEMORY_MAP == 1)
 	INIT_CMD_ID_DYN_MEM_MAP_PATCH_FINISH = 0x40,
 	INIT_CMD_ID_DYN_MEM_MAP_FW_FINISH = 0x41,
+#endif
+#if CFG_WLAN_LK_FWDL_SUPPORT
+	INIT_CMD_ID_FW_IMAGE_START = 0x42,
 #endif
 
 #if CFG_SUPPORT_COMPRESSION_FW_OPTION
@@ -159,7 +126,11 @@ enum ENUM_INIT_EVENT_ID {
 	INIT_EVENT_ID_ACCESS_REG,
 	INIT_EVENT_ID_PENDING_ERROR,
 	INIT_EVENT_ID_PATCH_SEMA_CTRL,
-	INIT_EVENT_ID_PHY_ACTION
+	INIT_EVENT_ID_PHY_ACTION,
+	INIT_EVENT_ID_BT_PATCH_SEMA_CTRL = 6,
+	INIT_EVENT_ID_ZB_PATCH_SEMA_CTRL = 7,
+	INIT_EVENT_ID_LOG_BUF_CTRL,
+	INIT_EVENT_ID_QUERY_INFO_RESULT,
 };
 
 enum ENUM_INIT_PATCH_STATUS {
@@ -167,6 +138,22 @@ enum ENUM_INIT_PATCH_STATUS {
 	PATCH_STATUS_NO_NEED_TO_PATCH,	/* patch is DL & ready */
 	PATCH_STATUS_GET_SEMA_NEED_PATCH,	/* get SEMA, need patch */
 	PATCH_STATUS_RELEASE_SEMA	/* release SEMA */
+};
+
+#if (CFG_MTK_WIFI_SUPPORT_LEGACY_CBMCU_FWDL == 1)
+enum ENUM_INIT_CB_PATCH_STATUS {
+	CB_PATCH_STATUS_GET_SEMA_NEED_PATCH = 0,   /* get SEMA, need patch */
+	CB_PATCH_STATUS_NO_NEED_TO_PATCH,          /* patch is DL & ready */
+	CB_PATCH_STATUS_NO_SEMA_NEED_PATCH,        /* no SEMA, need patch */
+	CB_PATCH_STATUS_RELEASE_SEMA               /* release SEMA */
+};
+#endif /* CFG_MTK_WIFI_SUPPORT_LEGACY_CBMCU_FWDL */
+
+enum _PATCH_FNSH_TYPE {
+	PATCH_FNSH_TYPE_WF = 0,
+	PATCH_FNSH_TYPE_BT = 1,
+	PATCH_FNSH_TYPE_WF_MD = 2, /* flowwing is BT PATCH download flow */
+	PATCH_FNSH_TYPE_ZB = 3
 };
 
 /*******************************************************************************
@@ -190,11 +177,38 @@ struct INIT_CMD_DOWNLOAD_CONFIG {
 	uint32_t u4DataMode;
 };
 
+struct INIT_CMD_CO_DOWNLOAD_CONFIG {
+	uint32_t u4Address;
+	uint32_t u4Length;
+	uint32_t u4DataMode;
+	uint32_t u4SecInfo;
+	uint32_t u4BinType;
+};
+
+#if (CFG_MTK_WIFI_SUPPORT_LEGACY_CBMCU_FWDL == 1)
+struct INIT_CMD_CB_DOWNLOAD_CONFIG {
+	uint32_t u4Address;
+	uint32_t u4Length;
+};
+
+struct INIT_CMD_CB_PATCH_FINISH {
+	uint32_t u4Reserved;
+};
+#endif /* CFG_MTK_WIFI_SUPPORT_LEGACY_CBMCU_FWDL */
+
 #define START_OVERRIDE_START_ADDRESS    BIT(0)
 #define START_DELAY_CALIBRATION         BIT(1)
 #define START_WORKING_PDA_OPTION        BIT(2)
 #define START_CRC_CHECK                 BIT(3)
 #define CHANGE_DECOMPRESSION_TMP_ADDRESS    BIT(4)
+
+#define WIFI_FW_DOWNLOAD_SUCCESS            0
+#define WIFI_FW_DOWNLOAD_INVALID_PARAM      1
+#define WIFI_FW_DOWNLOAD_INVALID_CRC        2
+#define WIFI_FW_DOWNLOAD_DECRYPTION_FAIL    3
+#define WIFI_FW_DOWNLOAD_UNKNOWN_CMD        4
+#define WIFI_FW_DOWNLOAD_TIMEOUT            5
+#define WIFI_FW_DOWNLOAD_SEC_BOOT_CHK_FAIL  6
 
 #if CFG_SUPPORT_COMPRESSION_FW_OPTION
 #define WIFI_FW_DECOMPRESSION_FAILED        0xFF
@@ -226,8 +240,38 @@ struct INIT_CMD_PATCH_SEMA_CONTROL {
 
 struct INIT_CMD_PATCH_FINISH {
 	uint8_t ucCheckCrc;
+#if CFG_SUPPORT_WIFI_DL_BT_PATCH || CFG_SUPPORT_WIFI_DL_ZB_PATCH
+	uint8_t ucType;
+	uint8_t aucReserved[2];
+#else
 	uint8_t aucReserved[3];
+#endif
 };
+
+#if CFG_SUPPORT_WIFI_DL_BT_PATCH
+struct INIT_CMD_BT_PATCH_SEMA_CTRL {
+	uint8_t ucGetSemaphore;
+	uint8_t aucReserved[3];
+	uint32_t u4Addr;
+	uint8_t aucReserved1[4];
+};
+
+struct INIT_EVENT_BT_PATCH_SEMA_CTRL_T {
+	uint8_t ucStatus; /* refer to enum ENUM_INIT_PATCH_STATUS */
+	uint8_t ucReserved[3];
+	uint32_t u4RemapAddr;
+	uint8_t ucReserved1[4];
+};
+#endif /* CFG_SUPPORT_WIFI_DL_BT_PATCH */
+
+#if CFG_SUPPORT_WIFI_DL_ZB_PATCH
+struct INIT_CMD_ZB_PATCH_SEMA_CTRL {
+	uint8_t ucGetSemaphore;
+	uint8_t aucReserved[3];
+	uint32_t u4Addr;
+	uint32_t u4SecInfo; /* Only this field is different to BT's */
+};
+#endif /* CFG_SUPPORT_WIFI_DL_ZB_PATCH */
 
 struct INIT_CMD_ACCESS_REG {
 	uint8_t ucSetQuery;
@@ -255,7 +299,9 @@ enum ENUM_HAL_PHY_ACTION_STATUS {
 
 struct INIT_CMD_PHY_ACTION_CAL {
 	uint8_t ucCmd;
-	uint8_t aucReserved[3];
+	uint8_t ucCalSaveResult;
+	uint8_t ucSkipCal;
+	uint8_t aucReserved[1];
 };
 
 struct INIT_EVENT_PHY_ACTION_RSP {
@@ -298,6 +344,131 @@ struct INIT_HIF_RX_HEADER {
 struct INIT_EVENT_ACCESS_REG {
 	uint32_t u4Address;
 	uint32_t u4Data;
+};
+
+enum FW_LOG_CMD_CTRL_TYPE {
+	FW_LOG_CTRL_CMD_GET_BASE_ADDR,
+	FW_LOG_CTRL_CMD_UPDATE_MCU_READ,
+	FW_LOG_CTRL_CMD_UPDATE_WIFI_READ,
+	FW_LOG_CTRL_CMD_UPDATE_BT_READ,
+	FW_LOG_CTRL_CMD_UPDATE_GPS_READ,
+	FW_LOG_CTRL_CMD_NUM
+};
+
+struct INIT_CMD_LOG_BUF_CTRL {
+	uint32_t u4Address_MCU;
+	uint32_t u4Address_WIFI;
+	uint32_t u4Address_BT;
+	uint32_t u4Address_GPS;
+	/*
+	 * BIT[0]:Log buffer control block base address
+	 * BIT[1~4]: Update MCU/WiFi/BT/GPS read pointer
+	 */
+	uint8_t ucType;
+	uint8_t aucReserved[3];
+};
+
+struct INIT_WIFI_EVENT_LOG_BUF_CTRL {
+	/*
+	 * BIT[0]:Log buffer control block base address
+	 * BIT[1~4]: Update MCU/WiFi/BT/GPS read pointer
+	 */
+	uint8_t ucType;
+	uint8_t ucStatus;
+	uint8_t aucReserved[2];
+	uint32_t u4Address;
+	uint32_t u4Reserved;
+};
+
+enum INIT_CMD_QUERY_TYPE {
+	INIT_CMD_QUERY_TYPE_PMIC_INFO = 0,
+	INIT_CMD_QUERY_TYPE_FWDL_EMI_SIZE,
+	INIT_CMD_QUERY_TYPE_NUM
+};
+
+struct INIT_CMD_QUERY_INFO {
+	uint32_t u4QueryBitmap;
+	uint8_t aucReserved[4];
+};
+
+struct INIT_EVENT_QUERY_INFO {
+	uint16_t u2TotalElementNum;
+	uint16_t u2Length;
+	uint8_t aucTlvBuffer[];
+};
+
+struct INIT_EVENT_TLV_GENERAL {
+	uint16_t u2Tag;
+	uint16_t u2Length;
+	uint8_t aucBuffer[];
+};
+
+struct INIT_EVENT_QUERY_INFO_PMIC {
+	uint32_t u4PmicId;
+	uint32_t u4Length;
+	uint8_t aucPMICCoreDumpbuf[];
+};
+
+struct INIT_EVENT_QUERY_INFO_FWDL_EMI_SIZE {
+	uint32_t u4Length;
+};
+
+struct INIT_CMD_EMI_FW_DOWNLOAD_CONFIG {
+	uint32_t u4Address;
+	uint32_t u4Length;
+	uint32_t u4DataMode;
+};
+
+struct INIT_CMD_EMI_FW_TRIGGER_AXI_DMA {
+	uint32_t u4DownloadSize;
+	uint8_t ucDoneBit;
+	uint8_t aucReserved[3];
+};
+
+#define DEBUG_INFO_DFD_MAX_EVENT_LEN		(1024)
+#define DEBUG_INFO_PMIC_DUMP_LENG		(240)
+#define DEBUG_INFO_DFD_CB_INFRA_INFO_LENG	(768)
+#define DEBUG_INFO_DFD_CB_INFRA_SRAM_LENG	(1024)
+#define DEBUG_INFO_DFD_CB_INFRA_WF_SRAM_LENG	(1024*4)
+#define DEBUG_INFO_DFD_CB_INFRA_BT_SRAM_LENG	(1024*4)
+#define DEBUG_INFO_DFD_CB_INFRA_DEBUG_INFO_LENG	(128)
+#define DEBUG_INFO_DFD_WF_DEBUG_INFO_LENG	(640+16)
+#define DEBUG_INFO_DFD_BT_DEBUG_INFO_LENG	(768+16)
+
+#define DEBUG_INFO_WIFI_DFD_DUMP_LENG	\
+	(DEBUG_INFO_DFD_CB_INFRA_INFO_LENG+ \
+	 DEBUG_INFO_DFD_CB_INFRA_SRAM_LENG+ \
+	 DEBUG_INFO_DFD_CB_INFRA_WF_SRAM_LENG+ \
+	 DEBUG_INFO_DFD_CB_INFRA_DEBUG_INFO_LENG+ \
+	 DEBUG_INFO_DFD_WF_DEBUG_INFO_LENG)
+
+enum INIT_CMD_DFD_INFO_TYPE {
+	DEBUG_INFO_PMIC_DUMP,
+	DEBUG_INFO_DFD_CB_INFRA_INFO,
+	DEBUG_INFO_DFD_CB_INFRA_SRAM,
+	DEBUG_INFO_DFD_CB_INFRA_WF_SRAM,
+	DEBUG_INFO_DFD_CB_INFRA_BT_SRAM,
+	DEBUG_INFO_DFD_CB_INFRA_DEBUG_INFO,
+	DEBUG_INFO_DFD_WF_DEBUG_INFO,
+	DEBUG_INFO_DFD_BT_DEBUG_INFO,
+	NUM_OF_SYSTEM_DEBUG_INFO,
+};
+
+struct DEBUG_DUMP_REGIOM {
+	uint32_t u4Type;
+	uint32_t u4Length;
+};
+
+struct INIT_CMD_DFD_INFO_QUERY {
+	uint32_t u4InfoIdx;
+	uint32_t u4Offset;
+	uint32_t u4Length;
+	uint32_t aucReserved[2];
+};
+
+struct INIT_EVENT_DFD_INFO_QUERY {
+	uint32_t u4Length;
+	uint8_t  aucDFDInfoBuf[DEBUG_INFO_DFD_MAX_EVENT_LEN];
 };
 
 /*******************************************************************************

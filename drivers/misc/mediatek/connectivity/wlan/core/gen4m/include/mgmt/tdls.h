@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: include/tdls.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "tdls.h"
@@ -167,6 +117,7 @@ enum TDLS_FRM_ACTION_ID {
 /* 7.3.2.62 Link Identifier element */
 #define ELEM_ID_LINK_IDENTIFIER						101
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct IE_LINK_IDENTIFIER {
 	uint8_t ucId;
 	uint8_t ucLength;
@@ -339,6 +290,12 @@ struct TDLS_CMD_CORE {
 	} Content;
 };
 
+struct TDLS_EVENT {
+	uint32_t u4HostId;
+	uint32_t u4SubId;
+	uint32_t u4StaIdx;
+};
+
 enum TDLS_EVENT_HOST_ID {
 	TDLS_HOST_EVENT_TEAR_DOWN = 0x00,
 	TDLS_HOST_EVENT_TX_DONE
@@ -373,7 +330,6 @@ enum TDLS_REASON_CODE {
 	TDLS_REASON_CODE_MTK_DIS_BY_US_DUE_TO_TX_QUOTA_EMPTY = 0x8a,   /*138*/
 	TDLS_REASON_CODE_MTK_DIS_BY_US_DUE_TO_LOST_TEAR_DOWN = 0x8b    /*139*/
 };
-
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -473,8 +429,18 @@ TdlsSendChSwControlCmd(struct ADAPTER *prAdapter,
 		       uint32_t *pu4SetInfoLen);
 
 void TdlsHandleTxDoneStatus(struct ADAPTER *prAdapter,
+			struct MSDU_INFO *prMsduInfo,
 			enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
+uint8_t TdlsEnabled(struct ADAPTER *pAd);
+uint8_t TdlsValid(struct ADAPTER *pAd, uint8_t bss);
+uint8_t TdlsAllowed(struct ADAPTER *pAd, uint8_t bss);
+uint8_t TdlsNeedAdjustBw(struct ADAPTER *pAd, uint8_t bss);
+uint8_t TdlsAdjustBw(
+	struct ADAPTER *pAd,
+	struct STA_RECORD *sta,
+	uint8_t bss,
+	uint8_t bw);
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************

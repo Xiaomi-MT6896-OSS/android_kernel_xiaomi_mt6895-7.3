@@ -5,13 +5,10 @@
 
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_fb_helper.h>
-#include <drm/drm_gem.h>
-#include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_framebuffer.h>
+#include <drm/drm_gem.h>
 #include <drm/drm_modeset_helper.h>
-#include <drm/drm_fourcc.h>
 #include <linux/dma-buf.h>
-#include <linux/dma-resv.h>
 
 #include "mtk_drm_drv.h"
 #include "mtk_drm_fb.h"
@@ -59,7 +56,7 @@ dma_addr_t mtk_fb_get_dma(struct drm_framebuffer *fb)
 	struct mtk_drm_fb *mtk_fb = to_mtk_fb(fb);
 	struct mtk_drm_gem_obj *mtk_gem = NULL;
 
-	if (!mtk_fb->gem_obj)
+	if ((!mtk_fb) || (!mtk_fb->gem_obj))
 		return 0;
 
 	mtk_gem = to_mtk_gem_obj(mtk_fb->gem_obj);
@@ -83,6 +80,22 @@ bool mtk_drm_fb_is_secure(struct drm_framebuffer *fb)
 	mtk_gem = to_mtk_gem_obj(gem);
 	return mtk_gem->sec;
 }
+
+int mtk_fb_get_sec_id(struct drm_framebuffer *fb)
+{
+	struct drm_gem_object *gem = NULL;
+	struct mtk_drm_gem_obj *mtk_gem = NULL;
+
+
+	if (!fb)
+		return false;
+	gem = mtk_fb_get_gem_obj(fb);
+	if (!gem)
+		return false;
+	mtk_gem = to_mtk_gem_obj(gem);
+	return mtk_gem->sec_id;
+}
+EXPORT_SYMBOL_GPL(mtk_fb_get_sec_id);
 
 static int mtk_drm_fb_create_handle(struct drm_framebuffer *fb,
 				    struct drm_file *file_priv,
@@ -121,14 +134,14 @@ mtk_drm_framebuffer_init(struct drm_device *dev,
 		return ERR_PTR(-ENOMEM);
 
 	drm_helper_mode_fill_fb_struct(dev, &mtk_fb->base,
-				   drm_format_info(mode->pixel_format), mode);
+				       drm_format_info(mode->pixel_format), mode);
 
 	mtk_fb->gem_obj = obj;
 	mtk_fb->base.obj[0] = obj;
 
 	ret = drm_framebuffer_init(dev, &mtk_fb->base, &mtk_drm_fb_funcs);
 	if (ret) {
-		pr_err("failed to initialize framebuffer\n");
+		DRM_ERROR("failed to initialize framebuffer\n");
 		kfree(mtk_fb);
 		return ERR_PTR(ret);
 	}
@@ -159,7 +172,7 @@ int mtk_fb_wait(struct drm_framebuffer *fb)
 {
 	struct drm_gem_object *gem;
 	struct dma_resv *resv;
-	long ret;
+	//long ret;
 
 	if (!fb)
 		return 0;
@@ -169,22 +182,27 @@ int mtk_fb_wait(struct drm_framebuffer *fb)
 		return 0;
 
 	resv = gem->dma_buf->resv;
-	ret = dma_resv_wait_timeout(resv, DMA_RESV_USAGE_WRITE, true,
-				    MAX_SCHEDULE_TIMEOUT);
+	/* display wait for sync(DWFS), /kernel-5.15/drivers/dma-buf/dma-resv.c */
+	/*
+	ret = dma_resv_wait_timeout_rcu(resv, false, true,
+					MAX_SCHEDULE_TIMEOUT);
+	*/
+
 	/* MAX_SCHEDULE_TIMEOUT on success, -ERESTARTSYS if interrupted */
+	/*
 	if (ret < 0) {
 		DDPAEE("%s:%d, invalid ret:%ld\n",
 			__func__, __LINE__,
 			ret);
 		return ret;
 	}
-
+	*/
 	return 0;
 }
 
 struct drm_framebuffer *
 mtk_drm_mode_fb_create(struct drm_device *dev, struct drm_file *file,
-		      const struct drm_format_info *info,
+		       const struct drm_format_info *info,
 		       const struct drm_mode_fb_cmd2 *cmd)
 {
 	struct mtk_drm_fb *mtk_fb = NULL;
@@ -208,16 +226,18 @@ mtk_drm_mode_fb_create(struct drm_device *dev, struct drm_file *file,
 
 	mtk_gem = to_mtk_gem_obj(gem);
 
-	if (cmd->modifier[0] & MTK_FMT_SECURE)
+	if (disp_sec_cb.cb != NULL)
+		DDPINFO("mtk_gem->sec %d\n", mtk_gem->sec);
+	else if (cmd->modifier[0] & MTK_FMT_SECURE)
 		mtk_gem->sec = true;
 
 	//TO-DO: should need remove "!mtk_gem->sec"
 	if (gem->size < size && !mtk_gem->sec) {
-		pr_err("%s:%d, size:(%ld,%d), sec:%d\n",
+		DRM_ERROR("%s:%d, size:(%ld,%d), sec:%d\n",
 			__func__, __LINE__,
 			gem->size, size,
 			mtk_gem->sec);
-		pr_err("w:%d, h:%d, bpp:(%d,%d), pitch:%d, offset:%d\n",
+		DRM_ERROR("w:%d, h:%d, bpp:(%d,%d), pitch:%d, offset:%d\n",
 			width, height,
 			cmd->pixel_format, bpp,
 			cmd->pitches[0],

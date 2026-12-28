@@ -23,5 +23,8 @@ extern void mt_aee_dump_irq_info(void);
 #define mt_aee_dump_irq_info() do {} while (0)
 #endif
 
+#ifndef irq_log_store
+#define irq_log_store() do {} while (0)
 #endif
 
+#endif

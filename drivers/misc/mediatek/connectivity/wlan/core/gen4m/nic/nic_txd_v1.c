@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/nic/nic_tx.c#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   nic_tx.c
@@ -143,9 +93,8 @@ uint8_t nic_txd_v1_queue_idx_op(
 }
 
 #if (CFG_TCP_IP_CHKSUM_OFFLOAD == 1)
-void nic_txd_v1_chksum_op(
-	void *prTxDesc,
-	uint8_t ucChksumFlag)
+void nic_txd_v1_chksum_op(void *prTxDesc, uint8_t ucChksumFlag,
+			struct MSDU_INFO *prMsduInfo)
 {
 	if ((ucChksumFlag & TX_CS_IP_GEN))
 		HAL_MAC_TX_DESC_SET_IP_CHKSUM(
@@ -153,6 +102,18 @@ void nic_txd_v1_chksum_op(
 	if ((ucChksumFlag & TX_CS_TCP_UDP_GEN))
 		HAL_MAC_TX_DESC_SET_TCP_UDP_CHKSUM(
 			(struct HW_MAC_TX_DESC *)prTxDesc);
+	/*
+	 * If kernel do not expect HW checksum for this frame, set ~AMSDU.
+	 * The ICMP frame check were done by checking pfTxDoneHandler
+	 * in nic_txd_*_compose().
+	 * In that case ICMP do not need HW checksum would cause following
+	 * frames need checksum but skipped, but only happened if IcmpTxs
+	 * were disabled for special test case.
+	 */
+	if (!(ucChksumFlag & (TX_CS_IP_GEN | TX_CS_TCP_UDP_GEN)) &&
+	    prMsduInfo->ucPktType != ENUM_PKT_ICMP)
+		HAL_MAC_TX_DESC_UNSET_HW_AMSDU(
+				(struct HW_MAC_TX_DESC *)prTxDesc);
 }
 #endif /* CFG_TCP_IP_CHKSUM_OFFLOAD == 1 */
 
@@ -171,6 +132,7 @@ void nic_txd_v1_header_format_op(
 }
 
 void nic_txd_v1_fill_by_pkt_option(
+	struct ADAPTER *prAdapter,
 	struct MSDU_INFO *prMsduInfo,
 	void *prTxD)
 {
@@ -218,7 +180,7 @@ void nic_txd_v1_fill_by_pkt_option(
 	case HEADER_FORMAT_802_11_NORMAL_MODE:
 		if (fgProtected && prMsduInfo->prPacket) {
 			struct WLAN_MAC_HEADER *prWlanHeader =
-				(struct WLAN_MAC_HEADER *) ((unsigned long) (
+				(struct WLAN_MAC_HEADER *) ((uintptr_t) (
 				prMsduInfo->prPacket) + MAC_TX_RESERVED_FIELD);
 
 			prWlanHeader->u2FrameCtrl |= MASK_FC_PROTECTED_FRAME;
@@ -359,7 +321,7 @@ void nic_txd_v1_compose(
 	HAL_MAC_TX_DESC_SET_PORT_INDEX(prTxDesc, ucTarPort);
 
 	ucTarQueue = nicTxGetTxDestQIdxByTc(prMsduInfo->ucTC);
-	if (ucTarPort == PORT_INDEX_LMAC)
+	if (prBssInfo && ucTarPort == PORT_INDEX_LMAC)
 		ucTarQueue += (prBssInfo->ucWmmQueSet * WMM_AC_INDEX_NUM);
 
 	HAL_MAC_TX_DESC_SET_QUEUE_INDEX(prTxDesc, ucTarQueue);
@@ -438,14 +400,17 @@ void nic_txd_v1_compose(
 #endif
 
 	/* Own MAC */
-	HAL_MAC_TX_DESC_SET_OWN_MAC_INDEX(prTxDesc,
+	if (prBssInfo) {
+		HAL_MAC_TX_DESC_SET_OWN_MAC_INDEX(prTxDesc,
 					  prBssInfo->ucOwnMacIndex);
+	} else
+		DBGLOG(TX, ERROR, "prBssInfo is NULL\n");
 
 	if (u4TxDescLength == NIC_TX_DESC_SHORT_FORMAT_LENGTH) {
 		HAL_MAC_TX_DESC_SET_SHORT_FORMAT(prTxDesc);
 
 		/* Update Packet option */
-		nic_txd_v1_fill_by_pkt_option(prMsduInfo, prTxDesc);
+		nic_txd_v1_fill_by_pkt_option(prAdapter, prMsduInfo, prTxDesc);
 
 		/* Short format, Skip DW 2~6 */
 		return;
@@ -453,14 +418,14 @@ void nic_txd_v1_compose(
 	HAL_MAC_TX_DESC_SET_LONG_FORMAT(prTxDesc);
 
 	/* Update Packet option */
-	nic_txd_v1_fill_by_pkt_option(prMsduInfo, prTxDesc);
+	nic_txd_v1_fill_by_pkt_option(prAdapter, prMsduInfo, prTxDesc);
 
 	nic_txd_v1_fill_by_pkt_ctrl(prMsduInfo, prTxDesc);
 
 	/* Type */
 	if (prMsduInfo->fgIs802_11) {
 		struct WLAN_MAC_HEADER *prWlanHeader =
-			(struct WLAN_MAC_HEADER *) ((unsigned long) (
+			(struct WLAN_MAC_HEADER *) ((uintptr_t) (
 			prMsduInfo->prPacket) + MAC_TX_RESERVED_FIELD);
 
 		HAL_MAC_TX_DESC_SET_TYPE(prTxDesc,
@@ -472,9 +437,13 @@ void nic_txd_v1_compose(
 	/* PID */
 	if (prMsduInfo->pfTxDoneHandler) {
 		prMsduInfo->ucPID = nicTxAssignPID(prAdapter,
-						   prMsduInfo->ucWlanIndex);
+				prMsduInfo->ucWlanIndex,
+				prMsduInfo->ucPacketType); /* 0/1: data/mgmt */
 		HAL_MAC_TX_DESC_SET_PID(prTxDesc, prMsduInfo->ucPID);
 		HAL_MAC_TX_DESC_SET_TXS_TO_MCU(prTxDesc);
+		/* Save for matching TXS */
+		prMsduInfo->ucTxdWlanIdx =
+			HAL_MAC_TX_DESC_GET_WLAN_INDEX(prTxDesc);
 	} else if (prAdapter->rWifiVar.ucDataTxDone == 2) {
 		/* Log mode: only TxS to FW, no event to driver */
 		HAL_MAC_TX_DESC_SET_PID(prTxDesc, NIC_TX_DESC_PID_RESERVED);
@@ -509,9 +478,11 @@ void nic_txd_v1_compose(
 #if ((CFG_SISO_SW_DEVELOP == 1) || (CFG_SUPPORT_SPE_IDX_CONTROL == 1))
 		/* Update spatial extension index setting */
 		eWfPathFavor = wlanGetAntPathType(prAdapter, ENUM_WF_NON_FAVOR);
-		HAL_MAC_TX_DESC_SET_SPE_IDX(prTxDesc,
-			wlanGetSpeIdx(prAdapter, prBssInfo->ucBssIndex,
-				eWfPathFavor));
+		if (prBssInfo) {
+			HAL_MAC_TX_DESC_SET_SPE_IDX(prTxDesc,
+				wlanGetSpeIdx(prAdapter, prBssInfo->ucBssIndex,
+					eWfPathFavor));
+		}
 #endif
 		/* Set SPE_IDX_SEL to:
 		* 0: reference SPE_IDX configuration in TXD
@@ -532,117 +503,6 @@ void nic_txd_v1_compose(
 		break;
 	}
 
-}
-
-
-void nic_txd_v1_compose_security_frame(
-	struct ADAPTER *prAdapter,
-	struct CMD_INFO *prCmdInfo,
-	uint8_t *prTxDescBuffer,
-	uint8_t *pucTxDescLength)
-{
-	struct HW_MAC_TX_DESC *prTxDesc = (struct HW_MAC_TX_DESC *)
-					  prTxDescBuffer;
-	uint8_t ucTxDescAndPaddingLength =
-		NIC_TX_DESC_LONG_FORMAT_LENGTH + NIC_TX_DESC_PADDING_LENGTH;
-
-	struct BSS_INFO *prBssInfo;
-	uint8_t ucTid = 0;
-	uint8_t ucTempTC = TC4_INDEX;
-	void *prNativePacket;
-	uint8_t ucEtherTypeOffsetInWord;
-	struct MSDU_INFO *prMsduInfo;
-
-	prMsduInfo = prCmdInfo->prMsduInfo;
-	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
-					  prMsduInfo->ucBssIndex);
-	prNativePacket = prMsduInfo->prPacket;
-
-	ASSERT(prNativePacket);
-
-	kalMemZero(prTxDesc, ucTxDescAndPaddingLength);
-
-	/* WLAN index */
-	prMsduInfo->ucWlanIndex = nicTxGetWlanIdx(prAdapter,
-		prMsduInfo->ucBssIndex, prMsduInfo->ucStaRecIndex);
-
-	/* UC to a connected peer */
-	HAL_MAC_TX_DESC_SET_WLAN_INDEX(prTxDesc,
-				       prMsduInfo->ucWlanIndex);
-	/* Redirect Security frame to TID0 */
-	/* ucTempTC = arNetwork2TcResource[prStaRec->ucBssIndex]
-	 * [aucTid2ACI[ucTid]];
-	 */
-
-	/* Tx byte count */
-	HAL_MAC_TX_DESC_SET_TX_BYTE_COUNT(prTxDesc,
-		ucTxDescAndPaddingLength + prCmdInfo->u2InfoBufLen);
-
-	/* Ether-type offset */
-	ucEtherTypeOffsetInWord = ((ETHER_HEADER_LEN -
-		ETHER_TYPE_LEN) + NIC_TX_PSE_HEADER_LENGTH) >> 1;
-	HAL_MAC_TX_DESC_SET_ETHER_TYPE_OFFSET(prTxDesc,
-					      ucEtherTypeOffsetInWord);
-
-	/* Port index / queue index */
-	HAL_MAC_TX_DESC_SET_PORT_INDEX(prTxDesc,
-		nicTxGetTxDestPortIdxByTc(ucTempTC));
-	HAL_MAC_TX_DESC_SET_QUEUE_INDEX(prTxDesc,
-		nicTxGetTxDestQIdxByTc(ucTempTC));
-
-	/* Header format */
-	HAL_MAC_TX_DESC_SET_HEADER_FORMAT(prTxDesc,
-					  HEADER_FORMAT_NON_802_11);
-
-	/* Long Format */
-	HAL_MAC_TX_DESC_SET_LONG_FORMAT(prTxDesc);
-
-	/* Update Packet option */
-	nicTxFillDescByPktOption(prAdapter, prMsduInfo, prTxDesc);
-
-	if (!GLUE_TEST_PKT_FLAG(prNativePacket, ENUM_PKT_802_3)) {
-		/* Set EthernetII */
-		HAL_MAC_TX_DESC_SET_ETHERNET_II(prTxDesc);
-	}
-	/* Header Padding */
-	HAL_MAC_TX_DESC_SET_HEADER_PADDING(prTxDesc,
-					   NIC_TX_DESC_HEADER_PADDING_LENGTH);
-
-	/* TID */
-	HAL_MAC_TX_DESC_SET_TID(prTxDesc, ucTid);
-
-	/* Remaining TX time */
-	HAL_MAC_TX_DESC_SET_REMAINING_LIFE_TIME_IN_MS(prTxDesc,
-			nicTxGetRemainingTxTimeByTc(ucTempTC));
-
-	/* Tx count limit */
-	HAL_MAC_TX_DESC_SET_REMAINING_TX_COUNT(prTxDesc,
-			nicTxGetTxCountLimitByTc(ucTempTC));
-
-	/* Set lowest BSS basic rate */
-	HAL_MAC_TX_DESC_SET_FR_RATE(prTxDesc,
-				    prBssInfo->u2HwDefaultFixedRateCode);
-	HAL_MAC_TX_DESC_SET_FIXED_RATE_MODE_TO_DESC(prTxDesc);
-	HAL_MAC_TX_DESC_SET_FIXED_RATE_ENABLE(prTxDesc);
-
-	/* Packet Format */
-	HAL_MAC_TX_DESC_SET_PKT_FORMAT(prTxDesc,
-				       TXD_PKT_FORMAT_COMMAND);
-
-	/* Own MAC */
-	HAL_MAC_TX_DESC_SET_OWN_MAC_INDEX(prTxDesc,
-					  prBssInfo->ucOwnMacIndex);
-
-	/* PID */
-	if (prMsduInfo->pfTxDoneHandler) {
-		prMsduInfo->ucPID = nicTxAssignPID(prAdapter,
-						   prMsduInfo->ucWlanIndex);
-		HAL_MAC_TX_DESC_SET_PID(prTxDesc, prMsduInfo->ucPID);
-		HAL_MAC_TX_DESC_SET_TXS_TO_MCU(prTxDesc);
-	}
-
-	if (pucTxDescLength)
-		*pucTxDescLength = ucTxDescAndPaddingLength;
 }
 
 void nic_txd_v1_set_pkt_fixed_rate_option_full(
@@ -689,6 +549,7 @@ void nic_txd_v1_set_pkt_fixed_rate_option_full(
 }
 
 void nic_txd_v1_set_pkt_fixed_rate_option(
+	struct ADAPTER *prAdapter,
 	struct MSDU_INFO *prMsduInfo,
 	uint16_t u2RateCode,
 	uint8_t ucBandwidth,
@@ -728,7 +589,7 @@ void nic_txd_v1_set_hw_amsdu_template(
 {
 	struct HW_MAC_TX_DESC *prTxDesc;
 
-	DBGLOG(QM, INFO,
+	DBGLOG(QM, DEBUG,
 	       "Update HW Amsdu field of TXD template for STA[%u] Tid[%u]\n",
 	       prStaRec->ucIndex, ucTid);
 
@@ -752,7 +613,7 @@ void nic_txd_v1_change_data_port_by_ac(
 
 	if (!prStaRec)
 		return;
-	DBGLOG(TX, INFO, "Data Packets in Aci %d will route to %s\n", ucAci,
+	DBGLOG(TX, DEBUG, "Data Packets in Aci %d will route to %s\n", ucAci,
 	       fgToMcu ? "MCU" : "LMAC");
 	pprTxDTemplate = &prStaRec->aprTxDescTemplate[0];
 	for (ucTid = 0; ucTid < TX_DESC_TID_NUM; ucTid++) {

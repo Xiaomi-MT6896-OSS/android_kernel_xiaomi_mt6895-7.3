@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/
- *      MT6620_WIFI_DRIVER_V2_3/include/nic/wlan_def.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "wlan_def.h"
@@ -77,17 +26,6 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
-/* disconnect reason */
-#define DISCONNECT_REASON_CODE_RESERVED           0
-#define DISCONNECT_REASON_CODE_RADIO_LOST         1
-#define DISCONNECT_REASON_CODE_DEAUTHENTICATED    2
-#define DISCONNECT_REASON_CODE_DISASSOCIATED      3
-#define DISCONNECT_REASON_CODE_NEW_CONNECTION     4
-#define DISCONNECT_REASON_CODE_REASSOCIATION      5
-#define DISCONNECT_REASON_CODE_ROAMING            6
-#define DISCONNECT_REASON_CODE_CHIPRESET          7
-#define DISCONNECT_REASON_CODE_LOCALLY            8
-#define DISCONNECT_REASON_CODE_RADIO_LOST_TX_ERR  9
 
 /* The rate definitions */
 #define TX_MODE_CCK             0x00
@@ -95,6 +33,9 @@
 #define TX_MODE_HT_MM           0x80
 #define TX_MODE_HT_GF           0xC0
 #define TX_MODE_VHT             0x100
+#define TX_MODE_MLR             0x140
+#define TX_MODE_MLRP            0x180
+#define TX_MODE_ALR             0x1C0
 #define TX_MODE_HE_SU           0x200
 #define TX_MODE_HE_ER_SU        0x240
 #define TX_MODE_HE_TB           0X280
@@ -186,6 +127,20 @@
 #define RATE_HE_ER_DCM_MCS_0	(TX_MODE_HE_ER_SU | PHY_RATE_DCM)
 #define RATE_HE_ER_TONE_106_MCS_0	(TX_MODE_HE_ER_SU | PHY_RATE_TONE_106)
 
+#define PHY_RATE_1_5M           PHY_RATE_MCS0
+#define PHY_RATE_3M             PHY_RATE_MCS1
+#define RATE_MLR_1_5M           (TX_MODE_MLR | PHY_RATE_1_5M)
+#define RATE_MLR_3M             (TX_MODE_MLR | PHY_RATE_3M)
+
+#define RATE_MLRP_3M		(TX_MODE_MLRP | PHY_RATE_MCS0)
+#define RATE_MLRP_1_5M		(TX_MODE_MLRP | PHY_RATE_MCS1)
+#define RATE_MLRP_0_75M		(TX_MODE_MLRP | PHY_RATE_MCS2)
+#define RATE_MLRP_0_375M	(TX_MODE_MLRP | PHY_RATE_MCS3)
+
+#define RATE_ALR_3M		(TX_MODE_ALR | PHY_RATE_MCS0)
+#define RATE_ALR_1_5M		(TX_MODE_ALR | PHY_RATE_MCS1)
+#define RATE_ALR_0_75M		(TX_MODE_ALR | PHY_RATE_MCS2)
+
 #define RATE_NSTS_MASK					BITS(9, 10)
 #define RATE_NSTS_OFFSET				9
 #define RATE_TX_MODE_MASK       BITS(6, 8)
@@ -204,7 +159,14 @@
 #define CHNL_LIST_SZ_5G         14
 
 /*! CNM(STA_RECORD_T) related definition */
-#define CFG_STA_REC_NUM         27
+#ifdef CFG_STA_REC_MAXIMUM
+#define CFG_STA_REC_NUM                      CFG_STA_REC_MAXIMUM
+#else
+#define CFG_STA_REC_NUM                      27
+#endif
+
+
+#define CFG_MLD_STAREC_NUM      128
 
 /* PHY TYPE bit definitions */
 /* HR/DSSS PHY (clause 18) */
@@ -217,14 +179,10 @@
 #define PHY_TYPE_BIT_HT         BIT(PHY_TYPE_HT_INDEX)
 /* HT PHY (clause 22) */
 #define PHY_TYPE_BIT_VHT        BIT(PHY_TYPE_VHT_INDEX)
-
-#if (CFG_SUPPORT_802_11AX == 1)
 /* HE PHY */
 #define PHY_TYPE_BIT_HE         BIT(PHY_TYPE_HE_INDEX)
-#endif
-
 /* EHT PHY */
-#define PHY_TYPE_BIT_EHT         BIT(PHY_TYPE_EHT_INDEX)
+#define PHY_TYPE_BIT_EHT        BIT(PHY_TYPE_EHT_INDEX)
 
 /* PHY TYPE set definitions */
 #define PHY_TYPE_SET_802_11ABGN (PHY_TYPE_BIT_OFDM | \
@@ -269,7 +227,6 @@
 				   PHY_TYPE_BIT_HT | \
 				   PHY_TYPE_BIT_VHT)
 
-#if (CFG_SUPPORT_802_11AX == 1)
 #define PHY_TYPE_SET_802_11AX   (PHY_TYPE_BIT_HE)
 #define PHY_TYPE_SET_802_11ABGNACAX (PHY_TYPE_BIT_OFDM | \
 				   PHY_TYPE_BIT_HR_DSSS | \
@@ -277,7 +234,6 @@
 				   PHY_TYPE_BIT_HT | \
 				   PHY_TYPE_BIT_VHT | \
 				   PHY_TYPE_BIT_HE)
-#endif /* CFG_SUPPORT_802_11AX == 1 */
 
 #define PHY_TYPE_SET_802_11BE   (PHY_TYPE_BIT_EHT)
 #define PHY_TYPE_SET_802_11ABGNACAXBE (PHY_TYPE_BIT_OFDM | \
@@ -411,14 +367,11 @@
 #define MIN_DEAUTH_INTERVAL_MSEC    500
 
 /* Authentication Type */
-#define AUTH_TYPE_OPEN_SYSTEM \
-			BIT(AUTH_ALGORITHM_NUM_OPEN_SYSTEM)
-#define AUTH_TYPE_SHARED_KEY \
-			BIT(AUTH_ALGORITHM_NUM_SHARED_KEY)
-#define AUTH_TYPE_FAST_BSS_TRANSITION \
-			BIT(AUTH_ALGORITHM_NUM_FAST_BSS_TRANSITION)
-#define AUTH_TYPE_SAE \
-			BIT(AUTH_ALGORITHM_NUM_SAE)
+#define AUTH_TYPE_OPEN_SYSTEM		BIT(AUTH_ALGORITHM_NUM_OPEN_SYSTEM)
+#define AUTH_TYPE_SHARED_KEY		BIT(AUTH_ALGORITHM_NUM_SHARED_KEY)
+#define AUTH_TYPE_FT			BIT(AUTH_ALGORITHM_NUM_FT)
+#define AUTH_TYPE_SAE			BIT(AUTH_ALGORITHM_NUM_SAE)
+#define AUTH_TYPE_FILS_SK		BIT(AUTH_ALGORITHM_NUM_FILS_SK)
 
 /* Authentication Retry Limit */
 #define TX_AUTH_ASSOCI_RETRY_LIMIT                  2
@@ -431,6 +384,12 @@
 #define RA_ER_Disable	0
 #define RA_DCM			1
 #define RA_ER_106		2
+
+/* cfg80211_assoc_req_flags */
+#ifndef CONNECT_REQ_MLO_SUPPORT
+/* Userspace indicates support for handling MLD links */
+#define CONNECT_REQ_MLO_SUPPORT BIT(6)
+#endif
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -551,7 +510,7 @@ enum ENUM_PHY_TYPE_INDEX {
 	PHY_TYPE_VHT_INDEX,	/* HT PHY (clause 22) */
 	PHY_TYPE_HE_INDEX,	/* HE PHY */
 	PHY_TYPE_EHT_INDEX,	/* EHT PHY */
-	PHY_TYPE_INDEX_NUM	/* 6 */
+	PHY_TYPE_INDEX_NUM	/* 8 */
 };
 
 enum ENUM_SW_RATE_INDEX {
@@ -658,8 +617,266 @@ enum ENUM_MODULATION_TYPE {
 	MODULATION_TYPE_QPSK,
 	MODULATION_TYPE_16QAM,
 	MODULATION_TYPE_64QAM,
+#if CFG_WIFI_TXPWR_TBL_DUMP
+	MODULATION_TYPE_MCS6,
+	MODULATION_TYPE_54M_MCS7,
+	MODULATION_TYPE_MCS32,
+#endif
 	MODULATION_TYPE_NUM
 };
+
+#if CFG_WIFI_TXPWR_TBL_DUMP
+enum ENUM_TXPOWER_TYPE_CCK_T {
+	MODULATION_SYSTEM_CCK_1M = 0,
+	MODULATION_SYSTEM_CCK_2M,
+	MODULATION_SYSTEM_CCK_5M,
+	MODULATION_SYSTEM_CCK_11M,
+	MODULATION_SYSTEM_CCK_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_OFDM_T {
+	MODULATION_SYSTEM_OFDM_6M = 0,
+	MODULATION_SYSTEM_OFDM_9M,
+	MODULATION_SYSTEM_OFDM_12M,
+	MODULATION_SYSTEM_OFDM_18M,
+	MODULATION_SYSTEM_OFDM_24M,
+	MODULATION_SYSTEM_OFDM_36M,
+	MODULATION_SYSTEM_OFDM_48M,
+	MODULATION_SYSTEM_OFDM_54M,
+	MODULATION_SYSTEM_OFDM_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HT20_T {
+	MODULATION_SYSTEM_HT20_MCS0 = 0,
+	MODULATION_SYSTEM_HT20_MCS1,
+	MODULATION_SYSTEM_HT20_MCS2,
+	MODULATION_SYSTEM_HT20_MCS3,
+	MODULATION_SYSTEM_HT20_MCS4,
+	MODULATION_SYSTEM_HT20_MCS5,
+	MODULATION_SYSTEM_HT20_MCS6,
+	MODULATION_SYSTEM_HT20_MCS7,
+	MODULATION_SYSTEM_HT20_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HT40_T {
+	MODULATION_SYSTEM_HT40_MCS0 = 0,
+	MODULATION_SYSTEM_HT40_MCS1,
+	MODULATION_SYSTEM_HT40_MCS2,
+	MODULATION_SYSTEM_HT40_MCS3,
+	MODULATION_SYSTEM_HT40_MCS4,
+	MODULATION_SYSTEM_HT40_MCS5,
+	MODULATION_SYSTEM_HT40_MCS6,
+	MODULATION_SYSTEM_HT40_MCS7,
+	MODULATION_SYSTEM_HT40_MCS32,
+	MODULATION_SYSTEM_HT40_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_VHT20_T {
+	MODULATION_SYSTEM_VHT20_MCS0 = 0,
+	MODULATION_SYSTEM_VHT20_MCS1,
+	MODULATION_SYSTEM_VHT20_MCS2,
+	MODULATION_SYSTEM_VHT20_MCS3,
+	MODULATION_SYSTEM_VHT20_MCS4,
+	MODULATION_SYSTEM_VHT20_MCS5,
+	MODULATION_SYSTEM_VHT20_MCS6,
+	MODULATION_SYSTEM_VHT20_MCS7,
+	MODULATION_SYSTEM_VHT20_MCS8,
+	MODULATION_SYSTEM_VHT20_MCS9,
+	MODULATION_SYSTEM_VHT20_MCS10,
+	MODULATION_SYSTEM_VHT20_MCS11,
+	MODULATION_SYSTEM_VHT20_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_VHT40_T {
+	MODULATION_SYSTEM_VHT40_MCS0 = 0,
+	MODULATION_SYSTEM_VHT40_MCS1,
+	MODULATION_SYSTEM_VHT40_MCS2,
+	MODULATION_SYSTEM_VHT40_MCS3,
+	MODULATION_SYSTEM_VHT40_MCS4,
+	MODULATION_SYSTEM_VHT40_MCS5,
+	MODULATION_SYSTEM_VHT40_MCS6,
+	MODULATION_SYSTEM_VHT40_MCS7,
+	MODULATION_SYSTEM_VHT40_MCS8,
+	MODULATION_SYSTEM_VHT40_MCS9,
+	MODULATION_SYSTEM_VHT40_MCS10,
+	MODULATION_SYSTEM_VHT40_MCS11,
+	MODULATION_SYSTEM_VHT40_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_VHT80_T {
+	MODULATION_SYSTEM_VHT80_MCS0 = 0,
+	MODULATION_SYSTEM_VHT80_MCS1,
+	MODULATION_SYSTEM_VHT80_MCS2,
+	MODULATION_SYSTEM_VHT80_MCS3,
+	MODULATION_SYSTEM_VHT80_MCS4,
+	MODULATION_SYSTEM_VHT80_MCS5,
+	MODULATION_SYSTEM_VHT80_MCS6,
+	MODULATION_SYSTEM_VHT80_MCS7,
+	MODULATION_SYSTEM_VHT80_MCS8,
+	MODULATION_SYSTEM_VHT80_MCS9,
+	MODULATION_SYSTEM_VHT80_MCS10,
+	MODULATION_SYSTEM_VHT80_MCS11,
+	MODULATION_SYSTEM_VHT80_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_VHT160_T {
+	MODULATION_SYSTEM_VHT160_MCS0 = 0,
+	MODULATION_SYSTEM_VHT160_MCS1,
+	MODULATION_SYSTEM_VHT160_MCS2,
+	MODULATION_SYSTEM_VHT160_MCS3,
+	MODULATION_SYSTEM_VHT160_MCS4,
+	MODULATION_SYSTEM_VHT160_MCS5,
+	MODULATION_SYSTEM_VHT160_MCS6,
+	MODULATION_SYSTEM_VHT160_MCS7,
+	MODULATION_SYSTEM_VHT160_MCS8,
+	MODULATION_SYSTEM_VHT160_MCS9,
+	MODULATION_SYSTEM_VHT160_MCS10,
+	MODULATION_SYSTEM_VHT160_MCS11,
+	MODULATION_SYSTEM_VHT160_NUM
+};
+
+#if (CFG_WIFI_TXPWR_TBL_DUMP_HE == 1)
+enum ENUM_TXPOWER_TYPE_HE26_T {
+	MODULATION_SYSTEM_HE26_MCS0 = 0,
+	MODULATION_SYSTEM_HE26_MCS1,
+	MODULATION_SYSTEM_HE26_MCS2,
+	MODULATION_SYSTEM_HE26_MCS3,
+	MODULATION_SYSTEM_HE26_MCS4,
+	MODULATION_SYSTEM_HE26_MCS5,
+	MODULATION_SYSTEM_HE26_MCS6,
+	MODULATION_SYSTEM_HE26_MCS7,
+	MODULATION_SYSTEM_HE26_MCS8,
+	MODULATION_SYSTEM_HE26_MCS9,
+	MODULATION_SYSTEM_HE26_MCS10,
+	MODULATION_SYSTEM_HE26_MCS11,
+	MODULATION_SYSTEM_HE26_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HE52_T {
+	MODULATION_SYSTEM_HE52_MCS0 = 0,
+	MODULATION_SYSTEM_HE52_MCS1,
+	MODULATION_SYSTEM_HE52_MCS2,
+	MODULATION_SYSTEM_HE52_MCS3,
+	MODULATION_SYSTEM_HE52_MCS4,
+	MODULATION_SYSTEM_HE52_MCS5,
+	MODULATION_SYSTEM_HE52_MCS6,
+	MODULATION_SYSTEM_HE52_MCS7,
+	MODULATION_SYSTEM_HE52_MCS8,
+	MODULATION_SYSTEM_HE52_MCS9,
+	MODULATION_SYSTEM_HE52_MCS10,
+	MODULATION_SYSTEM_HE52_MCS11,
+	MODULATION_SYSTEM_HE52_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HE106_T {
+	MODULATION_SYSTEM_HE106_MCS0 = 0,
+	MODULATION_SYSTEM_HE106_MCS1,
+	MODULATION_SYSTEM_HE106_MCS2,
+	MODULATION_SYSTEM_HE106_MCS3,
+	MODULATION_SYSTEM_HE106_MCS4,
+	MODULATION_SYSTEM_HE106_MCS5,
+	MODULATION_SYSTEM_HE106_MCS6,
+	MODULATION_SYSTEM_HE106_MCS7,
+	MODULATION_SYSTEM_HE106_MCS8,
+	MODULATION_SYSTEM_HE106_MCS9,
+	MODULATION_SYSTEM_HE106_MCS10,
+	MODULATION_SYSTEM_HE106_MCS11,
+	MODULATION_SYSTEM_HE106_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HE242_T {
+	MODULATION_SYSTEM_HE242_MCS0 = 0,
+	MODULATION_SYSTEM_HE242_MCS1,
+	MODULATION_SYSTEM_HE242_MCS2,
+	MODULATION_SYSTEM_HE242_MCS3,
+	MODULATION_SYSTEM_HE242_MCS4,
+	MODULATION_SYSTEM_HE242_MCS5,
+	MODULATION_SYSTEM_HE242_MCS6,
+	MODULATION_SYSTEM_HE242_MCS7,
+	MODULATION_SYSTEM_HE242_MCS8,
+	MODULATION_SYSTEM_HE242_MCS9,
+	MODULATION_SYSTEM_HE242_MCS10,
+	MODULATION_SYSTEM_HE242_MCS11,
+	MODULATION_SYSTEM_HE242_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HE484_T {
+	MODULATION_SYSTEM_HE484_MCS0 = 0,
+	MODULATION_SYSTEM_HE484_MCS1,
+	MODULATION_SYSTEM_HE484_MCS2,
+	MODULATION_SYSTEM_HE484_MCS3,
+	MODULATION_SYSTEM_HE484_MCS4,
+	MODULATION_SYSTEM_HE484_MCS5,
+	MODULATION_SYSTEM_HE484_MCS6,
+	MODULATION_SYSTEM_HE484_MCS7,
+	MODULATION_SYSTEM_HE484_MCS8,
+	MODULATION_SYSTEM_HE484_MCS9,
+	MODULATION_SYSTEM_HE484_MCS10,
+	MODULATION_SYSTEM_HE484_MCS11,
+	MODULATION_SYSTEM_HE484_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HE996_T {
+	MODULATION_SYSTEM_HE996_MCS0 = 0,
+	MODULATION_SYSTEM_HE996_MCS1,
+	MODULATION_SYSTEM_HE996_MCS2,
+	MODULATION_SYSTEM_HE996_MCS3,
+	MODULATION_SYSTEM_HE996_MCS4,
+	MODULATION_SYSTEM_HE996_MCS5,
+	MODULATION_SYSTEM_HE996_MCS6,
+	MODULATION_SYSTEM_HE996_MCS7,
+	MODULATION_SYSTEM_HE996_MCS8,
+	MODULATION_SYSTEM_HE996_MCS9,
+	MODULATION_SYSTEM_HE996_MCS10,
+	MODULATION_SYSTEM_HE996_MCS11,
+	MODULATION_SYSTEM_HE996_NUM
+};
+
+enum ENUM_TXPOWER_TYPE_HE996X2_T {
+	MODULATION_SYSTEM_HE996X2_MCS0 = 0,
+	MODULATION_SYSTEM_HE996X2_MCS1,
+	MODULATION_SYSTEM_HE996X2_MCS2,
+	MODULATION_SYSTEM_HE996X2_MCS3,
+	MODULATION_SYSTEM_HE996X2_MCS4,
+	MODULATION_SYSTEM_HE996X2_MCS5,
+	MODULATION_SYSTEM_HE996X2_MCS6,
+	MODULATION_SYSTEM_HE996X2_MCS7,
+	MODULATION_SYSTEM_HE996X2_MCS8,
+	MODULATION_SYSTEM_HE996X2_MCS9,
+	MODULATION_SYSTEM_HE996X2_MCS10,
+	MODULATION_SYSTEM_HE996X2_MCS11,
+	MODULATION_SYSTEM_HE996X2_NUM
+};
+#endif /* CFG_WIFI_TXPWR_TBL_DUMP_HE */
+
+struct POWER_LIMIT {
+	uint8_t ucCentralCh;
+	uint8_t tx_pwr_dsss[MODULATION_SYSTEM_CCK_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_ofdm[MODULATION_SYSTEM_OFDM_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_ht20[MODULATION_SYSTEM_HT20_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_ht40[MODULATION_SYSTEM_HT40_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_vht20[MODULATION_SYSTEM_VHT20_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_vht40[MODULATION_SYSTEM_VHT40_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_vht80[MODULATION_SYSTEM_VHT80_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_vht160[MODULATION_SYSTEM_VHT160_NUM]; /*unit: 0.5 dbm*/
+#if (CFG_WIFI_TXPWR_TBL_DUMP_HE == 1)
+	uint8_t tx_pwr_he26[MODULATION_SYSTEM_HE26_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_he52[MODULATION_SYSTEM_HE52_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_he106[MODULATION_SYSTEM_HE106_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_he242[MODULATION_SYSTEM_HE242_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_he484[MODULATION_SYSTEM_HE484_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_he996[MODULATION_SYSTEM_HE996_NUM]; /*unit: 0.5 dbm*/
+	uint8_t tx_pwr_he996x2[MODULATION_SYSTEM_HE996X2_NUM]; /*unit: 0.5 dbm*/
+#endif
+};
+
+enum ENUM_TXPWR_TBL_IDX {
+	TXPWR_LIMIT_TBL,
+	TXPWR_EEPROM_TBL,
+	TXPWR_MAC_TBL,
+	TXPWR_TBL_NUM
+};
+#endif /* CFG_WIFI_TXPWR_TBL_DUMP */
 
 enum ENUM_ACPI_STATE {
 	ACPI_STATE_D0 = 0,
@@ -722,7 +939,10 @@ enum ENUM_CHANNEL_WIDTH {
 	CW_20_40MHZ = 0,
 	CW_80MHZ = 1,
 	CW_160MHZ = 2,
-	CW_80P80MHZ = 3
+	CW_80P80MHZ = 3,
+	CW_320_1MHZ = 4,
+	CW_320_2MHZ = 5,
+	CW_NUM
 };
 
 /* This starting freq of the band is unit of kHz */
@@ -736,6 +956,12 @@ enum ENUM_BAND {
 	BAND_NUM
 };
 
+enum ENUM_BAND_80211 {
+	BAND_80211_G,	/* 2.4G */
+	BAND_80211_A,	/* 5G, 6G */
+	BAND_80211_NUM
+};
+
 enum ENUM_CH_REQ_TYPE {
 	CH_REQ_TYPE_JOIN,
 	CH_REQ_TYPE_ROC, /* requested by remain on channel type */
@@ -747,15 +973,131 @@ enum ENUM_CH_REQ_TYPE {
 #if (CFG_SUPPORT_NAN == 1)
 	CH_REQ_TYPE_NAN_ON,
 #endif
+	CH_REQ_TYPE_MLO_MLSR_AG_JOIN = 10,
+	CH_REQ_TYPE_MLO_MLSR_AA_JOIN = 11,
+	CH_REQ_TYPE_HYBRID_MLO_MLSR_JOIN = 12,
+	CH_REQ_TYPE_MLO_EMLSR_JOIN = 13,
+	CH_REQ_TYPE_MLO_MLSR_CSA = 14,
+#if CFG_SUPPORT_ELL_CSA
+	CH_REQ_TYPE_CSA = 0xA9,				/* CSA fast ch req */
+#endif
+	CH_REQ_TYPE_MLO_MLSR_SINGLE_BAND_JOIN = 0xAA,
 	CH_REQ_TYPE_NUM
 };
 
-enum ENUM_DBDC_BN {
+#if (CFG_SUPPORT_CONNAC1X == 1) || (CFG_SUPPORT_CONNAC2X == 1)
+enum ENUM_MBMC_BN {
 	ENUM_BAND_0,
 	ENUM_BAND_1,
 	ENUM_BAND_NUM,
 	ENUM_BAND_ALL,
-	ENUM_BAND_AUTO	/*Auto select by A/G band, Driver only*/
+	ENUM_BAND_AUTO,	/*Auto select by A/G band, Driver only*/
+};
+#else
+enum ENUM_MBMC_BN {
+	ENUM_BAND_0 = 0,
+	ENUM_BAND_1 = 1,
+	ENUM_BAND_2 = 2,
+	ENUM_BAND_3 = 3,
+	ENUM_BAND_LIT = 3,
+	ENUM_BAND_NUM = CONFIG_BAND_NUM,
+	ENUM_BAND_ALL = 0xFE,
+	ENUM_BAND_AUTO = 0xFF,
+};
+#endif
+
+enum ENUM_MLO_MODE {
+	MLO_MODE_SLSR, /* Single link single radio */
+	MLO_MODE_STR,
+	MLO_MODE_MLSR,
+	MLO_MODE_EMLSR,
+	MLO_MODE_HYMLO, /* Hybrid MLO */
+	MLO_MODE_HYEMLSR, /* Hybrid EMLSR */
+	MLO_MODE_HYMLSR, /* Hybrid MLSR */
+	MLO_MODE_SB_MLSR, /* SW single band MLSR */
+	MLO_MODE_NUM
+};
+
+/* must sync with g_aeLinkPlan */
+enum ENUM_MLO_LINK_PLAN {
+	MLO_LINK_PLAN_2,
+	MLO_LINK_PLAN_5,
+	MLO_LINK_PLAN_2_5,
+	MLO_LINK_PLAN_5_5,
+	MLO_LINK_PLAN_2_5_5,
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	MLO_LINK_PLAN_6,
+	MLO_LINK_PLAN_2_6,
+	MLO_LINK_PLAN_5_6,
+	MLO_LINK_PLAN_6_6,
+	MLO_LINK_PLAN_2_5_6,
+	MLO_LINK_PLAN_2_6_6,
+#endif
+	MLO_LINK_PLAN_NUM,
+};
+
+/* Multi-link control mode */
+enum ENUM_MLC_MODE {
+	MLC_MODE_DEFAULT,
+	MLC_MODE_USER_CONFIG,
+	MLC_MODE_ACTIVE_NUM,
+	MLC_MODE_LOW_POWER,
+	MLC_MODE_LOW_LATENCY,
+	MLC_MODE_HIGH_TPUT,
+};
+
+enum ENUM_DRV_OWN_SRC {
+	DRV_OWN_SRC_MAIN_THREAD = 0,
+	DRV_OWN_SRC_HIF_THREAD,
+	DRV_OWN_SRC_TX_DIRECT_START_XMIT_MAIN,
+	DRV_OWN_SRC_P2P_FUNC_DISCONNECT,
+	DRV_OWN_SRC_P2P_FUNC_DISSOLVE,
+	DRV_OWN_SRC_GET_LWTBL,
+	DRV_OWN_SRC_GET_RSSI_FROM_WTBL,
+	DRV_OWN_SRC_SHOW_UMAC_WTBL_INFO,
+	DRV_OWN_SRC_CCIF_NOTIFY_UTC_TIME_TO_FW,
+	DRV_OWN_SRC_POWER_DUMP_START,
+	DRV_OWN_SRC_PCI_SUSPEND,
+	DRV_OWN_SRC_PCI_RESUME,
+	DRV_OWN_SRC_ADAPTER_START,
+	DRV_OWN_SRC_SHOW_AHDBG_INFO,
+	DRV_OWN_SRC_QUERY_MCR_READ,
+	DRV_OWN_SRC_QUERY_DRV_MCR_READ,
+	DRV_OWN_SRC_QUERY_DRV_MCR_READ_DIRECT,
+	DRV_OWN_SRC_SET_DRV_MCR_WRITE,
+	DRV_OWN_SRC_SET_DRV_MCR_WRITE_DIRECT,
+	DRV_OWN_SRC_QUERY_UHW_MCR_READ,
+	DRV_OWN_SRC_SET_UHW_MCR_WRITE,
+	DRV_OWN_SRC_QUERY_EMI_MCR_READ,
+	DRV_OWN_SRC_RX_WORK,
+	DRV_OWN_SRC_TX_WORK,
+	DRV_OWN_SRC_HIF_POWER_OFF_WIFI,
+	DRV_OWN_SRC_WTBL_READ_RAW,
+	DRV_OWN_SRC_DUMP_KEY_TABLE,
+	DRV_OWN_SRC_IS_WTBL_BIGTK_EXIST,
+	DRV_OWN_SRC_FW_LOG_MMIO_HANDLER,
+	DRV_OWN_SRC_FW_LOG_EMI_UPDATE,
+	DRV_OWN_SRC_REG_START_WRAPPER,
+	DRV_OWN_SRC_TOGGLE_WFSYS_RST,
+	DRV_OWN_SRC_DUMP_WFSYS_CPUPCR,
+	DRV_OWN_SRC_HAL_RX_WORK,
+	DRV_OWN_SRC_NAN_REQ,
+	DRV_OWN_SRC_MD_DRV_OWN_REQ,
+	DRV_OWN_SRC_WED_ATTACH,
+	DRV_OWN_SRC_WED_DEATTACH,
+	DRV_OWN_SRC_SDIO_SUSPEND,
+	DRV_OWN_SRC_SDIO_RESUME,
+	DRV_OWN_SRC_WR_REG_MAC,
+	DRV_OWN_SRC_NUM
+};
+
+enum DRV_OWN_INFO_ACTION {
+	DRV_OWN_INFO_UPDATE_START,
+	DRV_OWN_INFO_UPDATE_END,
+	DRV_OWN_INFO_UPDATE_TABLE,
+	DRV_OWN_INFO_GET_DEBUG_LOG,
+	DRV_OWN_INFO_DUMP_TABLE,
+	DRV_OWN_INFO_CHECK_CONSEC_FAIL
 };
 
 /* Provide supported channel list to other components in array format */
@@ -769,8 +1111,24 @@ struct RF_CHANNEL_INFO {
 	uint16_t u2PriChnlFreq;
 	/* To record channel bandwidth from CFG80211 */
 	uint8_t ucChnlBw;
+	enum ENUM_CHNL_EXT eSco;
 	uint8_t ucChannelNum;
-	enum nl80211_dfs_state eDFS;
+	u_int8_t fgDFS;
+#if (CFG_SUPPORT_SAP_PUNCTURE == 1)
+	uint16_t u2PunctBitmap;
+#endif /* CFG_SUPPORT_SAP_PUNCTURE */
+};
+
+struct DBDC_DECISION_ELEM {
+	uint8_t ucBssIndex;
+	enum ENUM_BAND eRfBand;
+	uint8_t ucPrimaryChannel;
+	uint8_t ucWmmQueIndex;
+};
+
+struct DBDC_DECISION_INFO {
+	uint8_t ucLinkNum;
+	struct DBDC_DECISION_ELEM dbdcElem[MLD_LINK_MAX];
 };
 
 enum ENUM_PS_FORWARDING_TYPE {
@@ -805,7 +1163,8 @@ struct DEAUTH_INFO {
 enum ENUM_CHNL_SWITCH_POLICY {
 	CHNL_SWITCH_POLICY_NONE,
 	CHNL_SWITCH_POLICY_DEAUTH,
-	CHNL_SWITCH_POLICY_CSA
+	CHNL_SWITCH_POLICY_CSA,
+	CHNL_SWITCH_POLICY_NO_CLIENT
 };
 
 enum ENUM_CHNL_SORT_POLICY {
@@ -814,16 +1173,38 @@ enum ENUM_CHNL_SORT_POLICY {
 	CHNL_SORT_POLICY_BY_CH_DOMAIN
 };
 
+enum PFMU_PHY_MODE {
+	PFMU_LG = 0,
+	PFMU_HT,
+	PFMU_VHT,
+	PFMU_HE,
+	PFMU_EHT
+};
+
+enum ENUM_FW_DUMP {
+	FW_DUMP_WTBL = 0,
+	FW_DUMP_NUM
+};
+
+enum ENUM_STBC_MRC_STATE {
+	STBC_MRC_STATE_DISABLED = 0,
+	STBC_MRC_STATE_DISABLING,
+	STBC_MRC_STATE_ENABLING,
+	STBC_MRC_STATE_ENABLED,
+};
+
 /*----------------------------------------------------------------------------*/
 /* Information Element (IE) handlers                                          */
 /*----------------------------------------------------------------------------*/
 typedef void(*PFN_APPEND_IE_FUNC) (struct ADAPTER *,
 	struct MSDU_INFO *);
-typedef void(*PFN_HANDLE_IE_FUNC) (struct ADAPTER *,
+typedef uint32_t(*PFN_HANDLE_IE_FUNC) (struct ADAPTER *,
 	struct SW_RFB *, struct IE_HDR *);
 typedef void(*PFN_VERIFY_IE_FUNC) (struct ADAPTER *,
 	struct SW_RFB *, struct IE_HDR *,
 	uint16_t *);
+typedef uint8_t(*PFN_SKIP_IE_FUNC) (struct ADAPTER *,
+		struct STA_RECORD *, struct IE_HDR *);
 typedef uint32_t(*PFN_CALCULATE_VAR_IE_LEN_FUNC) (
 	struct ADAPTER *, uint8_t, struct STA_RECORD *);
 
@@ -840,12 +1221,18 @@ struct APPEND_VAR_IE_ENTRY {
 
 struct HANDLE_IE_ENTRY {
 	uint8_t ucElemID;
+	uint8_t ucElemExtID;
 	PFN_HANDLE_IE_FUNC pfnHandleIE;
 };
 
 struct VERIFY_IE_ENTRY {
 	uint8_t ucElemID;
 	PFN_VERIFY_IE_FUNC pfnVarifyIE;
+};
+
+struct SKIP_IE_ENTRY {
+	uint8_t ucElemID;
+	PFN_SKIP_IE_FUNC pfnSkipIE;
 };
 
 /*----------------------------------------------------------------------------*/
@@ -857,7 +1244,7 @@ enum ENUM_PARAM_CONNECTION_POLICY {
 	CONNECT_BY_SSID_ANY,	/* NOTE(Kevin): Needed by WHQL */
 	CONNECT_BY_BSSID,
 	CONNECT_BY_BSSID_HINT,
-	CONNECT_BY_CUSTOMIZED_RULE	/* NOTE(Kevin): TBD */
+	CONNECT_BY_BSSID_REUSE
 };
 
 enum ENUM_PARAM_PREAMBLE_TYPE {
@@ -953,17 +1340,19 @@ enum ENUM_PARAM_NAN_MODE_T {
 #define STA_TYPE_AP_MASK                    BIT(STA_ROLE_AP_INDEX)
 #define STA_TYPE_DLS_MASK                   BIT(STA_ROLE_DLS_INDEX)
 #if CFG_SUPPORT_NAN
-#define STA_TYPE_NAN_MASK BIT(STA_TYPE_NAN_INDEX)
+#define STA_TYPE_NAN_MASK                   BIT(STA_TYPE_NAN_INDEX)
 #endif
 
 /* Macros for obtaining the Network Type
  * or the Station Role, given the ENUM_STA_TYPE_T
  */
-#define IS_STA_IN_AIS(_prStaRec) \
-	(prAdapter->aprBssInfo[(_prStaRec)->ucBssIndex]->eNetworkType \
+#define IS_BSS_INFO_IN_AIS(prBssInfo) \
+	(prBssInfo->eNetworkType == NETWORK_TYPE_AIS)
+#define IS_STA_IN_AIS(_prAdapter, _prStaRec) \
+	(_prAdapter->aprBssInfo[(_prStaRec)->ucBssIndex]->eNetworkType \
 	== NETWORK_TYPE_AIS)
-#define IS_STA_IN_P2P(_prStaRec) \
-	(prAdapter->aprBssInfo[(_prStaRec)->ucBssIndex]->eNetworkType \
+#define IS_STA_IN_P2P(_prAdapter, _prStaRec) \
+	(_prAdapter->aprBssInfo[(_prStaRec)->ucBssIndex]->eNetworkType \
 	== NETWORK_TYPE_P2P)
 #define IS_STA_LEGACY_TYPE(_prStaRec) \
 	((_prStaRec->eStaType) & STA_TYPE_LEGACY_MASK)
@@ -982,11 +1371,26 @@ enum ENUM_PARAM_NAN_MODE_T {
 #if CFG_SUPPORT_NAN
 #define IS_STA_NAN_TYPE(_prStaRec) ((_prStaRec->eStaType) & STA_TYPE_NAN_MASK)
 #endif
+#if CFG_SUPPORT_RTT
+#define IS_STA_RTT_TYPE(_prStaRec) ((_prStaRec->eStaSubtype) == STA_SUBTYPE_RTT)
+#endif
 
 /* The ENUM_STA_TYPE_T accounts for
  * ENUM_NETWORK_TYPE_T and ENUM_STA_ROLE_INDEX_T.
  *   It is a merged version of Network Type and STA Role.
  */
+
+#define STATE_DISCONNECT 0
+#define STATE_CONNECTED 1
+#define STATE_PORT_SECURE 2
+
+#define EXTCMD_STA_ROLE_STA            BIT(0)
+#define EXTCMD_NETWORK_TYPE_INFRA      BIT(16)
+#define EXTCMD_CONNECTION_INFRA_STA    (EXTCMD_STA_ROLE_STA|EXTCMD_NETWORK_TYPE_INFRA)
+
+#define STAREC_COMMON_EXTRAINFO_V2          BIT(0)
+#define STAREC_COMMON_EXTRAINFO_NEWSTAREC   BIT(1)
+
 enum ENUM_STA_TYPE {
 	STA_TYPE_LEGACY_AP = (STA_TYPE_LEGACY_MASK | STA_TYPE_AP_MASK),
 	STA_TYPE_LEGACY_CLIENT = (STA_TYPE_LEGACY_MASK | STA_TYPE_CLIENT_MASK),
@@ -995,13 +1399,16 @@ enum ENUM_STA_TYPE {
 	STA_TYPE_P2P_GO = (STA_TYPE_P2P_MASK | STA_TYPE_AP_MASK),
 	STA_TYPE_P2P_GC = (STA_TYPE_P2P_MASK | STA_TYPE_CLIENT_MASK),
 #endif
-#if CFG_ENABLE_BT_OVER_WIFI
-	STA_TYPE_BOW_AP = (STA_TYPE_BOW_MASK | STA_TYPE_AP_MASK),
-	STA_TYPE_BOW_CLIENT = (STA_TYPE_BOW_MASK | STA_TYPE_CLIENT_MASK),
-#endif
 	STA_TYPE_DLS_PEER = (STA_TYPE_LEGACY_MASK | STA_TYPE_DLS_MASK),
 #if CFG_SUPPORT_NAN
 	STA_TYPE_NAN = (STA_TYPE_NAN_MASK),
+#endif
+};
+
+enum ENUM_STA_SUBTYPE {
+	STA_SUBTYPE_DEFAULT = 0,
+#if CFG_SUPPORT_RTT
+	STA_SUBTYPE_RTT,
 #endif
 };
 
@@ -1020,6 +1427,41 @@ enum ENUM_ANTENNA_NUM {
 	MAX_ANTENNA_NUM
 };
 
+#if CFG_SUPPORT_CSI
+enum ENUM_CSI_MODULATION_BW_TYPE_T {
+	CSI_TYPE_CCK_BW20,
+	CSI_TYPE_OFDM_BW20,
+	CSI_TYPE_OFDM_BW40,
+	CSI_TYPE_OFDM_BW80
+};
+#endif
+
+enum ROAM_TYPE {
+	ROAM_TYPE_RCPI,
+	ROAM_TYPE_PER,
+	ROAM_TYPE_NUM
+};
+
+enum ENUM_ROAMING_REASON {
+	/* FW defined */
+	ROAMING_REASON_POOR_RCPI = 0,
+	ROAMING_REASON_TX_ERR, /*Lowest rate, high PER*/
+	ROAMING_REASON_RETRY,
+	ROAMING_REASON_IDLE,
+	ROAMING_REASON_HIGH_CU,
+	ROAMING_REASON_BT_COEX,
+
+	/* Driver defined */
+	ROAMING_REASON_BEACON_TIMEOUT,
+	ROAMING_REASON_INACTIVE,
+	ROAMING_REASON_SAA_FAIL,
+	ROAMING_REASON_UPPER_LAYER_TRIGGER,
+	ROAMING_REASON_BTM,
+	ROAMING_REASON_SCAN_SINGLE_TIMER,
+	ROAMING_REASON_INACTIVE_TIMER,
+	ROAMING_REASON_NUM
+};
+
 /*----------------------------------------------------------------------------*/
 /* RSN structures                                                             */
 /*----------------------------------------------------------------------------*/
@@ -1029,18 +1471,15 @@ enum ENUM_ANTENNA_NUM {
 
 /* max number of supported cipher suites */
 #define MAX_NUM_SUPPORTED_CIPHER_SUITES 11
-#if CFG_SUPPORT_802_11W
 /* max number of supported AKM suites */
-#define MAX_NUM_SUPPORTED_AKM_SUITES    15
-#else
-/* max number of supported AKM suites */
-#define MAX_NUM_SUPPORTED_AKM_SUITES    13
-#endif
+#define MAX_NUM_SUPPORTED_AKM_SUITES    20
 
 /* Structure of RSN Information */
+__KAL_ATTRIB_PACKED_FRONT__
 struct RSN_INFO {
 	uint8_t ucElemId;
 	uint16_t u2Version;
+	uint8_t ucOuiType;
 	uint32_t u4GroupKeyCipherSuite;
 	uint32_t u4PairwiseKeyCipherSuiteCount;
 	uint32_t au4PairwiseKeyCipherSuite[MAX_NUM_SUPPORTED_CIPHER_SUITES];
@@ -1050,6 +1489,7 @@ struct RSN_INFO {
 	u_int8_t fgRsnCapPresent;
 	uint16_t u2PmkidCount;
 	uint8_t aucPmkid[IW_PMKID_LEN];
+	uint32_t u4GroupMgmtCipherSuite;
 } __KAL_ATTRIB_PACKED__;
 
 /* max number of supported AKM suites */
@@ -1058,6 +1498,7 @@ struct RSN_INFO {
 #define MAX_NUM_SUPPORTED_WAPI_CIPHER_SUITES 1
 
 /* Structure of WAPI Information */
+__KAL_ATTRIB_PACKED_FRONT__
 struct WAPI_INFO {
 	uint8_t ucElemId;
 	uint8_t ucLength;
@@ -1138,18 +1579,19 @@ struct P2P_DEVICE_DESC {
 #define WLAN_GET_FIELD_24(_memAddr_p, _value_p) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		*(uint32_t *)(_value_p) = 0; \
-		*(uint32_t *)(_value_p) = ((uint32_t)__cp[0]) | \
-			((uint32_t)__cp[1] << 8) | \
-			((uint32_t)__cp[2] << 16); \
+		uint8_t *__vp = (uint8_t *)(_value_p); \
+		__vp[0] = __cp[0]; \
+		__vp[1] = __cp[1]; \
+		__vp[2] = __cp[2]; \
 	}
 
 #define WLAN_GET_FIELD_BE24(_memAddr_p, _value_p) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		*(uint32_t *)(_value_p) = 0; \
-		*(uint32_t *)(_value_p) = ((uint32_t)__cp[0] << 16) | \
-		    ((uint32_t)__cp[1] << 8) | (uint32_t)__cp[2]; \
+		uint8_t *__vp = (uint8_t *)(_value_p); \
+		__vp[0] = __cp[2]; \
+		__vp[1] = __cp[1]; \
+		__vp[2] = __cp[0]; \
 	}
 
 #define WLAN_GET_FIELD_32(_memAddr_p, _value_p) \
@@ -1184,55 +1626,170 @@ struct P2P_DEVICE_DESC {
 #define WLAN_SET_FIELD_16(_memAddr_p, _value) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		__cp[0] = (uint8_t)(_value); \
-		__cp[1] = (uint8_t)((_value) >> 8); \
+		uint16_t __value = (uint16_t) _value; \
+		__cp[0] = (uint8_t)(__value); \
+		__cp[1] = (uint8_t)((__value) >> 8); \
 	}
 
 #define WLAN_SET_FIELD_64(_memAddr_p, _value) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		__cp[0] = (uint8_t)((_value) & 0xff); \
-		__cp[1] = (uint8_t)((_value) >> 8); \
-		__cp[2] = (uint8_t)((_value) >> 16); \
-		__cp[3] = (uint8_t)((_value) >> 24); \
-		__cp[4] = (uint8_t)((_value) >> 32); \
-		__cp[5] = (uint8_t)((_value) >> 40); \
-		__cp[6] = (uint8_t)((_value) >> 48); \
-		__cp[7] = (uint8_t)((_value) >> 56); \
+		uint64_t __value = (uint64_t) _value; \
+		__cp[0] = (uint8_t)((__value) & 0xff); \
+		__cp[1] = (uint8_t)((__value) >> 8); \
+		__cp[2] = (uint8_t)((__value) >> 16); \
+		__cp[3] = (uint8_t)((__value) >> 24); \
+		__cp[4] = (uint8_t)((__value) >> 32); \
+		__cp[5] = (uint8_t)((__value) >> 40); \
+		__cp[6] = (uint8_t)((__value) >> 48); \
+		__cp[7] = (uint8_t)((__value) >> 56); \
 	}
 
 #define WLAN_SET_FIELD_BE16(_memAddr_p, _value) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		__cp[0] = (uint8_t)((_value) >> 8); \
-		__cp[1] = (uint8_t)(_value); \
+		uint16_t __value = (uint16_t) _value; \
+		__cp[0] = (uint8_t)((__value) >> 8); \
+		__cp[1] = (uint8_t)(__value); \
+	}
+
+#define WLAN_SET_FIELD_24(_memAddr_p, _value) \
+	{ \
+		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
+		uint32_t __value = (uint32_t) _value; \
+		__cp[0] = (uint8_t)(__value); \
+		__cp[1] = (uint8_t)((__value) >> 8); \
+		__cp[2] = (uint8_t)((__value) >> 16); \
 	}
 
 #define WLAN_SET_FIELD_32(_memAddr_p, _value) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		__cp[0] = (uint8_t)(_value); \
-		__cp[1] = (uint8_t)((_value) >> 8); \
-		__cp[2] = (uint8_t)((_value) >> 16); \
-		__cp[3] = (uint8_t)((_value) >> 24); \
+		uint32_t __value = (uint32_t) _value; \
+		__cp[0] = (uint8_t)(__value); \
+		__cp[1] = (uint8_t)((__value) >> 8); \
+		__cp[2] = (uint8_t)((__value) >> 16); \
+		__cp[3] = (uint8_t)((__value) >> 24); \
 	}
 
 #define WLAN_SET_FIELD_BE24(_memAddr_p, _value) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		__cp[0] = (uint8_t)((_value) >> 16); \
-		__cp[1] = (uint8_t)((_value) >> 8); \
-		__cp[2] = (uint8_t)(_value); \
+		uint32_t __value = (uint32_t) _value; \
+		__cp[0] = (uint8_t)((__value) >> 16); \
+		__cp[1] = (uint8_t)((__value) >> 8); \
+		__cp[2] = (uint8_t)(__value); \
 	}
 
 #define WLAN_SET_FIELD_BE32(_memAddr_p, _value) \
 	{ \
 		uint8_t *__cp = (uint8_t *)(_memAddr_p); \
-		__cp[0] = (uint8_t)((_value) >> 24); \
-		__cp[1] = (uint8_t)((_value) >> 16); \
-		__cp[2] = (uint8_t)((_value) >> 8); \
-		__cp[3] = (uint8_t)(_value); \
+		uint32_t __value = (uint32_t) _value; \
+		__cp[0] = (uint8_t)((__value) >> 24); \
+		__cp[1] = (uint8_t)((__value) >> 16); \
+		__cp[2] = (uint8_t)((__value) >> 8); \
+		__cp[3] = (uint8_t)(__value); \
 	}
+
+static inline uint16_t
+WLAN_GET_BE16(const uint8_t *a) {
+	return (a[0] << 8) | a[1];
+}
+
+static inline void
+WLAN_PUT_BE16(uint8_t *a, uint16_t val) {
+	a[0] = val >> 8;
+	a[1] = val & 0xff;
+}
+
+static inline uint16_t
+WLAN_GET_LE16(const uint8_t *a) {
+	return (a[1] << 8) | a[0];
+}
+
+static inline void
+WLAN_PUT_LE16(uint8_t *a, uint16_t val) {
+	a[1] = val >> 8;
+	a[0] = val & 0xff;
+}
+
+static inline uint32_t
+WLAN_GET_BE24(const uint8_t *a) {
+	return (a[0] << 16) | (a[1] << 8) | a[2];
+}
+
+static inline void
+WLAN_PUT_BE24(uint8_t *a, uint32_t val) {
+	a[0] = (val >> 16) & 0xff;
+	a[1] = (val >> 8) & 0xff;
+	a[2] = val & 0xff;
+}
+
+static inline uint32_t
+WLAN_GET_BE32(const uint8_t *a) {
+	return ((uint32_t)a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3];
+}
+
+static inline void
+WLAN_PUT_BE32(uint8_t *a, uint32_t val) {
+	a[0] = (val >> 24) & 0xff;
+	a[1] = (val >> 16) & 0xff;
+	a[2] = (val >> 8) & 0xff;
+	a[3] = val & 0xff;
+}
+
+static inline uint32_t
+WLAN_GET_LE32(const uint8_t *a) {
+	return ((uint32_t)a[3] << 24) | (a[2] << 16) | (a[1] << 8) | a[0];
+}
+
+static inline void
+WLAN_PUT_LE32(uint8_t *a, uint32_t val) {
+	a[3] = (val >> 24) & 0xff;
+	a[2] = (val >> 16) & 0xff;
+	a[1] = (val >> 8) & 0xff;
+	a[0] = val & 0xff;
+}
+
+static inline uint64_t
+WLAN_GET_BE64(const uint8_t *a) {
+	return (((uint64_t)a[0]) << 56) | (((uint64_t)a[1]) << 48) |
+	       (((uint64_t)a[2]) << 40) | (((uint64_t)a[3]) << 32) |
+	       (((uint64_t)a[4]) << 24) | (((uint64_t)a[5]) << 16) |
+	       (((uint64_t)a[6]) << 8) | ((uint64_t)a[7]);
+}
+
+static inline void
+WLAN_PUT_BE64(uint8_t *a, uint64_t val) {
+	a[0] = val >> 56;
+	a[1] = val >> 48;
+	a[2] = val >> 40;
+	a[3] = val >> 32;
+	a[4] = val >> 24;
+	a[5] = val >> 16;
+	a[6] = val >> 8;
+	a[7] = val & 0xff;
+}
+
+static inline uint64_t
+WLAN_GET_LE64(const uint8_t *a) {
+	return (((uint64_t)a[7]) << 56) | (((uint64_t)a[6]) << 48) |
+	       (((uint64_t)a[5]) << 40) | (((uint64_t)a[4]) << 32) |
+	       (((uint64_t)a[3]) << 24) | (((uint64_t)a[2]) << 16) |
+	       (((uint64_t)a[1]) << 8) | ((uint64_t)a[0]);
+}
+
+static inline void
+WLAN_PUT_LE64(uint8_t *a, uint64_t val) {
+	a[7] = val >> 56;
+	a[6] = val >> 48;
+	a[5] = val >> 40;
+	a[4] = val >> 32;
+	a[3] = val >> 24;
+	a[2] = val >> 16;
+	a[1] = val >> 8;
+	a[0] = val & 0xff;
+}
 
 /*******************************************************************************
  *                   F U N C T I O N   D E C L A R A T I O N S

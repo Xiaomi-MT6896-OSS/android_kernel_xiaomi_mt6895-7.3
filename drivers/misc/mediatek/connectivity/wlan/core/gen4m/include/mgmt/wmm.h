@@ -1,20 +1,6 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (C) 2016 MediaTek Inc.
- *
- * This program is free software: you can redistribute it and/or modify it under
- * the terms of the
- * GNU General Public License version 2 as published by the Free Software
- * Foundation.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT
- * ANY WARRANTY;
- * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
- * PARTICULAR PURPOSE.
- * See the GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License along with
- * this program.
- * If not, see <http://www.gnu.org/licenses/>.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef WMM_HDR_H
@@ -119,9 +105,9 @@ struct ACTIVE_RM_TSM_REQ {
 
 #if CFG_SUPPORT_SOFT_ACM
 struct SOFT_ACM_CTRL {
-	uint32_t u4RemainTime;
-	uint32_t u4AdmittedTime;
-	uint32_t u4IntervalEndSec;
+	uint64_t u8RemainTime;
+	uint64_t u8AdmittedTime;
+	uint64_t u8IntervalEndSec;
 	uint16_t u2DeqNum;
 };
 #endif
@@ -173,8 +159,8 @@ struct MSG_TS_OPERATE {
 
 extern uint8_t const aucUp2ACIMap[8];
 void wmmFillTsinfo(struct PARAM_QOS_TSINFO *prTsInfo, uint8_t *pucTsInfo);
-void wmmSetupTspecTimeOut(struct ADAPTER *prAdapter, unsigned long ulParam);
-void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam,
+void wmmSetupTspecTimeOut(struct ADAPTER *prAdapter, uintptr_t ulParam);
+void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam,
 	uint8_t ucBssIndex);
 void wmmRunEventTSOperate(struct ADAPTER *prAdapter, struct MSG_HDR *prMsgHdr);
 u_int8_t wmmParseQosAction(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb);
@@ -187,8 +173,8 @@ void wmmNotifyDisconnected(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 void wmmReSyncPsParamWithFw(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 void wmmComposeTsmRpt(struct ADAPTER *prAdapter, struct CMD_INFO *prCmdInfo,
 		      uint8_t *pucEventBuf);
-void wmmInit(IN struct ADAPTER *prAdapter);
-void wmmUnInit(IN struct ADAPTER *prAdapter);
+void wmmInit(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+void wmmUnInit(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 u_int8_t wmmTsmIsOngoing(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 void wmmRemoveAllTsmMeasurement(struct ADAPTER *prAdapter,
 	u_int8_t fgOnlyTriggered, uint8_t ucBssIndex);
@@ -197,6 +183,9 @@ uint8_t wmmCalculateUapsdSetting(struct ADAPTER *prAdapter,
 uint32_t wmmDumpActiveTspecs(struct ADAPTER *prAdapter, uint8_t *pucBuffer,
 	uint16_t u2BufferLenu, uint8_t ucBssIndex);
 #if CFG_SUPPORT_SOFT_ACM
+u_int8_t wmmAcmCanTx(struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+	uint8_t ucAc, uint16_t u2PktLen);
 u_int8_t wmmAcmCanDequeue(struct ADAPTER *prAdapter, uint8_t ucAc,
 	uint32_t u4PktTxTime, uint8_t ucBssIndex);
 void wmmAcmTxStatistic(struct ADAPTER *prAdapter, uint8_t ucAc,

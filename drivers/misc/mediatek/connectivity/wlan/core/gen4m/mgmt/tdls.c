@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Id: tdls.c#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file tdls.c
@@ -71,6 +21,9 @@
 
 #if CFG_SUPPORT_TDLS
 #include "tdls.h"
+#if CFG_SUPPORT_TDLS_AUTO
+#include "tdls_auto.h"
+#endif
 #include "queue.h"
 
 /*******************************************************************************
@@ -99,7 +52,6 @@ uint8_t g_arTdlsLink[MAXNUM_TDLS_PEER] = {
  *******************************************************************************
  */
 static u_int8_t fgIsPtiTimeoutSkip = FALSE;
-static u_int8_t fgIsWaitForTxDone = FALSE;
 
 /*******************************************************************************
  *                                 M A C R O S
@@ -124,6 +76,983 @@ static u_int8_t fgIsWaitForTxDone = FALSE;
  *                              F U N C T I O N S
  *******************************************************************************
  */
+
+uint8_t TdlsAllowedChannel(
+	struct ADAPTER *pAd,
+	struct BSS_INFO *bss)
+{
+	uint8_t fgAvailable = TRUE;
+
+		/* Check VLP */
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (bss->eBand == BAND_6G &&
+		bss->ucPrimaryChannel >= 97) {
+		DBGLOG(TDLS, TRACE,
+			"VLP channel (%d)\n",
+			bss->ucPrimaryChannel);
+		fgAvailable = FALSE;
+	}
+#endif
+
+	return fgAvailable;
+}
+
+#if CFG_SUPPORT_TDLS_AUTO
+void TdlsProcessPublicAction(
+	struct ADAPTER *ad,
+	struct SW_RFB *prSwRfb)
+{
+	uint16_t i;
+	struct WLAN_ACTION_FRAME *prActFrame = NULL;
+	struct BSS_INFO *prBssInfo;
+	struct sta_tdls_info *staTdls;
+	uint8_t ucBssIndex = 0;
+
+	if (!ad || !prSwRfb) {
+		DBGLOG(TDLS, DEBUG, " ad or prSwRfb are NULL\n");
+		return;
+	}
+
+	prActFrame = (struct WLAN_ACTION_FRAME *)prSwRfb->pvHeader;
+
+	if (!prActFrame ||
+		prActFrame->ucAction != TDLS_FRM_ACTION_DISCOVERY_RSP) {
+		DBGLOG(TDLS, TRACE, " not discovery response, skip\n");
+		return;
+	}
+
+	DBGLOG(TDLS, TRACE, "Src=>%02x:%02x:%02x:%02x:%02x:%02x\n",
+		prActFrame->aucSrcAddr[0],
+		prActFrame->aucSrcAddr[1],
+		prActFrame->aucSrcAddr[2],
+		prActFrame->aucSrcAddr[3],
+		prActFrame->aucSrcAddr[4],
+		prActFrame->aucSrcAddr[5]);
+	DBGLOG(TDLS, TRACE, "Dest=>%02x:%02x:%02x:%02x:%02x:%02x\n",
+		prActFrame->aucDestAddr[0],
+		prActFrame->aucDestAddr[1],
+		prActFrame->aucDestAddr[2],
+		prActFrame->aucDestAddr[3],
+		prActFrame->aucDestAddr[4],
+		prActFrame->aucDestAddr[5]);
+	DBGLOG(TDLS, TRACE, "BSSID=>%02x:%02x:%02x:%02x:%02x:%02x\n",
+		prActFrame->aucBSSID[0],
+		prActFrame->aucBSSID[1],
+		prActFrame->aucBSSID[2],
+		prActFrame->aucBSSID[3],
+		prActFrame->aucBSSID[4],
+		prActFrame->aucBSSID[5]);
+
+	for (i = 0; i < MAX_BSSID_NUM; i++) {
+		prBssInfo = ad->aprBssInfo[i];
+		if (prBssInfo && IS_BSS_ACTIVE(prBssInfo)) {
+			DBGLOG(TDLS, TRACE,
+				"aucBSSID=>%02x:%02x:%02x:%02x:%02x:%02x\n",
+				prBssInfo->aucBSSID[0],
+				prBssInfo->aucBSSID[1],
+				prBssInfo->aucBSSID[2],
+				prBssInfo->aucBSSID[3],
+				prBssInfo->aucBSSID[4],
+				prBssInfo->aucBSSID[5]);
+			if (kalMemCmp(prBssInfo->aucBSSID,
+				prActFrame->aucBSSID, ETH_ALEN) == 0) {
+				ucBssIndex = i;
+				break;
+			}
+		}
+	}
+
+	if (i == MAX_BSSID_NUM) {
+		DBGLOG(TDLS, ERROR, "No valid and matched prBssInfo found\n");
+		return;
+	}
+
+	for (i = 0; i < STA_TDLS_HASH_SIZE; i++) {
+		staTdls = prBssInfo->prTdlsHash[i];
+		if (!staTdls)
+			continue;
+		DBGLOG(TDLS, INFO,
+			" staTdls->aucAddr "MACSTR"\n",
+			MAC2STR(staTdls->aucAddr));
+		if (kalMemCmp(staTdls->aucAddr,
+			prActFrame->aucSrcAddr, ETH_ALEN) == 0 &&
+			staTdls->eTdlsRole == STA_TDLS_ROLE_INITOR &&
+			staTdls->eTdlsStatus == STA_TDLS_SETUP_INPROCESS) {
+			DBGLOG(TDLS, INFO, MACSTR
+				" auto send setup request\n",
+				MAC2STR(staTdls->aucAddr));
+			kalTdlsOpReq(
+				ad->prGlueInfo,
+				ucBssIndex,
+				staTdls->aucAddr,
+				(uint16_t) TDLS_SETUP,
+				0);
+		}
+	}
+}
+
+uint8_t TdlsCheckSetup(
+	struct ADAPTER *ad,
+	struct sta_tdls_info *sta)
+{
+	uint32_t f = 0;
+
+	if (!ad || !sta)
+		return FALSE;
+
+	f = ad->rWifiVar.u4TdlsAuto;
+
+	if (!f)
+		return FALSE;
+	else if (f >= TDLS_AUTO_TESTMODE)
+		return (sta &&
+			sta->u4Throughput >
+			TDLS_SETUP_LOW_THD);
+	else
+		return (sta &&
+			sta->u4Throughput >
+			TDLS_SETUP_THD);
+}
+
+uint8_t TdlsCheckTeardown(
+	struct ADAPTER *ad,
+	struct sta_tdls_info *sta)
+{
+	uint32_t f = 0;
+
+	if (!ad || !sta)
+		return FALSE;
+
+	f = ad->rWifiVar.u4TdlsAuto;
+
+	if (!f)
+		return FALSE;
+	else if (f == TDLS_AUTO_TESTMODE)
+		return (sta &&
+			sta->u4Throughput <
+			TDLS_TEARDOWN_LOW_THD);
+	else if (f > TDLS_AUTO_TESTMODE)
+		return (sta &&
+			sta->u4Throughput <
+			TDLS_TEARDOWN_THD);
+	else
+		return FALSE;
+}
+
+void
+TdlsApStaForEach(struct ADAPTER *pAd,
+	uint8_t bss,
+	enum STA_TDLS_OP eOp,
+	void *prArg,
+	void **pprOut)
+{
+	int i;
+	struct sta_tdls_info *p, *r;
+	int i4Max_tp = 0;
+	struct BSS_INFO *b =
+		GET_BSS_INFO_BY_INDEX(
+		pAd, bss);
+
+	if (!b) {
+		DBGLOG(TDLS, ERROR,
+			"can not find bssinfo\n");
+		return;
+	}
+
+	for (i = 0; i < STA_TDLS_HASH_SIZE; i++) {
+		r = b->prTdlsHash[i];
+		while (r) {
+			p = r;
+			r = r->pNext;
+			switch (eOp) {
+			case STA_TDLS_OP_FREE:
+#if CFG_SUPPORT_TDLS_LOG
+				DBGLOG(TDLS, TRACE,
+					"free sta %pM\n", p->aucAddr);
+#endif
+				kalMemFree(p,
+					VIR_MEM_TYPE,
+					sizeof(struct sta_tdls_info));
+				if (!r)
+					b->prTdlsHash[i] = NULL;
+				break;
+			case STA_TDLS_OP_RESET:
+#if CFG_SUPPORT_TDLS_LOG
+				DBGLOG(TDLS, TRACE,
+					"Reset default\n");
+#endif
+				p->ulTxBytes = 0;
+				p->ulRxBytes = 0;
+				p->u4Throughput = 0;
+				b->ulLastUpdate =
+					kalGetJiffies();
+				break;
+			case STA_TDLS_OP_GET_MAX_TP:
+				p->u4Throughput =
+					(p->ulTxBytes * HZ) /
+					SAMPLING_UT;
+#if CFG_SUPPORT_TDLS_LOG
+				DBGLOG(TDLS, TRACE,
+					"STA: %pM, TP: %d Bytes/s\n",
+					p->aucAddr, p->u4Throughput);
+#endif
+				/*
+				 * exclude:
+				 * BSSID, as we are direct link with BSSID
+				 * broadcast / multicast
+				 */
+				if (p->u4Throughput >= i4Max_tp &&
+				    kalMemCmp(p->aucAddr,
+				    prArg, ETH_ALEN) &&
+				    IS_UCAST_MAC_ADDR(p->aucAddr)) {
+					DBGLOG(TDLS, TRACE,
+						MACSTR", MaxTP: %d Bytes/s\n",
+						MAC2STR(p->aucAddr),
+						p->u4Throughput);
+					*pprOut = p;
+					i4Max_tp = p->u4Throughput;
+				}
+				break;
+			case STA_TDLS_OP_UPDATE_TX:
+			default:
+				break;
+			}
+		}
+	}
+}
+
+uint8_t TdlsAllowedBss(
+	struct ADAPTER *pAd,
+	uint8_t bss)
+{
+	if (!TdlsValid(pAd, bss))
+		return FALSE;
+	else {
+		struct BSS_INFO *b =
+			GET_BSS_INFO_BY_INDEX(
+			pAd, bss);
+		uint32_t f = 0;
+
+		f = pAd->rWifiVar.u4TdlsAuto;
+
+#if CFG_SUPPORT_TDLS_LOG
+		DBGLOG(TDLS, TRACE,
+			"STA ch: %d, band: %d, conn state: %d\n",
+			b->ucPrimaryChannel,
+			b->eBand,
+			b->eConnectionState);
+#endif
+
+		if (!IS_BSS_AIS(b) && !IS_BSS_GC(b))
+			return FALSE;
+		else if (IS_BSS_AIS(b) && (f < TDLS_AUTO_ALL))
+			return FALSE;
+		else
+			return TdlsAllowedChannel(pAd, b);
+	}
+}
+
+void TdlsStateTimer(
+	struct ADAPTER *ad,
+	uintptr_t ulParamPtr)
+{
+	uint8_t bss = (uint8_t) ulParamPtr;
+	struct sta_tdls_info *sta;
+	struct BSS_INFO *b;
+
+	if (!ad)
+		return;
+
+	b = GET_BSS_INFO_BY_INDEX(ad, bss);
+	if (!b)
+		return;
+
+	sta = b->prTdlsHash[STA_TDLS_HASH_SIZE];
+	if (!sta) {
+		DBGLOG(TDLS, INFO, "TDLS: No target station, return\n");
+		return;
+	}
+
+	if (sta->eTdlsRole == STA_TDLS_ROLE_RESPONDER) {
+		sta->u4Throughput = (sta->ulRxBytes * HZ) / TDLS_MONITOR_UT;
+
+		if (sta->u4Throughput < TDLS_TEARDOWN_RX_THD) {
+			switch (sta->eTdlsStatus) {
+			case STA_TDLS_LINK_ENABLE:
+				TdlsAutoTeardown(
+					ad,
+					bss,
+					sta,
+					"Low RX Throughput");
+				return;
+			default:
+				return;
+			}
+		}
+		DBGLOG(TDLS, INFO, "TDLS: Rx data stream OK\n");
+		sta->ulRxBytes = 0;
+		goto start_timer;
+	}
+
+	switch (sta->eTdlsStatus) {
+	case STA_TDLS_NOT_SETUP:
+		DBGLOG(TDLS, INFO, "Last TDLS monitor timer\n");
+		return;
+	case STA_TDLS_SETUP_INPROCESS:
+		DBGLOG(TDLS, INFO, "TDLS: setup timeout\n");
+		if (sta->u4SetupFailCount++ > TDLS_SETUP_COUNT)
+			TdlsAutoTeardown(
+				ad,
+				bss,
+				sta,
+				"Setup Failed");
+		break;
+	case STA_TDLS_LINK_ENABLE:
+		/* go through as we need restart timer to monitor tdls link */
+	default:
+		if (TIME_AFTER(
+			kalGetJiffies(),
+			b->ulLastUpdate + 20 * SAMPLING_UT)) {
+			TdlsAutoTeardown(
+				ad,
+				bss,
+				sta,
+				"No Traffic");
+			return;
+		}
+		DBGLOG(TDLS, TRACE, "TDLS: TX data stream OK\n");
+		break;
+	}
+
+start_timer:
+
+	DBGLOG(TDLS, TRACE, "Restart tdls monitor timer\n");
+
+	cnmTimerStartTimer(ad,
+		&(b->rTdlsStateTimer),
+		SEC_TO_MSEC(TDLS_MONITOR_UT));
+
+}
+
+uint32_t TdlsAutoSetup(
+	struct ADAPTER *ad,
+	uint8_t bss,
+	struct sta_tdls_info *sta)
+{
+	struct BSS_INFO *b;
+
+	if (!ad || !sta)
+		return TDLS_STATUS_FAIL;
+
+	b = GET_BSS_INFO_BY_INDEX(
+		ad, bss);
+
+	if (!b)
+		return TDLS_STATUS_FAIL;
+
+	DBGLOG(TDLS, DEBUG,
+		"[%d] Build up "MACSTR", %d\n",
+		bss,
+		MAC2STR(sta->aucAddr),
+		sta->u4Throughput);
+
+	kalTdlsOpReq(
+		ad->prGlueInfo,
+		bss,
+		sta->aucAddr,
+		(uint16_t) TDLS_DISCOVERY_REQ,
+		0);
+
+	sta->eTdlsStatus = STA_TDLS_SETUP_INPROCESS;
+	sta->eTdlsRole = STA_TDLS_ROLE_INITOR;
+
+	b->prTdlsHash[STA_TDLS_HASH_SIZE] = sta;
+
+	cnmTimerInitTimer(ad,
+		&(b->rTdlsStateTimer),
+		TdlsStateTimer,
+		(uintptr_t)bss);
+
+	cnmTimerStartTimer(ad,
+		&(b->rTdlsStateTimer),
+		SEC_TO_MSEC(TDLS_SETUP_TIMEOUT));
+
+	return TDLS_STATUS_SUCCESS;
+}
+
+uint32_t TdlsAutoTeardown(
+	struct ADAPTER *ad,
+	uint8_t bss,
+	struct sta_tdls_info *sta,
+	uint8_t *reason)
+{
+	struct STA_RECORD *s;
+	struct BSS_INFO *b;
+
+	if (!ad)
+		return TDLS_STATUS_FAIL;
+
+	b = GET_BSS_INFO_BY_INDEX(
+		ad, bss);
+
+	if (!b)
+		return TDLS_STATUS_FAIL;
+
+	if (sta)
+		DBGLOG(TDLS, INFO,
+			"[%d] Teardown "MACSTR" due to %s, %d\n",
+			bss,
+			MAC2STR(sta->aucAddr),
+			reason,
+			sta->u4Throughput);
+	else
+		DBGLOG(TDLS, INFO,
+			"[%d] Teardown due to %s\n",
+			bss,
+			reason);
+
+	if (kalStrCmp(reason, "Disable Link") &&
+		sta) {
+		s = cnmGetStaRecByAddress(ad,
+			bss,
+			sta->aucAddr);
+
+		if (s) {
+			kalTdlsOpReq(
+				ad->prGlueInfo,
+				s->ucBssIndex,
+				s->aucMacAddr,
+				(uint16_t) TDLS_TEARDOWN,
+				0);
+		}
+	}
+
+	b->prTdlsHash[STA_TDLS_HASH_SIZE] = NULL;
+	b->i4TdlsLastRx = -1;
+	TdlsApStaForEach(ad,
+		bss,
+		STA_TDLS_OP_FREE,
+		NULL,
+		NULL);
+	cnmTimerStopTimer(ad, &(b->rTdlsStateTimer));
+
+	return TDLS_STATUS_SUCCESS;
+}
+
+struct sta_tdls_info *
+TdlsGetSta(
+	struct ADAPTER *pAd,
+	uint8_t bss,
+	const u8 *prSta)
+{
+	struct sta_tdls_info *s;
+	struct BSS_INFO *b =
+		GET_BSS_INFO_BY_INDEX(
+		pAd, bss);
+
+	if (!b)
+		return NULL;
+
+	s = b->prTdlsHash[STA_TDLS_HASH(prSta)];
+
+	while (s && UNEQUAL_MAC_ADDR(s->aucAddr, prSta))
+		s = s->pNext;
+
+	return s;
+}
+
+void
+TdlsHashAdd(
+	struct ADAPTER *pAd,
+	uint8_t bss,
+	struct sta_tdls_info *prSta)
+{
+	struct BSS_INFO *b =
+		GET_BSS_INFO_BY_INDEX(
+		pAd, bss);
+
+	if (!b)
+		return;
+
+	prSta->pNext =
+		b->prTdlsHash[STA_TDLS_HASH(prSta->aucAddr)];
+	b->prTdlsHash[STA_TDLS_HASH(prSta->aucAddr)] =
+		prSta;
+}
+
+struct sta_tdls_info *
+TdlsStaAdd(struct ADAPTER *pAd,
+	uint8_t bss,
+	uint8_t *prAddr)
+{
+	struct sta_tdls_info *prSta;
+
+	prSta = (struct sta_tdls_info *)
+		kalMemZAlloc(
+		sizeof(struct sta_tdls_info),
+		VIR_MEM_TYPE);
+	if (prSta == NULL) {
+		DBGLOG(TDLS, WARN, "Alloc ksta failed\n");
+		return NULL;
+	}
+
+	/* initialize STA info data */
+	COPY_MAC_ADDR(prSta->aucAddr, prAddr);
+	TdlsHashAdd(pAd, bss, prSta);
+
+	return prSta;
+}
+
+void
+TdlsAutoSetupTarget(
+	struct ADAPTER *pAd,
+	uint8_t bss,
+	uint8_t *prAddr,
+	char *prReason)
+{
+	struct sta_tdls_info *prTdlsPeer;
+	struct BSS_INFO *b =
+		GET_BSS_INFO_BY_INDEX(
+		pAd, bss);
+
+	if (!b)
+		return;
+
+	prTdlsPeer = TdlsGetSta(pAd, bss, prAddr);
+
+	if (!prTdlsPeer)
+		prTdlsPeer = TdlsStaAdd(pAd, bss, prAddr);
+	if (!prTdlsPeer)
+		return;
+
+	DBGLOG(TDLS, INFO,
+		"Create TDLS peer["MACSTR"] reason %s\n",
+		MAC2STR(prTdlsPeer->aucAddr), prReason);
+
+	b->prTdlsHash[STA_TDLS_HASH_SIZE] = prTdlsPeer;
+	prTdlsPeer->eTdlsStatus = STA_TDLS_LINK_ENABLE;
+}
+
+void
+TdlsUpdateTxRxStat(
+	struct ADAPTER *pAd,
+	uint8_t bss,
+	uint64_t tx_bytes,
+	uint64_t rx_bytes,
+	uint8_t *prAddr)
+{
+	struct sta_tdls_info *sta;
+
+	if (!pAd->rWifiVar.u4TdlsAuto)
+		return;
+
+	sta = TdlsGetSta(pAd, bss, prAddr);
+
+	if (!sta)
+		sta = TdlsStaAdd(pAd, bss, prAddr);
+	if (!sta) {
+		DBGLOG(TDLS, WARN, "Add sta info failed\n");
+		return;
+	}
+
+	if (tx_bytes)
+		sta->ulTxBytes += tx_bytes;
+	else
+		sta->ulRxBytes += rx_bytes;
+
+#if CFG_SUPPORT_TDLS_LOG
+	DBGLOG(TDLS, TRACE,
+		"sta["MACSTR"] %s bytes: %ld\n",
+		MAC2STR(prAddr),
+		tx_bytes ? "Tx" : "Rx",
+		tx_bytes ? tx_bytes : rx_bytes);
+#endif
+}
+
+void TdlsAuto(
+	struct ADAPTER *pAd,
+	struct MSG_HDR *prMsgHdr)
+{
+	uint32_t u4PacketLen = 0;
+	uint8_t bss = 0;
+	uint8_t *pucData = NULL;
+	struct MSG_AUTO_TDLS_INFO *prAutoTdlsInfo =
+		(struct MSG_AUTO_TDLS_INFO *) NULL;
+	int32_t rtn_val = 0;
+
+	if (!pAd) {
+		DBGLOG(TDLS, ERROR, "no adapter found\n");
+		return;
+	}
+
+	if (!prMsgHdr) {
+		DBGLOG(TDLS, ERROR, "prMsgHdr is null\n");
+		return;
+	}
+
+	prAutoTdlsInfo =
+		(struct MSG_AUTO_TDLS_INFO *) prMsgHdr;
+
+	bss = prAutoTdlsInfo->ucBssIndex;
+	u4PacketLen = prAutoTdlsInfo->u2FrameLength;
+	pucData = prAutoTdlsInfo->aucEthDestAddr;
+
+	rtn_val =
+		TdlsAutoImpl(pAd, bss, u4PacketLen, 0, pucData);
+	/* DBGLOG(TDLS, TRACE, "TdlsAutoImpl:%d\n", rtn_val); */
+	cnmMemFree(pAd, prMsgHdr);
+}
+
+int32_t TdlsAutoImpl(
+	struct ADAPTER *pAd,
+	uint8_t bss,
+	uint64_t tx_bytes,
+	uint64_t rx_bytes,
+	uint8_t *prAddr)
+{
+	uint32_t u4PacketLen = tx_bytes;
+	uint8_t *pucData = prAddr;
+	struct BSS_INFO *b = NULL;
+	struct sta_tdls_info *target_sta = NULL;
+
+	if (!pAd ||
+		!pAd->rWifiVar.u4TdlsAuto ||
+		!TdlsAllowedBss(pAd, bss) ||
+		(u4PacketLen < ETH_HLEN))
+		return -1;
+
+#if CFG_SUPPORT_NAN
+	if (pAd->fgIsNANRegistered) {
+		DBGLOG(TDLS, DEBUG,
+			"Disable tdls auto for NAN\n");
+		return -1;
+	}
+#endif
+
+	b = GET_BSS_INFO_BY_INDEX(
+		pAd, bss);
+	if (!b)
+		return -1;
+
+	/* no need to support TDLS when BSS is MLO */
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	if (b->ucPhyTypeSet & PHY_TYPE_BIT_EHT)
+		return -1;
+#endif
+
+	if (TIME_BEFORE(kalGetJiffies(),
+		b->ulLastUpdate + SAMPLING_UT)) {
+		TdlsUpdateTxRxStat(
+			pAd,
+			bss,
+			u4PacketLen,
+			0,
+			pucData);
+		return 0;
+	}
+
+	if (!b->prTdlsHash[STA_TDLS_HASH_SIZE]) {
+		TdlsApStaForEach(pAd, bss,
+			STA_TDLS_OP_GET_MAX_TP,
+			b->aucBSSID,
+			(void **)&target_sta);
+
+		if (TdlsCheckSetup(pAd, target_sta)) {
+			switch (target_sta->eTdlsStatus) {
+			case STA_TDLS_NOT_SETUP:
+				TdlsAutoSetup(pAd, bss, target_sta);
+				return 1;
+			case STA_TDLS_SETUP_INPROCESS:
+#if CFG_SUPPORT_TDLS_LOG
+				DBGLOG(TDLS, TRACE,
+					"TDLS setup in Process\n");
+#endif
+				return 2;
+			default:
+#if CFG_SUPPORT_TDLS_LOG
+				DBGLOG(TDLS, TRACE,
+					"TDLS setup state %d\n",
+					target_sta->eTdlsStatus);
+#endif
+				return 3;
+			}
+		}
+		/* update one shot to avoid no sta available in sta list */
+		TdlsUpdateTxRxStat(pAd,
+			bss, u4PacketLen, 0, pucData);
+		goto reset;
+	}
+
+	/* already has a tdls link */
+	target_sta = b->prTdlsHash[STA_TDLS_HASH_SIZE];
+
+	if (target_sta->eTdlsRole !=
+		STA_TDLS_ROLE_INITOR)
+		return 6;
+
+	target_sta->u4Throughput =
+		(target_sta->ulTxBytes * HZ) / SAMPLING_UT;
+
+	if (TdlsCheckTeardown(pAd, target_sta)) {
+		switch (target_sta->eTdlsStatus) {
+		case STA_TDLS_LINK_ENABLE:
+			TdlsAutoTeardown(pAd,
+				bss,
+				target_sta,
+				"Low Tx Throughput");
+			return 4;
+		default:
+			return 4;
+		}
+	}
+
+reset:
+
+	TdlsApStaForEach(
+		pAd,
+		bss,
+		STA_TDLS_OP_RESET,
+		NULL,
+		NULL);
+
+	return 5;
+}
+#endif
+
+uint8_t TdlsEnabled(struct ADAPTER *pAd)
+{
+	uint8_t fgEnabled = TRUE;
+
+	if (pAd->rWifiVar.fgTdlsDisable) {
+		DBGLOG(TDLS, INFO, "TDLS is disabled\n");
+		fgEnabled = FALSE;
+	}
+
+	return fgEnabled;
+}
+
+uint8_t TdlsValid(
+	struct ADAPTER *pAd,
+	uint8_t ucBssIndex)
+{
+	uint8_t fgValid = TRUE;
+	struct BSS_INFO *bss =
+		GET_BSS_INFO_BY_INDEX(
+		pAd, ucBssIndex);
+
+	if (!pAd || !bss) {
+#if CFG_SUPPORT_TDLS_LOG
+		DBGLOG(TDLS, TRACE, "bss is not active\n");
+#endif
+		fgValid = FALSE;
+	} else if (bss->eCurrentOPMode !=
+		OP_MODE_INFRASTRUCTURE) {
+#if CFG_SUPPORT_TDLS_LOG
+		DBGLOG(TDLS, TRACE, "bss is not client\n");
+#endif
+		fgValid = FALSE;
+	} else if (
+		bss->eConnectionState !=
+		MEDIA_STATE_CONNECTED) {
+#if CFG_SUPPORT_TDLS_LOG
+		DBGLOG(TDLS, TRACE, "bss is not connected\n");
+#endif
+		fgValid = FALSE;
+	}
+
+	return fgValid;
+}
+
+uint8_t TdlsAllowed(
+	struct ADAPTER *pAd,
+	uint8_t ucBssIndex)
+{
+	uint8_t fgAvailable;
+
+	if (!TdlsValid(pAd, ucBssIndex))
+		fgAvailable = FALSE;
+	else {
+		struct BSS_INFO *bss =
+			GET_BSS_INFO_BY_INDEX(
+			pAd, ucBssIndex);
+
+#if CFG_SUPPORT_TDLS_LOG
+		DBGLOG(TDLS, TRACE,
+			"STA ch: %d, band: %d, conn state: %d\n",
+			bss->ucPrimaryChannel,
+			bss->eBand,
+			bss->eConnectionState);
+#endif
+
+		fgAvailable =
+			TdlsAllowedChannel(pAd, bss);
+	}
+
+	return fgAvailable;
+}
+
+uint8_t TdlsNeedAdjustBw(
+	struct ADAPTER *pAd,
+	uint8_t ucBssIndex)
+{
+	uint8_t fgEnable = FALSE;
+
+	if (!TdlsValid(pAd, ucBssIndex))
+		fgEnable = FALSE;
+	else {
+		struct BSS_INFO *bss =
+			GET_BSS_INFO_BY_INDEX(
+			pAd, ucBssIndex);
+
+#if CFG_SUPPORT_TDLS_LOG
+		DBGLOG(TDLS, TRACE,
+			"STA ch: %d, band: %d, conn state: %d\n",
+			bss->ucPrimaryChannel,
+			bss->eBand,
+			bss->eConnectionState);
+#endif
+
+		if (rlmDomainIsLegalDfsChannel(pAd,
+			bss->eBand, bss->ucPrimaryChannel)) {
+			fgEnable = TRUE;
+		}
+	}
+
+	return fgEnable;
+}
+
+uint8_t TdlsAdjustBw(
+	struct ADAPTER *pAd,
+	struct STA_RECORD *sta,
+	uint8_t bss,
+	uint8_t bw)
+{
+	if (TdlsValid(pAd, bss) &&
+		TdlsNeedAdjustBw(pAd, bss) &&
+		sta &&
+		IS_DLS_STA(sta)) {
+		uint8_t newbw =
+			rlmGetBssOpBwByVhtAndHtOpInfo(
+			GET_BSS_INFO_BY_INDEX(pAd,
+			bss));
+
+		DBGLOG(TDLS, INFO,
+			"Adjust bw %d to %d\n",
+			bw,
+			newbw);
+		return newbw;
+	}
+
+	return bw;
+}
+
+#if CFG_SUPPORT_TDLS_11AX
+uint16_t _TdlsComposeCapIE(
+	struct ADAPTER *ad,
+	struct BSS_INFO *bss,
+	struct STA_RECORD *sta,
+	uint8_t *buf)
+{
+	struct MSDU_INFO *prMsduInfo;
+	uint16_t u2EstimatedFrameLen;
+	uint16_t u2EstimatedExtraIELen;
+	uint16_t u2FrameLength;
+#if CFG_SUPPORT_TDLS_11AX
+	uint8_t ucHeOption = 0;
+#endif
+#if CFG_SUPPORT_TDLS_11BE
+	uint8_t ucEhtOption = 0;
+#endif
+
+	if (!ad || !bss || !sta || !buf) {
+		DBGLOG(TDLS, ERROR, "ad is NULL!\n");
+		return 0;
+	}
+
+	u2EstimatedFrameLen = MAC_TX_RESERVED_FIELD +
+	    WLAN_MAC_MGMT_HEADER_LEN +
+	    CAP_INFO_FIELD_LEN +
+	    STATUS_CODE_FIELD_LEN +
+	    AID_FIELD_LEN +
+	    (ELEM_HDR_LEN + ELEM_MAX_LEN_SUP_RATES) +
+	    (ELEM_HDR_LEN + (RATE_NUM_SW - ELEM_MAX_LEN_SUP_RATES)) +
+	    sizeof(uint64_t); /* reserved for cookie */
+
+	/* + Extra IE Length */
+	u2EstimatedExtraIELen = 0;
+
+#if CFG_SUPPORT_TDLS_11AX
+	if (IS_BSS_AIS(bss))
+		ucHeOption = ad->rWifiVar.ucStaHe;
+	else if (IS_BSS_GC(bss))
+		ucHeOption = ad->rWifiVar.ucP2pGcHe;
+
+	if (ucHeOption)
+		u2EstimatedExtraIELen +=
+			heRlmCalculateHeCapIELen(
+			ad,
+			bss->ucBssIndex,
+			sta);
+#endif
+#if CFG_SUPPORT_TDLS_11BE
+	if (IS_BSS_AIS(bss))
+		ucEhtOption = ad->rWifiVar.ucStaEht;
+	else if (IS_BSS_GC(bss))
+		ucEhtOption = ad->rWifiVar.ucP2pGcEht;
+
+	if (ucEhtOption)
+		u2EstimatedExtraIELen +=
+			ehtRlmCalculateCapIELen(
+			ad,
+			bss->ucBssIndex,
+			sta);
+#endif
+
+	if (u2EstimatedExtraIELen == 0)
+		return 0;
+
+	u2EstimatedFrameLen += u2EstimatedExtraIELen;
+
+	prMsduInfo = cnmMgtPktAlloc(ad, u2EstimatedFrameLen);
+	if (prMsduInfo == NULL) {
+		DBGLOG(TDLS, WARN, "No PKT_INFO_T.\n");
+		return 0;
+	}
+
+	/* Append IE */
+#if CFG_SUPPORT_TDLS_11AX
+	if (ucHeOption)
+		heRlmFillHeCapIE(
+			ad,
+			bss,
+			prMsduInfo);
+#endif
+#if CFG_SUPPORT_TDLS_11BE
+	if (ucEhtOption)
+		ehtRlmFillCapIE(
+			ad,
+			bss,
+			prMsduInfo);
+#endif
+
+	DBGLOG(TDLS, TRACE, "Dump cap ie\n");
+
+	if (au2DebugModule[DBG_TDLS_IDX] & DBG_CLASS_TRACE) {
+		dumpMemory8((uint8_t *) prMsduInfo->prPacket,
+			(uint32_t) prMsduInfo->u2FrameLength);
+	}
+
+	kalMemCopy(buf,
+		prMsduInfo->prPacket,
+		prMsduInfo->u2FrameLength);
+
+	u2FrameLength = prMsduInfo->u2FrameLength;
+
+	cnmMgtPktFree(ad, prMsduInfo);
+
+	return u2FrameLength;
+}
+#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -151,34 +1080,42 @@ uint32_t TdlsexLinkMgt(struct ADAPTER *prAdapter,
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
 		prCmd->ucBssIdx);
 	if (prBssInfo == NULL) {
-		DBGLOG(TDLS, ERROR, "prBssInfo %d is NULL!\n"
-			, prCmd->ucBssIdx);
-		return -EINVAL;
+		DBGLOG(TDLS, ERROR, "prBssInfo %d is NULL!\n",
+		       prCmd->ucBssIdx);
+		return TDLS_STATUS_FAIL;
 	}
 
-	DBGLOG(TDLS, INFO, "u4SetBufferLen=%d", u4SetBufferLen);
+	DBGLOG(TDLS, INFO, "u4SetBufferLen=%d\n", u4SetBufferLen);
 
 #if 1
 	/* AIS only */
 	if (prBssInfo->eCurrentOPMode == OP_MODE_INFRASTRUCTURE) {
 		prStaRec = prBssInfo->prStaRecOfAP;
-		if (prStaRec == NULL)
-			return 0;
+		if (prStaRec == NULL) {
+			DBGLOG(TDLS, ERROR, "AIS: prStaRec is NULL!\n");
+			return TDLS_STATUS_FAIL;
+		}
+#if CFG_SUPPORT_TDLS_11AX
+		if (!TdlsAllowed(prAdapter, prCmd->ucBssIdx))
+			return TDLS_STATUS_SUCCESS;
+#endif
 	} else {
-		return -EINVAL;
+		return TDLS_STATUS_FAIL;
 	}
 #endif
 
-	DBGLOG(TDLS, INFO, "prCmd->ucActionCode=%d, prCmd->ucDialogToken=%d",
+	DBGLOG(TDLS, INFO, "prCmd->ucActionCode=%d, prCmd->ucDialogToken=%d\n",
 		prCmd->ucActionCode, prCmd->ucDialogToken);
 
 	prStaRec = prBssInfo->prStaRecOfAP;
+	if (prStaRec == NULL) {
+		DBGLOG(TDLS, ERROR, "prStaRecOfAP is NULL!\n");
+		return TDLS_STATUS_FAIL;
+	}
 
 	switch (prCmd->ucActionCode) {
 
 	case TDLS_FRM_ACTION_DISCOVERY_REQ:
-		if (prStaRec == NULL)
-			return 0;
 		rResult = TdlsDataFrameSend_DISCOVERY_REQ(prAdapter,
 					    prStaRec,
 					    prCmd->aucPeer,
@@ -190,11 +1127,13 @@ uint32_t TdlsexLinkMgt(struct ADAPTER *prAdapter,
 		break;
 
 	case TDLS_FRM_ACTION_SETUP_REQ:
-		if (prStaRec == NULL)
-			return 0;
 		prStaRec = cnmGetTdlsPeerByAddress(prAdapter,
 				prBssInfo->ucBssIndex,
 				prCmd->aucPeer);
+		if (prStaRec == NULL) {
+			DBGLOG(TDLS, ERROR, "Peer StaRec is NULL!\n");
+			return TDLS_STATUS_FAIL;
+		}
 		g_arTdlsLink[prStaRec->ucTdlsIndex] = 0;
 		rResult = TdlsDataFrameSend_SETUP_REQ(prAdapter,
 					prStaRec,
@@ -212,7 +1151,7 @@ uint32_t TdlsexLinkMgt(struct ADAPTER *prAdapter,
 		 */
 		/* if(prCmd->u2StatusCode != 0) */
 		if (prBssInfo->fgTdlsIsProhibited)
-			return 0;
+			return TDLS_STATUS_SUCCESS;
 
 		rResult = TdlsDataFrameSend_SETUP_RSP(prAdapter,
 					prStaRec,
@@ -250,6 +1189,11 @@ uint32_t TdlsexLinkMgt(struct ADAPTER *prAdapter,
 		prStaRec = cnmGetTdlsPeerByAddress(prAdapter,
 				prBssInfo->ucBssIndex,
 				prCmd->aucPeer);
+		if (prStaRec == NULL) {
+			DBGLOG(TDLS, ERROR, "Peer StaRec is NULL!\n");
+			return TDLS_STATUS_FAIL;
+		}
+
 		if (prCmd->u2StatusCode == TDLS_REASON_CODE_UNREACHABLE)
 			g_arTdlsLink[prStaRec->ucTdlsIndex] = 0;
 
@@ -264,14 +1208,11 @@ uint32_t TdlsexLinkMgt(struct ADAPTER *prAdapter,
 		break;
 
 	default:
-		DBGLOG(TDLS, INFO, "default=%d", prCmd->ucActionCode);
-		return -EINVAL;
+		DBGLOG(TDLS, INFO, "default=%d\n", prCmd->ucActionCode);
+		return TDLS_STATUS_FAIL;
 	}
 
-	if (rResult == TDLS_STATUS_PENDING)
-		fgIsWaitForTxDone = TRUE;
-
-	DBGLOG(TDLS, INFO, "rResult=%d", rResult);
+	DBGLOG(TDLS, INFO, "rResult=%d\n", rResult);
 
 	return rResult;
 }
@@ -311,7 +1252,7 @@ uint32_t TdlsexLinkOper(struct ADAPTER *prAdapter,
 		return 0;
 	}
 
-	DBGLOG(TDLS, INFO, "prCmd->oper=%d, u4SetBufferLen=%d",
+	DBGLOG(TDLS, INFO, "prCmd->oper=%d, u4SetBufferLen=%d\n",
 		prCmd->oper, u4SetBufferLen);
 
 	switch (prCmd->oper) {
@@ -325,28 +1266,57 @@ uint32_t TdlsexLinkOper(struct ADAPTER *prAdapter,
 				cnmGetTdlsPeerByAddress(prAdapter,
 					prBssInfo->ucBssIndex,
 					prCmd->aucPeerMac);
-				prStaRec->ucTdlsIndex = i;
+				if (prStaRec) {
+					prStaRec->ucTdlsIndex = i;
+					prStaRec->fgTdlsIsNeedWaitTeardownTxDone
+						= FALSE;
+					prStaRec->fgTdlsIsNeedDisableLink
+						= FALSE;
+#if CFG_SUPPORT_TDLS_AUTO
+					TdlsAutoSetupTarget(
+						prAdapter,
+						prBssInfo->ucBssIndex,
+						prCmd->aucPeerMac,
+						"Enable Link");
+#endif
+				}
 				break;
 			}
 		}
 
-		/* printk("TDLS_ENABLE_LINK %d\n", i); */
 		break;
 	case TDLS_DISABLE_LINK:
 
 		prStaRec = cnmGetTdlsPeerByAddress(prAdapter,
 				prBssInfo->ucBssIndex,
 				prCmd->aucPeerMac);
-
-		/* printk("TDLS_ENABLE_LINK %d\n", prStaRec->ucTdlsIndex); */
-		g_arTdlsLink[prStaRec->ucTdlsIndex] = 0;
-		if (IS_DLS_STA(prStaRec))
-			cnmStaRecFree(prAdapter, prStaRec);
-
+		if (prStaRec) {
+			if (prStaRec->fgTdlsIsNeedWaitTeardownTxDone == TRUE) {
+				prStaRec->fgTdlsIsNeedDisableLink = TRUE;
+				break;
+			}
+			prStaRec->fgTdlsIsNeedDisableLink = FALSE;
+			g_arTdlsLink[prStaRec->ucTdlsIndex] = 0;
+			if (IS_DLS_STA(prStaRec))
+				cnmStaRecFree(prAdapter, prStaRec);
+#if CFG_SUPPORT_TDLS_AUTO
+			TdlsAutoTeardown(prAdapter,
+				prBssInfo->ucBssIndex,
+				NULL,
+				"Disable Link");
+#endif
+		}
 		break;
 	default:
 		return 0;
 	}
+
+	/* count total TDLS link */
+	prAdapter->u4TdlsLinkCount = 0;
+	for (i = 0; i < MAXNUM_TDLS_PEER; i++)
+		prAdapter->u4TdlsLinkCount += g_arTdlsLink[i];
+	DBGLOG(TDLS, INFO, "TDLS total link = %d\n",
+		prAdapter->u4TdlsLinkCount);
 
 	return 0;
 }
@@ -370,7 +1340,7 @@ uint32_t TdlsFrameGeneralIeAppend(struct ADAPTER *prAdapter,
 	uint16_t u2SupportedRateSet;
 	uint8_t aucAllSupportedRates[RATE_NUM_SW] = { 0 };
 	uint8_t ucAllSupportedRatesLen;
-	uint8_t ucSupRatesLen;
+	uint8_t ucSupRatesLen = ELEM_MAX_LEN_SUP_RATES;
 	uint8_t ucExtSupRatesLen;
 	uint32_t u4PktLen, u4IeLen;
 
@@ -390,13 +1360,13 @@ uint32_t TdlsFrameGeneralIeAppend(struct ADAPTER *prAdapter,
 	/* 3. Frame Formation - (5) Supported Rates element */
 	/* use all sup rate we can support */
 	u2SupportedRateSet = prStaRec->u2OperationalRateSet;
+
 	rateGetDataRatesFromRateSet(u2SupportedRateSet, 0,
 				    aucAllSupportedRates,
 				    &ucAllSupportedRatesLen);
 
-	ucSupRatesLen = ((ucAllSupportedRatesLen >
-			  ELEM_MAX_LEN_SUP_RATES) ?
-			 ELEM_MAX_LEN_SUP_RATES : ucAllSupportedRatesLen);
+	if (ucAllSupportedRatesLen < ucSupRatesLen)
+		ucSupRatesLen = ucAllSupportedRatesLen;
 
 	ucExtSupRatesLen = ucAllSupportedRatesLen - ucSupRatesLen;
 
@@ -475,8 +1445,8 @@ TdlsDataFrameSend_TearDown(struct ADAPTER *prAdapter,
 	struct GLUE_INFO *prGlueInfo;
 	struct BSS_INFO *prBssInfo;
 	struct PM_PROFILE_SETUP_INFO *prPmProfSetupInfo;
-	struct sk_buff *prMsduInfo;
-	uint8_t *pPkt;
+	void *pvPacket = NULL;
+	uint8_t *pPkt = NULL;
 	uint32_t u4PktLen, u4IeLen;
 	uint16_t ReasonCode;
 
@@ -492,16 +1462,13 @@ TdlsDataFrameSend_TearDown(struct ADAPTER *prAdapter,
 
 	prPmProfSetupInfo = &prBssInfo->rPmProfSetupInfo;
 	u4PktLen = 0;
+	pvPacket = kalPacketAlloc(prGlueInfo, 1600, TRUE, &pPkt);
 
-	prMsduInfo = kalPacketAllocWithHeadroom(prGlueInfo, 1600,
-						&pPkt);
-	if (prMsduInfo == NULL)
+	if (pvPacket == NULL)
 		return TDLS_STATUS_RESOURCES;
-
-	prMsduInfo->dev = wlanGetNetDev(prGlueInfo,
-		prStaRec->ucBssIndex);
-	if (prMsduInfo->dev == NULL) {
-		kalPacketFree(prGlueInfo, prMsduInfo);
+	kalSetPacketDev(prGlueInfo, prStaRec->ucBssIndex, pvPacket);
+	if (kalGetPacketDev(pvPacket) == NULL) {
+		kalPacketFree(prGlueInfo, pvPacket);
 		return TDLS_STATUS_FAIL;
 	}
 
@@ -512,7 +1479,7 @@ TdlsDataFrameSend_TearDown(struct ADAPTER *prAdapter,
 	kalMemCopy(pPkt, prBssInfo->aucOwnMacAddr,
 		   TDLS_FME_MAC_ADDR_LEN);
 	pPkt += TDLS_FME_MAC_ADDR_LEN;
-	*(uint16_t *) pPkt = htons(TDLS_FRM_PROT_TYPE);
+	*(uint16_t *) pPkt = HTONS(TDLS_FRM_PROT_TYPE);
 	pPkt += 2;
 	u4PktLen += TDLS_FME_MAC_ADDR_LEN * 2 + 2;
 
@@ -535,7 +1502,6 @@ TdlsDataFrameSend_TearDown(struct ADAPTER *prAdapter,
 
 	ReasonCode = u2StatusCode;
 
-	/* printk("\n\n ReasonCode = %u\n\n",ReasonCode ); */
 
 	kalMemCopy(pPkt, &ReasonCode, 2);
 	pPkt = pPkt + 2;
@@ -562,24 +1528,31 @@ TdlsDataFrameSend_TearDown(struct ADAPTER *prAdapter,
 
 	kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aBSSID,
 		   prBssInfo->aucBSSID, 6);
-	kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aInitiator,
-		   prBssInfo->aucOwnMacAddr, 6);
-	kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aResponder,
-		   pPeerMac, 6);
+	if (prBssInfo->prStaRecOfAP->flgTdlsIsInitiator) {
+		kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aInitiator,
+			prBssInfo->aucOwnMacAddr, 6);
+		kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aResponder,
+			pPeerMac, 6);
+	} else {
+		kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aInitiator,
+			pPeerMac, 6);
+		kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aResponder,
+			prBssInfo->aucOwnMacAddr, 6);
+	}
 
 	u4IeLen = IE_SIZE(pPkt);
 	pPkt += u4IeLen;
 	u4PktLen += u4IeLen;
 
-	/* 5. Update packet length */
-	prMsduInfo->len = u4PktLen;
-
-	/* printk(" TdlsDataFrameSend_TearDown !!\n"); */
+	/* 4. Update packet length */
+	kalSetPacketLength(pvPacket, u4PktLen);
 
 	/* 5. send the data frame */
-	wlanHardStartXmit(prMsduInfo, prMsduInfo->dev);
+	kalWlanHardStartXmit(pvPacket, kalGetPacketDev(pvPacket));
 
-	return TDLS_STATUS_PENDING;
+	prStaRec->fgTdlsIsNeedWaitTeardownTxDone = TRUE;
+
+	return TDLS_STATUS_SUCCESS;
 }
 
 /*!
@@ -606,8 +1579,8 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 	struct GLUE_INFO *prGlueInfo;
 	struct BSS_INFO *prBssInfo;
 	struct PM_PROFILE_SETUP_INFO *prPmProfSetupInfo;
-	struct sk_buff *prMsduInfo;
-	uint8_t *pPkt;
+	void *pvPacket = NULL;
+	uint8_t *pPkt = NULL;
 	uint32_t u4PktLen, u4IeLen;
 	uint16_t u2CapInfo;
 
@@ -623,15 +1596,12 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 
 	prPmProfSetupInfo = &prBssInfo->rPmProfSetupInfo;
 	u4PktLen = 0;
-
-	prMsduInfo = kalPacketAllocWithHeadroom(prGlueInfo, 512, &pPkt);
-	if (prMsduInfo == NULL)
+	pvPacket = kalPacketAlloc(prGlueInfo, 512, TRUE, &pPkt);
+	if (pvPacket == NULL)
 		return TDLS_STATUS_RESOURCES;
-
-	prMsduInfo->dev = wlanGetNetDev(prGlueInfo,
-		prStaRec->ucBssIndex);
-	if (prMsduInfo->dev == NULL) {
-		kalPacketFree(prGlueInfo, prMsduInfo);
+	kalSetPacketDev(prGlueInfo, prStaRec->ucBssIndex, pvPacket);
+	if (kalGetPacketDev(pvPacket) == NULL) {
+		kalPacketFree(prGlueInfo, pvPacket);
 		return TDLS_STATUS_FAIL;
 	}
 
@@ -641,7 +1611,7 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
 	kalMemCopy(pPkt, prBssInfo->aucOwnMacAddr, TDLS_FME_MAC_ADDR_LEN);
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
-	*(uint16_t *) pPkt = htons(TDLS_FRM_PROT_TYPE);
+	*(uint16_t *) pPkt = HTONS(TDLS_FRM_PROT_TYPE);
 	LR_TDLS_FME_FIELD_FILL(2);
 
 	/* 2. payload type */
@@ -746,7 +1716,6 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 		u4IeLen = rlmFillHtCapIEByAdapter(prAdapter, prBssInfo, pPkt);
 		LR_TDLS_FME_FIELD_FILL(u4IeLen);
 	}
-#if 0 /* TODO: VHT support */
 #if CFG_SUPPORT_802_11AC
 	if (prAdapter->rWifiVar.ucAvailablePhyTypeSet &
 		PHY_TYPE_SET_802_11AC) {
@@ -754,6 +1723,11 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 		LR_TDLS_FME_FIELD_FILL(u4IeLen);
 	}
 #endif
+#if (CFG_SUPPORT_TDLS_11AX == 1)
+	u4IeLen = _TdlsComposeCapIE(prAdapter,
+		prBssInfo, prStaRec, pPkt);
+	if (u4IeLen)
+		LR_TDLS_FME_FIELD_FILL(u4IeLen);
 #endif
 
 	/* 3.16 20/40 BSS Coexistence */
@@ -763,6 +1737,7 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 	LR_TDLS_FME_FIELD_FILL(3);
 
 	/* 3.17 Link Identifier */
+	prBssInfo->prStaRecOfAP->flgTdlsIsInitiator = TRUE;
 	TDLS_LINK_IDENTIFIER_IE(pPkt)->ucId = ELEM_ID_LINK_IDENTIFIER;
 	TDLS_LINK_IDENTIFIER_IE(pPkt)->ucLength = 18;
 	kalMemCopy(TDLS_LINK_IDENTIFIER_IE(pPkt)->aBSSID,
@@ -776,14 +1751,13 @@ TdlsDataFrameSend_SETUP_REQ(struct ADAPTER *prAdapter,
 	LR_TDLS_FME_FIELD_FILL(u4IeLen);
 
 	/* 4. Update packet length */
-	prMsduInfo->len = u4PktLen;
-
-	DBGLOG(TDLS, INFO, "wlanHardStartXmit, u4PktLen=%d", u4PktLen);
+	kalSetPacketLength(pvPacket, u4PktLen);
+	DBGLOG(TDLS, INFO, "wlanHardStartXmit, u4PktLen=%d\n", u4PktLen);
 
 	/* 5. send the data frame */
-	wlanHardStartXmit(prMsduInfo, prMsduInfo->dev);
+	kalWlanHardStartXmit(pvPacket, kalGetPacketDev(pvPacket));
 
-	return TDLS_STATUS_PENDING;
+	return TDLS_STATUS_SUCCESS;
 }
 
 uint32_t
@@ -797,8 +1771,8 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 	struct GLUE_INFO *prGlueInfo;
 	struct BSS_INFO *prBssInfo;
 	struct PM_PROFILE_SETUP_INFO *prPmProfSetupInfo;
-	struct sk_buff *prMsduInfo;
-	uint8_t *pPkt;
+	void *pvPacket = NULL;
+	uint8_t *pPkt = NULL;
 	uint32_t u4PktLen, u4IeLen;
 	uint16_t u2CapInfo;
 
@@ -813,15 +1787,12 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 	}
 	prPmProfSetupInfo = &prBssInfo->rPmProfSetupInfo;
 	u4PktLen = 0;
-
-	prMsduInfo = kalPacketAllocWithHeadroom(prGlueInfo, 512, &pPkt);
-	if (prMsduInfo == NULL)
+	pvPacket = kalPacketAlloc(prGlueInfo, 512, TRUE, &pPkt);
+	if (pvPacket == NULL)
 		return TDLS_STATUS_RESOURCES;
-
-	prMsduInfo->dev = wlanGetNetDev(prGlueInfo,
-		prStaRec->ucBssIndex);
-	if (prMsduInfo->dev == NULL) {
-		kalPacketFree(prGlueInfo, prMsduInfo);
+	kalSetPacketDev(prGlueInfo, prStaRec->ucBssIndex, pvPacket);
+	if (kalGetPacketDev(pvPacket) == NULL) {
+		kalPacketFree(prGlueInfo, pvPacket);
 		return TDLS_STATUS_FAIL;
 	}
 
@@ -831,7 +1802,7 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
 	kalMemCopy(pPkt, prBssInfo->aucOwnMacAddr, TDLS_FME_MAC_ADDR_LEN);
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
-	*(uint16_t *) pPkt = htons(TDLS_FRM_PROT_TYPE);
+	*(uint16_t *) pPkt = HTONS(TDLS_FRM_PROT_TYPE);
 	LR_TDLS_FME_FIELD_FILL(2);
 
 	/* 2. payload type */
@@ -934,7 +1905,6 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 							  pPkt);
 			LR_TDLS_FME_FIELD_FILL(u4IeLen);
 		}
-#if 0 /* TODO: VHT support */
 #if CFG_SUPPORT_802_11AC
 		if (prAdapter->rWifiVar.ucAvailablePhyTypeSet &
 		    PHY_TYPE_SET_802_11AC) {
@@ -943,6 +1913,11 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 			LR_TDLS_FME_FIELD_FILL(u4IeLen);
 		}
 #endif
+#if (CFG_SUPPORT_TDLS_11AX == 1)
+		u4IeLen = _TdlsComposeCapIE(prAdapter,
+			prBssInfo, prStaRec, pPkt);
+		if (u4IeLen)
+			LR_TDLS_FME_FIELD_FILL(u4IeLen);
 #endif
 
 		/* 3.17 20/40 BSS Coexistence */
@@ -953,6 +1928,7 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 		LR_TDLS_FME_FIELD_FILL(3);
 
 		/* 3.18 Link Identifier */
+		prBssInfo->prStaRecOfAP->flgTdlsIsInitiator = FALSE;
 		TDLS_LINK_IDENTIFIER_IE(pPkt)->ucId = ELEM_ID_LINK_IDENTIFIER;
 		TDLS_LINK_IDENTIFIER_IE(pPkt)->ucLength = 18;
 
@@ -979,12 +1955,12 @@ TdlsDataFrameSend_SETUP_RSP(struct ADAPTER *prAdapter,
 	}
 
 	/* 4. Update packet length */
-	prMsduInfo->len = u4PktLen;
+	kalSetPacketLength(pvPacket, u4PktLen);
 
 	/* 5. send the data frame */
-	wlanHardStartXmit(prMsduInfo, prMsduInfo->dev);
+	kalWlanHardStartXmit(pvPacket, kalGetPacketDev(pvPacket));
 
-	return TDLS_STATUS_PENDING;
+	return TDLS_STATUS_SUCCESS;
 }
 
 uint32_t
@@ -999,8 +1975,8 @@ TdlsDataFrameSend_CONFIRM(struct ADAPTER *prAdapter,
 	struct GLUE_INFO *prGlueInfo;
 	struct BSS_INFO *prBssInfo;
 	struct PM_PROFILE_SETUP_INFO *prPmProfSetupInfo;
-	struct sk_buff *prMsduInfo;
-	uint8_t *pPkt;
+	void *pvPacket = NULL;
+	uint8_t *pPkt = NULL;
 	uint32_t u4PktLen, u4IeLen;
 
 	/* allocate/init packet */
@@ -1015,25 +1991,21 @@ TdlsDataFrameSend_CONFIRM(struct ADAPTER *prAdapter,
 
 	prPmProfSetupInfo = &prBssInfo->rPmProfSetupInfo;
 	u4PktLen = 0;
-
-	prMsduInfo = kalPacketAllocWithHeadroom(prGlueInfo, 512, &pPkt);
-	if (prMsduInfo == NULL)
+	pvPacket = kalPacketAlloc(prGlueInfo, 512, TRUE, &pPkt);
+	if (pvPacket == NULL)
 		return TDLS_STATUS_RESOURCES;
-
-	prMsduInfo->dev = wlanGetNetDev(prGlueInfo,
-		prStaRec->ucBssIndex);
-	if (prMsduInfo->dev == NULL) {
-		kalPacketFree(prGlueInfo, prMsduInfo);
+	kalSetPacketDev(prGlueInfo, prStaRec->ucBssIndex, pvPacket);
+	if (kalGetPacketDev(pvPacket) == NULL) {
+		kalPacketFree(prGlueInfo, pvPacket);
 		return TDLS_STATUS_FAIL;
 	}
-
 	/* make up frame content */
 	/* 1. 802.3 header */
 	kalMemCopy(pPkt, pPeerMac, TDLS_FME_MAC_ADDR_LEN);
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
 	kalMemCopy(pPkt, prBssInfo->aucOwnMacAddr, TDLS_FME_MAC_ADDR_LEN);
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
-	*(uint16_t *) pPkt = htons(TDLS_FRM_PROT_TYPE);
+	*(uint16_t *) pPkt = HTONS(TDLS_FRM_PROT_TYPE);
 	LR_TDLS_FME_FIELD_FILL(2);
 
 	/* 2. payload type */
@@ -1107,12 +2079,12 @@ TdlsDataFrameSend_CONFIRM(struct ADAPTER *prAdapter,
 	LR_TDLS_FME_FIELD_FILL(u4IeLen);
 
 	/* 4. Update packet length */
-	prMsduInfo->len = u4PktLen;
+	kalSetPacketLength(pvPacket, u4PktLen);
 
 	/* 5. send the data frame */
-	wlanHardStartXmit(prMsduInfo, prMsduInfo->dev);
+	kalWlanHardStartXmit(pvPacket, kalGetPacketDev(pvPacket));
 
-	return TDLS_STATUS_PENDING;
+	return TDLS_STATUS_SUCCESS;
 }
 
 /*
@@ -1138,9 +2110,8 @@ TdlsDataFrameSend_DISCOVERY_REQ(struct ADAPTER *prAdapter,
 	struct GLUE_INFO *prGlueInfo;
 	struct BSS_INFO *prBssInfo;
 	struct PM_PROFILE_SETUP_INFO *prPmProfSetupInfo;
-	struct sk_buff *prMsduInfo;
-	struct MSDU_INFO *prMsduInfoMgmt;
-	uint8_t *pPkt, *pucInitiator, *pucResponder;
+	void *pvPacket = NULL;
+	uint8_t *pPkt = NULL, *pucInitiator, *pucResponder;
 	uint32_t u4PktLen, u4IeLen;
 
 	prGlueInfo = (struct GLUE_INFO *) prAdapter->prGlueInfo;
@@ -1159,27 +2130,21 @@ TdlsDataFrameSend_DISCOVERY_REQ(struct ADAPTER *prAdapter,
 	/* allocate/init packet */
 	prPmProfSetupInfo = &prBssInfo->rPmProfSetupInfo;
 	u4PktLen = 0;
-	prMsduInfo = NULL;
-	prMsduInfoMgmt = NULL;
-
 	/* make up frame content */
-	prMsduInfo = kalPacketAllocWithHeadroom(prGlueInfo, 512, &pPkt);
-	if (prMsduInfo == NULL)
+	pvPacket = kalPacketAlloc(prGlueInfo, 512, TRUE, &pPkt);
+	if (pvPacket == NULL)
 		return TDLS_STATUS_RESOURCES;
-
-	prMsduInfo->dev = wlanGetNetDev(prGlueInfo,
-		prStaRec->ucBssIndex);
-	if (prMsduInfo->dev == NULL) {
-		kalPacketFree(prGlueInfo, prMsduInfo);
+	kalSetPacketDev(prGlueInfo, prStaRec->ucBssIndex, pvPacket);
+	if (kalGetPacketDev(pvPacket) == NULL) {
+		kalPacketFree(prGlueInfo, pvPacket);
 		return TDLS_STATUS_FAIL;
 	}
-
 	/* 1. 802.3 header */
 	kalMemCopy(pPkt, pPeerMac, TDLS_FME_MAC_ADDR_LEN);
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
 	kalMemCopy(pPkt, prBssInfo->aucOwnMacAddr, TDLS_FME_MAC_ADDR_LEN);
 	LR_TDLS_FME_FIELD_FILL(TDLS_FME_MAC_ADDR_LEN);
-	*(uint16_t *) pPkt = htons(TDLS_FRM_PROT_TYPE);
+	*(uint16_t *) pPkt = HTONS(TDLS_FRM_PROT_TYPE);
 	LR_TDLS_FME_FIELD_FILL(2);
 
 	/* 2. payload type */
@@ -1219,12 +2184,12 @@ TdlsDataFrameSend_DISCOVERY_REQ(struct ADAPTER *prAdapter,
 	LR_TDLS_FME_FIELD_FILL(u4IeLen);
 
 	/* 4. Update packet length */
-	prMsduInfo->len = u4PktLen;
+	kalSetPacketLength(pvPacket, u4PktLen);
 
 	/* 5. send the data frame */
-	wlanHardStartXmit(prMsduInfo, prMsduInfo->dev);
+	kalWlanHardStartXmit(pvPacket, kalGetPacketDev(pvPacket));
 
-	return TDLS_STATUS_PENDING;
+	return TDLS_STATUS_SUCCESS;
 }
 
 uint32_t
@@ -1370,13 +2335,17 @@ TdlsDataFrameSend_DISCOVERY_RSP(struct ADAPTER *prAdapter,
 		LR_TDLS_FME_FIELD_FILL(u4IeLen);
 	}
 
-#if 0 /* TODO: VHT support */
 #if CFG_SUPPORT_802_11AC
 	if (prAdapter->rWifiVar.ucAvailablePhyTypeSet & PHY_TYPE_SET_802_11AC) {
 		u4IeLen = rlmFillVhtCapIEByAdapter(prAdapter, prBssInfo, pPkt);
 		LR_TDLS_FME_FIELD_FILL(u4IeLen);
 	}
 #endif
+#if (CFG_SUPPORT_TDLS_11AX == 1)
+	u4IeLen = _TdlsComposeCapIE(prAdapter,
+		prBssInfo, prStaRec, pPkt);
+	if (u4IeLen)
+		LR_TDLS_FME_FIELD_FILL(u4IeLen);
 #endif
 
 	/* 3.14 20/40 BSS Coexistence */
@@ -1415,6 +2384,10 @@ TdlsDataFrameSend_DISCOVERY_RSP(struct ADAPTER *prAdapter,
 		prMsduInfoMgmt->ucTxSeqNum = nicIncreaseTxSeqNum(prAdapter);
 		prMsduInfoMgmt->pfTxDoneHandler = NULL;
 
+
+		nicTxConfigPktControlFlag(prMsduInfoMgmt,
+					  MSDU_CONTROL_FLAG_FORCE_TX, TRUE);
+
 		/* Send them to HW queue */
 		nicTxEnqueueMsdu(prAdapter, prMsduInfoMgmt);
 	}
@@ -1438,7 +2411,7 @@ void TdlsexEventHandle(struct GLUE_INFO *prGlueInfo,
 {
 	uint32_t u4EventId;
 
-	DBGLOG(TDLS, INFO, "TdlsexEventHandle\n");
+	DBGLOG(TDLS, INFO, "enter\n");
 
 	/* sanity check */
 	if ((prGlueInfo == NULL) || (prInBuf == NULL))
@@ -1480,7 +2453,6 @@ void TdlsEventTearDown(struct GLUE_INFO *prGlueInfo,
 	uint16_t u2ReasonCode = TDLS_REASON_CODE_NONE;
 	uint32_t u4TearDownSubId;
 	uint8_t *pMac, aucZeroMac[6];
-	struct net_device *prDev = NULL;
 
 	/* init */
 	u4TearDownSubId = *(uint32_t *) prInBuf;
@@ -1502,20 +2474,18 @@ void TdlsEventTearDown(struct GLUE_INFO *prGlueInfo,
 			return;
 	}
 
-	prDev = wlanGetNetDev(prGlueInfo, prStaRec->ucBssIndex);
-	if (prDev == NULL)
-		return;
 
 	if (u4TearDownSubId == TDLS_HOST_EVENT_TD_PTI_TIMEOUT) {
 		DBGLOG(TDLS, INFO,
 	       "TDLS_HOST_EVENT_TD_PTI_TIMEOUT TDLS_REASON_CODE_UNSPECIFIED\n");
 		u2ReasonCode = TDLS_REASON_CODE_UNSPECIFIED;
 
-		cfg80211_tdls_oper_request(prDev,
-				prStaRec->aucMacAddr,
-				NL80211_TDLS_TEARDOWN,
-				WLAN_REASON_TDLS_TEARDOWN_UNREACHABLE,
-				GFP_ATOMIC);
+		kalTdlsOpReq(prGlueInfo,
+			prStaRec->ucBssIndex,
+			prStaRec->aucMacAddr,
+			(uint16_t)TDLS_TEARDOWN,
+			WLAN_REASON_TDLS_TEARDOWN_UNREACHABLE
+			);
 	}
 
 	if (u4TearDownSubId == TDLS_HOST_EVENT_TD_AGE_TIMEOUT) {
@@ -1523,11 +2493,12 @@ void TdlsEventTearDown(struct GLUE_INFO *prGlueInfo,
 	       "TDLS_HOST_EVENT_TD_AGE_TIMEOUT TDLS_REASON_CODE_UNREACHABLE\n");
 		u2ReasonCode = TDLS_REASON_CODE_UNREACHABLE;
 
-		cfg80211_tdls_oper_request(prDev,
-				prStaRec->aucMacAddr, NL80211_TDLS_TEARDOWN,
-				WLAN_REASON_TDLS_TEARDOWN_UNREACHABLE,
-				GFP_ATOMIC);
-
+		kalTdlsOpReq(prGlueInfo,
+			prStaRec->ucBssIndex,
+			prStaRec->aucMacAddr,
+			(uint16_t)TDLS_TEARDOWN,
+			WLAN_REASON_TDLS_TEARDOWN_UNREACHABLE
+			);
 	}
 
 	DBGLOG(TDLS, INFO, "\n\n u2ReasonCode = %u\n\n",
@@ -1590,8 +2561,7 @@ TdlsSendChSwControlCmd(struct ADAPTER *prAdapter,
 	struct CMD_TDLS_CH_SW rCmdTdlsChSwCtrl;
 	struct BSS_INFO *prBssInfo;
 
-	prBssInfo =
-		GET_BSS_INFO_BY_INDEX(prAdapter, AIS_DEFAULT_INDEX);
+	prBssInfo = aisGetDefaultLinkBssInfo(prAdapter);
 
 	/* send command packet for scan */
 	kalMemZero(&rCmdTdlsChSwCtrl,
@@ -1620,14 +2590,36 @@ TdlsSendChSwControlCmd(struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void TdlsHandleTxDoneStatus(struct ADAPTER *prAdapter,
+			struct MSDU_INFO *prMsduInfo,
 			enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
-	DBGLOG(TDLS, INFO, "TdlsHandleTxDoneStatus=%d, fgIsWaitForTxDone=%d",
-				rTxDoneStatus, fgIsWaitForTxDone);
-	if (fgIsWaitForTxDone == TRUE) {
-		kalOidComplete(prAdapter->prGlueInfo, 0, 0,
-			WLAN_STATUS_SUCCESS);
-		fgIsWaitForTxDone = FALSE;
+	struct STA_RECORD *prStaRec;
+	uint8_t ucBssIndex = 0;
+	struct TDLS_CMD_LINK_OPER rCmdOper;
+
+	prStaRec = cnmGetTdlsPeerByAddress(prAdapter,
+					ucBssIndex,
+					prMsduInfo->aucEthDestAddr);
+	if (!prStaRec) {
+		DBGLOG(TDLS, INFO, " prStaRec is NULL\n");
+		return;
+	}
+
+	DBGLOG(TDLS, INFO, " rTxDoneStatus=%d, addr :"
+		MACSTR", IsNeedWaitTeardownTxDone=%d, IsNeedDisableLink=%d\n",
+		rTxDoneStatus, MAC2STR(prMsduInfo->aucEthDestAddr),
+		prStaRec->fgTdlsIsNeedWaitTeardownTxDone,
+		prStaRec->fgTdlsIsNeedDisableLink);
+
+	if (prStaRec->fgTdlsIsNeedWaitTeardownTxDone == TRUE) {
+		prStaRec->fgTdlsIsNeedWaitTeardownTxDone = FALSE;
+		if (prStaRec->fgTdlsIsNeedDisableLink == TRUE) {
+			rCmdOper.oper = TDLS_DISABLE_LINK;
+			kalMemCopy(rCmdOper.aucPeerMac,
+				prMsduInfo->aucEthDestAddr, 6);
+			rCmdOper.ucBssIdx = prStaRec->ucBssIndex;
+			TdlsexLinkOper(prAdapter, &rCmdOper, 0, NULL);
+		}
 	}
 }
 

@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/mgmt/saa_fsm.c#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "saa_fsm.c"
@@ -90,19 +40,19 @@
  *                           P R I V A T E   D A T A
  *******************************************************************************
  */
-static uint8_t *apucDebugAAState[AA_STATE_NUM] = {
-	(uint8_t *) DISP_STRING("AA_IDLE"),
-	(uint8_t *) DISP_STRING("SAA_SEND_AUTH1"),
-	(uint8_t *) DISP_STRING("SAA_WAIT_AUTH2"),
-	(uint8_t *) DISP_STRING("SAA_SEND_AUTH3"),
-	(uint8_t *) DISP_STRING("SAA_WAIT_AUTH4"),
-	(uint8_t *) DISP_STRING("SAA_EXTERNAL_AUTH"),
-	(uint8_t *) DISP_STRING("SAA_SEND_ASSOC1"),
-	(uint8_t *) DISP_STRING("SAA_WAIT_ASSOC2"),
-	(uint8_t *) DISP_STRING("AAA_SEND_AUTH2"),
-	(uint8_t *) DISP_STRING("AAA_SEND_AUTH4"),
-	(uint8_t *) DISP_STRING("AAA_SEND_ASSOC2"),
-	(uint8_t *) DISP_STRING("AA_RESOURCE")
+static const char * const apucDebugAAState[AA_STATE_NUM] = {
+	"AA_IDLE",
+	"SAA_SEND_AUTH1",
+	"SAA_WAIT_AUTH2",
+	"SAA_SEND_AUTH3",
+	"SAA_WAIT_AUTH4",
+	"SAA_EXTERNAL_AUTH",
+	"SAA_SEND_ASSOC1",
+	"SAA_WAIT_ASSOC2",
+	"AAA_SEND_AUTH2",
+	"AAA_SEND_AUTH4",
+	"AAA_SEND_ASSOC2",
+	"AA_RESOURCE",
 };
 
 /*******************************************************************************
@@ -133,24 +83,31 @@ static uint8_t *apucDebugAAState[AA_STATE_NUM] = {
  */
 /*----------------------------------------------------------------------------*/
 void
-saaFsmSteps(IN struct ADAPTER *prAdapter,
-	    IN struct STA_RECORD *prStaRec, IN enum ENUM_AA_STATE eNextState,
-	    IN struct SW_RFB *prRetainedSwRfb)
+saaFsmSteps(struct ADAPTER *prAdapter,
+	    struct STA_RECORD *prStaRec, enum ENUM_AA_STATE eNextState,
+	    struct SW_RFB *prRetainedSwRfb)
 {
-	uint32_t rStatus = WLAN_STATUS_FAILURE;
+	uint32_t rStatus;
 	enum ENUM_AA_STATE ePreviousState;
 	u_int8_t fgIsTransition;
+	uint32_t u4AuthAssocState;
+	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 
 	if (!prStaRec)
 		return;
+	else if (!wlanIsDriverReady(prGlueInfo, WLAN_DRV_READY_CHECK_WLAN_ON)) {
+		DBGLOG(SAA, WARN, "saaFsmStateAbort, driver is not ready\n");
+		saaFsmStateAbort(prAdapter, prStaRec, prRetainedSwRfb);
+		return;
+	}
 
 	do {
-
-		if (prStaRec->eAuthAssocState < AA_STATE_NUM
-				&& eNextState < AA_STATE_NUM) {
+		u4AuthAssocState = prStaRec->eAuthAssocState;
+		if ((u4AuthAssocState < AA_STATE_NUM)
+				&& ((uint32_t) eNextState < AA_STATE_NUM)) {
 			DBGLOG(SAA, STATE, "[SAA]TRANSITION: [%s] -> [%s]\n",
-				apucDebugAAState[prStaRec->eAuthAssocState],
-				apucDebugAAState[eNextState]);
+				apucDebugAAState[u4AuthAssocState],
+				apucDebugAAState[(uint32_t)eNextState]);
 		}
 
 		ePreviousState = prStaRec->eAuthAssocState;
@@ -164,25 +121,22 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 		switch (prStaRec->eAuthAssocState) {
 		case AA_STATE_IDLE:
 			DBGLOG(SAA, TRACE,
-				"FT: authAlgNum %d, AuthTranNum %d\n",
+				"authAlgNum %d, AuthTranNum %d\n",
 				prStaRec->ucAuthAlgNum,
 				prStaRec->ucAuthTranNum);
-			if (prStaRec->ucAuthAlgNum ==
-				AUTH_ALGORITHM_NUM_FAST_BSS_TRANSITION &&
-				prStaRec->ucAuthTranNum ==
-				AUTH_TRANSACTION_SEQ_2 &&
-				prStaRec->ucStaState == STA_STATE_1) {
+			if (prStaRec->ucAuthAlgNum == AUTH_ALGORITHM_NUM_FT &&
+			    prStaRec->ucAuthTranNum == AUTH_TRANSACTION_SEQ_2 &&
+			    prStaRec->ucStaState == STA_STATE_1) {
 				struct PARAM_STATUS_INDICATION rStatus = {
 				.eStatusType =
 				ENUM_STATUS_TYPE_FT_AUTH_STATUS};
-				struct cfg80211_ft_event_params *prFtEvent =
+				struct FT_EVENT_PARAMS *prFtParam =
 				aisGetFtEventParam(prAdapter,
 				prStaRec->ucBssIndex);
-
-				prFtEvent->target_ap = prStaRec->aucMacAddr;
+				prFtParam->prTargetAp = prStaRec;
 				/* now, we don't support RIC first */
-				prFtEvent->ric_ies = NULL;
-				prFtEvent->ric_ies_len = 0;
+				prFtParam->pcRicIes = NULL;
+				prFtParam->u2RicIesLen = 0;
 				DBGLOG(SAA, INFO,
 					"[%d] FT: notify supplicant to update FT IEs\n",
 					prStaRec->ucBssIndex);
@@ -206,7 +160,8 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 					WLAN_STATUS_SUCCESS :
 					WLAN_STATUS_FAILURE;
 				uint32_t result = saaFsmSendEventJoinComplete(
-						prAdapter, status, prStaRec,
+						prAdapter, ePreviousState,
+						status, prStaRec,
 						prRetainedSwRfb);
 
 				if (result != WLAN_STATUS_SUCCESS) {
@@ -245,26 +200,22 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 				prStaRec->ucAuthTranNum =
 					AUTH_TRANSACTION_SEQ_1;
 				/* Update Station Record - Class 1 Flag */
-				cnmStaRecChangeState(prAdapter, prStaRec,
-						     STA_STATE_1);
+				if (prStaRec->ucStaState != STA_STATE_1)
+					cnmStaRecChangeState(prAdapter,
+						     prStaRec, STA_STATE_1);
 
-#if !CFG_SUPPORT_AAA
-				rStatus = authSendAuthFrame(prAdapter, prStaRec,
-						AUTH_TRANSACTION_SEQ_1);
-#else
 				rStatus = authSendAuthFrame(prAdapter,
 						      prStaRec,
 						      prStaRec->ucBssIndex,
 						      NULL,
 						      AUTH_TRANSACTION_SEQ_1,
 						      STATUS_CODE_RESERVED);
-#endif /* CFG_SUPPORT_AAA */
+
 				if (rStatus != WLAN_STATUS_SUCCESS) {
 					cnmTimerInitTimer(prAdapter,
 					   &prStaRec->rTxReqDoneOrRxRespTimer,
-					   (PFN_MGMT_TIMEOUT_FUNC)
 					   saaFsmRunEventTxReqTimeOut,
-					   (unsigned long) prStaRec);
+					   (uintptr_t)prStaRec);
 
 					cnmTimerStartTimer(prAdapter,
 					   &prStaRec->rTxReqDoneOrRxRespTimer,
@@ -295,24 +246,18 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 				prStaRec->ucAuthTranNum =
 					AUTH_TRANSACTION_SEQ_3;
 
-#if !CFG_SUPPORT_AAA
-				rStatus = authSendAuthFrame(prAdapter,
-						      prStaRec,
-						      AUTH_TRANSACTION_SEQ_3);
-#else
 				rStatus = authSendAuthFrame(prAdapter,
 						      prStaRec,
 						      prStaRec->ucBssIndex,
 						      NULL,
 						      AUTH_TRANSACTION_SEQ_3,
 						      STATUS_CODE_RESERVED);
-#endif /* CFG_SUPPORT_AAA */
+
 				if (rStatus != WLAN_STATUS_SUCCESS) {
 					cnmTimerInitTimer(prAdapter,
 					   &prStaRec->rTxReqDoneOrRxRespTimer,
-					   (PFN_MGMT_TIMEOUT_FUNC)
 					   saaFsmRunEventTxReqTimeOut,
-					   (unsigned long) prStaRec);
+					   (uintptr_t)prStaRec);
 
 					cnmTimerStartTimer(prAdapter,
 					   &prStaRec->rTxReqDoneOrRxRespTimer,
@@ -328,11 +273,52 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 
 #if CFG_SUPPORT_WPA3
 		case SAA_STATE_EXTERNAL_AUTH:
-			kalExternalAuthRequest(prAdapter, prStaRec->ucBssIndex);
+			rStatus = kalExternalAuthRequest(
+				prAdapter->prGlueInfo,
+				prStaRec);
+			if (rStatus != WLAN_STATUS_SUCCESS)
+				DBGLOG(SAA, INFO,
+					"[%d] Failed to request external auth, ret(%x)\n",
+					prStaRec->ucBssIndex, rStatus);
+			else if (IS_STA_IN_AIS(prAdapter, prStaRec)) {
+				cnmTimerInitTimer(prAdapter,
+				   &prStaRec->rTxReqDoneOrRxRespTimer,
+				   saaFsmRunEventRxRespTimeOut,
+				   (uintptr_t)prStaRec);
+
+				cnmTimerStartTimer(prAdapter,
+				   &prStaRec->rTxReqDoneOrRxRespTimer,
+				   TU_TO_MSEC(
+				   EXTERNAL_AUTHENTICATION_TIMEOUT_TU));
+			}
 			break;
-#endif
+#endif /* CFG_SUPPORT_WPA3 */
 
 		case SAA_STATE_SEND_ASSOC1:
+#if (CFG_SUPPORT_AIS_TEST_MODE == 1)
+			if (prAdapter->rWifiVar.u4AisTestMode.fgAssocTimeout) {
+				DBGLOG(AIS, WARN, "[TEST] Assoc Timeout\n");
+				prStaRec->u2StatusCode =
+					STATUS_CODE_ASSOC_TIMEOUT;
+				saaFsmSendEventJoinComplete(prAdapter,
+					ePreviousState,
+					WLAN_STATUS_FAILURE,
+					prStaRec, NULL);
+				break;
+			}
+			if (prAdapter->rWifiVar
+				.u4AisTestMode.fgAssocTempReject) {
+				DBGLOG(AIS, WARN, "[TEST] Assoc Temp Reject\n");
+				prStaRec->u2StatusCode =
+					STATUS_CODE_ASSOC_REJECTED_TEMPORARILY;
+				saaFsmSendEventJoinComplete(prAdapter,
+					ePreviousState,
+					WLAN_STATUS_FAILURE,
+					prStaRec, NULL);
+				break;
+			}
+#endif
+
 			/* Do tasks in INIT STATE */
 			if (prStaRec->ucTxAuthAssocRetryCount >=
 			    prStaRec->ucTxAuthAssocRetryLimit) {
@@ -351,9 +337,8 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 				if (rStatus != WLAN_STATUS_SUCCESS) {
 					cnmTimerInitTimer(prAdapter,
 					    &prStaRec->rTxReqDoneOrRxRespTimer,
-					    (PFN_MGMT_TIMEOUT_FUNC)
 					    saaFsmRunEventTxReqTimeOut,
-					    (unsigned long) prStaRec);
+					    (uintptr_t)prStaRec);
 
 					cnmTimerStartTimer(prAdapter,
 					    &prStaRec->rTxReqDoneOrRxRespTimer,
@@ -361,7 +346,6 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
 					    TX_ASSOCIATION_RETRY_TIMEOUT_TU));
 				}
 			}
-
 			break;
 
 		case SAA_STATE_WAIT_ASSOC2:
@@ -397,13 +381,12 @@ saaFsmSteps(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
-			    IN uint32_t rJoinStatus,
-			    IN struct STA_RECORD *prStaRec,
-			    IN struct SW_RFB *prSwRfb)
+saaFsmSendEventJoinComplete(struct ADAPTER *prAdapter,
+			    enum ENUM_AA_STATE ePreviousState,
+			    uint32_t rJoinStatus,
+			    struct STA_RECORD *prStaRec,
+			    struct SW_RFB *prSwRfb)
 {
-	struct BSS_INFO *prBssInfo;
-
 	if (!prStaRec) {
 		DBGLOG(SAA, ERROR, "[%s]prStaRec is NULL\n", __func__);
 		return WLAN_STATUS_INVALID_PACKET;
@@ -412,25 +395,15 @@ saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
 		DBGLOG(SAA, ERROR, "[%s]prAdapter is NULL\n", __func__);
 		return WLAN_STATUS_INVALID_PACKET;
 	}
-
-	/* Store limitation about 40Mhz bandwidth capability during
-	 * association.
-	 */
-	if (prStaRec->ucBssIndex < prAdapter->ucHwBssIdNum) {
-		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
-						  prStaRec->ucBssIndex);
-
-		if (prBssInfo != NULL) {
-			if (rJoinStatus == WLAN_STATUS_SUCCESS)
-				prBssInfo->fg40mBwAllowed =
-						prBssInfo->fgAssoc40mBwAllowed;
-			prBssInfo->fgAssoc40mBwAllowed = FALSE;
-		}
+	if (prStaRec->ucBssIndex >= MAX_BSSID_NUM) {
+		DBGLOG(NIC, ERROR, "ucBssIndex out of range!\n");
+		return WLAN_STATUS_FAILURE;
 	}
 
 	/* For wlan0 (AP) + p2p0, don't check the prAisBssInfo for the P2P. */
 #if CFG_ENABLE_WIFI_DIRECT
-	if ((prAdapter->fgIsP2PRegistered) && (IS_STA_IN_P2P(prStaRec))) {
+	if ((prAdapter->fgIsP2PRegistered) &&
+	    (IS_STA_IN_P2P(prAdapter, prStaRec))) {
 		struct MSG_SAA_FSM_COMP *prSaaFsmCompMsg;
 
 		prSaaFsmCompMsg = cnmMemAlloc(prAdapter, RAM_TYPE_MSG,
@@ -443,6 +416,7 @@ saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
 
 		prSaaFsmCompMsg->rMsgHdr.eMsgId = MID_SAA_P2P_JOIN_COMPLETE;
 		prSaaFsmCompMsg->ucSeqNum = prStaRec->ucAuthAssocReqSeqNum;
+		prSaaFsmCompMsg->ucAuthAssocState = (uint8_t)ePreviousState;
 		prSaaFsmCompMsg->rJoinStatus = rJoinStatus;
 		prSaaFsmCompMsg->prStaRec = prStaRec;
 		prSaaFsmCompMsg->prSwRfb = prSwRfb;
@@ -456,7 +430,7 @@ saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
 	}
 #endif /* CFG_ENABLE_WIFI_DIRECT */
 
-	if (IS_STA_IN_AIS(prStaRec)) {
+	if (IS_STA_IN_AIS(prAdapter, prStaRec)) {
 		struct MSG_SAA_FSM_COMP *prSaaFsmCompMsg;
 
 		prSaaFsmCompMsg = cnmMemAlloc(prAdapter, RAM_TYPE_MSG,
@@ -469,6 +443,7 @@ saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
 
 		prSaaFsmCompMsg->rMsgHdr.eMsgId = MID_SAA_AIS_JOIN_COMPLETE;
 		prSaaFsmCompMsg->ucSeqNum = prStaRec->ucAuthAssocReqSeqNum;
+		prSaaFsmCompMsg->ucAuthAssocState = (uint8_t)ePreviousState;
 		prSaaFsmCompMsg->rJoinStatus = rJoinStatus;
 		prSaaFsmCompMsg->prStaRec = prStaRec;
 		prSaaFsmCompMsg->prSwRfb = prSwRfb;
@@ -477,35 +452,15 @@ saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
 		mboxSendMsg(prAdapter, MBOX_ID_0,
 			    (struct MSG_HDR *) prSaaFsmCompMsg,
 			    MSG_SEND_METHOD_UNBUF);
-
-		return WLAN_STATUS_SUCCESS;
-	}
-#if CFG_ENABLE_BT_OVER_WIFI
-	else if (IS_STA_BOW_TYPE(prStaRec)) {
-		/* @TODO: BOW handler */
-
-		struct MSG_SAA_FSM_COMP *prSaaFsmCompMsg;
-
-		prSaaFsmCompMsg = cnmMemAlloc(prAdapter, RAM_TYPE_MSG,
-					      sizeof(struct MSG_SAA_FSM_COMP));
-		if (!prSaaFsmCompMsg)
-			return WLAN_STATUS_RESOURCES;
-
-		prSaaFsmCompMsg->rMsgHdr.eMsgId = MID_SAA_BOW_JOIN_COMPLETE;
-		prSaaFsmCompMsg->ucSeqNum = prStaRec->ucAuthAssocReqSeqNum;
-		prSaaFsmCompMsg->rJoinStatus = rJoinStatus;
-		prSaaFsmCompMsg->prStaRec = prStaRec;
-		prSaaFsmCompMsg->prSwRfb = prSwRfb;
-
-		/* NOTE(Kevin): Set to UNBUF for immediately JOIN complete */
-		mboxSendMsg(prAdapter, MBOX_ID_0,
-			    (struct MSG_HDR *) prSaaFsmCompMsg,
-			    MSG_SEND_METHOD_UNBUF);
-
-		return WLAN_STATUS_SUCCESS;
-	}
+#if CFG_SUPPORT_NAN
+		nanExtAisAssocDoneHandler(
+			prAdapter,
+			rJoinStatus,
+			prStaRec);
 #endif
-	else {
+
+		return WLAN_STATUS_SUCCESS;
+	} else {
 		DBGLOG(SAA, ERROR, "Invalid case in %s.\n", __func__);
 		return WLAN_STATUS_FAILURE;
 	}
@@ -521,12 +476,11 @@ saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void saaFsmRunEventStart(IN struct ADAPTER *prAdapter,
-			 IN struct MSG_HDR *prMsgHdr)
+void saaFsmRunEventStart(struct ADAPTER *prAdapter,
+			 struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_SAA_FSM_START *prSaaFsmStartMsg;
 	struct STA_RECORD *prStaRec;
-	struct BSS_INFO *prBssInfo;
 
 	prSaaFsmStartMsg = (struct MSG_SAA_FSM_START *) prMsgHdr;
 	prStaRec = prSaaFsmStartMsg->prStaRec;
@@ -538,16 +492,18 @@ void saaFsmRunEventStart(IN struct ADAPTER *prAdapter,
 
 	DBGLOG(SAA, LOUD, "EVENT-START: Trigger SAA FSM.\n");
 
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	mldStarecSetSetupIdx(prAdapter, prStaRec);
+#if (CFG_MLD_INFO_PRESETUP == 1)
+	/* Update MAT and WTBL's MLD info before AUTH */
+	mldSetupMlInfo(prAdapter, prStaRec);
+#endif /* CFG_MLD_INFO_PRESETUP */
+#endif
+
 	/* record sequence number of request message */
 	prStaRec->ucAuthAssocReqSeqNum = prSaaFsmStartMsg->ucSeqNum;
 
 	cnmMemFree(prAdapter, prMsgHdr);
-	if (prStaRec->ucAuthAlgNum == AUTH_ALGORITHM_NUM_FAST_BSS_TRANSITION &&
-		prStaRec->ucAuthTranNum == AUTH_TRANSACTION_SEQ_2) {
-		DBGLOG(SAA, ERROR,
-		       "FT: current is waiting FT auth, don't reentry\n");
-		return;
-	}
 
 	/* 4 <1> Validation of SAA Start Event */
 	if (!IS_AP_STA(prStaRec)) {
@@ -557,8 +513,8 @@ void saaFsmRunEventStart(IN struct ADAPTER *prAdapter,
 		       prStaRec->eStaType);
 
 		/* Ignore the return value because don't care the prSwRfb */
-		saaFsmSendEventJoinComplete(prAdapter, WLAN_STATUS_FAILURE,
-					    prStaRec, NULL);
+		saaFsmSendEventJoinComplete(prAdapter, AA_STATE_IDLE,
+				WLAN_STATUS_FAILURE, prStaRec, NULL);
 
 		return;
 	}
@@ -594,31 +550,31 @@ void saaFsmRunEventStart(IN struct ADAPTER *prAdapter,
 	 */
 	/* cnmStaRecChangeState(prStaRec, STA_STATE_1); */
 
-	/* 4 <6> Decide if this BSS 20/40M bandwidth is allowed */
-	if (prStaRec->ucBssIndex < prAdapter->ucHwBssIdNum) {
-		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
-						  prStaRec->ucBssIndex);
-
-		if ((prAdapter->rWifiVar.ucAvailablePhyTypeSet &
-		     PHY_TYPE_SET_802_11N) &&
-		    (prStaRec->ucPhyTypeSet & PHY_TYPE_SET_802_11N)) {
-			prBssInfo->fgAssoc40mBwAllowed =
-				cnmBss40mBwPermitted(prAdapter,
-						     prBssInfo->ucBssIndex);
-		} else {
-			prBssInfo->fgAssoc40mBwAllowed = FALSE;
-		}
-		DBGLOG(RLM, TRACE, "STA 40mAllowed=%d\n",
-		       prBssInfo->fgAssoc40mBwAllowed);
-	}
 	/* 4 <7> Trigger SAA FSM */
 	if (prStaRec->ucStaState == STA_STATE_1) {
+		/* Indicate supplicant to reset FT process */
+		if (IS_AP_STA(prStaRec) &&
+		    (prStaRec->ucAuthAlgNum ==
+				(uint8_t) AUTH_ALGORITHM_NUM_OPEN_SYSTEM ||
+		     prStaRec->ucAuthAlgNum ==
+				(uint8_t) AUTH_ALGORITHM_NUM_SAE))
+			aisFsmIndicateToResetFT(prAdapter,
+					prStaRec->ucBssIndex);
+#if CFG_SUPPORT_WPA3_LOG
+		wpa3LogSaaStart(prAdapter, prStaRec);
+#endif
 		if (prStaRec->ucAuthAlgNum == AUTH_ALGORITHM_NUM_SAE)
 			saaFsmSteps(prAdapter, prStaRec,
 				    SAA_STATE_EXTERNAL_AUTH,
 				    (struct SW_RFB *) NULL);
-		else
-			saaFsmSteps(prAdapter, prStaRec, SAA_STATE_SEND_AUTH1,
+		else if (prStaRec->ucAuthAlgNum == AUTH_ALGORITHM_NUM_FT &&
+			 prStaRec->ucAuthTranNum == AUTH_TRANSACTION_SEQ_2) {
+			saaFsmSteps(prAdapter, prStaRec,
+				    AA_STATE_IDLE,
+				    (struct SW_RFB *) NULL);
+		} else
+			saaFsmSteps(prAdapter, prStaRec,
+				    SAA_STATE_SEND_AUTH1,
 				    (struct SW_RFB *) NULL);
 	} else if (prStaRec->ucStaState == STA_STATE_2 ||
 		 prStaRec->ucStaState == STA_STATE_3)
@@ -635,8 +591,8 @@ void saaFsmRunEventStart(IN struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void saaFsmRunEventFTContinue(IN struct ADAPTER *prAdapter,
-			      IN struct MSG_HDR *prMsgHdr)
+void saaFsmRunEventFTContinue(struct ADAPTER *prAdapter,
+			      struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_SAA_FT_CONTINUE *prSaaFsmMsg = NULL;
 	struct STA_RECORD *prStaRec;
@@ -679,9 +635,9 @@ void saaFsmRunEventFTContinue(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 uint32_t
-saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
-		     IN struct MSDU_INFO *prMsduInfo,
-		     IN enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+saaFsmRunEventTxDone(struct ADAPTER *prAdapter,
+		     struct MSDU_INFO *prMsduInfo,
+		     enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
 
 	struct STA_RECORD *prStaRec;
@@ -692,10 +648,10 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
 	if (!prStaRec)
 		return WLAN_STATUS_INVALID_PACKET;
 
-	if (rTxDoneStatus)
-		DBGLOG(SAA, INFO,
-		       "EVENT-TX DONE [status: %d][seq: %d]: Current Time = %d\n",
-		       rTxDoneStatus, prMsduInfo->ucTxSeqNum, kalGetTimeTick());
+	DBGLOG(SAA, INFO,
+	       "<CONN> EVENT_TX_DONE bidx=%d widx=%d status=%d seq=%d\n",
+	       prStaRec->ucBssIndex, prStaRec->ucWlanIndex,
+	       rTxDoneStatus, prMsduInfo->ucTxSeqNum);
 
 	eNextState = prStaRec->eAuthAssocState;
 
@@ -709,6 +665,11 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
 						 AUTH_TRANSACTION_SEQ_1) !=
 						 WLAN_STATUS_SUCCESS)
 				break;
+#if (CFG_SUPPORT_CONN_LOG == 1)
+			connLogAuthReq(prAdapter,
+				prMsduInfo,
+				rTxDoneStatus);
+#endif
 
 			if (rTxDoneStatus == TX_RESULT_SUCCESS) {
 				eNextState = SAA_STATE_WAIT_AUTH2;
@@ -718,15 +679,34 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
 
 				cnmTimerInitTimer(prAdapter,
 				    &prStaRec->rTxReqDoneOrRxRespTimer,
-				    (PFN_MGMT_TIMEOUT_FUNC)
 				    saaFsmRunEventRxRespTimeOut,
-				    (unsigned long) prStaRec);
+				    (uintptr_t)prStaRec);
 
 				cnmTimerStartTimer(prAdapter,
 				    &prStaRec->rTxReqDoneOrRxRespTimer,
 				    TU_TO_MSEC(
 				    DOT11_AUTHENTICATION_RESPONSE_TIMEOUT_TU));
 			}
+
+#if CFG_SUPPORT_WPA3_LOG
+			wpa3LogSaaTx(prAdapter,
+				prMsduInfo,
+				rTxDoneStatus);
+#endif
+#if CFG_STAINFO_FEATURE
+			if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+				struct AIS_EXT_INFO *prAisExtInfo =
+						aisGetAisExtInfo(prAdapter,
+						prStaRec->ucBssIndex);
+				if (rTxDoneStatus == TX_RESULT_MPDU_ERROR) {
+					prAisExtInfo->u2ConnRejectStatus
+					= AUTH_NO_ACK;
+				} else {
+					prAisExtInfo->u2ConnRejectStatus
+					= AUTH_SENDING_FAIL;
+				}
+			}
+#endif
 
 			/* if TX was successful, change to next state.
 			 * if TX was failed, do retry if possible.
@@ -754,9 +734,8 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
 
 				cnmTimerInitTimer(prAdapter,
 				      &prStaRec->rTxReqDoneOrRxRespTimer,
-				      (PFN_MGMT_TIMEOUT_FUNC)
 				      saaFsmRunEventRxRespTimeOut,
-				      (unsigned long) prStaRec);
+				      (uintptr_t)prStaRec);
 
 				cnmTimerStartTimer(prAdapter,
 				    &prStaRec->rTxReqDoneOrRxRespTimer,
@@ -774,6 +753,12 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
 
 	case SAA_STATE_SEND_ASSOC1:
 		{
+#if (CFG_SUPPORT_CONN_LOG == 1)
+			connLogAssocReq(prAdapter,
+				prMsduInfo,
+				rTxDoneStatus);
+#endif
+
 			/* Strictly check the outgoing frame is matched with
 			 * current SAA STATE
 			 */
@@ -789,16 +774,30 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
 						  rTxReqDoneOrRxRespTimer);
 
 				cnmTimerInitTimer(prAdapter,
-				      &prStaRec->rTxReqDoneOrRxRespTimer,
-				      (PFN_MGMT_TIMEOUT_FUNC)
+					&prStaRec->rTxReqDoneOrRxRespTimer,
 					saaFsmRunEventRxRespTimeOut,
-				      (unsigned long) prStaRec);
+					(uintptr_t)prStaRec);
 
 				cnmTimerStartTimer(prAdapter,
 				      &(prStaRec->rTxReqDoneOrRxRespTimer),
 				      TU_TO_MSEC(
 				      DOT11_ASSOCIATION_RESPONSE_TIMEOUT_TU));
 			}
+
+#if CFG_STAINFO_FEATURE
+			if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+				struct AIS_EXT_INFO *prAisExtInfo =
+						aisGetAisExtInfo(prAdapter,
+						prStaRec->ucBssIndex);
+				if (rTxDoneStatus == TX_RESULT_MPDU_ERROR) {
+					prAisExtInfo->u2ConnRejectStatus
+					= WPA3_ASSOC_NO_ACK;
+				} else {
+					prAisExtInfo->u2ConnRejectStatus
+					= WPA3_ASSOC_SENDING_FAIL;
+				}
+			}
+#endif
 
 			/* if TX was successful, change to next state.
 			 * if TX was failed, do retry if possible.
@@ -825,8 +824,8 @@ saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void saaFsmRunEventTxReqTimeOut(IN struct ADAPTER *prAdapter,
-				IN unsigned long plParamPtr)
+void saaFsmRunEventTxReqTimeOut(struct ADAPTER *prAdapter,
+				uintptr_t plParamPtr)
 {
 	struct STA_RECORD *prStaRec = (struct STA_RECORD *) plParamPtr;
 
@@ -862,8 +861,8 @@ void saaFsmRunEventTxReqTimeOut(IN struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void saaFsmRunEventRxRespTimeOut(IN struct ADAPTER *prAdapter,
-				 IN unsigned long ulParamPtr)
+void saaFsmRunEventRxRespTimeOut(struct ADAPTER *prAdapter,
+				 uintptr_t ulParamPtr)
 {
 	struct STA_RECORD *prStaRec = (struct STA_RECORD *) ulParamPtr;
 	enum ENUM_AA_STATE eNextState;
@@ -885,6 +884,17 @@ void saaFsmRunEventRxRespTimeOut(IN struct ADAPTER *prAdapter,
 	case SAA_STATE_WAIT_AUTH2:
 		/* Record the Status Code of Authentication Request */
 		prStaRec->u2StatusCode = STATUS_CODE_AUTH_TIMEOUT;
+#if CFG_SUPPORT_WPA3_LOG
+		wpa3LogAuthTimeout(prAdapter,
+			prStaRec);
+#endif
+#if CFG_STAINFO_FEATURE
+		if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+			struct AIS_EXT_INFO *prAisExtInfo = aisGetAisExtInfo(
+				prAdapter, prStaRec->ucBssIndex);
+			prAisExtInfo->u2ConnRejectStatus = AUTH_NO_RESP;
+		}
+#endif
 
 		/* Pull back to earlier state to do retry */
 		eNextState = SAA_STATE_SEND_AUTH1;
@@ -901,9 +911,30 @@ void saaFsmRunEventRxRespTimeOut(IN struct ADAPTER *prAdapter,
 	case SAA_STATE_WAIT_ASSOC2:
 		/* Record the Status Code of Authentication Request */
 		prStaRec->u2StatusCode = STATUS_CODE_ASSOC_TIMEOUT;
+#if CFG_SUPPORT_WPA3_LOG
+		wpa3LogAssocTimeout(prAdapter,
+			prStaRec);
+#endif
+#if CFG_STAINFO_FEATURE
+		if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+			struct AIS_EXT_INFO *prAisExtInfo = aisGetAisExtInfo(
+				prAdapter, prStaRec->ucBssIndex);
+			prAisExtInfo->u2ConnRejectStatus = ASSOC_NO_RESP;
+		}
+#endif
 
 		/* Pull back to earlier state to do retry */
 		eNextState = SAA_STATE_SEND_ASSOC1;
+		break;
+
+	case SAA_STATE_EXTERNAL_AUTH:
+		/* Record the Status Code of Authentication Request */
+		prStaRec->u2StatusCode = STATUS_CODE_AUTH_TIMEOUT;
+#if CFG_SUPPORT_WPA3_LOG
+		wpa3LogAuthTimeout(prAdapter,
+			prStaRec);
+#endif
+		eNextState = AA_STATE_IDLE;
 		break;
 
 	default:
@@ -915,6 +946,38 @@ void saaFsmRunEventRxRespTimeOut(IN struct ADAPTER *prAdapter,
 			    (struct SW_RFB *) NULL);
 }				/* end of saaFsmRunEventRxRespTimeOut() */
 
+struct STA_RECORD *saaFsmFindStaRec(struct ADAPTER *prAdapter,
+		struct WLAN_MAC_MGMT_HEADER *mgmt)
+{
+	struct BSS_INFO *prBssInfo = (struct BSS_INFO *) NULL;
+	uint8_t ucBssIdx = 0;
+
+	do {
+		for (ucBssIdx = 0;
+			ucBssIdx < prAdapter->ucSwBssIdNum; ucBssIdx++) {
+			if (!IS_NET_ACTIVE(prAdapter, ucBssIdx))
+				continue;
+
+			prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
+
+			if (prBssInfo &&
+				EQUAL_MAC_ADDR(prBssInfo->aucOwnMacAddr,
+				mgmt->aucDestAddr))
+				break;
+
+			prBssInfo = NULL;
+		}
+
+	} while (FALSE);
+
+	if (!prBssInfo)
+		return NULL;
+
+	return cnmGetStaRecByAddress(prAdapter,
+		prBssInfo->ucBssIndex, mgmt->aucBSSID);
+}				/* p2pFuncBSSIDFindBssInfo */
+
+
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief This function will process the Rx Auth Response Frame and then
@@ -925,27 +988,57 @@ void saaFsmRunEventRxRespTimeOut(IN struct ADAPTER *prAdapter,
  * @return (none)
  */
 /*----------------------------------------------------------------------------*/
-void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
-			  IN struct SW_RFB *prSwRfb)
+void saaFsmRunEventRxAuth(struct ADAPTER *prAdapter,
+			  struct SW_RFB *prSwRfb)
 {
 	struct STA_RECORD *prStaRec;
 	uint16_t u2StatusCode;
 	enum ENUM_AA_STATE eNextState;
 	uint8_t ucWlanIdx;
+	uint8_t ucStaRecIdx;
 
-	prStaRec = cnmGetStaRecByIndex(prAdapter, prSwRfb->ucStaRecIdx);
+	ucStaRecIdx = prSwRfb->ucStaRecIdx;
+	prStaRec = cnmGetStaRecByIndex(prAdapter, ucStaRecIdx);
 	ucWlanIdx = prSwRfb->ucWlanIdx;
 
 	/* We should have the corresponding Sta Record. */
 	if (!prStaRec) {
+		struct WLAN_MAC_MGMT_HEADER *mgmt =
+			(struct WLAN_MAC_MGMT_HEADER *)prSwRfb->pvHeader;
+
 		DBGLOG(SAA, WARN,
-		       "Received a AuthResp: wlanIdx[%d] w/o corresponding staRec\n",
-		       ucWlanIdx);
+			"Received a AuthResp: DA[" MACSTR "] bssid[" MACSTR
+			"] wlanIdx[%d] staRecIdx[%d] w/o corresponding staRec\n",
+			MAC2STR(mgmt->aucDestAddr),
+			MAC2STR(mgmt->aucBSSID),
+			ucWlanIdx,
+			ucStaRecIdx);
+#if (CFG_WLAN_CONNAC3_DEV == 1) || (CFG_SUPPORT_PASN)
+ 		prStaRec = saaFsmFindStaRec(prAdapter, mgmt);
+		if (!prStaRec) {
+			DBGLOG(SAA, WARN, "StaRec not found\n");
+			return;
+		}
+
+		DBGLOG(SAA, WARN,
+			"StaRec=%d, widx=%d, IS_AP_STA=%d, State=%d, found\n",
+			prStaRec->ucIndex, prStaRec->ucWlanIndex,
+			!!IS_AP_STA(prStaRec), prStaRec->eAuthAssocState);
+
+		prSwRfb->ucStaRecIdx = prStaRec->ucIndex;
+		prSwRfb->ucWlanIdx = prStaRec->ucWlanIndex;
+#else
 		return;
+#endif
 	}
 
 	if (!IS_AP_STA(prStaRec))
 		return;
+
+#if CFG_SUPPORT_NAN
+	nanExtRxAuthHandler(
+		prAdapter, prSwRfb);
+#endif /* CFG_SUPPORT_NAN */
 
 	switch (prStaRec->eAuthAssocState) {
 	case SAA_STATE_SEND_AUTH1:
@@ -956,17 +1049,23 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
 					       AUTH_TRANSACTION_SEQ_2,
 					       &u2StatusCode) ==
 					       WLAN_STATUS_SUCCESS) {
-
 			cnmTimerStopTimer(prAdapter,
 					  &prStaRec->rTxReqDoneOrRxRespTimer);
 
 			/* Record the Status Code of Authentication Request */
 			prStaRec->u2StatusCode = u2StatusCode;
+#if CFG_STAINFO_FEATURE
+			if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+				struct AIS_EXT_INFO *prAisExtInfo =
+					aisGetAisExtInfo(prAdapter,
+							 prStaRec->ucBssIndex);
+				prAisExtInfo->u2ConnRejectStatus = u2StatusCode;
+			}
+#endif
 
-			if (u2StatusCode == STATUS_CODE_SUCCESSFUL) {
-
-				authProcessRxAuth2_Auth4Frame(prAdapter,
-							      prSwRfb);
+			if (u2StatusCode == STATUS_CODE_SUCCESSFUL &&
+			    authProcessRxAuth2_Auth4Frame(prAdapter, prSwRfb) ==
+				WLAN_STATUS_SUCCESS) {
 
 				prStaRec->ucAuthTranNum =
 					AUTH_TRANSACTION_SEQ_2;
@@ -975,14 +1074,28 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
 				 * and wait response from supplicant
 				 */
 				if (prStaRec->ucAuthAlgNum ==
-				    AUTH_ALGORITHM_NUM_FAST_BSS_TRANSITION)
+				    AUTH_ALGORITHM_NUM_FT) {
 					eNextState = AA_STATE_IDLE;
-				else if (
-					prStaRec->ucAuthAlgNum ==
-					(uint8_t)
-						AUTH_ALGORITHM_NUM_SHARED_KEY) {
-
+				} else if (prStaRec->ucAuthAlgNum ==
+					 AUTH_ALGORITHM_NUM_SHARED_KEY) {
 					eNextState = SAA_STATE_SEND_AUTH3;
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+				} else if (prStaRec->ucAuthAlgNum ==
+					AUTH_ALGORITHM_NUM_FILS_SK) {
+					if (filsProcessAuth(prAdapter, prStaRec)
+					    != WLAN_STATUS_SUCCESS) {
+						DBGLOG(SAA, INFO,
+							"FILS Authentication response processing failed");
+						eNextState = AA_STATE_IDLE;
+					} else {
+						/* Update StaRec - Class 2 */
+						cnmStaRecChangeState(
+							prAdapter, prStaRec,
+							STA_STATE_2);
+						eNextState =
+							SAA_STATE_SEND_ASSOC1;
+					}
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
 				} else {
 					/* Update Station Record - Class 2 */
 					cnmStaRecChangeState(prAdapter,
@@ -993,11 +1106,12 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
 				}
 			} else {
 				DBGLOG(SAA, INFO,
-				       "Auth Req was rejected by [" MACSTR
+				       "Auth Req was %s by [" MACSTR
 				       "], Status Code = %d\n",
+					u2StatusCode != STATUS_CODE_SUCCESSFUL ?
+					"rejected" : "invalid",
 				       MAC2STR(prStaRec->aucMacAddr),
 				       u2StatusCode);
-
 				eNextState = AA_STATE_IDLE;
 			}
 
@@ -1023,6 +1137,15 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
 
 			/* Record the Status Code of Authentication Request */
 			prStaRec->u2StatusCode = u2StatusCode;
+#if CFG_STAINFO_FEATURE
+			if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+				struct AIS_EXT_INFO *prAisExtInfo =
+					aisGetAisExtInfo(prAdapter,
+							 prStaRec->ucBssIndex);
+				prAisExtInfo->u2ConnRejectStatus = u2StatusCode;
+			}
+#endif
+
 
 			if (u2StatusCode == STATUS_CODE_SUCCESSFUL) {
 
@@ -1037,8 +1160,8 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
 				 * ack frame), should disconnect
 				 */
 				if (prStaRec->ucAuthAlgNum ==
-				AUTH_ALGORITHM_NUM_FAST_BSS_TRANSITION &&
-				rStatus != WLAN_STATUS_SUCCESS) {
+					AUTH_ALGORITHM_NUM_FT &&
+				    rStatus != WLAN_STATUS_SUCCESS) {
 					DBGLOG(SAA, INFO,
 					      "Rx Auth4 fail [" MACSTR
 					      "], status %d, maybe MIC error\n",
@@ -1077,23 +1200,49 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
 		break;
 
 	case SAA_STATE_EXTERNAL_AUTH:
+	{
+		uint32_t u4LinkId = MLD_LINK_ID_NONE;
+
 		if (authCheckRxAuthFrameStatus(prAdapter,
 					       prSwRfb,
 					       AUTH_TRANSACTION_SEQ_2,
 					       &u2StatusCode) ==
 					       WLAN_STATUS_SUCCESS) {
-			/* Record join fail status code only*/
-			if (u2StatusCode != STATUS_CODE_SUCCESSFUL) {
+			if (u2StatusCode == WLAN_STATUS_SAE_HASH_TO_ELEMENT)
+				DBGLOG(SAA, INFO,
+					"SAE auth uses the hash-to-element method, instead of looping\n");
+			else if (u2StatusCode != STATUS_CODE_SUCCESSFUL) {
 				DBGLOG(SAA, INFO,
 				       "Auth Req was rejected by [" MACSTR
 				       "], Status Code = %d\n",
 				       MAC2STR(prStaRec->aucMacAddr),
 				       u2StatusCode);
+				/* Record join fail status code only*/
 				prStaRec->u2StatusCode = u2StatusCode;
+#if CFG_STAINFO_FEATURE
+				if (IS_BSS_INDEX_AIS(prAdapter,
+				    prStaRec->ucBssIndex)) {
+					struct AIS_EXT_INFO *prAisExtInfo =
+						aisGetAisExtInfo(
+						prAdapter,
+						prStaRec->ucBssIndex);
+					prAisExtInfo->u2ConnRejectStatus =
+								u2StatusCode;
+				}
+#endif
+
 			}
 		}
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+		u4LinkId = (uint32_t)prStaRec->ucLinkId;
+#endif
+		DBGLOG(SAA, INFO, "Forward RxAuth Seq: %d\n",
+			((struct WLAN_AUTH_FRAME *)prSwRfb->pvHeader)->
+				u2AuthTransSeqNo);
 		kalIndicateRxMgmtFrame(prAdapter, prAdapter->prGlueInfo,
-				prSwRfb, prStaRec->ucBssIndex);
+				prSwRfb, prStaRec->ucBssIndex, u4LinkId);
+	}
 		break;
 
 	default:
@@ -1112,8 +1261,8 @@ void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
  * @retval WLAN_STATUS_BUFFER_RETAINED   if the status code was success
  */
 /*----------------------------------------------------------------------------*/
-uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
-			       IN struct SW_RFB *prSwRfb)
+uint32_t saaFsmRunEventRxAssoc(struct ADAPTER *prAdapter,
+			       struct SW_RFB *prSwRfb)
 {
 	struct STA_RECORD *prStaRec;
 	uint16_t u2StatusCode;
@@ -1122,21 +1271,43 @@ uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	uint8_t ucWlanIdx;
 	struct WLAN_MAC_MGMT_HEADER *prWlanMgmtHdr;
+	uint8_t ucStaRecIdx;
 
-	prStaRec = cnmGetStaRecByIndex(prAdapter, prSwRfb->ucStaRecIdx);
+	ucStaRecIdx = prSwRfb->ucStaRecIdx;
+	prStaRec = cnmGetStaRecByIndex(prAdapter, ucStaRecIdx);
 	ucWlanIdx = prSwRfb->ucWlanIdx;
 
 	/* We should have the corresponding Sta Record. */
 	if (!prStaRec) {
-		/* ASSERT(0); */
+		struct WLAN_MAC_MGMT_HEADER *mgmt =
+			(struct WLAN_MAC_MGMT_HEADER *)prSwRfb->pvHeader;
+
 		DBGLOG(SAA, WARN,
-		       "Received a AssocResp: wlanIdx[%d] w/o corresponding staRec\n",
-		       ucWlanIdx);
+			"Received a AssocResp: DA[" MACSTR "] bssid[" MACSTR
+			"] wlanIdx[%d] staRecIdx[%d] w/o corresponding staRec\n",
+			MAC2STR(mgmt->aucDestAddr),
+			MAC2STR(mgmt->aucBSSID),
+			ucWlanIdx,
+			ucStaRecIdx);
+#if (CFG_WLAN_CONNAC3_DEV == 1)
+		prStaRec = saaFsmFindStaRec(prAdapter, mgmt);
+		if (!prStaRec) {
+			DBGLOG(SAA, WARN, "StaRec not found\n");
+			return rStatus;
+		}
+		prSwRfb->ucStaRecIdx = prStaRec->ucIndex;
+		prSwRfb->ucWlanIdx = prStaRec->ucWlanIndex;
+#else
 		return rStatus;
+#endif
 	}
 
 	if (!IS_AP_STA(prStaRec))
 		return rStatus;
+
+#if (CFG_SUPPORT_NAN == 1)
+	nanExtRxAssocHandler(prAdapter, (uint8_t *)prSwRfb->pvHeader);
+#endif
 
 	switch (prStaRec->eAuthAssocState) {
 	case SAA_STATE_SEND_ASSOC1:
@@ -1150,7 +1321,16 @@ uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
 
 			/* Record the Status Code of Authentication Request */
 			prStaRec->u2StatusCode = u2StatusCode;
+#if CFG_STAINFO_FEATURE
+			if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+				struct AIS_EXT_INFO *prAisExtInfo =
+					aisGetAisExtInfo(prAdapter,
+							 prStaRec->ucBssIndex);
+				prAisExtInfo->u2ConnRejectStatus = u2StatusCode;
+			}
+#endif
 			prRetainedSwRfb = prSwRfb;
+			rStatus = WLAN_STATUS_PENDING;
 
 			if (u2StatusCode == STATUS_CODE_SUCCESSFUL) {
 
@@ -1166,10 +1346,7 @@ uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
 
 				/* Clear history. */
 				prStaRec->ucJoinFailureCount = 0;
-				rStatus = WLAN_STATUS_PENDING;
 			} else {
-				cnmStaRecChangeState(prAdapter, prStaRec,
-						STA_STATE_1);
 				DBGLOG(SAA, INFO,
 				       "Assoc Req was rejected by [" MACSTR
 				       "], Status Code = %d\n",
@@ -1184,7 +1361,38 @@ uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
 				DBGLOG(SAA, ERROR, "Unknown BSSID\n");
 				rStatus = WLAN_STATUS_FAILURE;
 				prRetainedSwRfb = NULL;
+				if (u2StatusCode == STATUS_CODE_SUCCESSFUL)
+					u2StatusCode = prStaRec->u2StatusCode =
+						STATUS_CODE_UNSPECIFIED_FAILURE;
 			}
+
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+			if (u2StatusCode == STATUS_CODE_SUCCESSFUL &&
+			    filsProcessAssocResp(prAdapter, prSwRfb)) {
+				DBGLOG(SAA, WARN,
+					"Fils process assoc resp failed\n");
+				rStatus = WLAN_STATUS_FAILURE;
+				prRetainedSwRfb = NULL;
+				if (u2StatusCode == STATUS_CODE_SUCCESSFUL)
+					prStaRec->u2StatusCode =
+						STATUS_CODE_UNSPECIFIED_FAILURE;
+			}
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+			if (u2StatusCode == STATUS_CODE_SUCCESSFUL &&
+			    !mldSanityCheck(prAdapter, prSwRfb->pvHeader,
+				prSwRfb->u2PacketLen, prStaRec,
+				prStaRec->ucBssIndex)) {
+				DBGLOG(SAA, WARN,
+					"Discard Assoc frame with wrong ML IE\n");
+				rStatus = WLAN_STATUS_FAILURE;
+				prRetainedSwRfb = NULL;
+				if (u2StatusCode == STATUS_CODE_SUCCESSFUL)
+					u2StatusCode = prStaRec->u2StatusCode =
+						STATUS_CODE_UNSPECIFIED_FAILURE;
+			}
+#endif
 
 			/* Reset Send Auth/(Re)Assoc Frame Count */
 			prStaRec->ucTxAuthAssocRetryCount = 0;
@@ -1212,6 +1420,42 @@ uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
 
 /*----------------------------------------------------------------------------*/
 /*!
+ * @brief This function will handle the incoming Deauth Frame when State2.
+ *
+ * @param[in] prSwRfb            Pointer to the SW_RFB_T structure.
+ *
+ * @retval WLAN_STATUS_SUCCESS   Always not retain deauthentication frames
+ */
+/*----------------------------------------------------------------------------*/
+uint32_t saaFsmStaState2HandleRxDeauth(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec)
+{
+	uint16_t u2StatusCode = STATUS_CODE_ASSOC_PREV_AUTH_INVALID;
+
+	if (!prStaRec ||
+	    prStaRec->ucStaState != STA_STATE_2 ||
+	    prStaRec->u2ReasonCode != REASON_CODE_PREV_AUTH_INVALID)
+		return WLAN_STATUS_INVALID_DATA;
+
+	prStaRec->u2StatusCode = u2StatusCode;
+#if CFG_STAINFO_FEATURE
+	if (IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex)) {
+		struct AIS_EXT_INFO *prAisExtInfo = aisGetAisExtInfo(
+				prAdapter, prStaRec->ucBssIndex);
+		prAisExtInfo->u2ConnRejectStatus = u2StatusCode;
+	}
+#endif
+
+	/* Reset Send Auth/(Re)Assoc Frame Count */
+	prStaRec->ucTxAuthAssocRetryCount = 0;
+
+	saaFsmSteps(prAdapter, prStaRec, AA_STATE_IDLE, (struct SW_RFB *) NULL);
+
+	return WLAN_STATUS_SUCCESS;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
  * @brief This function will check the incoming Deauth Frame.
  *
  * @param[in] prSwRfb            Pointer to the SW_RFB_T structure.
@@ -1219,141 +1463,255 @@ uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
  * @retval WLAN_STATUS_SUCCESS   Always not retain deauthentication frames
  */
 /*----------------------------------------------------------------------------*/
-uint32_t saaFsmRunEventRxDeauth(IN struct ADAPTER *prAdapter,
-				IN struct SW_RFB *prSwRfb)
+uint32_t saaFsmRunEventRxDeauth(struct ADAPTER *prAdapter,
+				struct SW_RFB *prSwRfb)
 {
 	struct STA_RECORD *prStaRec;
 	struct WLAN_DEAUTH_FRAME *prDeauthFrame;
 	uint8_t ucWlanIdx;
+	uint8_t ucStaRecIdx;
 
 	prStaRec = cnmGetStaRecByIndex(prAdapter, prSwRfb->ucStaRecIdx);
 	prDeauthFrame = (struct WLAN_DEAUTH_FRAME *) prSwRfb->pvHeader;
 	ucWlanIdx = prSwRfb->ucWlanIdx;
+	ucStaRecIdx = prSwRfb->ucStaRecIdx;
 
-	DBGLOG(SAA, INFO, "Rx Deauth frame ,DA[" MACSTR "] SA[" MACSTR
-	       "] BSSID[" MACSTR "] ReasonCode[0x%x]\n",
-	       MAC2STR(prDeauthFrame->aucDestAddr),
-	       MAC2STR(prDeauthFrame->aucSrcAddr),
-	       MAC2STR(prDeauthFrame->aucBSSID), prDeauthFrame->u2ReasonCode);
-
-	do {
-
-		/* We should have the corresponding Sta Record. */
-		if (!prStaRec) {
-			DBGLOG(SAA, WARN,
-			       "Received a Deauth: wlanIdx[%d] w/o corresponding staRec\n",
-			       ucWlanIdx);
-			break;
-		}
-
-		if (IS_STA_IN_AIS(prStaRec)) {
-			struct BSS_INFO *prAisBssInfo;
-			struct AIS_FSM_INFO *prAisFsmInfo;
-			struct BSS_DESC *prBssDesc;
-			uint8_t ucBssIndex = 0;
-
-			if (!IS_AP_STA(prStaRec))
-				break;
-
-			ucBssIndex = prStaRec->ucBssIndex;
-
-			prAisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
-			prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
-			prBssDesc = prAisFsmInfo->prTargetBssDesc;
-
-			if (prBssDesc && UNEQUAL_MAC_ADDR(prBssDesc->aucBSSID,
-				prDeauthFrame->aucSrcAddr)) {
-				DBGLOG(SAA, WARN,
-					"Received a Deauth[" MACSTR
-					"] unmatch target[" MACSTR "]\n",
-					MAC2STR(prDeauthFrame->aucSrcAddr),
-					MAC2STR(prBssDesc->aucBSSID));
-				break;
-			}
-
-			/* if state != CONNECTED, don't do disconnect again */
-			if (kalGetMediaStateIndicated(prAdapter->prGlueInfo,
-				ucBssIndex) !=
-				MEDIA_STATE_CONNECTED)
-				break;
-
-			if (prStaRec->ucStaState > STA_STATE_1) {
-
-				/* Check if this is the AP we are associated
-				 * or associating with
-				 */
-				if (authProcessRxDeauthFrame(prSwRfb,
-					    prStaRec->aucMacAddr,
-					    &prStaRec->u2ReasonCode)
-						    == WLAN_STATUS_SUCCESS) {
-
-#if CFG_SUPPORT_802_11W
-					struct AIS_SPECIFIC_BSS_INFO
-							*prAisSpecBssInfo;
-
-					prAisSpecBssInfo =
-						aisGetAisSpecBssInfo(prAdapter,
-						ucBssIndex);
-
-					DBGLOG(RSN, INFO,
-					       "QM RX MGT: Deauth frame, P=%d Sec=%d CM=%d BC=%d fc=%02x wlanIdx=%d\n",
-					       prAisSpecBssInfo->
-						fgMgmtProtection, (uint8_t)
-						prSwRfb->ucSecMode,
-						prSwRfb->fgIsCipherMS,
-						IS_BMCAST_MAC_ADDR
-						(prDeauthFrame->aucDestAddr),
-						prDeauthFrame->u2FrameCtrl,
-						ucWlanIdx);
-					if (prAisSpecBssInfo->fgMgmtProtection
-					    && prSwRfb->fgIsCipherMS
-					    /* HAL_RX_STATUS_GET_SEC_MODE
-					     * (prSwRfb->prRxStatus) !=
-					     * CIPHER_SUITE_BIP
-					     */
-					    ) {
-						saaChkDeauthfrmParamHandler(
-							prAdapter, prSwRfb,
-							prStaRec);
-						return WLAN_STATUS_SUCCESS;
-					}
+#if CFG_ENABLE_WIFI_DIRECT
+	if (!prStaRec) {
+		secHandleNoWtbl(prAdapter, prSwRfb);
+		prStaRec = cnmGetStaRecByIndex(prAdapter,
+					       prSwRfb->ucStaRecIdx);
+	}
 #endif
 
-					saaSendDisconnectMsgHandler(prAdapter,
-					      prStaRec,
-					      prAisBssInfo,
-					      FRM_DEAUTH);
+#if CFG_SUPPORT_RTT
+	if (!prStaRec) {
+		struct WLAN_MAC_MGMT_HEADER *mgmt =
+			(struct WLAN_MAC_MGMT_HEADER *)prSwRfb->pvHeader;
+
+		prStaRec = saaFsmFindStaRec(prAdapter, mgmt);
+		if (!prStaRec) {
+			DBGLOG(SAA, WARN, "StaRec not found\n");
+			goto exit;
+		}
+	}
+
+	if (IS_STA_RTT_TYPE(prStaRec)) {
+		DBGLOG(SAA, WARN,
+			"Received a Deauth: wlanIdx[%d] from RTT network\n",
+			ucWlanIdx);
+		rttHandleDeauth(prAdapter, prStaRec);
+		goto exit;
+	}
+#endif
+
+	if (!prStaRec) {
+		DBGLOG(SAA, WARN,
+		       "Received a Deauth: wlanIdx[%d] staRecIdx[%d] SA["
+		       MACSTR "] BSSID[" MACSTR "] DA[" MACSTR
+		       "] w/o corresponding staRec\n",
+		       ucWlanIdx, ucStaRecIdx,
+		       MAC2STR(prDeauthFrame->aucSrcAddr),
+		       MAC2STR(prDeauthFrame->aucBSSID),
+		       MAC2STR(prDeauthFrame->aucDestAddr));
+		goto exit;
+	}
+
+	DBGLOG(SAA, INFO,
+	       "%sRX_DEAUTH reason=%d sn=%d SA=" MACSTR " BSSID=" MACSTR
+	       " DA=" MACSTR "\n",
+	       IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex) ?
+	       "<CONN>" : "",
+	       prDeauthFrame->u2ReasonCode,
+	       WLAN_GET_SEQ_SEQ(prDeauthFrame->u2SeqCtrl),
+	       MAC2STR(prDeauthFrame->aucSrcAddr),
+	       MAC2STR(prDeauthFrame->aucBSSID),
+	       MAC2STR(prDeauthFrame->aucDestAddr));
+
+	if (IS_STA_IN_AIS(prAdapter, prStaRec)) {
+		struct BSS_INFO *prAisBssInfo;
+		struct BSS_DESC *prBssDesc;
+		uint8_t ucBssIndex = prStaRec->ucBssIndex;
+
+		prAisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
+		prBssDesc = aisGetTargetBssDesc(prAdapter, ucBssIndex);
+
+		if (!prAisBssInfo || !IS_AP_STA(prStaRec))
+			goto exit;
+
+		if ((UNEQUAL_MAC_ADDR(prStaRec->aucMacAddr,
+			prDeauthFrame->aucSrcAddr)) ||
+		    (prAisBssInfo && IS_UCAST_MAC_ADDR(
+			prDeauthFrame->aucDestAddr) &&
+		     UNEQUAL_MAC_ADDR(prAisBssInfo->aucOwnMacAddr,
+			prDeauthFrame->aucDestAddr))) {
+			DBGLOG(SAA, WARN,
+				"Received a Deauth SA[" MACSTR
+				"] DA[" MACSTR "] unmatch Peer[" MACSTR
+				"] Own[" MACSTR "]\n",
+				MAC2STR(prDeauthFrame->aucSrcAddr),
+				MAC2STR(prDeauthFrame->aucDestAddr),
+				MAC2STR(prStaRec->aucMacAddr),
+				MAC2STR(prAisBssInfo->aucOwnMacAddr));
+			goto exit;
+		}
+
+#if (CFG_SUPPORT_ML_RECONFIG == 1)
+		if (prStaRec->fgApRemoval) {
+			DBGLOG(SAA, WARN,
+			       "Received a Deauth from deleted staRec\n",
+			       ucWlanIdx);
+			goto exit;
+		}
+#endif
+		/* if state != CONNECTED, don't do disconnect again */
+		if (prStaRec->ucStaState != STA_STATE_2 &&
+		    kalGetMediaStateIndicated(prAdapter->prGlueInfo,
+			ucBssIndex) != MEDIA_STATE_CONNECTED)
+			goto exit;
+
+		if (prStaRec->ucStaState > STA_STATE_1) {
+			/* Check if this is the AP we are associated
+			 * or associating with
+			 */
+			if (authProcessRxDeauthFrame(prSwRfb,
+				    prStaRec->aucMacAddr,
+				    &prStaRec->u2ReasonCode)
+					    == WLAN_STATUS_SUCCESS) {
+
+#if CFG_SUPPORT_802_11W
+				struct AIS_SPECIFIC_BSS_INFO
+						*prAisSpecBssInfo;
+
+				prAisSpecBssInfo =
+					aisGetAisSpecBssInfo(prAdapter,
+					ucBssIndex);
+
+				DBGLOG(RSN, INFO,
+				       "QM RX MGT: Deauth frame, P=%d Sec=%d CM=%d BC=%d fc=%02x wlanIdx=%d, txAllowed=%d\n",
+				       prAisSpecBssInfo->
+					fgMgmtProtection, (uint8_t)
+					prSwRfb->ucSecMode,
+					prSwRfb->fgIsCipherMS,
+					IS_BMCAST_MAC_ADDR
+					(prDeauthFrame->aucDestAddr),
+					prDeauthFrame->u2FrameCtrl,
+					ucWlanIdx,
+					prStaRec->fgIsTxAllowed);
+
+				if (IS_STA_IN_AIS(prAdapter, prStaRec) &&
+				    prStaRec->fgIsTxAllowed &&
+				    prAisSpecBssInfo->fgMgmtProtection
+				    && IS_INCORRECT_SEC_RX_FRAME(
+					prSwRfb,
+					prDeauthFrame->aucDestAddr,
+					prDeauthFrame->u2FrameCtrl)
+				    /* HAL_RX_STATUS_GET_SEC_MODE
+				     * (prSwRfb->prRxStatus) !=
+				     * CIPHER_SUITE_BIP
+				     */
+				    ) {
+#if (CFG_SUPPORT_CONN_LOG == 1)
+					connLogRxDeauthBuffer(prAdapter,
+						prStaRec,
+						prDeauthFrame,
+						prBssDesc);
+#endif
+					saaChkDeauthfrmParamHandler(
+						prAdapter, prSwRfb,
+						prStaRec);
+					return WLAN_STATUS_SUCCESS;
 				}
+#endif
+#if (CFG_SUPPORT_CONN_LOG == 1)
+				connLogRxDeauth(prAdapter,
+					prStaRec,
+					prDeauthFrame,
+					prBssDesc);
+#endif
+				if (saaFsmStaState2HandleRxDeauth(prAdapter,
+					prStaRec) == WLAN_STATUS_SUCCESS)
+					goto exit;
+
+				saaSendDisconnectMsgHandler(prAdapter,
+				      prStaRec,
+				      prAisBssInfo,
+				      FRM_DEAUTH);
 			}
 		}
+	}
 #if CFG_ENABLE_WIFI_DIRECT
-		else if (prAdapter->fgIsP2PRegistered &&
-			 IS_STA_IN_P2P(prStaRec)) {
-			/* TODO(Kevin) */
+	else if (prAdapter->fgIsP2PRegistered &&
+		 IS_STA_IN_P2P(prAdapter, prStaRec)) {
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+		struct MLD_STA_RECORD *mld_starec;
+#endif
+
+#if CFG_AP_80211KVR_INTERFACE
+		aaaMulAPAgentStaEventNotify(prStaRec,
+			prDeauthFrame->aucBSSID, FALSE);
+#endif
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+		mld_starec = mldStarecGetByStarec(prAdapter, prStaRec);
+		if (mld_starec) {
+			uint8_t mldsta_idx = mld_starec->ucIdx;
+			uint8_t i = 0;
+
+			for (i = 0; i < CFG_STA_REC_NUM; i++) {
+				struct STA_RECORD *sta;
+				struct BSS_INFO *bss;
+
+				sta = cnmGetStaRecByIndex(prAdapter, i);
+				if (!sta ||
+				    sta->ucMldStaIndex != mldsta_idx)
+					continue;
+
+				bss = GET_BSS_INFO_BY_INDEX(prAdapter,
+							    sta->ucBssIndex);
+				if (!bss) {
+					DBGLOG(SAA, INFO,
+						"bss is null (%u)\n",
+						sta->ucBssIndex);
+					continue;
+				}
+
+				prSwRfb->ucStaRecIdx = sta->ucIndex;
+				prSwRfb->ucWlanIdx = sta->ucWlanIndex;
+				prSwRfb->fgDriverGen = sta != prStaRec;
+				COPY_MAC_ADDR(prDeauthFrame->aucDestAddr,
+					      bss->aucOwnMacAddr);
+				COPY_MAC_ADDR(prDeauthFrame->aucSrcAddr,
+					      sta->aucMacAddr);
+				COPY_MAC_ADDR(prDeauthFrame->aucBSSID,
+					      bss->aucBSSID);
+
+				p2pRoleFsmRunEventRxDeauthentication(prAdapter,
+								     sta,
+								     prSwRfb);
+			}
+		} else
+#endif
+		{
 			p2pRoleFsmRunEventRxDeauthentication(prAdapter,
 							     prStaRec,
 							     prSwRfb);
 		}
-#endif
-#if CFG_ENABLE_BT_OVER_WIFI
-		else if (IS_STA_BOW_TYPE(prStaRec))
-			bowRunEventRxDeAuth(prAdapter, prStaRec, prSwRfb);
+	}
 #endif
 #if CFG_SUPPORT_NAN
-		else if (IS_STA_NAN_TYPE(prStaRec)) {
-			DBGLOG(SAA, WARN,
-			       "Received a Deauth: wlanIdx[%d] from NAN network\n",
-			       ucWlanIdx);
-			break;
-		}
+	else if (IS_STA_NAN_TYPE(prStaRec)) {
+		DBGLOG(SAA, WARN,
+		       "Received a Deauth: wlanIdx[%d] from NAN network\n",
+		       ucWlanIdx);
+	}
 #endif
-		else
-			ASSERT(0);
+	else {
+		DBGLOG(SAA, WARN, "No handler.\n");
+		ASSERT(0);
+	}
 
-	} while (FALSE);
-
+exit:
 	return WLAN_STATUS_SUCCESS;
-
 }				/* end of saaFsmRunEventRxDeauth() */
 
 /* for AOSP */
@@ -1368,19 +1726,25 @@ uint32_t saaFsmRunEventRxDeauth(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 
-void saaChkDeauthfrmParamHandler(IN struct ADAPTER *prAdapter,
-				 IN struct SW_RFB *prSwRfb,
-				 IN struct STA_RECORD *prStaRec)
+void saaChkDeauthfrmParamHandler(struct ADAPTER *prAdapter,
+				 struct SW_RFB *prSwRfb,
+				 struct STA_RECORD *prStaRec)
 {
 	struct WLAN_DEAUTH_FRAME *prDeauthFrame;
+	struct AIS_SPECIFIC_BSS_INFO *prBssSpecInfo;
+
+	prBssSpecInfo = aisGetAisSpecBssInfo(prAdapter, prStaRec->ucBssIndex);
 
 	do {
 		prDeauthFrame = (struct WLAN_DEAUTH_FRAME *) prSwRfb->pvHeader;
 		if (!IS_BMCAST_MAC_ADDR(prDeauthFrame->aucDestAddr)) {
+			/* MFP test plan 5.3.3.5 */
 			DBGLOG(RSN, INFO,
 				"[%d] QM RX MGT: rsnStartSaQuery\n",
 				prStaRec->ucBssIndex);
-			/* MFP test plan 5.3.3.5 */
+
+			COPY_MAC_ADDR(prBssSpecInfo->aucSaQueryBSSID,
+					prDeauthFrame->aucBSSID);
 			rsnStartSaQuery(prAdapter, prStaRec->ucBssIndex);
 		} else {
 			DBGLOG(RSN, INFO, "RXM: Drop unprotected Mgmt frame\n");
@@ -1402,19 +1766,40 @@ void saaChkDeauthfrmParamHandler(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void
-saaSendDisconnectMsgHandler(IN struct ADAPTER *prAdapter,
-			    IN struct STA_RECORD *prStaRec,
-			    IN struct BSS_INFO *prAisBssInfo,
-			    IN enum ENUM_AA_FRM_TYPE eFrmType)
+saaSendDisconnectMsgHandler(struct ADAPTER *prAdapter,
+			    struct STA_RECORD *prStaRec,
+			    struct BSS_INFO *prAisBssInfo,
+			    enum ENUM_AA_FRM_TYPE eFrmType)
 {
 	if (prStaRec->ucStaState == STA_STATE_3) {
 		struct MSG_AIS_ABORT *prAisAbortMsg;
-		u_int8_t fgIsTxAllowed;
+		u_int8_t fgDelayIndication = TRUE;
+		struct AIS_FSM_INFO *prAisFsmInfo;
 
-		/* Backup txallowed status here because
-		 * cnmStaRecChangeState will change it
-		 */
-		fgIsTxAllowed = prStaRec->fgIsTxAllowed;
+		prAisFsmInfo = aisGetAisFsmInfo(prAdapter,
+			prStaRec->ucBssIndex);
+
+		if (!prAisFsmInfo) {
+			DBGLOG(SAA, WARN, "prAisFsmInfo[%d] is NULL\n",
+					  prStaRec->ucBssIndex);
+			return;
+		}
+
+#if CFG_SUPPORT_NCHO
+		/* Disconnect directly under NCHO mode */
+		if (prAdapter && prAdapter->rNchoInfo.fgNCHOEnabled) {
+			DBGLOG(RSN, INFO,
+				"Disconnect directly due to NCHO enabled\n");
+			fgDelayIndication = FALSE;
+		}
+#endif
+
+		if (timerPendingTimer(&prAisFsmInfo->rJoinTimeoutTimer)) {
+			DBGLOG(SAA, INFO, "[SAA] Stop rJoinTimeoutTimer\n");
+
+			aisFsmStopJoinTimer(prAdapter,
+			    aisGetMainLinkBssIndex(prAdapter, prAisFsmInfo));
+		}
 
 		/* NOTE(Kevin): Change state immediately to
 		 * avoid starvation of MSG buffer because of too
@@ -1432,15 +1817,13 @@ saaSendDisconnectMsgHandler(IN struct ADAPTER *prAdapter,
 		if (!prAisAbortMsg)
 			return;
 
-		prAisAbortMsg->rMsgHdr.eMsgId =
-			MID_SAA_AIS_FSM_ABORT;
-		prAisAbortMsg->ucReasonOfDisconnect =
-			eFrmType == FRM_DEAUTH ?
+		prAisAbortMsg->rMsgHdr.eMsgId =	MID_SAA_AIS_FSM_ABORT;
+		prAisAbortMsg->ucReasonOfDisconnect = eFrmType == FRM_DEAUTH ?
 				DISCONNECT_REASON_CODE_DEAUTHENTICATED :
 				DISCONNECT_REASON_CODE_DISASSOCIATED;
-		prAisAbortMsg->fgDelayIndication = fgIsTxAllowed;
-		prAisAbortMsg->ucBssIndex =
-			prStaRec->ucBssIndex;
+		prAisAbortMsg->fgDelayIndication = fgDelayIndication;
+		prAisAbortMsg->ucBssIndex = prStaRec->ucBssIndex;
+		prAisAbortMsg->u2DeauthReason = prStaRec->u2ReasonCode;
 		mboxSendMsg(prAdapter, MBOX_ID_0,
 			    (struct MSG_HDR *) prAisAbortMsg,
 			    MSG_SEND_METHOD_BUF);
@@ -1458,142 +1841,206 @@ saaSendDisconnectMsgHandler(IN struct ADAPTER *prAdapter,
  * @retval WLAN_STATUS_SUCCESS   Always not retain disassociation frames
  */
 /*----------------------------------------------------------------------------*/
-uint32_t saaFsmRunEventRxDisassoc(IN struct ADAPTER *prAdapter,
-				  IN struct SW_RFB *prSwRfb)
+uint32_t saaFsmRunEventRxDisassoc(struct ADAPTER *prAdapter,
+				  struct SW_RFB *prSwRfb)
 {
 	struct STA_RECORD *prStaRec;
 	struct WLAN_DISASSOC_FRAME *prDisassocFrame;
 	uint8_t ucWlanIdx;
+	uint8_t ucStaRecIdx;
 
 	prStaRec = cnmGetStaRecByIndex(prAdapter, prSwRfb->ucStaRecIdx);
 	prDisassocFrame = (struct WLAN_DISASSOC_FRAME *) prSwRfb->pvHeader;
 	ucWlanIdx = prSwRfb->ucWlanIdx;
+	ucStaRecIdx = prSwRfb->ucStaRecIdx;
+
+	/* We should have the corresponding Sta Record. */
+	if (!prStaRec) {
+		DBGLOG(SAA, WARN,
+		       "Received a DisAssoc: wlanIdx[%d] staRecIdx[%d] SA["
+			MACSTR "] BSSID[" MACSTR "] DA[" MACSTR
+			"]w/o corresponding staRec\n",
+			ucWlanIdx, ucStaRecIdx,
+			MAC2STR(prDisassocFrame->aucSrcAddr),
+			MAC2STR(prDisassocFrame->aucBSSID),
+			MAC2STR(prDisassocFrame->aucDestAddr));
+		goto exit;
+	}
 
 	DBGLOG(SAA, INFO,
-	       "Rx Disassoc frame from SA[" MACSTR "] BSSID[" MACSTR
-	       "] DA[" MACSTR "] ReasonCode[0x%x]\n",
+	       "%sRX_DISASSOC reason=%d sn=%d SA=" MACSTR " BSSID=" MACSTR
+	       " DA=" MACSTR "\n",
+		IS_BSS_INDEX_AIS(prAdapter, prStaRec->ucBssIndex) ?
+		"<CONN>" : "",
+	       prDisassocFrame->u2ReasonCode,
+	       WLAN_GET_SEQ_SEQ(prDisassocFrame->u2SeqCtrl),
 	       MAC2STR(prDisassocFrame->aucSrcAddr),
 	       MAC2STR(prDisassocFrame->aucBSSID),
-	       MAC2STR(prDisassocFrame->aucDestAddr),
-	       prDisassocFrame->u2ReasonCode);
+	       MAC2STR(prDisassocFrame->aucDestAddr));
 
-	do {
+	if (IS_STA_IN_AIS(prAdapter, prStaRec)) {
+		struct BSS_INFO *prAisBssInfo;
+		struct AIS_FSM_INFO *prAisFsmInfo;
+		struct BSS_DESC *prBssDesc;
+		uint8_t ucBssIndex = 0;
 
-		/* We should have the corresponding Sta Record. */
-		if (!prStaRec) {
+		if (!IS_AP_STA(prStaRec))
+			goto exit;
+
+		ucBssIndex = prStaRec->ucBssIndex;
+
+		prAisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
+		prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
+		prBssDesc = aisGetTargetBssDesc(prAdapter, ucBssIndex);
+
+		if (prBssDesc && UNEQUAL_MAC_ADDR(prBssDesc->aucBSSID,
+			prDisassocFrame->aucSrcAddr)) {
 			DBGLOG(SAA, WARN,
-			       "Received a DisAssoc: wlanIdx[%d] w/o corresponding staRec\n",
-			       ucWlanIdx);
-			break;
+				"Received a DisAssoc[" MACSTR
+				"] unmatch target[" MACSTR "]\n",
+				MAC2STR(prDisassocFrame->aucSrcAddr),
+				MAC2STR(prBssDesc->aucBSSID));
+			goto exit;
 		}
 
-		if (IS_STA_IN_AIS(prStaRec)) {
-			struct BSS_INFO *prAisBssInfo;
-			struct AIS_FSM_INFO *prAisFsmInfo;
-			struct BSS_DESC *prBssDesc;
-			uint8_t ucBssIndex = 0;
+		if (prStaRec->ucStaState > STA_STATE_1) {
+#if (CFG_SUPPORT_CONN_LOG == 1)
+			connLogRxDeassoc(prAdapter,
+				prStaRec,
+				prDisassocFrame,
+				prBssDesc);
+#endif
 
-			if (!IS_AP_STA(prStaRec))
-				break;
-
-			ucBssIndex = prStaRec->ucBssIndex;
-
-			prAisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
-			prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
-			prBssDesc = prAisFsmInfo->prTargetBssDesc;
-
-			if (prBssDesc && UNEQUAL_MAC_ADDR(prBssDesc->aucBSSID,
-				prDisassocFrame->aucSrcAddr)) {
-				DBGLOG(SAA, WARN,
-					"Received a DisAssoc[" MACSTR
-					"] unmatch target[" MACSTR "]\n",
-					MAC2STR(prDisassocFrame->aucSrcAddr),
-					MAC2STR(prBssDesc->aucBSSID));
-				break;
-			}
-
-			if (prStaRec->ucStaState > STA_STATE_1) {
-
-				/* Check if this is the AP we are associated
-				 * or associating with
-				 */
-				if (assocProcessRxDisassocFrame(prAdapter,
-				    prSwRfb, prStaRec->aucMacAddr, &prStaRec->
-				    u2ReasonCode) == WLAN_STATUS_SUCCESS) {
+			/* Check if this is the AP we are associated
+			 * or associating with
+			 */
+			if (assocProcessRxDisassocFrame(prAdapter,
+			    prSwRfb, prStaRec->aucMacAddr, &prStaRec->
+			    u2ReasonCode) == WLAN_STATUS_SUCCESS) {
 
 #if CFG_SUPPORT_802_11W
-					struct AIS_SPECIFIC_BSS_INFO
-							*prAisSpecBssInfo;
+				struct AIS_SPECIFIC_BSS_INFO
+						*prAisSpecBssInfo;
 
-					prAisSpecBssInfo =
-						aisGetAisSpecBssInfo(prAdapter,
-						ucBssIndex);
+				prAisSpecBssInfo =
+					aisGetAisSpecBssInfo(prAdapter,
+					ucBssIndex);
 
-					DBGLOG(RSN, INFO,
-					       "QM RX MGT: Disassoc frame, P=%d Sec=%d CM=%d BC=%d fc=%02x wlanIdx=%d\n",
-					       prAisSpecBssInfo->
-						fgMgmtProtection, (uint8_t)
-						prSwRfb->ucSecMode,
-						prSwRfb->fgIsCipherMS,
-						IS_BMCAST_MAC_ADDR
-						(prDisassocFrame->aucDestAddr),
-						prDisassocFrame->u2FrameCtrl,
-						ucWlanIdx);
-					if (IS_STA_IN_AIS(prStaRec) &&
-					    prAisSpecBssInfo->fgMgmtProtection
-					    && prSwRfb->fgIsCipherMS
-					    /* HAL_RX_STATUS_GET_SEC_MODE(
-					     * prSwRfb->prRxStatus) !=
-					     * CIPHER_SUITE_CCMP
-					     */
-					    ) {
-						/* prDisassocFrame =
-						 * (P_WLAN_DISASSOC_FRAME_T)
-						 * prSwRfb->pvHeader;
-						 */
-						saaChkDisassocfrmParamHandler(
-						      prAdapter,
-						      prDisassocFrame, prStaRec,
-						      prSwRfb);
-						return WLAN_STATUS_SUCCESS;
-					}
-#endif
-					/* fos_change begin */
-#if CFG_SUPPORT_EXCEPTION_STATISTICS
-					prAdapter->total_deauth_rx_count++;
-					if (prStaRec->u2ReasonCode <=
-						REASON_CODE_BEACON_TIMEOUT)
-						prAdapter->deauth_rx_count
-						[prStaRec->u2ReasonCode]++;
-#endif /* fos_change end */
-					saaSendDisconnectMsgHandler(prAdapter,
-					      prStaRec,
-					      prAisBssInfo,
-					      FRM_DISASSOC);
+				DBGLOG(RSN, INFO,
+				       "QM RX MGT: Disassoc frame, P=%d Sec=%d CM=%d BC=%d fc=%02x wlanIdx=%d txAllowed=%d\n",
+				       prAisSpecBssInfo->
+					fgMgmtProtection, (uint8_t)
+					prSwRfb->ucSecMode,
+					prSwRfb->fgIsCipherMS,
+					IS_BMCAST_MAC_ADDR
+					(prDisassocFrame->aucDestAddr),
+					prDisassocFrame->u2FrameCtrl,
+					ucWlanIdx,
+					prStaRec->fgIsTxAllowed);
+
+				if (IS_STA_IN_AIS(prAdapter, prStaRec) &&
+				    prStaRec->fgIsTxAllowed &&
+				    prAisSpecBssInfo->fgMgmtProtection
+				    && IS_INCORRECT_SEC_RX_FRAME(
+					prSwRfb,
+					prDisassocFrame->aucDestAddr,
+					prDisassocFrame->u2FrameCtrl)
+				    /* HAL_RX_STATUS_GET_SEC_MODE(
+				     * prSwRfb->prRxStatus) !=
+				     * CIPHER_SUITE_CCMP
+				     */
+				    ) {
+					/* prDisassocFrame =
+					 * (P_WLAN_DISASSOC_FRAME_T)
+					 * prSwRfb->pvHeader;
+					 */
+					saaChkDisassocfrmParamHandler(
+					      prAdapter,
+					      prDisassocFrame, prStaRec,
+					      prSwRfb);
+					return WLAN_STATUS_SUCCESS;
 				}
+#endif
+				/* fos_change begin */
+#if CFG_SUPPORT_EXCEPTION_STATISTICS
+				prAdapter->total_deauth_rx_count++;
+				if (prStaRec->u2ReasonCode <=
+					REASON_CODE_BEACON_TIMEOUT)
+					prAdapter->deauth_rx_count
+					[prStaRec->u2ReasonCode]++;
+#endif /* fos_change end */
+				saaSendDisconnectMsgHandler(prAdapter,
+				      prStaRec,
+				      prAisBssInfo,
+				      FRM_DISASSOC);
 			}
 		}
+	}
 #if CFG_ENABLE_WIFI_DIRECT
-		else if (prAdapter->fgIsP2PRegistered &&
-			 (IS_STA_IN_P2P(prStaRec))) {
-			/* TODO(Kevin) */
+	else if (prAdapter->fgIsP2PRegistered &&
+		 (IS_STA_IN_P2P(prAdapter, prStaRec))) {
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+		struct MLD_STA_RECORD *mld_starec;
+#endif
+
+#if CFG_AP_80211KVR_INTERFACE
+		aaaMulAPAgentStaEventNotify(prStaRec,
+			prDisassocFrame->aucBSSID, FALSE);
+#endif
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+		mld_starec = mldStarecGetByStarec(prAdapter, prStaRec);
+		if (mld_starec) {
+			uint8_t mldsta_idx = mld_starec->ucIdx;
+			uint8_t i = 0;
+
+			for (i = 0; i < CFG_STA_REC_NUM; i++) {
+				struct STA_RECORD *sta;
+				struct BSS_INFO *bss;
+
+				sta = cnmGetStaRecByIndex(prAdapter, i);
+				if (!sta ||
+				    sta->ucMldStaIndex != mldsta_idx)
+					continue;
+
+				bss = GET_BSS_INFO_BY_INDEX(prAdapter,
+							    sta->ucBssIndex);
+				if (!bss) {
+					DBGLOG(SAA, INFO,
+						"bss is null (%u)\n",
+						sta->ucBssIndex);
+					continue;
+				}
+
+				prSwRfb->ucStaRecIdx = sta->ucIndex;
+				prSwRfb->ucWlanIdx = sta->ucWlanIndex;
+				prSwRfb->fgDriverGen = sta != prStaRec;
+				COPY_MAC_ADDR(prDisassocFrame->aucDestAddr,
+					      bss->aucOwnMacAddr);
+				COPY_MAC_ADDR(prDisassocFrame->aucSrcAddr,
+					      sta->aucMacAddr);
+				COPY_MAC_ADDR(prDisassocFrame->aucBSSID,
+					      bss->aucBSSID);
+
+				p2pRoleFsmRunEventRxDisassociation(prAdapter,
+								   sta,
+								   prSwRfb);
+			}
+		} else
+#endif
+		{
 			p2pRoleFsmRunEventRxDisassociation(prAdapter,
-							   prStaRec, prSwRfb);
+							   prStaRec,
+							   prSwRfb);
 		}
+	}
 #endif
-#if CFG_ENABLE_BT_OVER_WIFI
-		else if (IS_STA_BOW_TYPE(prStaRec)) {
-			/* ToDo:: nothing */
-			/* TODO(Kevin) */
-		}
-#endif
-		else
-			ASSERT(0);
+	else {
+		DBGLOG(SAA, WARN, "No handler.\n");
+		ASSERT(0);
+	}
 
-	} while (FALSE);
-
+exit:
 	return WLAN_STATUS_SUCCESS;
-
 }				/* end of saaFsmRunEventRxDisassoc() */
 
 /* for AOSP */
@@ -1609,16 +2056,23 @@ uint32_t saaFsmRunEventRxDisassoc(IN struct ADAPTER *prAdapter,
 /*----------------------------------------------------------------------------*/
 
 void
-saaChkDisassocfrmParamHandler(IN struct ADAPTER *prAdapter,
-			      IN struct WLAN_DISASSOC_FRAME *prDisassocFrame,
-			      IN struct STA_RECORD *prStaRec,
-			      IN struct SW_RFB *prSwRfb)
+saaChkDisassocfrmParamHandler(struct ADAPTER *prAdapter,
+			      struct WLAN_DISASSOC_FRAME *prDisassocFrame,
+			      struct STA_RECORD *prStaRec,
+			      struct SW_RFB *prSwRfb)
 {
+	struct AIS_SPECIFIC_BSS_INFO *prBssSpecInfo;
+
+	prBssSpecInfo = aisGetAisSpecBssInfo(prAdapter, prStaRec->ucBssIndex);
+
 	if (!IS_BMCAST_MAC_ADDR(prDisassocFrame->aucDestAddr)) {
 		/* MFP test plan 5.3.3.5 */
 		DBGLOG(RSN, INFO,
 			"[%d] QM RX MGT: rsnStartSaQuery\n",
 			prStaRec->ucBssIndex);
+
+		COPY_MAC_ADDR(prBssSpecInfo->aucSaQueryBSSID,
+					prDisassocFrame->aucBSSID);
 		rsnStartSaQuery(prAdapter, prStaRec->ucBssIndex);
 	} else {
 		DBGLOG(RSN, INFO, "RXM: Drop unprotected Mgmt frame\n");
@@ -1637,8 +2091,8 @@ saaChkDisassocfrmParamHandler(IN struct ADAPTER *prAdapter,
  * @return none
  */
 /*----------------------------------------------------------------------------*/
-void saaFsmRunEventAbort(IN struct ADAPTER *prAdapter,
-			 IN struct MSG_HDR *prMsgHdr)
+void saaFsmRunEventAbort(struct ADAPTER *prAdapter,
+			 struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_SAA_FSM_ABORT *prSaaFsmAbortMsg;
 	struct STA_RECORD *prStaRec;
@@ -1655,11 +2109,7 @@ void saaFsmRunEventAbort(IN struct ADAPTER *prAdapter,
 
 	cnmMemFree(prAdapter, prMsgHdr);
 
-	/* Reset Send Auth/(Re)Assoc Frame Count */
-	prStaRec->ucTxAuthAssocRetryCount = 0;
-
-	/* Cancel JOIN relative Timer */
-	cnmTimerStopTimer(prAdapter, &prStaRec->rTxReqDoneOrRxRespTimer);
+	saaFsmStateAbort(prAdapter, prStaRec, (struct SW_RFB *) NULL);
 
 	if (prStaRec->eAuthAssocState != AA_STATE_IDLE) {
 		if (prStaRec->eAuthAssocState < AA_STATE_NUM) {
@@ -1677,8 +2127,32 @@ void saaFsmRunEventAbort(IN struct ADAPTER *prAdapter,
 #endif
 }				/* end of saaFsmRunEventAbort() */
 
-void saaFsmRunEventExternalAuthDone(IN struct ADAPTER *prAdapter,
-				    IN struct MSG_HDR *prMsgHdr)
+void saaFsmStateAbort(struct ADAPTER *prAdapter,
+			struct STA_RECORD *prStaRec,
+			struct SW_RFB *prRetainedSwRfb)
+{
+	if (prStaRec) {
+		/* Free allocated TCM memory */
+		if (prStaRec->prChallengeText) {
+			cnmMemFree(prAdapter, prStaRec->prChallengeText);
+			prStaRec->prChallengeText =
+				(struct IE_CHALLENGE_TEXT *) NULL;
+		}
+
+		/* Reset Send Auth/(Re)Assoc Frame Count */
+		prStaRec->ucTxAuthAssocRetryCount = 0;
+
+		/* Cancel JOIN relative Timer */
+		cnmTimerStopTimer(prAdapter,
+				&prStaRec->rTxReqDoneOrRxRespTimer);
+	}
+
+	if (prRetainedSwRfb)
+		nicRxReturnRFB(prAdapter, prRetainedSwRfb);
+}
+
+void saaFsmRunEventExternalAuthDone(struct ADAPTER *prAdapter,
+				    struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_SAA_EXTERNAL_AUTH_DONE *prSaaFsmMsg = NULL;
 	struct STA_RECORD *prStaRec;
@@ -1693,540 +2167,27 @@ void saaFsmRunEventExternalAuthDone(IN struct ADAPTER *prAdapter,
 
 	cnmMemFree(prAdapter, prMsgHdr);
 
-	if (status != WLAN_STATUS_SUCCESS)
-		saaFsmSteps(prAdapter, prStaRec, AA_STATE_IDLE,
-			    (struct SW_RFB *)NULL);
-	else if (prStaRec->eAuthAssocState != SAA_STATE_EXTERNAL_AUTH)
+	if (IS_STA_IN_AIS(prAdapter, prStaRec))
+		cnmTimerStopTimer(prAdapter,
+			&prStaRec->rTxReqDoneOrRxRespTimer);
+
+#if CFG_SUPPORT_WPA3_LOG
+	wpa3LogExternalAuth(prAdapter,
+		prStaRec,
+		status);
+#endif
+
+	if (prStaRec->eAuthAssocState != SAA_STATE_EXTERNAL_AUTH) {
 		DBGLOG(SAA, WARN,
 		       "Receive External Auth DONE at wrong state\n");
-	else
+	} else if (status != WLAN_STATUS_SUCCESS) {
+		prStaRec->u2StatusCode = status;
+		saaFsmSteps(prAdapter, prStaRec, AA_STATE_IDLE,
+			    (struct SW_RFB *)NULL);
+	} else {
+		cnmStaRecChangeState(prAdapter, prStaRec, STA_STATE_2);
 		saaFsmSteps(prAdapter, prStaRec, SAA_STATE_SEND_ASSOC1,
 			    (struct SW_RFB *)NULL);
+	}
 }				/* end of saaFsmRunEventExternalAuthDone() */
 
-/* TODO(Kevin): following code will be modified and move to AIS FSM */
-#if 0
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief This function will send Join Timeout Event to JOIN FSM.
- *
- * \param[in] prAdapter      Pointer to the Adapter structure.
- *
- * \retval WLAN_STATUS_FAILURE   Fail because of Join Timeout
- */
-/*----------------------------------------------------------------------------*/
-uint32_t joinFsmRunEventJoinTimeOut(IN struct ADAPTER *prAdapter)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	struct STA_RECORD *prStaRec;
-
-	DEBUGFUNC("joinFsmRunEventJoinTimeOut");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-
-	DBGLOG(JOIN, EVENT, "JOIN EVENT: JOIN TIMEOUT\n");
-
-	/* Get a Station Record if possible, TA == BSSID for AP */
-	prStaRec = staRecGetStaRecordByAddr(prAdapter,
-					    prJoinInfo->prBssDesc->aucBSSID);
-
-	/* We have renew this Sta Record when in JOIN_STATE_INIT */
-	ASSERT(prStaRec);
-
-	/* Record the Status Code of Authentication Request */
-	prStaRec->u2StatusCode = STATUS_CODE_JOIN_TIMEOUT;
-
-	/* Increase Failure Count */
-	prStaRec->ucJoinFailureCount++;
-
-	/* Reset Send Auth/(Re)Assoc Frame Count */
-	prJoinInfo->ucTxAuthAssocRetryCount = 0;
-
-	/* Cancel other JOIN relative Timer */
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rTxRequestTimer);
-
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rRxResponseTimer);
-
-	/* Restore original setting from current BSS_INFO_T */
-	if (prAdapter->eConnectionState == MEDIA_STATE_CONNECTED)
-		joinAdoptParametersFromCurrentBss(prAdapter);
-
-	/* Pull back to IDLE */
-	joinFsmSteps(prAdapter, JOIN_STATE_IDLE);
-
-	return WLAN_STATUS_FAILURE;
-
-}				/* end of joinFsmRunEventJoinTimeOut() */
-
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief This function will adopt the parameters from Peer BSS.
- *
- * \param[in] prAdapter      Pointer to the Adapter structure.
- *
- * \return (none)
- */
-/*----------------------------------------------------------------------------*/
-void joinAdoptParametersFromPeerBss(IN struct ADAPTER *prAdapter)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	struct BSS_DESC *prBssDesc;
-
-	DEBUGFUNC("joinAdoptParametersFromPeerBss");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-	prBssDesc = prJoinInfo->prBssDesc;
-
-	/* 4 <1> Adopt Peer BSS' PHY TYPE */
-	prAdapter->eCurrentPhyType = prBssDesc->ePhyType;
-
-	DBGLOG(JOIN, INFO, "Target BSS[%s]'s PhyType = %s\n",
-	       prBssDesc->aucSSID, (prBssDesc->ePhyType == PHY_TYPE_ERP_INDEX) ?
-	       "ERP" : "HR_DSSS");
-
-	/* 4 <2> Adopt Peer BSS' Frequency(Band/Channel) */
-	DBGLOG(JOIN, INFO, "Target BSS's Channel = %d, Band = %d\n",
-	       prBssDesc->ucChannelNum, prBssDesc->eBand);
-
-	nicSwitchChannel(prAdapter, prBssDesc->eBand,
-			 prBssDesc->ucChannelNum, 10);
-
-	prJoinInfo->fgIsParameterAdopted = TRUE;
-}				/* end of joinAdoptParametersFromPeerBss() */
-
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief This function will adopt the parameters from current associated BSS.
- *
- * \param[in] prAdapter      Pointer to the Adapter structure.
- *
- * \return (none)
- */
-/*----------------------------------------------------------------------------*/
-void joinAdoptParametersFromCurrentBss(IN struct ADAPTER *prAdapter)
-{
-	/* P_JOIN_INFO_T prJoinInfo = &prAdapter->rJoinInfo; */
-	struct BSS_INFO *prBssInfo;
-
-	ASSERT(prAdapter);
-	prBssInfo = &prAdapter->rBssInfo;
-
-	/* 4 <1> Adopt current BSS' PHY TYPE */
-	prAdapter->eCurrentPhyType = prBssInfo->ePhyType;
-
-	/* 4 <2> Adopt current BSS' Frequency(Band/Channel) */
-	DBGLOG(JOIN, INFO, "Current BSS's Channel = %d, Band = %d\n",
-	       prBssInfo->ucChnl, prBssInfo->eBand);
-
-	nicSwitchChannel(prAdapter, prBssInfo->eBand, prBssInfo->ucChnl, 10);
-}				/* end of joinAdoptParametersFromCurrentBss() */
-
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief This function will update all the SW variables and HW MCR registers
- *        after the association with target BSS.
- *
- * \param[in] prAdapter      Pointer to the Adapter structure.
- *
- * \return (none)
- */
-/*----------------------------------------------------------------------------*/
-void joinComplete(IN struct ADAPTER *prAdapter)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	struct BSS_DESC *prBssDesc;
-	P_PEER_BSS_INFO_T prPeerBssInfo;
-	struct BSS_INFO *prBssInfo;
-	struct CONNECTION_SETTINGS *prConnSettings;
-	struct STA_RECORD *prStaRec;
-	struct TX_CTRL *prTxCtrl;
-#if CFG_SUPPORT_802_11D
-	struct IE_COUNTRY *prIECountry;
-#endif
-
-	DEBUGFUNC("joinComplete");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-	prBssDesc = prJoinInfo->prBssDesc;
-	prPeerBssInfo = &prAdapter->rPeerBssInfo;
-	prBssInfo = &prAdapter->rBssInfo;
-	prConnSettings = &prAdapter->rConnSettings;
-	prTxCtrl = &prAdapter->rTxCtrl;
-
-/* 4 <1> Update Connecting & Connected Flag of BSS_DESC_T. */
-	/* Remove previous AP's Connection Flags if have */
-	scanRemoveConnectionFlagOfBssDescByBssid(prAdapter,
-						 prBssInfo->aucBSSID);
-
-	prBssDesc->fgIsConnected = TRUE;	/* Mask as Connected */
-
-	if (prBssDesc->fgIsHiddenSSID) {
-		/* NOTE(Kevin): This is for the case of Passive Scan and the
-		 * target BSS didn't broadcast SSID on its Beacon Frame.
-		 */
-		COPY_SSID(prBssDesc->aucSSID, prBssDesc->ucSSIDLen,
-			  prAdapter->rConnSettings.aucSSID,
-			  prAdapter->rConnSettings.ucSSIDLen);
-
-		if (prBssDesc->ucSSIDLen)
-			prBssDesc->fgIsHiddenSSID = FALSE;
-#if DBG
-		else
-			ASSERT(0);
-#endif /* DBG */
-
-		DBGLOG(JOIN, INFO, "Hidden SSID! - Update SSID : %s\n",
-		       prBssDesc->aucSSID);
-	}
-
-/* 4 <2> Update BSS_INFO_T from BSS_DESC_T */
-	/* 4 <2.A> PHY Type */
-	prBssInfo->ePhyType = prBssDesc->ePhyType;
-
-	/* 4 <2.B> BSS Type */
-	prBssInfo->eBSSType = BSS_TYPE_INFRASTRUCTURE;
-
-	/* 4 <2.C> BSSID */
-	COPY_MAC_ADDR(prBssInfo->aucBSSID, prBssDesc->aucBSSID);
-
-	DBGLOG(JOIN, INFO,
-	       "JOIN to BSSID: [" MACSTR "]\n", MAC2STR(prBssDesc->aucBSSID));
-
-	/* 4 <2.D> SSID */
-	COPY_SSID(prBssInfo->aucSSID, prBssInfo->ucSSIDLen,
-		  prBssDesc->aucSSID, prBssDesc->ucSSIDLen);
-
-	/* 4 <2.E> Channel / Band information. */
-	prBssInfo->eBand = prBssDesc->eBand;
-	prBssInfo->ucChnl = prBssDesc->ucChannelNum;
-
-	/* 4 <2.F> RSN/WPA information. */
-	secFsmRunEventStart(prAdapter);
-	prBssInfo->u4RsnSelectedPairwiseCipher =
-				prBssDesc->u4RsnSelectedPairwiseCipher;
-	prBssInfo->u4RsnSelectedGroupCipher =
-				prBssDesc->u4RsnSelectedGroupCipher;
-	prBssInfo->u4RsnSelectedAKMSuite = prBssDesc->u4RsnSelectedAKMSuite;
-
-	if (secRsnKeyHandshakeEnabled())
-		prBssInfo->fgIsWPAorWPA2Enabled = TRUE;
-	else
-		prBssInfo->fgIsWPAorWPA2Enabled = FALSE;
-
-	/* 4 <2.G> Beacon interval. */
-	prBssInfo->u2BeaconInterval = prBssDesc->u2BeaconInterval;
-
-	/* 4 <2.H> DTIM period. */
-	prBssInfo->ucDtimPeriod = prBssDesc->ucDTIMPeriod;
-
-	/* 4 <2.I> ERP Information */
-	/* Our BSS's PHY_TYPE is ERP now. */
-	if ((prBssInfo->ePhyType == PHY_TYPE_ERP_INDEX) &&
-	    (prBssDesc->fgIsERPPresent)) {
-
-		prBssInfo->fgIsERPPresent = TRUE;
-		/* Save the ERP for later check */
-		prBssInfo->ucERP = prBssDesc->ucERP;
-	} else {
-		/* Some AP, may send ProbeResp without ERP IE.
-		 * Thus prBssDesc->fgIsERPPresent is FALSE.
-		 */
-		prBssInfo->fgIsERPPresent = FALSE;
-		prBssInfo->ucERP = 0;
-	}
-
-#if CFG_SUPPORT_802_11D
-	/* 4 <2.J> Country inforamtion of the associated AP */
-	if (prConnSettings->fgMultiDomainCapabilityEnabled) {
-		struct DOMAIN_INFO_ENTRY rDomainInfo;
-
-		if (domainGetDomainInfoByScanResult(prAdapter, &rDomainInfo)) {
-			if (prBssDesc->prIECountry) {
-				prIECountry = prBssDesc->prIECountry;
-
-				domainParseCountryInfoElem(prIECountry,
-				   &prBssInfo->rDomainInfo);
-
-				/* use the domain get from the BSS info */
-				prBssInfo->fgIsCountryInfoPresent = TRUE;
-				nicSetupOpChnlList(prAdapter,
-				   prBssInfo->rDomainInfo.u2CountryCode, FALSE);
-			} else {
-				/* use the domain get from the scan result */
-				prBssInfo->fgIsCountryInfoPresent = TRUE;
-				nicSetupOpChnlList(prAdapter,
-						   rDomainInfo.u2CountryCode,
-						   FALSE);
-			}
-		}
-	}
-#endif
-
-	/* 4 <2.K> Signal Power of the associated AP */
-	prBssInfo->rRcpi = prBssDesc->rRcpi;
-	prBssInfo->rRssi = RCPI_TO_dBm(prBssInfo->rRcpi);
-	GET_CURRENT_SYSTIME(&prBssInfo->rRssiLastUpdateTime);
-
-	/* 4 <2.L> Capability Field of the associated AP */
-	prBssInfo->u2CapInfo = prBssDesc->u2CapInfo;
-
-	DBGLOG(JOIN, INFO,
-	       "prBssInfo-> fgIsERPPresent = %d, ucERP = %02x, rRcpi = %d, rRssi = %ld\n",
-	       prBssInfo->fgIsERPPresent, prBssInfo->ucERP,
-	       prBssInfo->rRcpi, prBssInfo->rRssi);
-
-/* 4 <3> Update BSS_INFO_T from PEER_BSS_INFO_T & NIC RATE FUNC */
-	/* 4 <3.A> Association ID */
-	prBssInfo->u2AssocId = prPeerBssInfo->u2AssocId;
-
-	/* 4 <3.B> WMM Information */
-	if (prAdapter->fgIsEnableWMM &&
-	    (prPeerBssInfo->rWmmInfo.ucWmmFlag & WMM_FLAG_SUPPORT_WMM)) {
-
-		prBssInfo->fgIsWmmAssoc = TRUE;
-		prTxCtrl->rTxQForVoipAccess = TXQ_AC3;
-
-		qosWmmInfoInit(&prBssInfo->rWmmInfo,
-			       (prBssInfo->ePhyType == PHY_TYPE_HR_DSSS_INDEX)
-				? TRUE : FALSE);
-
-		if (prPeerBssInfo->rWmmInfo.ucWmmFlag &
-						WMM_FLAG_AC_PARAM_PRESENT) {
-			kalMemCopy(&prBssInfo->rWmmInfo,
-				   &prPeerBssInfo->rWmmInfo,
-				   sizeof(WMM_INFO_T));
-		} else {
-			kalMemCopy(&prBssInfo->rWmmInfo,
-				   &prPeerBssInfo->rWmmInfo,
-				   sizeof(WMM_INFO_T) -
-				   sizeof(prPeerBssInfo->
-						rWmmInfo.arWmmAcParams));
-		}
-	} else {
-		prBssInfo->fgIsWmmAssoc = FALSE;
-		prTxCtrl->rTxQForVoipAccess = TXQ_AC1;
-
-		kalMemZero(&prBssInfo->rWmmInfo, sizeof(WMM_INFO_T));
-	}
-
-	/* 4 <3.C> Operational Rate Set & BSS Basic Rate Set */
-	prBssInfo->u2OperationalRateSet = prPeerBssInfo->u2OperationalRateSet;
-	prBssInfo->u2BSSBasicRateSet = prPeerBssInfo->u2BSSBasicRateSet;
-
-	/* 4 <3.D> Short Preamble */
-	if (prBssInfo->fgIsERPPresent) {
-
-		/* NOTE(Kevin 2007/12/24): Truth Table.
-		 * Short Preamble Bit in
-		 * <AssocReq> <AssocResp w/i ERP> <BARKER(Long)>  Final Drv Set
-		 * TRUE        FALSE              FALSE      FALSE(#1)
-		 * TRUE        FALSE              TRUE       FALSE
-		 * FALSE       FALSE              FALSE      FALSE(#1)
-		 * FALSE       FALSE              TRUE       FALSE
-		 * TRUE        TRUE               FALSE      TRUE(#2)
-		 * TRUE        TRUE               TRUE       FALSE(#2)
-		 * FALSE       TRUE               FALSE      FALSE(#3)
-		 * FALSE       TRUE               TRUE       FALSE(#4)
-		 * #1: shouldn't have such case, use the AssocResp
-		 * #2: follow ERP
-		 * #3: shouldn't have such case, and we should set to FALSE
-		 * #4: we should set to FALSE
-		 */
-		if ((prPeerBssInfo->fgIsShortPreambleAllowed) &&
-		    ((prConnSettings->ePreambleType == PREAMBLE_TYPE_SHORT) ||
-		     /* Short Preamble Option Enable is TRUE */
-		     ((prConnSettings->ePreambleType == PREAMBLE_TYPE_AUTO) &&
-		      (prBssDesc->u2CapInfo & CAP_INFO_SHORT_PREAMBLE)))) {
-
-			prBssInfo->fgIsShortPreambleAllowed = TRUE;
-
-			if (prBssInfo->ucERP & ERP_INFO_BARKER_PREAMBLE_MODE)
-				prBssInfo->fgUseShortPreamble = FALSE;
-			else
-				prBssInfo->fgUseShortPreamble = TRUE;
-		} else {
-			prBssInfo->fgIsShortPreambleAllowed = FALSE;
-			prBssInfo->fgUseShortPreamble = FALSE;
-		}
-	} else {
-		/* NOTE(Kevin 2007/12/24): Truth Table.
-		 * Short Preamble Bit in
-		 * <AssocReq>  <AssocResp w/o ERP>   Final Driver Setting(Short)
-		 * TRUE         FALSE                FALSE
-		 * FALSE        FALSE                FALSE
-		 * TRUE         TRUE                 TRUE
-		 * FALSE        TRUE(status success) TRUE
-		 * --> Honor the result of prPeerBssInfo.
-		 */
-
-		prBssInfo->fgIsShortPreambleAllowed =
-			prBssInfo->fgUseShortPreamble =
-				prPeerBssInfo->fgIsShortPreambleAllowed;
-	}
-
-	DBGLOG(JOIN, INFO,
-	       "prBssInfo->fgIsShortPreambleAllowed = %d, prBssInfo->fgUseShortPreamble = %d\n",
-	       prBssInfo->fgIsShortPreambleAllowed,
-	       prBssInfo->fgUseShortPreamble);
-
-	/* 4 <3.E> Short Slot Time */
-	/* AP support Short Slot Time */
-	prBssInfo->fgUseShortSlotTime = prPeerBssInfo->fgUseShortSlotTime;
-
-	DBGLOG(JOIN, INFO, "prBssInfo->fgUseShortSlotTime = %d\n",
-	       prBssInfo->fgUseShortSlotTime);
-
-	nicSetSlotTime(prAdapter,
-		       prBssInfo->ePhyType,
-		       ((prConnSettings->fgIsShortSlotTimeOptionEnable &&
-			 prBssInfo->fgUseShortSlotTime) ? TRUE : FALSE));
-
-	/* 4 <3.F> Update Tx Rate for Control Frame */
-	bssUpdateTxRateForControlFrame(prAdapter);
-
-	/* 4 <3.G> Save the available Auth Types during Roaming (Design for
-	 * Fast BSS Transition).
-	 */
-	/* if (prAdapter->fgIsEnableRoaming) */
-	/* NOTE(Kevin): Always prepare info for roaming */
-	{
-
-		if (prJoinInfo->ucCurrAuthAlgNum ==
-				AUTH_ALGORITHM_NUM_OPEN_SYSTEM)
-			prJoinInfo->ucRoamingAuthTypes |= AUTH_TYPE_OPEN_SYSTEM;
-		else if (prJoinInfo->ucCurrAuthAlgNum ==
-				AUTH_ALGORITHM_NUM_SHARED_KEY)
-			prJoinInfo->ucRoamingAuthTypes |= AUTH_TYPE_SHARED_KEY;
-
-		prBssInfo->ucRoamingAuthTypes = prJoinInfo->ucRoamingAuthTypes;
-
-		/* Set the stable time of the associated BSS. We won't do
-		 * roaming decision during the stable time.
-		 */
-		SET_EXPIRATION_TIME(prBssInfo->rRoamingStableExpirationTime,
-				    SEC_TO_SYSTIME(ROAMING_STABLE_TIMEOUT_SEC));
-	}
-
-	/* 4 <3.H> Update Parameter for TX Fragmentation Threshold */
-#if CFG_TX_FRAGMENT
-	txFragInfoUpdate(prAdapter);
-#endif /* CFG_TX_FRAGMENT */
-
-/* 4 <4> Update STA_RECORD_T */
-	/* Get a Station Record if possible */
-	prStaRec = staRecGetStaRecordByAddr(prAdapter, prBssDesc->aucBSSID);
-
-	if (prStaRec) {
-		uint16_t u2OperationalRateSet, u2DesiredRateSet;
-
-		/* 4 <4.A> Desired Rate Set */
-		u2OperationalRateSet = (rPhyAttributes[prBssInfo->ePhyType].
-					u2SupportedRateSet & prBssInfo->
-					u2OperationalRateSet);
-
-		u2DesiredRateSet = (u2OperationalRateSet &
-				    prConnSettings->u2DesiredRateSet);
-		if (u2DesiredRateSet) {
-			prStaRec->u2DesiredRateSet = u2DesiredRateSet;
-		} else {
-			/* For Error Handling - The Desired Rate Set is not
-			 * covered in Operational Rate Set.
-			 */
-			prStaRec->u2DesiredRateSet = u2OperationalRateSet;
-		}
-
-		/* Try to set the best initial rate for this entry */
-		if (!rateGetBestInitialRateIndex(prStaRec->u2DesiredRateSet,
-						 prStaRec->rRcpi, &prStaRec->
-						 ucCurrRate1Index)) {
-
-			if (!rateGetLowestRateIndexFromRateSet(prStaRec->
-			    u2DesiredRateSet, &prStaRec->ucCurrRate1Index))
-				ASSERT(0);
-		}
-
-		DBGLOG(JOIN, INFO, "prStaRec->ucCurrRate1Index = %d\n",
-		       prStaRec->ucCurrRate1Index);
-
-		/* 4 <4.B> Preamble Mode */
-		prStaRec->fgIsShortPreambleOptionEnable =
-						prBssInfo->fgUseShortPreamble;
-
-		/* 4 <4.C> QoS Flag */
-		prStaRec->fgIsQoS = prBssInfo->fgIsWmmAssoc;
-	}
-#if DBG
-	else
-		ASSERT(0);
-#endif /* DBG */
-
-/* 4 <5> Update NIC */
-	/* 4 <5.A> Update BSSID & Operation Mode */
-	nicSetupBSS(prAdapter, prBssInfo);
-
-	/* 4 <5.B> Update WLAN Table. */
-	if (nicSetHwBySta(prAdapter, prStaRec) == FALSE)
-		ASSERT(FALSE);
-	/* 4 <5.C> Update Desired Rate Set for BT. */
-#if CFG_TX_FRAGMENT
-	if (prConnSettings->fgIsEnableTxAutoFragmentForBT)
-		txRateSetInitForBT(prAdapter, prStaRec);
-#endif /* CFG_TX_FRAGMENT */
-
-	/* 4 <5.D> TX AC Parameter and TX/RX Queue Control */
-	if (prBssInfo->fgIsWmmAssoc) {
-
-#if CFG_TX_AGGREGATE_HW_FIFO
-		nicTxAggregateTXQ(prAdapter, FALSE);
-#endif /* CFG_TX_AGGREGATE_HW_FIFO */
-
-		qosUpdateWMMParametersAndAssignAllowedACI(prAdapter,
-							  &prBssInfo->rWmmInfo);
-	} else {
-
-#if CFG_TX_AGGREGATE_HW_FIFO
-		nicTxAggregateTXQ(prAdapter, TRUE);
-#endif /* CFG_TX_AGGREGATE_HW_FIFO */
-
-		nicTxNonQoSAssignDefaultAdmittedTXQ(prAdapter);
-
-		nicTxNonQoSUpdateTXQParameters(prAdapter, prBssInfo->ePhyType);
-	}
-
-#if CFG_TX_STOP_WRITE_TX_FIFO_UNTIL_JOIN
-	{
-		prTxCtrl->fgBlockTxDuringJoin = FALSE;
-
-#if !CFG_TX_AGGREGATE_HW_FIFO	/* TX FIFO AGGREGATE already do flush once */
-		nicTxFlushStopQueues(prAdapter, (uint8_t) TXQ_DATA_MASK,
-				     (uint8_t) NULL);
-#endif /* CFG_TX_AGGREGATE_HW_FIFO */
-
-		nicTxRetransmitOfSendWaitQue(prAdapter);
-
-		if (prTxCtrl->fgIsPacketInOsSendQueue)
-			nicTxRetransmitOfOsSendQue(prAdapter);
-#if CFG_SDIO_TX_ENHANCE
-		halTxLeftClusteredMpdu(prAdapter);
-#endif /* CFG_SDIO_TX_ENHANCE */
-
-	}
-#endif /* CFG_TX_STOP_WRITE_TX_FIFO_UNTIL_JOIN */
-
-/* 4 <6> Setup CONNECTION flag. */
-	prAdapter->eConnectionState = MEDIA_STATE_CONNECTED;
-	prAdapter->eConnectionStateIndicated = MEDIA_STATE_CONNECTED;
-
-	if (prJoinInfo->fgIsReAssoc)
-		prAdapter->fgBypassPortCtrlForRoaming = TRUE;
-	else
-		prAdapter->fgBypassPortCtrlForRoaming = FALSE;
-
-	kalIndicateStatusAndComplete(prAdapter->prGlueInfo,
-				     WLAN_STATUS_MEDIA_CONNECT,
-				     (void *) NULL, 0);
-}				/* end of joinComplete() */
-#endif

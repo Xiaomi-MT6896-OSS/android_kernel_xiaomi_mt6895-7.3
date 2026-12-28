@@ -1,14 +1,6 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- *  Copyright (c) 2016 MediaTek Inc.
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License version 2 as
- *  published by the Free Software Foundation.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- *  See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #include <linux/version.h>
@@ -172,6 +164,7 @@ static int btmtk_service_main_thread(void *data)
 		add_wait_queue(&thread->wait_q, &wait);
 		set_current_state(TASK_INTERRUPTIBLE);
 		if (kthread_should_stop()) {
+			remove_wait_queue(&thread->wait_q, &wait);
 			BTMTK_WARN("main_thread: break from main thread");
 			break;
 		}
@@ -305,7 +298,6 @@ int btmtk_remove_card(struct btmtk_private *priv)
 	BTMTK_INFO("begin, stop main_thread");
 	if (!IS_ERR(priv->main_thread.task) && (priv->main_thread.thread_status)) {
 		kthread_stop(priv->main_thread.task);
-		wake_up_interruptible(&priv->main_thread.wait_q);
 		BTMTK_INFO("wake_up_interruptible main_thread done");
 	}
 	BTMTK_INFO("stop main_thread done");
@@ -322,4 +314,4 @@ EXPORT_SYMBOL_GPL(btmtk_remove_card);
 MODULE_AUTHOR("Mediatek Ltd.");
 MODULE_DESCRIPTION("Mediatek Bluetooth driver ver " VERSION);
 MODULE_VERSION(VERSION);
-MODULE_LICENSE("GPL v2");
+MODULE_LICENSE("Dual BSD/GPL");

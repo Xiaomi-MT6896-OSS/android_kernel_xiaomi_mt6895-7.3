@@ -14,6 +14,7 @@
 #include <linux/mfd/syscon.h>
 #include <linux/of_platform.h>
 #include <linux/of.h>
+#include <linux/of_gpio.h>
 #include <linux/of_graph.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
@@ -171,7 +172,7 @@ static int mtk_lvds_bridge_attach(struct drm_bridge *bridge)
 	int ret;
 
 	if (!bridge->encoder) {
-		pr_err("Parent encoder object not found");
+		DRM_ERROR("Parent encoder object not found");
 		return -ENODEV;
 	}
 
@@ -180,7 +181,7 @@ static int mtk_lvds_bridge_attach(struct drm_bridge *bridge)
 				 &mtk_lvds_connector_funcs,
 				 DRM_MODE_CONNECTOR_LVDS);
 	if (ret) {
-		pr_err("Failed to initialize connector with drm\n");
+		DRM_ERROR("Failed to initialize connector with drm\n");
 		return ret;
 	}
 	drm_connector_helper_add(&lvds->connector,
@@ -203,9 +204,12 @@ static void mtk_lvds_bridge_disable(struct drm_bridge *bridge)
 
 	ret = pm_runtime_put_sync(lvds->dev);
 	if (ret < 0)
-		pr_err("Failed to disable power domain: %d\n", ret);
+		DRM_ERROR("Failed to disable power domain: %d\n", ret);
 
-	drm_panel_disable(lvds->panel);
+	if (drm_panel_disable(lvds->panel)) {
+		DRM_ERROR("failed to disable panel\n");
+		return;
+	}
 
 	phy_power_off(lvds->phy);
 	clk_disable_unprepare(lvds->clkts_clk_gate);
@@ -221,7 +225,10 @@ static void mtk_lvds_bridge_post_disable(struct drm_bridge *bridge)
 	if (!lvds->powered)
 		return;
 
-	drm_panel_unprepare(lvds->panel);
+	if (drm_panel_unprepare(lvds->panel)) {
+		DRM_ERROR("failed to unprepare panel\n");
+		return;
+	}
 
 	lvds->powered = false;
 }
@@ -255,7 +262,10 @@ static void mtk_lvds_pre_enable(struct drm_bridge *bridge)
 	if (lvds->powered)
 		return;
 
-	drm_panel_prepare(lvds->panel);
+	if (drm_panel_prepare(lvds->panel)) {
+		DRM_ERROR("failed to prepare panel\n");
+		return;
+	}
 
 	lvds->powered = true;
 }
@@ -270,7 +280,7 @@ static void mtk_lvds_bridge_enable(struct drm_bridge *bridge)
 
 	ret = pm_runtime_get_sync(lvds->dev);
 	if (ret < 0)
-		pr_err("Failed to enable power domain: %d\n", ret);
+		DRM_ERROR("Failed to enable power domain: %d\n", ret);
 
 	ret = clk_prepare_enable(lvds->lvdsdpi_sel);
 	if (ret) {
@@ -304,7 +314,14 @@ static void mtk_lvds_bridge_enable(struct drm_bridge *bridge)
 	       lvds->regs + LVDS_CTRL00);
 	writel(0x102ce4, lvds->regs + LVDS_CTRL02);
 
-	drm_panel_enable(lvds->panel);
+	if (drm_panel_enable(lvds->panel)) {
+		DRM_ERROR("failed to enable panel\n");
+		phy_power_off(lvds->phy);
+		clk_disable_unprepare(lvds->clkts_clk_gate);
+		clk_disable_unprepare(lvds->pix_clk_gate);
+		clk_disable_unprepare(lvds->lvdsdpi_sel);
+		return;
+	}
 
 	lvds->enabled = true;
 }
@@ -438,7 +455,6 @@ static void mtk_drm_lvds_remove(struct platform_device *pdev)
 
 	pm_runtime_disable(&pdev->dev);
 	drm_bridge_remove(&lvds->bridge);
-	return;
 }
 
 static const struct of_device_id mtk_drm_lvds_of_ids[] = {
@@ -454,3 +470,4 @@ struct platform_driver mtk_lvds_driver = {
 		.of_match_table = mtk_drm_lvds_of_ids,
 	},
 };
+

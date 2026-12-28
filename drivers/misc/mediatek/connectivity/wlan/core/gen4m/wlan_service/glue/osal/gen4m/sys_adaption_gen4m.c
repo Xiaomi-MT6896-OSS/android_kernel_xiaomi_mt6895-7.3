@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #include "sys_adaption.h"
 #include "gl_os.h"
 #include "gl_kal.h"
@@ -9,7 +10,6 @@
 #include "precomp.h"
 #include "debug.h"
 
-#define UNUSED(x) ((void)(x))
 /*****************************************************************************
  *	Packet free related functions
  *****************************************************************************/

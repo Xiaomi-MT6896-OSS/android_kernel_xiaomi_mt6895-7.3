@@ -17,8 +17,14 @@
 #include "gps_dl_osal.h"
 #include "gps_dl_context.h"
 #include "gps_dl_subsys_reset.h"
+
+#if GPS_DL_ON_LINUX
 #if GPS_DL_HAS_PLAT_DRV
 #include "gps_dl_linux_plat_drv.h"
+#endif
+#endif
+#if GPS_DL_HAS_MCUDL
+#include "gps_mcudl_ylink.h"
 #endif
 
 
@@ -68,6 +74,26 @@ void gps_dl_link_event_proc(enum gps_dl_link_event_id evt,
 	switch (evt) {
 	case GPS_DL_EVT_LINK_OPEN:
 		/* show_log = gps_dl_set_show_reg_rw_log(true); */
+		/* set flag to atf */
+#if GPS_DL_HAS_MCUDL
+		if (gps_mcudl_hal_get_open_flag() != 0) {
+			GDL_LOGXE(link_id, "ap/offload mismatch mode");
+			gps_dl_link_open_ack(link_id, false, false);
+			break;
+		}
+#endif
+		/* if adie chip == 0x6631, no need control l5 related hw reg*/
+		/* conninfra_get_ic_info(CONNSYS_SOC_CHIPID/CONNSYS_ADIE_CHIPID/ */
+		/* CONSYS_ADIE_GPS_CHIPID) available after insmod stage*/
+		if (gps_dl_hw_gps_get_adie_id_from_conninfra() == 0x6631) {
+			if (link_id == GPS_DATA_LINK_ID1) {
+				GDL_LOGXE(link_id, "6631 no L5");
+				gps_dl_link_open_ack(link_id, false, false);
+				break;
+			}
+		}
+
+		gps_dl_hal_may_set_link_power_flag(link_id, true);
 		gps_each_dsp_reg_gourp_read_init(link_id);
 		gps_each_link_inc_session_id(link_id);
 		gps_each_link_set_active(link_id, true);
@@ -135,19 +161,30 @@ void gps_dl_link_event_proc(enum gps_dl_link_event_id evt,
 		break;
 	case GPS_DL_EVT_LINK_ENTER_DPSTOP:
 		dsp_state = gps_dsp_state_get(link_id);
-		if ((GPS_DSP_ST_WORKING != dsp_state) && (GPS_DSP_ST_RESET_DONE != dsp_state)) {
+		/*Fix corner case: enter dpstop mode when dsp is wakeup, wait until reset_done or timeout*/
+		if (GPS_DSP_ST_WAKEN_UP == dsp_state || GPS_DSP_ST_WORKING == dsp_state) {
+			GDL_LOGXW(link_id, "enter dpstop with dsp state = %s",
+				gps_dl_dsp_state_name(dsp_state));
+			gps_dl_hal_gps_wait_wakeup_done_or_timeout(link_id);
+			dsp_state = gps_dsp_state_get(link_id);
+			GDL_LOGXW(link_id, "enter dpstop with dsp state = %s",
+				gps_dl_dsp_state_name(dsp_state));
+
+			if (GPS_DSP_ST_RESET_DONE != dsp_state) {
+				gps_dl_link_close_ack(link_id, false, true);
+				break;
+			}
+		}
+
+		if ((GPS_DSP_ST_WORKING != dsp_state) && (GPS_DSP_ST_RESET_DONE != dsp_state) &&
+			(GPS_DSP_ST_WAKEN_UP != dsp_state)) {
 			/* TODO: ever working check */
 			GDL_LOGXE(link_id, "not enter dpstop due to dsp state = %s",
 				gps_dl_dsp_state_name(dsp_state));
 
 			/* TODO: ack fail */
-			gps_dl_link_close_ack(link_id, true);
+			gps_dl_link_close_ack(link_id, true, true);
 			break;
-		}
-
-		if (GPS_DSP_ST_WORKING == dsp_state) {
-			GDL_LOGXW(link_id, "enter dpstop with dsp state = %s",
-				gps_dl_dsp_state_name(dsp_state));
 		}
 
 		gps_dl_hal_set_need_clk_ext_flag(link_id,
@@ -162,7 +199,7 @@ void gps_dl_link_event_proc(enum gps_dl_link_event_id evt,
 		gps_dma_buf_reset(&p_link->tx_dma_buf);
 		gps_dma_buf_reset(&p_link->rx_dma_buf);
 #endif
-		gps_dl_link_close_ack(link_id, true);
+		gps_dl_link_close_ack(link_id, true, true);
 
 		gps_dl_link_post_enter_dpstop_setting(link_id);
 		break;
@@ -176,6 +213,7 @@ void gps_dl_link_event_proc(enum gps_dl_link_event_id evt,
 			/* no handle it again */
 			break;
 		}
+		fallthrough;
 		/* TODO: go and do close */
 	case GPS_DL_EVT_LINK_CLOSE:
 	case GPS_DL_EVT_LINK_RESET_DSP:
@@ -186,12 +224,25 @@ void gps_dl_link_event_proc(enum gps_dl_link_event_id evt,
 
 		/* handle open fail case */
 		if (!gps_each_link_get_bool_flag(link_id, LINK_OPEN_RESULT_OKAY)) {
-			GDL_LOGXD(link_id, "not open okay, just power off for %s",
-				gps_dl_link_event_name(evt));
+			/* result_okay = y, is_active = y/n, case1: open success
+			 * result_okay = n, is_active = y, case2: opened but not success
+			 * result_okay = n, is_active = n, case3: not opened.
+			 */
+			/* Case3 might occur in L1 only when MNL trigger EE,
+			 * we need to prevent bellow if-block being executed to avoid
+			 * unexpected power_ctrl.
+			 */
+			if (gps_each_link_is_active(link_id)) {
+				GDL_LOGXD(link_id, "not open okay, just power off for %s",
+					gps_dl_link_event_name(evt));
 
-			gps_each_link_set_active(link_id, false);
-			gps_dl_hal_link_power_ctrl(link_id, GPS_DL_HAL_POWER_OFF);
-			gps_dl_hal_conn_power_ctrl(link_id, 0);
+				gps_each_link_set_active(link_id, false);
+				gps_dl_hal_link_power_ctrl(link_id, GPS_DL_HAL_POWER_OFF);
+				gps_dl_hal_conn_power_ctrl(link_id, 0);
+
+				/* set flag to atf */
+				gps_dl_hal_may_set_link_power_flag(link_id, false);
+			}
 			goto _close_or_reset_ack;
 		}
 
@@ -240,13 +291,15 @@ void gps_dl_link_event_proc(enum gps_dl_link_event_id evt,
 		gps_dma_buf_reset(&p_link->tx_dma_buf);
 		gps_dma_buf_reset(&p_link->rx_dma_buf);
 #endif
+		/* set flag to atf */
+		gps_dl_hal_may_set_link_power_flag(link_id, false);
 
 _close_or_reset_ack:
 		if (evt != GPS_DL_EVT_LINK_CLOSE)
 			gps_dl_set_show_reg_rw_log(show_log);
 
 		if (GPS_DL_EVT_LINK_CLOSE == evt)
-			gps_dl_link_close_ack(link_id, false); /* TODO: check fired race */
+			gps_dl_link_close_ack(link_id, true, false); /* TODO: check fired race */
 		else
 			gps_dl_link_reset_ack(link_id);
 		break;
@@ -278,6 +331,7 @@ _close_or_reset_ack:
 		show_log = gps_dl_set_show_reg_rw_log(true);
 		if (evt == GPS_DL_EVT_LINK_PRINT_HW_STATUS) {
 			gps_dl_hw_dump_host_csr_gps_info(true);
+			gps_dl_hw_dep_dump_gps_pos_info(link_id);
 			gps_dl_hw_print_hw_status(link_id, true);
 			gps_each_dsp_reg_gourp_read_start(link_id, true, 4);
 		} else {
@@ -334,7 +388,9 @@ void gps_dl_link_post_enter_dpstop_setting(enum gps_dl_link_id_enum link_id)
 			&& (GPS_DSP_ST_HW_STOP_MODE == gps_dsp_state_get(GPS_DATA_LINK_ID1)
 			|| GPS_DSP_ST_OFF == gps_dsp_state_get(GPS_DATA_LINK_ID1))) {
 #if GPS_DL_HAS_PLAT_DRV
+#if GPS_DL_ON_LINUX
 		gps_dl_wake_lock_hold(false);
+#endif
 #endif
 		g_gps_dl_dpstop_release_wakelock_fg = true;
 		GDL_LOGXW(link_id, "enter dpstop with wake_lock relased");

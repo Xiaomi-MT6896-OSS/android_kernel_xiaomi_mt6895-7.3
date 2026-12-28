@@ -4,6 +4,7 @@
  */
 
 #include "gps_dl_ctrld.h"
+#include "gps_dl_linux_plat_drv.h"
 #include "gps_each_device.h"
 #if GPS_DL_MOCK_HAL
 #include "gps_mock_mvcd.h"
@@ -11,17 +12,35 @@
 #include "gps_data_link_devices.h"
 #include "gps_dl_hal_api.h"
 #include "gps_dl_time_tick.h"
+#if GPS_DL_HAS_MCUDL
+#include "gps_mcudl_xlink.h"
+#include "gps_mcudl_ylink.h"
+#include "gps_mcudl_hal_conn.h"
+#endif
+#if GPS_DL_STATE_NOTIFY
+#include "gps_mcudl_hal_timer.h"
+#endif
+
 
 struct gps_dl_ctrld_context gps_dl_ctrld;
 
 static int gps_dl_opfunc_link_event_proc(struct gps_dl_osal_op_dat *pOpDat);
 static int gps_dl_opfunc_hal_event_proc(struct gps_dl_osal_op_dat *pOpDat);
+#if GPS_DL_HAS_MCUDL
+static int gps_dl_opfunc_xlink_event_proc(struct gps_dl_osal_op_dat *pOpDat);
+static int gps_dl_opfunc_ylink_event_proc(struct gps_dl_osal_op_dat *pOpDat);
+#endif
+
 static struct gps_dl_osal_lxop *gps_dl_get_op(struct gps_dl_osal_lxop_q *pOpQ);
 static int gps_dl_put_op(struct gps_dl_osal_lxop_q *pOpQ, struct gps_dl_osal_lxop *pOp);
 
 static const GPS_DL_OPID_FUNC gps_dl_core_opfunc[] = {
 	[GPS_DL_OPID_LINK_EVENT_PROC] = gps_dl_opfunc_link_event_proc,
 	[GPS_DL_OPID_HAL_EVENT_PROC]  = gps_dl_opfunc_hal_event_proc,
+#if GPS_DL_HAS_MCUDL
+	[GPS_DL_OPID_MCUDL_XLINK_EVENT_PROC] = gps_dl_opfunc_xlink_event_proc,
+	[GPS_DL_OPID_MCUDL_YLINK_EVENT_PROC] = gps_dl_opfunc_ylink_event_proc,
+#endif
 };
 
 static int gps_dl_opfunc_link_event_proc(struct gps_dl_osal_op_dat *pOpDat)
@@ -50,16 +69,55 @@ static int gps_dl_opfunc_hal_event_proc(struct gps_dl_osal_op_dat *pOpDat)
 	return 0;
 }
 
+#if GPS_DL_HAS_MCUDL
+static int gps_dl_opfunc_xlink_event_proc(struct gps_dl_osal_op_dat *pOpDat)
+{
+	enum gps_mcudl_xlink_event_id evt;
+	enum gps_mcudl_xid x_id;
+
+	x_id = (enum gps_mcudl_xid)pOpDat->au4OpData[0];
+	evt = (enum gps_mcudl_xlink_event_id)pOpDat->au4OpData[1];
+	gps_mcudl_xlink_event_proc(x_id, evt);
+
+	return 0;
+}
+
+static int gps_dl_opfunc_ylink_event_proc(struct gps_dl_osal_op_dat *pOpDat)
+{
+	enum gps_mcudl_ylink_event_id evt;
+	enum gps_mcudl_yid y_id;
+
+	y_id = (enum gps_mcudl_yid)pOpDat->au4OpData[0];
+	evt = (enum gps_mcudl_ylink_event_id)pOpDat->au4OpData[1];
+	gps_mcudl_ylink_event_proc(y_id, evt);
+
+	return 0;
+}
+#endif
+
 unsigned int gps_dl_wait_event_checker(struct gps_dl_osal_thread *pThread)
 {
 	struct gps_dl_ctrld_context *pgps_dl_ctrld = NULL;
+	struct gps_dl_osal_lxop_q *pOpQ = NULL;
+	unsigned int has_data;
+	int iRet;
 
-	if (pThread) {
-		pgps_dl_ctrld = (struct gps_dl_ctrld_context *) (pThread->pThreadData);
-		return !RB_EMPTY(&pgps_dl_ctrld->rOpQ);
+	if (pThread == NULL) {
+		GDL_LOGE_EVT("pThread null");
+		return 0;
 	}
-	GDL_LOGE_EVT("pThread null");
-	return 0;
+
+	pgps_dl_ctrld = (struct gps_dl_ctrld_context *) (pThread->pThreadData);
+	pOpQ = &pgps_dl_ctrld->rOpQ;
+	iRet = gps_dl_osal_lock_unsleepable_lock(&pOpQ->spin_lock);
+	if (iRet) {
+		GDL_LOGE("gps_dl_osal_lock_sleepable_lock iRet(%d)", iRet);
+		return 0;
+	}
+	/* acquire lock success */
+	has_data = !RB_EMPTY(&pgps_dl_ctrld->rOpQ);
+	gps_dl_osal_unlock_unsleepable_lock(&pOpQ->spin_lock);
+	return has_data;
 }
 
 static int gps_dl_core_opid(struct gps_dl_osal_op_dat *pOpDat)
@@ -87,6 +145,7 @@ static int gps_dl_core_opid(struct gps_dl_osal_op_dat *pOpDat)
 			pOpDat->au4OpData[0], pOpDat->au4OpData[1], pOpDat->opId, opid_duration);
 
 	opfunc_j0 = gps_dl_tick_get_ms();
+
 	if (gps_dl_core_opfunc[pOpDat->opId]) {
 		GDL_LOGD_EVT("GPS data link: operation id(%d)", pOpDat->opId);
 		ret = (*(gps_dl_core_opfunc[pOpDat->opId])) (pOpDat);
@@ -116,7 +175,7 @@ static int gps_dl_put_op(struct gps_dl_osal_lxop_q *pOpQ, struct gps_dl_osal_lxo
 		return -1;
 	}
 
-	iRet = gps_dl_osal_lock_sleepable_lock(&pOpQ->sLock);
+	iRet = gps_dl_osal_lock_unsleepable_lock(&pOpQ->spin_lock);
 	if (iRet) {
 		GDL_LOGW_EVT("gps_dl_osal_lock_sleepable_lock iRet(%d)", iRet);
 		return -1;
@@ -125,15 +184,20 @@ static int gps_dl_put_op(struct gps_dl_osal_lxop_q *pOpQ, struct gps_dl_osal_lxo
 	/* acquire lock success */
 	if (!RB_FULL(pOpQ))
 		RB_PUT(pOpQ, pOp);
-	else {
-		GDL_LOGW("RB_FULL(%p -> %p)", pOp, pOpQ);
+	else
 		iRet = -1;
-	}
 
-	gps_dl_osal_unlock_sleepable_lock(&pOpQ->sLock);
+#if GPS_DL_STATE_NOTIFY
+	/* Increment total_count*/
+	atomic_inc(&pOpQ->total_count);
+#endif
 
-	if (iRet)
+	gps_dl_osal_unlock_unsleepable_lock(&pOpQ->spin_lock);
+
+	if (iRet) {
+		GDL_LOGW("RB_FULL(%p -> %p)", pOp, pOpQ);
 		return -1;
+	}
 	return 0;
 }
 
@@ -229,7 +293,7 @@ static struct gps_dl_osal_lxop *gps_dl_get_op(struct gps_dl_osal_lxop_q *pOpQ)
 		return NULL;
 	}
 
-	iRet = gps_dl_osal_lock_sleepable_lock(&pOpQ->sLock);
+	iRet = gps_dl_osal_lock_unsleepable_lock(&pOpQ->spin_lock);
 	if (iRet) {
 		GDL_LOGE("gps_dl_osal_lock_sleepable_lock iRet(%d)", iRet);
 		return NULL;
@@ -237,7 +301,7 @@ static struct gps_dl_osal_lxop *gps_dl_get_op(struct gps_dl_osal_lxop_q *pOpQ)
 
 	/* acquire lock success */
 	RB_GET(pOpQ, pOp);
-	gps_dl_osal_unlock_sleepable_lock(&pOpQ->sLock);
+	gps_dl_osal_unlock_unsleepable_lock(&pOpQ->spin_lock);
 
 	if (pOp == NULL) {
 		GDL_LOGW("RB_GET(%p) return NULL", pOpQ);
@@ -264,6 +328,9 @@ static int gps_dl_ctrl_thread(void *pData)
 	struct gps_dl_osal_event *pEvent = NULL;
 	struct gps_dl_osal_lxop *pOp = NULL;
 	int iResult;
+#if GPS_DL_STATE_NOTIFY
+	bool mnld_fsm_is_not_idle;
+#endif
 
 	if (pgps_dl_ctrld == NULL) {
 		GDL_LOGE("pgps_dl_ctx is NULL");
@@ -293,8 +360,40 @@ static int gps_dl_ctrl_thread(void *pData)
 			continue;
 		}
 
+#if GPS_DL_STATE_NOTIFY
+		mnld_fsm_is_not_idle = gps_mcudl_get_mnld_fsm_is_working();
+		/* only mnld_fsm is not idle, set timer to monitoring data path*/
+		if (mnld_fsm_is_not_idle) {
+			/*start kctrld_timer before proc msg, to confirm proc status*/
+			gps_mcudl_hal_kctrld_timer_start();
+		}
+#endif
+
+#if GPS_DL_STATE_NOTIFY
+		/* Increment exec_start_count*/
+		atomic_inc(&pgps_dl_ctrld->rOpQ.exec_start_count);
+#endif
+
 		/*Execute operation*/
+		gps_dl_ctrld_wake_lock_hold(true);
 		iResult = gps_dl_core_opid(&pOp->op);
+		gps_dl_ctrld_wake_lock_hold(false);
+
+#if GPS_DL_STATE_NOTIFY
+		/* Increment exec_end_count*/
+		atomic_inc(&pgps_dl_ctrld->rOpQ.exec_end_count);
+#endif
+
+#if GPS_DL_STATE_NOTIFY
+		/* only mnld_fsm is not idle, set timer to monitoring data path*/
+		if (gps_mcudl_get_mnld_fsm_is_working())
+			gps_mcudl_hal_ccif_isr_timer_refresh();
+
+		if (mnld_fsm_is_not_idle) {
+			/*stop kctrld_timer after proc msg, to confirm proc status*/
+			gps_mcudl_hal_kctrld_timer_stop();
+		}
+#endif
 
 		if (atomic_dec_and_test(&pOp->ref_count))
 			gps_dl_put_op(&pgps_dl_ctrld->rFreeOpQ, pOp);
@@ -335,8 +434,8 @@ int gps_dl_ctrld_init(void)
 
 	/* Initialize gps control Thread Information: Thread */
 	gps_dl_osal_event_init(&pgps_dl_ctrld->rgpsdlWq);
-	gps_dl_osal_sleepable_lock_init(&pgps_dl_ctrld->rOpQ.sLock);
-	gps_dl_osal_sleepable_lock_init(&pgps_dl_ctrld->rFreeOpQ.sLock);
+	gps_dl_osal_unsleepable_lock_init(&pgps_dl_ctrld->rOpQ.spin_lock);
+	gps_dl_osal_unsleepable_lock_init(&pgps_dl_ctrld->rFreeOpQ.spin_lock);
 	/* Initialize op queue */
 	RB_INIT(&pgps_dl_ctrld->rOpQ, GPS_DL_OP_BUF_SIZE);
 	RB_INIT(&pgps_dl_ctrld->rFreeOpQ, GPS_DL_OP_BUF_SIZE);
@@ -373,4 +472,75 @@ int gps_dl_ctrld_deinit(void)
 	gps_dl_osal_event_deinit(&gps_dl_ctrld.rgpsdlWq);
 	return 0;
 }
+
+#if GPS_DL_STATE_NOTIFY
+bool g_gps_kctld_state_blocked;
+
+void gps_dl_ctrl_thread_check_is_blocking(void)
+{
+	struct gps_dl_ctrld_context *pgps_dl_ctrld = &gps_dl_ctrld;
+	static int old_msg_cnt;
+	int old_msg_cnt_rec1, old_msg_cnt_rec2;
+	int curr_msg_cnt1 = 0, kctrld_total1 = 0,  kctrld_exec1 = 0;
+	int curr_msg_cnt2 = 0, kctrld_total2 = 0,  kctrld_exec2 = 0;
+	bool gps_kctld_state_blocked_old, gps_kctld_state_blocked_new;
+
+	/*1st check*/
+	curr_msg_cnt1 = RB_COUNT(&pgps_dl_ctrld->rOpQ);
+	kctrld_total1 = atomic_read(&pgps_dl_ctrld->rOpQ.total_count);
+	kctrld_exec1  = atomic_read(&pgps_dl_ctrld->rOpQ.exec_end_count);
+
+	/*gps_kctrld is blocking*/
+	if ((curr_msg_cnt1 == old_msg_cnt) && (kctrld_total1 != kctrld_exec1)) {
+		/*set gps_kctrld state blocked*/
+		gps_kctld_state_blocked_old = true;
+		/*dump gps_kctrld status*/
+		;
+	} else {
+		gps_kctld_state_blocked_old = false;
+	}
+	old_msg_cnt = curr_msg_cnt1;
+	old_msg_cnt_rec1 = old_msg_cnt;
+
+	/*2nd checking*/
+	curr_msg_cnt2 = RB_COUNT(&pgps_dl_ctrld->rOpQ);
+	kctrld_total2 = atomic_read(&pgps_dl_ctrld->rOpQ.total_count);
+	kctrld_exec2  = atomic_read(&pgps_dl_ctrld->rOpQ.exec_end_count);
+
+	/*gps_kctrld is blocking*/
+	if ((curr_msg_cnt2 == old_msg_cnt) && (kctrld_total2 != kctrld_exec2)) {
+		/*set gps_kctrld state blocked*/
+		gps_kctld_state_blocked_new = true;
+		/*dump gps_kctrld status*/
+		;
+	} else {
+		gps_kctld_state_blocked_new = false;
+	}
+	old_msg_cnt = curr_msg_cnt2;
+	old_msg_cnt_rec2 = old_msg_cnt;
+
+	g_gps_kctld_state_blocked = gps_kctld_state_blocked_new ? true : gps_kctld_state_blocked_old;
+
+	GDL_LOGW("1st/2nd: 0x%x 0x%x 0x%x 0x%x/0x%x 0x%x 0x%x 0x%x blocking old/new: 0x%x/0x%x, if_blocking: 0x%x\n",
+		curr_msg_cnt1, kctrld_total1, kctrld_exec1, old_msg_cnt_rec1,
+		curr_msg_cnt2, kctrld_total2, kctrld_exec2, old_msg_cnt_rec2,
+		gps_kctld_state_blocked_old, gps_kctld_state_blocked_new, g_gps_kctld_state_blocked);
+}
+
+bool g_gps_mnld_fsm_is_working;
+
+bool gps_mcudl_set_mnld_fsm_is_working(bool is_in)
+{
+	bool old = g_gps_mnld_fsm_is_working;
+
+	g_gps_mnld_fsm_is_working = is_in;
+	return old;
+}
+
+bool gps_mcudl_get_mnld_fsm_is_working(void)
+{
+	return g_gps_mnld_fsm_is_working;
+}
+
+#endif
 

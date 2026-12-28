@@ -31,6 +31,15 @@ int mtk_smi_driver_register_notifier(struct notifier_block *nb);
 int mtk_smi_driver_unregister_notifier(struct notifier_block *nb);
 int mtk_smi_larb_get(struct device *larbdev);
 void mtk_smi_larb_put(struct device *larbdev);
+static inline int mtk_smi_larb_enable(struct device *larbdev)
+{
+	return mtk_smi_larb_get(larbdev);
+}
+static inline int mtk_smi_larb_disable(struct device *larbdev)
+{
+	mtk_smi_larb_put(larbdev);
+	return 0;
+}
 void mtk_smi_common_bw_set(struct device *dev, const u32 port, const u32 val);
 void mtk_smi_larb_bw_set(struct device *dev, const u32 port, const u32 val);
 s32 mtk_smi_dbg_hang_detect(const char *user);
@@ -63,6 +72,14 @@ static inline int mtk_smi_larb_get(struct device *larbdev)
 }
 
 static inline void mtk_smi_larb_put(struct device *larbdev) { }
+static inline int mtk_smi_larb_enable(struct device *larbdev)
+{
+	return 0;
+}
+static inline int mtk_smi_larb_disable(struct device *larbdev)
+{
+	return 0;
+}
 
 static inline void
 mtk_smi_common_bw_set(struct device *dev, const u32 port, const u32 val) { }
@@ -101,5 +118,7 @@ int mtk_smi_larb_ultra_dis(struct device *larbdev, bool is_dis)
 	return 0;
 }
 #endif
+
+static inline void mtk_smi_dbg_dump_for_disp(void) { }
 
 #endif

@@ -126,9 +126,6 @@ typedef enum _ENUM_PIN_ID_ {
 #if CFG_WMT_LTE_COEX_HANDLING
 	PIN_TDM_REQ = 14,
 #endif
-/* begin ,prize-lifenfen-20181211, add FM_LNA_EN */
-	PIN_FM_LNA = 15,
-/* end ,prize-lifenfen-20181211, add FM_LNA_EN */
 	PIN_ID_MAX
 } ENUM_PIN_ID, *P_ENUM_PIN_ID;
 #if 0
@@ -322,6 +319,7 @@ typedef struct _CONSYS_EMI_ADDR_INFO_ {
 	UINT32 emi_ram_wifi_buildtime_offset;
 	UINT32 emi_ram_mcu_buildtime_offset;
 	UINT32 emi_patch_mcu_buildtime_offset;
+	UINT32 emi_fw_ver_offset;
 } CONSYS_EMI_ADDR_INFO, *P_CONSYS_EMI_ADDR_INFO;
 
 typedef struct _GPIO_TDM_REQ_INFO_ {
@@ -420,7 +418,7 @@ P_CONSYS_EMI_ADDR_INFO wmt_plat_get_emi_phy_add(VOID);
 UINT32 wmt_plat_read_cpupcr(VOID);
 UINT32 wmt_plat_read_dmaregs(UINT32);
 INT32 wmt_plat_set_host_dump_state(ENUM_HOST_DUMP_STATE state);
-UINT32 wmt_plat_force_trigger_assert(ENUM_FORCE_TRG_ASSERT_T type);
+INT32 wmt_plat_force_trigger_assert(ENUM_FORCE_TRG_ASSERT_T type);
 INT32 wmt_plat_update_host_sync_num(VOID);
 INT32 wmt_plat_get_dump_info(UINT32 offset);
 INT32 wmt_plat_write_emi_l(UINT32 offset, UINT32 value);

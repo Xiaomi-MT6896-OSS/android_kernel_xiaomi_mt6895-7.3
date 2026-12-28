@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
-
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: include/dvt_common.h
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "dvt_common.h"
@@ -92,6 +41,99 @@
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
+
+/* UNI_CMD for MDVT */
+enum ENUM_MDVT_MODULE_T {
+	MDVT_MODULE_WFARB = 0,
+	MDVT_MODULE_AGG,
+	MDVT_MODULE_DMA,
+	MDVT_MODULE_WFMIMO,
+	MDVT_MODULE_WFCTRL,
+	MDVT_MODULE_WFETXBF,
+	MDVT_MODULE_WFCFG,
+	MDVT_MODULE_WFHIF,
+	MDVT_MODULE_WFOFF,
+	MDVT_MODULE_WFON,
+	MDVT_MODULE_WFPF = 10,
+	MDVT_MODULE_WFRMAC,
+	MDVT_MODULE_WFUMAC_PLE,
+	MDVT_MODULE_WFUMAC_PSE,
+	MDVT_MODULE_WFUMAC_PP,
+	MDVT_MODULE_WFUMAC_AMSDU,
+	MDVT_MODULE_WFSEC,
+	MDVT_MODULE_WFTMAC,
+	MDVT_MODULE_WFTMAC_TXPWR,
+	MDVT_MODULE_WFTXCR,
+	MDVT_MODULE_WFMIB = 20,
+	MDVT_MODULE_WFSYSON,
+	MDVT_MODULE_WFLPON,
+	MDVT_MODULE_WFINT,
+	MDVT_MODULE_CONNCFG,
+	MDVT_MODULE_MUCOP,
+	MDVT_MODULE_WFMDP,
+	MDVT_MODULE_WFRDM_PHYRX,
+	MDVT_MODULE_WFRDM_PHYDFS,
+	MDVT_MODULE_WFRDM_PHYRX_COMM,
+	MDVT_MODULE_WFRDM_WTBLOFF = 30,
+	MDVT_MODULE_PHYDFE_CTRL_WF_TSSI,
+	MDVT_MODULE_PHYDFE_RFINTF_WF_CMM,
+	MDVT_MODULE_PHYRX_CTRL_WF_COMM_RDD,
+	MDVT_MODULE_PHYRX_CTRL_WF_COMM_CSI,
+	MDVT_MODULE_PHYRX_CTRL_WF_COMM_CMM,
+	MDVT_MODULE_PHYRX_CTRL_WF_COMM_TOAE,
+	MDVT_MODULE_PHYRX_CSD_WF_COMM_CMM,
+	MDVT_MODULE_PHYRX_POST_CMM,
+	MDVT_MODULE_PHYDFS_WF_COMM_RDD,
+	MDVT_MODULE_PHYRX_CTRL_TOAE = 40,
+	MDVT_MODULE_PHYRX_CTRL_MURU,
+	MDVT_MODULE_PHYRX_CTRL_RDD,
+	MDVT_MODULE_PHYRX_CTRL_MULQ,
+	MDVT_MODULE_PHYRX_CTRL_CMM,
+	MDVT_MODULE_PHYRX_CTRL_CSI,
+	MDVT_MODULE_PHYDFE_CTRL_PWR_REGU,
+	MDVT_MODULE_PHYRX_CTRL_BF,
+	MDVT_MODULE_PHYDFE_CTRL_CMM,
+	MDVT_MODULE_WFRBIST,
+	MDVT_MODULE_WTBL = 50,
+	MDVT_MODULE_RX,
+	MDVT_MODULE_LPON,
+	MDVT_MODULE_MDP_RX,
+	MDVT_MODULE_TXCMD,
+	MDVT_MODULE_SEC_ECC,
+	MDVT_MODULE_MIB,
+	MDVT_MODULE_WFTWT,
+	MDVT_MODULE_DRR,
+	MDVT_MODULE_RUOFDMA,
+	MDVT_MODULE_WFCMDRPTTX = 60,
+	MDVT_MODULE_WFCMDRPT_TRIG,
+	MDVT_MODULE_MLO,
+	MDVT_MODULE_TXD,
+	MDVT_MODULE_PH_TPUT,
+	MDVT_MODULE_SER,
+	MDVT_MODULE_LIT_WTBL,
+	MDVT_MODULE_LITMIB,
+	MDVT_MODULE_LIT_WFRMAC,
+	MDVT_MODULE_PTA_IDC_COEX,
+	MDVT_MODULE_MUMIMO = 70,
+	MDVT_MODULE_PRMBPUNC,
+	MDVT_MODULE_CERT,
+	MDVT_MODULE_SR,
+	MDVT_MODULE_ARB_COEX,
+	MDVT_MODULE_BF,
+	MDVT_MODULE_CMD_DECODER,
+	MDVT_MODULE_COSIM,
+	MDVT_MODULE_RLM_CMM,
+	MDVT_MODULE_WFDMA,
+	MDVT_MODULE_SDO = 80,
+	MDVT_MODULE_RRO,
+	MDVT_MODULE_AIRTIME,
+	MDVT_MODULE_BFTXD,
+	MDVT_MODULE_PRMBPUNC_TXD,
+	MDVT_MODULE_UMAC_CFG,
+	MDVT_MODULE_FDD_COEX,
+	MDVT_MODULE_MAX
+};
+
 enum ENUM_SYSDVT_CTRL_EXT_T {
 	EXAMPLE_FEATURE_ID = 0,
 	SYSDVT_CTRL_EXT_NUM
@@ -147,7 +189,7 @@ struct SYSDVT_CTRL_EXT_T {
 	uint32_t u4FeatureIdx;	/* Feature  ID */
 	uint32_t u4Type;	/* Test case  ID (Type) */
 	uint32_t u4Lth;	/* dvt parameter's data struct size (Length) */
-	uint8_t u1cBuffer[0];	/* dvt parameter's data struct (Value) */
+	uint8_t u1cBuffer[];	/* dvt parameter's data struct (Value) */
 };
 
 struct SYS_DVT_HANDLER {
@@ -275,12 +317,27 @@ struct _FRAME_BA {
 	union _BASEQ_CONTROL	StartingSeq;
 	unsigned char bitmask[8];
 };
+
+/* UNI_CMD for MDVT */
+struct _MDVT_MODULE_T {
+	uint8_t		eModuleId;
+	uint8_t		*pucParserStr;
+};
+
 #endif	/* CFG_SUPPORT_WIFI_SYSDVT */
 
 /*******************************************************************************
  *			P U B L I C   D A T A
  *******************************************************************************
  */
+#if CFG_SUPPORT_WIFI_SYSDVT
+
+extern const struct _MDVT_MODULE_T arMdvtModuleTable[];
+extern uint32_t u4MdvtTableSize;
+
+
+#endif	/* CFG_SUPPORT_WIFI_SYSDVT */
+
 
 /*******************************************************************************
  *			P R I V A T E   D A T A
@@ -331,54 +388,54 @@ bool receive_del_txs_queue(
 	uint32_t time_stamp);
 
 int priv_driver_txs_test(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev,
+	char *pcCommand,
+	int i4TotalLen);
 
 int priv_driver_txs_test_result(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev,
+	char *pcCommand,
+	int i4TotalLen);
 
 int is_frame_test(struct ADAPTER *pAd, uint8_t send_received);
 
-uint32_t AutomationTxDone(IN struct ADAPTER *prAdapter,
-	IN struct MSDU_INFO *prMsduInfo,
-	IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+uint32_t AutomationTxDone(struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo,
+	enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
 int priv_driver_set_tx_test(
-	IN struct net_device *prNetDev, IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev, char *pcCommand,
+	int i4TotalLen);
 int priv_driver_set_tx_test_ac(
-	IN struct net_device *prNetDev, IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev, char *pcCommand,
+	int i4TotalLen);
 
 /* RXV Test */
 int priv_driver_rxv_test(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev,
+	char *pcCommand,
+	int i4TotalLen);
 
 int priv_driver_rxv_test_result(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev,
+	char *pcCommand,
+	int i4TotalLen);
 
 void connac2x_rxv_correct_test(
-	IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb);
+	struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
 
 /* CSO Test */
 int priv_driver_cso_test(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev,
+	char *pcCommand,
+	int i4TotalLen);
 
 /* skip legal channel sanity check for fpga dvt */
 int priv_driver_skip_legal_ch_check(
-	IN struct net_device *prNetDev,
-	IN char *pcCommand,
-	IN int i4TotalLen);
+	struct net_device *prNetDev,
+	char *pcCommand,
+	int i4TotalLen);
 
 bool AutomationInit(struct ADAPTER *pAd, int32_t auto_type);
 

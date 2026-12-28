@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /******************************************************************************
  *[File]             dbg_connac2x.c
  *[Version]          v1.0
@@ -73,11 +27,6 @@
 #include "precomp.h"
 #include "mt_dmac.h"
 #include "wf_ple.h"
-
-#if CFG_MTK_MDDP_SUPPORT
-#include "mddp.h"
-#include <linux/sched/clock.h>
-#endif
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -124,6 +73,7 @@ static char *SGI_UNSP_STATE_TBLE[] = {"INITIAL", "PROBING", "SUCCESS",
 static char *BW_STATE_TBLE[] = {"UNCHANGED", "DOWN", "N/A"};
 #endif
 
+#if defined(_HIF_PCIE) || defined(_HIF_AXI)
 static struct EMPTY_QUEUE_INFO ple_queue_empty_info[] = {
 	{"CPU Q0", MCU_Q0_INDEX, ENUM_UMAC_CTX_Q_0},
 	{"CPU Q1", ENUM_UMAC_CPU_PORT_1, ENUM_UMAC_CTX_Q_1},
@@ -194,6 +144,7 @@ static struct EMPTY_QUEUE_INFO pse_queue_empty_info[] = {
 	{"RLS Q", ENUM_PLE_CTRL_PSE_PORT_3, ENUM_UMAC_PLE_CTRL_P3_Q_0X1F} };
 
 static u_int8_t *sta_ctrl_reg[] = {"ENABLE", "DISABLE", "PAUSE"};
+#endif
 
 /*******************************************************************************
  *                                 M A C R O S
@@ -230,37 +181,42 @@ void connac2x_dump_tmac_info(
 	struct HW_MAC_CONNAC2X_TX_DESC *txd =
 		(struct HW_MAC_CONNAC2X_TX_DESC *)tmac_info;
 
-	DBGLOG(HAL, INFO, "TMAC_TXD Fields:\n");
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_0:\n");
+	DBGLOG(HAL, DEBUG, "TMAC_TXD Fields:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_0:\n");
 
 	/* DW0 */
 	/* TX Byte Count [15:0]  */
-	DBGLOG(HAL, INFO, "\t\tTxByteCnt = %d\n",
-		((txd->u4DW0 & CONNAC2X_TX_DESC_TX_BYTE_COUNT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tTxByteCnt = 0x%x\n",
+		(uint16_t)((txd->u4DW0 & CONNAC2X_TX_DESC_TX_BYTE_COUNT_MASK) >>
 		CONNAC2X_TX_DESC_TX_BYTE_COUNT_OFFSET));
 
+	/* Ether-Type Offset: [22:16] */
+	DBGLOG(HAL, DEBUG, "\t\tEtherType_offset = %lu\n",
+	((txd->u4DW0 & CONNAC2X_TX_DESC_ETHER_TYPE_OFFSET_MASK) >>
+		CONNAC2X_TX_DESC_ETHER_TYPE_OFFSET_OFFSET));
+
 	/* PKT_FT: Packet Format [24:23] */
-	DBGLOG(HAL, INFO, "\t\tpkt_ft = %d(%s)\n",
-	((txd->u4DW0 & CONNAC2X_TX_DESC_PACKET_FORMAT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tpkt_ft = 0x%x(%s)\n",
+	(uint8_t)((txd->u4DW0 & CONNAC2X_TX_DESC_PACKET_FORMAT_MASK) >>
 		CONNAC2X_TX_DESC_PACKET_FORMAT_OFFSET),
 	pkt_ft_str[((txd->u4DW0 & CONNAC2X_TX_DESC_PACKET_FORMAT_MASK) >>
 		CONNAC2X_TX_DESC_PACKET_FORMAT_OFFSET)]);
 
 	/* Q_IDX [31:25]  */
-	DBGLOG(HAL, INFO, "\t\tQueID =0x%x\n",
-		((txd->u4DW0 & CONNAC2X_TX_DESC_QUEUE_INDEX_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tQueID = 0x%x\n",
+		(uint8_t)((txd->u4DW0 & CONNAC2X_TX_DESC_QUEUE_INDEX_MASK) >>
 		CONNAC2X_TX_DESC_QUEUE_INDEX_OFFSET));
 
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_1:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_1:\n");
 	/* DW1 */
 	/* WLAN Indec [9:0] */
-	DBGLOG(HAL, INFO, "\t\tWlan Index = %d\n",
-		((txd->u4DW1 & CONNAC2X_TX_DESC_WLAN_INDEX_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tWlan Index = 0x%x\n",
+		(uint16_t)((txd->u4DW1 & CONNAC2X_TX_DESC_WLAN_INDEX_MASK) >>
 		CONNAC2X_TX_DESC_WLAN_INDEX_OFFSET));
 
 	/* HF: Header Format [17:16] */
-	DBGLOG(HAL, INFO, "\t\tHdrFmt = %d(%s)\n",
-	((txd->u4DW1 & CONNAC2X_TX_DESC_HEADER_FORMAT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tHdrFmt = 0x%x(%s)\n",
+	(uint8_t)((txd->u4DW1 & CONNAC2X_TX_DESC_HEADER_FORMAT_MASK) >>
 		CONNAC2X_TX_DESC_HEADER_FORMAT_OFFSET),
 	hdr_fmt_str[((txd->u4DW1 & CONNAC2X_TX_DESC_HEADER_FORMAT_MASK) >>
 		CONNAC2X_TX_DESC_HEADER_FORMAT_OFFSET)]);
@@ -269,7 +225,7 @@ void connac2x_dump_tmac_info(
 		CONNAC2X_TX_DESC_HEADER_FORMAT_OFFSET) {
 	case TMI_HDR_FT_NON_80211:
 		/* MRD [11], EOSP [12], RMVL [13], VLAN [14], ETYPE [15] */
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 		"\t\t\tMRD = %d, EOSP = %d, RMVL = %d, VLAN = %d, ETYP = %d\n",
 		(txd->u4DW1 & CONNAC2X_TX_DESC_NON_802_11_MORE_DATA) ? 1 : 0,
 		(txd->u4DW1 & CONNAC2X_TX_DESC_NON_802_11_EOSP) ? 1 : 0,
@@ -280,299 +236,309 @@ void connac2x_dump_tmac_info(
 
 	case TMI_HDR_FT_NOR_80211:
 		/* HEADER_LENGTH [15:11] */
-		DBGLOG(HAL, INFO, "\t\t\tHeader Len = %d(WORD)\n",
-		((txd->u4DW1 & CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_MASK)
+		DBGLOG(HAL, DEBUG, "\t\t\tHeader Len = 0x%x(WORD)\n",
+		(uint8_t)((txd->u4DW1
+			& CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_MASK)
 			>> CONNAC2X_TX_DESC_NOR_802_11_HEADER_LENGTH_OFFSET));
 		break;
 
 	case TMI_HDR_FT_ENH_80211:
 		/* EOSP [12], AMS [13]	*/
-		DBGLOG(HAL, INFO, "\t\t\tEOSP = %d, AMS = %d\n",
+		DBGLOG(HAL, DEBUG, "\t\t\tEOSP = %d, AMS = %d\n",
 		(txd->u4DW1 & CONNAC2X_TX_DESC_ENH_802_11_EOSP) ? 1 : 0,
 		(txd->u4DW1 & CONNAC2X_TX_DESC_ENH_802_11_AMSDU) ? 1 : 0);
 		break;
 	}
 
 	/* Header Padding [19:18] */
-	DBGLOG(HAL, INFO, "\t\tHdrPad Mode = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tHdrPad Mode = %d\n",
 		(txd->u4DW1 & CONNAC2X_TX_DESC_HEADER_PADDING_MODE) ? 1 : 0);
-	DBGLOG(HAL, INFO, "\t\tHdrPad Len = %d\n",
-		((txd->u4DW1 & CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tHdrPad Len = 0x%x\n",
+		(uint8_t)((txd->u4DW1
+			& CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_MASK) >>
 		CONNAC2X_TX_DESC_HEADER_PADDING_LENGTH_OFFSET));
 
 	/* TID [22:20] */
-	DBGLOG(HAL, INFO, "\t\tTID = %d\n",
-		((txd->u4DW1 & CONNAC2X_TX_DESC_TID_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tTID = 0x%x\n",
+		(uint8_t)((txd->u4DW1 & CONNAC2X_TX_DESC_TID_MASK) >>
 		CONNAC2X_TX_DESC_TID_OFFSET));
 
 	/* UtxB/AMSDU_C/AMSDU [23] */
-	DBGLOG(HAL, INFO, "\t\tamsdu = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tamsdu = %d\n",
 		((txd->u4DW1 & CONNAC2X_TX_DESC_TXD_UTXB_AMSDU_MASK) ? 1 : 0));
 
 	/* OM [29:24] */
-	DBGLOG(HAL, INFO, "\t\town_mac = %d\n",
-		((txd->u4DW1 & CONNAC2X_TX_DESC_OWN_MAC_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\town_mac = 0x%x\n",
+		(uint8_t)((txd->u4DW1 & CONNAC2X_TX_DESC_OWN_MAC_MASK) >>
 		CONNAC2X_TX_DESC_OWN_MAC_OFFSET));
 
 	/* FT [31] */
-	DBGLOG(HAL, INFO, "\t\tTxDFormatType = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tTxDFormatType = %d\n",
 		(txd->u4DW1 & CONNAC2X_TX_DESC_FORMAT) ? 1 : 0);
 
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_2:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_2:\n");
 	/* DW2 */
 	/* Subtype [3:0] */
-	DBGLOG(HAL, INFO, "\t\tsub_type = %d\n",
-		((txd->u4DW2 & CONNAC2X_TX_DESC_SUB_TYPE_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tsub_type = 0x%x\n",
+		(uint8_t)((txd->u4DW2 & CONNAC2X_TX_DESC_SUB_TYPE_MASK) >>
 		CONNAC2X_TX_DESC_SUB_TYPE_OFFSET));
 
 	/* Type[5:4] */
-	DBGLOG(HAL, INFO, "\t\tfrm_type = %d\n",
-		((txd->u4DW2 & CONNAC2X_TX_DESC_TYPE_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tfrm_type = 0x%x\n",
+		(uint8_t)((txd->u4DW2 & CONNAC2X_TX_DESC_TYPE_MASK) >>
 		CONNAC2X_TX_DESC_TYPE_OFFSET));
 
 	/* NDP [6] */
-	DBGLOG(HAL, INFO, "\t\tNDP = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tNDP = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_NDP) ? 1 : 0));
 
 	/* NDPA [7] */
-	DBGLOG(HAL, INFO, "\t\tNDPA = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tNDPA = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_NDPA) ? 1 : 0));
 
 	/* SD [8] */
-	DBGLOG(HAL, INFO, "\t\tSounding = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tSounding = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_SOUNDING) ? 1 : 0));
 
 	/* RTS [9] */
-	DBGLOG(HAL, INFO, "\t\tRTS = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tRTS = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_FORCE_RTS_CTS) ? 1 : 0));
 
 	/* BM [10] */
-	DBGLOG(HAL, INFO, "\t\tbc_mc_pkt = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tbc_mc_pkt = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_BROADCAST_MULTICAST) ? 1 : 0));
 
 	/* B [11]  */
-	DBGLOG(HAL, INFO, "\t\tBIP = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tBIP = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_BIP_PROTECTED) ? 1 : 0));
 
 	/* DU [12] */
-	DBGLOG(HAL, INFO, "\t\tDuration = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tDuration = %d\n",
 	((txd->u4DW2 & CONNAC2X_TX_DESC_DURATION_FIELD_CONTROL) ? 1 : 0));
 
 	/* HE [13] */
-	DBGLOG(HAL, INFO, "\t\tHE(HTC Exist) = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tHE(HTC Exist) = %d\n",
 		((txd->u4DW2 & CONNAC2X_TX_DESC_HTC_EXISTS) ? 1 : 0));
 
 	/* FRAG [15:14] */
-	DBGLOG(HAL, INFO, "\t\tFRAG = %d\n",
-		((txd->u4DW2 & CONNAC2X_TX_DESC_FRAGMENT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tFRAG = 0x%x\n",
+		(uint8_t)((txd->u4DW2 & CONNAC2X_TX_DESC_FRAGMENT_MASK) >>
 		CONNAC2X_TX_DESC_FRAGMENT_OFFSET));
 
 	/* Remaining Life Time [23:16]*/
-	DBGLOG(HAL, INFO, "\t\tReamingLife/MaxTx time = %d\n",
-		((txd->u4DW2 & CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tReamingLife/MaxTx time = 0x%x\n",
+		(uint16_t)((txd->u4DW2
+			& CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_MASK) >>
 		CONNAC2X_TX_DESC_REMAINING_MAX_TX_TIME_OFFSET));
 
 	/* Power Offset [29:24] */
-	DBGLOG(HAL, INFO, "\t\tpwr_offset = %d\n",
-		((txd->u4DW2 & CONNAC2X_TX_DESC_POWER_OFFSET_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tpwr_offset = 0x%x\n",
+		(uint8_t)((txd->u4DW2 & CONNAC2X_TX_DESC_POWER_OFFSET_MASK) >>
 		CONNAC2X_TX_DESC_POWER_OFFSET_OFFSET));
 
 	/* FRM [30] */
-	DBGLOG(HAL, INFO, "\t\tfix rate mode = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tfix rate mode = %d\n",
 		(txd->u4DW2 & CONNAC2X_TX_DESC_FIXED_RATE_MODE) ? 1 : 0);
 
 	/* FR[31] */
-	DBGLOG(HAL, INFO, "\t\tfix rate = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tfix rate = %d\n",
 		(txd->u4DW2 & CONNAC2X_TX_DESC_FIXED_RATE) ? 1 : 0);
 
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_3:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_3:\n");
 	/* DW3 */
 	/* NA [0] */
-	DBGLOG(HAL, INFO, "\t\tNoAck = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tNoAck = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_NO_ACK) ? 1 : 0);
 
 	/* PF [1] */
-	DBGLOG(HAL, INFO, "\t\tPF = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tPF = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_PROTECTED_FRAME) ? 1 : 0);
 
 	/* EMRD [2] */
-	DBGLOG(HAL, INFO, "\t\tEMRD = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tEMRD = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_EXTEND_MORE_DATA) ? 1 : 0);
 
 	/* EEOSP [3] */
-	DBGLOG(HAL, INFO, "\t\tEEOSP = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tEEOSP = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_EXTEND_EOSP) ? 1 : 0);
 
 	/* DAS [4] */
-	DBGLOG(HAL, INFO, "\t\tda_select = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tda_select = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_DA_SOURCE) ? 1 : 0);
 
 	/* TM [5] */
-	DBGLOG(HAL, INFO, "\t\ttm = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ttm = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_TIMING_MEASUREMENT) ? 1 : 0);
 
 	/* TX Count [10:6] */
-	DBGLOG(HAL, INFO, "\t\ttx_cnt = %d\n",
-		((txd->u4DW3 & CONNAC2X_TX_DESC_TX_COUNT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\ttx_cnt = 0x%x\n",
+		(uint8_t)((txd->u4DW3 & CONNAC2X_TX_DESC_TX_COUNT_MASK) >>
 		CONNAC2X_TX_DESC_TX_COUNT_OFFSET));
 
 	/* Remaining TX Count [15:11] */
-	DBGLOG(HAL, INFO, "\t\tremain_tx_cnt = %d\n",
-		((txd->u4DW3 & CONNAC2X_TX_DESC_REMAINING_TX_COUNT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tremain_tx_cnt = 0x%x\n",
+		(uint8_t)((txd->u4DW3
+			& CONNAC2X_TX_DESC_REMAINING_TX_COUNT_MASK) >>
 		CONNAC2X_TX_DESC_REMAINING_TX_COUNT_OFFSET));
 
 	/* SN [27:16] */
-	DBGLOG(HAL, INFO, "\t\tsn = %d\n",
-		((txd->u4DW3 & CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tsn = 0x%x\n",
+		(uint16_t)((txd->u4DW3
+			& CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK) >>
 		CONNAC2X_TX_DESC_SEQUENCE_NUMBER_MASK_OFFSET));
 
 	/* BA_DIS [28] */
-	DBGLOG(HAL, INFO, "\t\tba dis = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tba dis = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_BA_DISABLE) ? 1 : 0);
 
 	/* Power Management [29] */
-	DBGLOG(HAL, INFO, "\t\tpwr_mgmt = 0x%x\n",
+	DBGLOG(HAL, DEBUG, "\t\tpwr_mgmt = 0x%x\n",
 	(txd->u4DW3 & CONNAC2X_TX_DESC_POWER_MANAGEMENT_CONTROL) ? 1 : 0);
 
 	/* PN_VLD [30] */
-	DBGLOG(HAL, INFO, "\t\tpn_vld = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tpn_vld = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_PN_IS_VALID) ? 1 : 0);
 
 	/* SN_VLD [31] */
-	DBGLOG(HAL, INFO, "\t\tsn_vld = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tsn_vld = %d\n",
 		(txd->u4DW3 & CONNAC2X_TX_DESC_SN_IS_VALID) ? 1 : 0);
 
 	/* DW4 */
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_4:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_4:\n");
 
 	/* PN_LOW [31:0] */
-	DBGLOG(HAL, INFO, "\t\tpn_low = 0x%x\n", txd->u4PN1);
+	DBGLOG(HAL, DEBUG, "\t\tpn_low = 0x%x\n", txd->u4PN1);
 
 	/* DW5 */
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_5:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_5:\n");
 
 	/* PN_HIGH [31:16]  */
-	DBGLOG(HAL, INFO, "\t\tpn_high = 0x%x\n", txd->u2PN2);
+	DBGLOG(HAL, DEBUG, "\t\tpn_high = 0x%x\n", txd->u2PN2);
 
 	/* PID [7:0] */
-	DBGLOG(HAL, INFO, "\t\tpid = %d\n",
-		(txd->u2DW5_0 & CONNAC2X_TX_DESC_PACKET_ID_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tpid = 0x%x\n",
+		(uint16_t)(txd->u2DW5_0 & CONNAC2X_TX_DESC_PACKET_ID_MASK) >>
 			CONNAC2X_TX_DESC_PACKET_ID_OFFSET);
 
 	/* TXSFM [8] */
-	DBGLOG(HAL, INFO, "\t\ttx_status_fmt = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ttx_status_fmt = %d\n",
 		(txd->u2DW5_0 & CONNAC2X_TX_DESC_TX_STATUS_FORMAT) ? 1 : 0);
 
 	/* TXS2M [9] */
-	DBGLOG(HAL, INFO, "\t\ttx_status_2_mcu = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ttx_status_2_mcu = %d\n",
 		(txd->u2DW5_0 & CONNAC2X_TX_DESC_TX_STATUS_TO_MCU) ? 1 : 0);
 
 	/* TXS2H [10] */
-	DBGLOG(HAL, INFO, "\t\ttx_status_2_host = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ttx_status_2_host = %d\n",
 		(txd->u2DW5_0 & CONNAC2X_TX_DESC_TX_STATUS_TO_HOST) ? 1 : 0);
 
 	/* DW6 */
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_6:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_6:\n");
 	if (txd->u4DW2 & CONNAC2X_TX_DESC_FIXED_RATE) {
 		/* Fixed BandWidth mode [2:0] */
-		DBGLOG(HAL, INFO, "\t\tbw = %d\n",
-			(txd->u4DW6 & CONNAC2X_TX_DESC_BANDWIDTH_MASK) >>
+		DBGLOG(HAL, DEBUG, "\t\tbw = 0x%x\n",
+			(uint8_t)(txd->u4DW6
+				& CONNAC2X_TX_DESC_BANDWIDTH_MASK) >>
 				CONNAC2X_TX_DESC_BANDWIDTH_OFFSET);
 
 		/* DYN_BW [3] */
-		DBGLOG(HAL, INFO, "\t\tdyn_bw = %d\n",
-			(txd->u4DW6 & CONNAC2X_TX_DESC_DYNAMIC_BANDWIDTH)
+		DBGLOG(HAL, DEBUG, "\t\tdyn_bw = 0x%x\n",
+		(uint8_t)(txd->u4DW6 & CONNAC2X_TX_DESC_DYNAMIC_BANDWIDTH)
 				? 1 : 0);
 
 		/* ANT_ID [7:4] */
-		DBGLOG(HAL, INFO, "\t\tant_id = %d\n",
-			(txd->u4DW6 & CONNAC2X_TX_DESC_ANTENNA_INDEX_MASK) >>
+		DBGLOG(HAL, DEBUG, "\t\tant_id = 0x%x\n",
+			(uint8_t)(txd->u4DW6
+			& CONNAC2X_TX_DESC_ANTENNA_INDEX_MASK) >>
 			CONNAC2X_TX_DESC_ANTENNA_INDEX_OFFSET);
 
 		/* SPE_IDX_SEL [10] */
-		DBGLOG(HAL, INFO, "\t\tspe idx sel = %d\n",
+		DBGLOG(HAL, DEBUG, "\t\tspe idx sel = %d\n",
 			(txd->u4DW6 & CONNAC2X_TX_DESC_SPE_IDX_SEL) ? 1 : 0);
 
 		/* LDPC [11] */
-		DBGLOG(HAL, INFO, "\t\tldpc = %d\n",
+		DBGLOG(HAL, DEBUG, "\t\tldpc = %d\n",
 			(txd->u4DW6 & CONNAC2X_TX_DESC_LDPC) ? 1 : 0);
 
 		/* HELTF Type[13:12] */
-		DBGLOG(HAL, INFO, "\t\tHELTF Type = %d\n",
-			(txd->u4DW6 & CONNAC2X_TX_DESC_HE_LTF_MASK) >>
+		DBGLOG(HAL, DEBUG, "\t\tHELTF Type = 0x%x\n",
+			(uint8_t)(txd->u4DW6 & CONNAC2X_TX_DESC_HE_LTF_MASK) >>
 				CONNAC2X_TX_DESC_HE_LTF_OFFSET);
 
 		/* GI Type [15:14] */
-		DBGLOG(HAL, INFO, "\t\tGI = %d\n",
-			(txd->u4DW6 & CONNAC2X_TX_DESC_GI_TYPE) >>
+		DBGLOG(HAL, DEBUG, "\t\tGI = 0x%x\n",
+			(uint8_t)(txd->u4DW6 & CONNAC2X_TX_DESC_GI_TYPE) >>
 				CONNAC2X_TX_DESC_GI_TYPE_OFFSET);
 
 		/* Rate to be Fixed [29:16] */
-		DBGLOG(HAL, INFO, "\t\ttx_rate = 0x%x\n",
-			(txd->u4DW6 & CONNAC2X_TX_DESC_FIXDE_RATE_MASK) >>
+		DBGLOG(HAL, DEBUG, "\t\ttx_rate = 0x%x\n",
+			(uint16_t)(txd->u4DW6
+				& CONNAC2X_TX_DESC_FIXDE_RATE_MASK) >>
 				CONNAC2X_TX_DESC_FIXDE_RATE_OFFSET);
 	}
 
 	/* TXEBF [30] */
-	DBGLOG(HAL, INFO, "\t\ttxebf = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ttxebf = %d\n",
 		(txd->u4DW6 & CONNAC2X_TX_DESC_TXE_BF)  ? 1 : 0);
 
 	/* TXIBF [31] */
-	DBGLOG(HAL, INFO, "\t\ttxibf = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ttxibf = %d\n",
 		(txd->u4DW6 & CONNAC2X_TX_DESC_TXI_BF) ? 1 : 0);
 
 	/* DW7 */
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_7:\n");
+	DBGLOG(HAL, DEBUG, "\tTMAC_TXD_7:\n");
 
 	/* TXD Arrival Time [9:0] */
-	DBGLOG(HAL, INFO, "\t\tarrival time = %d\n",
-		txd->u4DW7 & CONNAC2X_TX_DESC_TXD_ARRIVAL_TIME_MASK);
+	DBGLOG(HAL, DEBUG, "\t\tarrival time = 0x%x\n",
+		(uint16_t)(txd->u4DW7
+				& CONNAC2X_TX_DESC_TXD_ARRIVAL_TIME_MASK));
 
 	/* HW_AMSDU_CAP [10] */
-	DBGLOG(HAL, INFO, "\t\thw amsdu cap = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\thw amsdu cap = %d\n",
 		(txd->u4DW7 & CONNAC2X_TX_DESC_HW_AMSDU) ? 1 : 0);
 
 	/* SPE_IDX [15:11] */
 	if (txd->u4DW2 & CONNAC2X_TX_DESC_FIXED_RATE)
-		DBGLOG(HAL, INFO, "\t\tspe_idx = 0x%x\n",
-			((txd->u4DW7 & CONNAC2X_TX_DESC_SPE_EXT_IDX_MASK) >>
+		DBGLOG(HAL, DEBUG, "\t\tspe_idx = 0x%x\n",
+			(uint8_t)((txd->u4DW7
+				& CONNAC2X_TX_DESC_SPE_EXT_IDX_MASK) >>
 			CONNAC2X_TX_DESC_SPE_EXT_IDX_OFFSET));
 
 	/* PSE_FID [27:16], Indicate frame ID in PSE for this TXD */
-	DBGLOG(HAL, INFO, "\t\tpse_fid = 0x%x\n",
-		((txd->u4DW7 & CONNAC2X_TX_DESC_PSE_FID_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tpse_fid = 0x%x\n",
+		(uint16_t)((txd->u4DW7 & CONNAC2X_TX_DESC_PSE_FID_MASK) >>
 		CONNAC2X_TX_DESC_PSE_FID_OFFSET));
 
 	/* Subtype [19:16], HW reserved, PP use only */
-	DBGLOG(HAL, INFO, "\t\tpp_sub_type=%d\n",
-		((txd->u4DW7 & CONNAC2X_TX_DESC7_SUB_TYPE_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tpp_sub_type=0x%x\n",
+		(uint8_t)((txd->u4DW7 & CONNAC2X_TX_DESC7_SUB_TYPE_MASK) >>
 		CONNAC2X_TX_DESC7_SUB_TYPE_OFFSET));
 
 	/* Type [21:20], HW reserved, PP use only */
-	DBGLOG(HAL, INFO, "\t\tpp_type=%d\n",
-		((txd->u4DW7 & CONNAC2X_TX_DESC7_TYPE_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tpp_type=0x%x\n",
+		(uint8_t)((txd->u4DW7 & CONNAC2X_TX_DESC7_TYPE_MASK) >>
 		CONNAC2X_TX_DESC7_TYPE_OFFSET));
 
 	/* CTXD_CNT [25:23], overwritten with PSE_FID by PP */
-	DBGLOG(HAL, INFO, "\t\tctxd cnt=0x%x\n",
-		((txd->u4DW7 & CONNAC2X_TX_DESC_CTXD_CNT_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\tctxd cnt=0x%x\n",
+		(uint8_t)((txd->u4DW7 & CONNAC2X_TX_DESC_CTXD_CNT_MASK) >>
 		CONNAC2X_TX_DESC_CTXD_CNT_OFFSET));
 
 	/* CTXD [26], overwritten with PSE_FID by PP */
-	DBGLOG(HAL, INFO, "\t\tctxd = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tctxd = %d\n",
 		(txd->u4DW7 & CONNAC2X_TX_DESC_CTXD) ? 1 : 0);
 
 	/* I [28]  */
-	DBGLOG(HAL, INFO, "\t\ti = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\ti = %d\n",
 		(txd->u4DW7 & CONNAC2X_TX_DESC_IP_CHKSUM_OFFLOAD) ? 1 : 0);
 
 	/* UT [29] */
-	DBGLOG(HAL, INFO, "\t\tUT = %d\n",
+	DBGLOG(HAL, DEBUG, "\t\tUT = %d\n",
 		(txd->u4DW7 & CONNAC2X_TX_DESC_TCP_UDP_CHKSUM_OFFLOAD) ? 1 : 0);
 
 	/* TXDLEN [31:30] */
-	DBGLOG(HAL, INFO, "\t\ttxd len= %d\n",
-		((txd->u4DW7 & CONNAC2X_TX_DESC_TXD_LENGTH_MASK) >>
+	DBGLOG(HAL, DEBUG, "\t\ttxd len= 0x%x\n",
+		(uint8_t)((txd->u4DW7 & CONNAC2X_TX_DESC_TXD_LENGTH_MASK) >>
 		CONNAC2X_TX_DESC_TXD_LENGTH_OFFSET));
 }
 
@@ -594,7 +560,7 @@ static void connac2x_event_dump_txd_mem(
 	prEventDumpMem = (struct EXT_CMD_EVENT_DUMP_MEM_T *)(pucEventBuf);
 	kalMemCopy(data, prEventDumpMem->ucData, sizeof(data));
 	for (i = 0; i < DUMP_MEM_SIZE; i = i + 4)
-		DBGLOG(HAL, INFO, "DW%02d: 0x%02x%02x%02x%02x\n",
+		DBGLOG(HAL, DEBUG, "DW%02d: 0x%02x%02x%02x%02x\n",
 		i / 4,
 		data[i + 3],
 		data[i + 2],
@@ -612,7 +578,7 @@ void connac2x_show_txd_Info(
 	uint32_t Addr = 0;
 	uint32_t rWlanStatus = WLAN_STATUS_SUCCESS;
 
-	DBGLOG(HAL, INFO, "inShowTXDINFO fid=%d 0x%x\n", fid, fid);
+	DBGLOG(HAL, DEBUG, "inShowTXDINFO fid=%d 0x%x\n", fid, fid);
 
 	if (fid >= UMAC_FID_FAULT)
 		return;
@@ -665,17 +631,29 @@ static u_int8_t connac2x_wtbl_get_sgi_info(
 }
 
 static u_int8_t connac2x_wtbl_get_ldpc_info(
+	uint8_t ucTxMode,
 	struct fwtbl_lmac_struct *pWtbl)
 {
 	if (!pWtbl)
 		return FALSE;
 
-	if (pWtbl->trx_cap.wtbl_d2.field.he)
-		return pWtbl->trx_cap.wtbl_d4.field.ldpc_he;
-	else if (pWtbl->trx_cap.wtbl_d2.field.vht)
-		return pWtbl->trx_cap.wtbl_d4.field.ldpc_vht;
-	else
+	switch (ucTxMode) {
+	case ENUM_TX_MODE_MM:
+	case ENUM_TX_MODE_GF:
 		return pWtbl->trx_cap.wtbl_d4.field.ldpc_ht;
+	case ENUM_TX_MODE_VHT:
+		return pWtbl->trx_cap.wtbl_d4.field.ldpc_vht;
+#if (CFG_SUPPORT_802_11AX == 1)
+	case ENUM_TX_MODE_HE_SU:
+	case ENUM_TX_MODE_HE_ER:
+	case ENUM_TX_MODE_HE_MU:
+		return pWtbl->trx_cap.wtbl_d4.field.ldpc_he;
+#endif
+	case ENUM_TX_MODE_CCK:
+	case ENUM_TX_MODE_OFDM:
+	default:
+		return FALSE;
+	}
 }
 
 static int32_t connac2x_wtbl_rate_to_string(
@@ -779,9 +757,10 @@ static int32_t connac2x_wtbl_rate_to_string(
 					"%s, ", gi == 0 ? "SGI" :
 					(gi == 1 ? "MGI" : "LGI"));
 		i4BytesWritten += kalSnprintf(pcCommand + i4BytesWritten,
-		i4TotalLen - i4BytesWritten, "%s%s %s\n",
-		RATE_V2_HW_TX_MODE_STR[txmode], stbc ? "STBC" : " ",
-		connac2x_wtbl_get_ldpc_info(pWtbl) == 0 ? "BCC" : "LDPC");
+			i4TotalLen - i4BytesWritten, "%s, %s%s\n",
+			RATE_V2_HW_TX_MODE_STR[txmode], stbc ? "STBC, " : "",
+			connac2x_wtbl_get_ldpc_info(txmode, pWtbl) == 0 ?
+			"BCC" : "LDPC");
 	}
 
 	return i4BytesWritten;
@@ -1474,11 +1453,11 @@ static void connac2x_print_wtbl_info(
 			"\tFCAP_20_40_MHZ:%d\n"
 			"\tFCAP_20_TO_160_MHZ:%d\n"
 			"\tFCAP_20_TO_80_MHZ:%d\n",
-			pwtbl->trx_cap.wtbl_d9.field.fcap,
-			((pwtbl->trx_cap.wtbl_d9.field.fcap) &
+			(uint8_t)(pwtbl->trx_cap.wtbl_d9.field.fcap),
+			(uint8_t)((pwtbl->trx_cap.wtbl_d9.field.fcap) &
 			(BIT(0))),
-			pwtbl->trx_cap.wtbl_d9.field.fcap,
-			(((pwtbl->trx_cap.wtbl_d9.field.fcap) &
+			(uint8_t)pwtbl->trx_cap.wtbl_d9.field.fcap,
+			(uint8_t)(((pwtbl->trx_cap.wtbl_d9.field.fcap) &
 			(BIT(1))) >> 1));
 
 		/* Rate Info (DW10~13) */
@@ -1561,6 +1540,66 @@ static void connac2x_print_wtbl_info(
 	}
 }
 
+void connac2x_get_rssi_from_wtbl(
+	struct ADAPTER *prAdapter, uint32_t u4Index,
+	int32_t *pi4Rssi0, int32_t *pi4Rssi1,
+	int32_t *pi4Rssi2, int32_t *pi4Rssi3
+)
+{
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct mt66xx_chip_info *prChipInfo;
+	uint8_t u1Dw30Rssi = 1;
+	struct CMD_ACCESS_REG rCmdAccessReg = {0};
+	uint32_t rStatus;
+	uint32_t u4BufLen = 0;
+
+	prGlueInfo = prAdapter->prGlueInfo;
+	prChipInfo = prAdapter->chip_info;
+	DBGLOG(REQ, DEBUG, "WTBL : index = %d\n", u4Index);
+
+	if (WTBL_VER < 3 && wlanGetEcoVersion(prAdapter) < ECO_VER_2)
+		u1Dw30Rssi = 0;
+
+	if (u1Dw30Rssi > 0) {
+		rCmdAccessReg.u4Address = CONNAC2X_LWTBL_IDX2BASE(
+			prChipInfo->u4LmacWtblDUAddr, u4Index, 30);
+	} else {
+		rCmdAccessReg.u4Address = CONNAC2X_LWTBL_IDX2BASE(
+			prChipInfo->u4LmacWtblDUAddr, u4Index, 29);
+	}
+
+	rStatus = kalIoctl(prGlueInfo, wlanoidQueryMcrRead,
+			   &rCmdAccessReg, sizeof(rCmdAccessReg),
+			   &u4BufLen);
+	if (rStatus == WLAN_STATUS_SUCCESS) {
+		if (pi4Rssi0 != NULL)
+			*pi4Rssi0 = RCPI_TO_dBm((rCmdAccessReg.u4Data &
+				CONNAC2X_WTBL_RESP_RCPI0_MASK) >>
+				CONNAC2X_WTBL_RESP_RCPI0_OFFSET);
+		if (pi4Rssi1 != NULL)
+			*pi4Rssi1 = RCPI_TO_dBm((rCmdAccessReg.u4Data &
+				CONNAC2X_WTBL_RESP_RCPI1_MASK) >>
+				CONNAC2X_WTBL_RESP_RCPI1_OFFSET);
+		if (pi4Rssi2 != NULL)
+			*pi4Rssi2 = RCPI_TO_dBm((rCmdAccessReg.u4Data &
+				CONNAC2X_WTBL_RESP_RCPI2_MASK) >>
+				CONNAC2X_WTBL_RESP_RCPI2_OFFSET);
+		if (pi4Rssi3 != NULL)
+			*pi4Rssi3 = RCPI_TO_dBm((rCmdAccessReg.u4Data &
+				CONNAC2X_WTBL_RESP_RCPI3_MASK) >>
+				CONNAC2X_WTBL_RESP_RCPI3_OFFSET);
+	} else {
+		if (pi4Rssi0 != NULL)
+			*pi4Rssi0 = 0;
+		if (pi4Rssi1 != NULL)
+			*pi4Rssi1 = 0;
+		if (pi4Rssi2 != NULL)
+			*pi4Rssi2 = 0;
+		if (pi4Rssi3 != NULL)
+			*pi4Rssi3 = 0;
+	}
+}
+
 int32_t connac2x_show_wtbl_info(
 	struct ADAPTER *prAdapter,
 	uint32_t u4Index,
@@ -1576,7 +1615,7 @@ int32_t connac2x_show_wtbl_info(
 	int32_t i4BytesWritten = 0;
 
 	prChipInfo = prAdapter->chip_info;
-	DBGLOG(REQ, INFO, "WTBL : index = %d\n", u4Index);
+	DBGLOG(REQ, DEBUG, "WTBL : index = %d\n", u4Index);
 
 	wtbl_raw_dw = (unsigned char *)kalMemAlloc(
 		sizeof(struct fwtbl_lmac_struct), VIR_MEM_TYPE);
@@ -1592,7 +1631,7 @@ int32_t connac2x_show_wtbl_info(
 	HAL_MCR_RD(prAdapter, prChipInfo->u4LmacWtblDUAddr,
 				&u4Value);
 
-	DBGLOG(REQ, INFO, "LMAC WTBL Addr: group: 0x%x=0x%x addr: 0x%x\n",
+	DBGLOG(REQ, DEBUG, "LMAC WTBL Addr: group: 0x%x=0x%x addr: 0x%x\n",
 		prChipInfo->u4LmacWtblDUAddr,
 		u4Value,
 		wtbl_lmac_baseaddr);
@@ -1681,7 +1720,7 @@ int32_t connac2x_show_umac_wtbl_info(
 	LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
 		"UWTBL DW 0,1\n\tpn:%llu\n\tcom_sn:%u\n",
 		pn,
-		puwtbl->serial_no.wtbl_d1.field.com_sn);
+		(uint32_t)puwtbl->serial_no.wtbl_d1.field.com_sn);
 
 	/* UMAC WTBL DW 5 */
 	LOGBUF(pcCommand, i4TotalLen, i4BytesWritten,
@@ -1793,49 +1832,31 @@ int32_t connac2x_show_rx_rate_info(
 		uint8_t ucStaIdx)
 {
 	int32_t i4BytesWritten = 0;
-	uint32_t txmode, rate, frmode, sgi, nsts, ldpc, stbc, groupid, mu;
-	uint32_t u4RxVector0 = 0, u4RxVector1 = 0, u4RxVector2 = 0;
+	uint32_t txmode, rate, frmode, sgi, nsts, ldpc, stbc, mu;
+	uint32_t dcm = 0, u4RxV0 = 0;
 
-	/* Group3 PRXV1[0:31] */
-	u4RxVector0 = prAdapter->arStaRec[ucStaIdx].u4RxVector0;
-	/* Group5 C-B-0[0:31] */
-	u4RxVector1 = prAdapter->arStaRec[ucStaIdx].u4RxVector1;
-	/* Group5 C-B-1[0:31] */
-	u4RxVector2 = prAdapter->arStaRec[ucStaIdx].u4RxVector2;
+	/* Group3 PRXV0[0:31] */
+	u4RxV0 = prAdapter->arStaRec[ucStaIdx].au4RxV[0];
 
-	DBGLOG(REQ, LOUD, "****** P-RXVector1 = 0x%08x ******\n",
-		   u4RxVector0);
-	DBGLOG(REQ, LOUD, "****** C-RXVector1 = 0x%08x ******\n",
-		   u4RxVector1);
-	DBGLOG(REQ, LOUD, "****** C-RXVector2 = 0x%08x ******\n",
-		   u4RxVector2);
+	/* P-RXV0 */
+	rate = (u4RxV0 & CONNAC2X_RX_VT_RX_RATE_MASK)
+					>> CONNAC2X_RX_VT_RX_RATE_OFFSET;
+	nsts = (u4RxV0 & CONNAC2X_RX_VT_NSTS_MASK)
+					>> CONNAC2X_RX_VT_NSTS_OFFSET;
+	ldpc = u4RxV0 & CONNAC2X_RX_VT_LDPC;
+	frmode = (u4RxV0 & CONNAC2X_RX_VT_FR_MODE_MASK_V2)
+					>> CONNAC2X_RX_VT_FR_MODE_OFFSET_V2;
+	sgi = (u4RxV0 & CONNAC2X_RX_VT_SHORT_GI_MASK_V2)
+					>> CONNAC2X_RX_VT_SHORT_GI_OFFSET_V2;
+	stbc = (u4RxV0 & CONNAC2X_RX_VT_STBC_MASK_V2)
+					>> CONNAC2X_RX_VT_STBC_OFFSET_V2;
+	txmode = (u4RxV0 & CONNAC2X_RX_VT_RX_MODE_MASK_V2)
+					>> CONNAC2X_RX_VT_RX_MODE_OFFSET_V2;
+	mu = u4RxV0 & CONNAC2X_RX_VT_MU;
+	dcm = u4RxV0 & CONNAC2X_RX_VT_DCM;
 
-	/* P-RXV1 */
-	rate = (u4RxVector0 & CONNAC2X_RX_VT_RX_RATE_MASK)
-				>> CONNAC2X_RX_VT_RX_RATE_OFFSET;
-	nsts = ((u4RxVector0 & CONNAC2X_RX_VT_NSTS_MASK)
-				>> CONNAC2X_RX_VT_NSTS_OFFSET);
-	ldpc = u4RxVector0 & CONNAC2X_RX_VT_LDPC;
-
-	/* C-B-0 */
-	stbc = (u4RxVector1 & CONNAC2X_RX_VT_STBC_MASK)
-				>> CONNAC2X_RX_VT_STBC_OFFSET;
-	txmode = (u4RxVector1 & CONNAC2X_RX_VT_RX_MODE_MASK)
-				>> CONNAC2X_RX_VT_RX_MODE_OFFSET;
-	frmode = (u4RxVector1 & CONNAC2X_RX_VT_FR_MODE_MASK)
-				>> CONNAC2X_RX_VT_FR_MODE_OFFSET;
-	sgi = (u4RxVector1 & CONNAC2X_RX_VT_SHORT_GI_MASK)
-				>> CONNAC2X_RX_VT_SHORT_GI_OFFSET;
-	/* C-B-1 */
-	groupid = (u4RxVector2 & CONNAC2X_RX_VT_GROUP_ID_MASK)
-				>> CONNAC2X_RX_VT_GROUP_ID_OFFSET;
-
-	if (groupid && groupid != 63) {
-		mu = 1;
-	} else {
-		mu = 0;
+	if (mu == 0)
 		nsts += 1;
-	}
 
 	i4BytesWritten += kalScnprintf(pcCommand + i4BytesWritten,
 		i4TotalLen - i4BytesWritten, "%-20s%s", "Last RX Rate", " = ");
@@ -1883,19 +1904,23 @@ int32_t connac2x_show_rx_rate_info(
 	i4BytesWritten += kalScnprintf(pcCommand + i4BytesWritten,
 		i4TotalLen - i4BytesWritten, "%s", stbc == 0 ? "" : "STBC, ");
 
-	if (mu) {
-		i4BytesWritten += kalScnprintf(pcCommand + i4BytesWritten,
-			i4TotalLen - i4BytesWritten, "%s, %s, %s (%d)\n",
+	i4BytesWritten += kalScnprintf(pcCommand + i4BytesWritten,
+			i4TotalLen - i4BytesWritten, "%s",
+			dcm == 0 ? "" : "DCM, ");
+
+	if (mu)
+		i4BytesWritten += kalScnprintf(
+			pcCommand + i4BytesWritten,
+			i4TotalLen - i4BytesWritten, "%s, %s, %s\n",
 			txmode < ENUM_TX_MODE_NUM ?
 			HW_TX_MODE_STR[txmode] : "N/A",
-			ldpc == 0 ? "BCC" : "LDPC", "MU", groupid);
-	} else {
+			ldpc == 0 ? "BCC" : "LDPC", "MU");
+	else
 		i4BytesWritten += kalScnprintf(pcCommand + i4BytesWritten,
 			i4TotalLen - i4BytesWritten, "%s, %s\n",
 			txmode < ENUM_TX_MODE_NUM ?
 			HW_TX_MODE_STR[txmode] : "N/A",
 			ldpc == 0 ? "BCC" : "LDPC");
-	}
 
 	return i4BytesWritten;
 }
@@ -1908,23 +1933,22 @@ int32_t connac2x_show_rx_rssi_info(
 {
 	int32_t i4RSSI0 = 0, i4RSSI1 = 0, i4RSSI2 = 0, i4RSSI3 = 0;
 	int32_t i4BytesWritten = 0;
-	uint32_t u4CRxv4th = 0;
+	uint32_t u4RCPI = 0;
 
-	/* Group5 C-B-3[0:31] */
-	u4CRxv4th = prAdapter->arStaRec[ucStaIdx].u4RxVector4;
+	u4RCPI = prAdapter->arStaRec[ucStaIdx].au4RxV[1];
 
-	DBGLOG(REQ, LOUD, "****** C-RXVector4th cycle = 0x%08x ******\n",
-		   u4CRxv4th);
+	DBGLOG(REQ, LOUD, "****** RCPI = 0x%08x ******\n",
+		   u4RCPI);
 
-	i4RSSI0 = RCPI_TO_dBm((u4CRxv4th & CONNAC2X_RX_VT_RCPI0_MASK) >>
+	i4RSSI0 = RCPI_TO_dBm((u4RCPI & CONNAC2X_RX_VT_RCPI0_MASK) >>
 			      CONNAC2X_RX_VT_RCPI0_OFFSET);
-	i4RSSI1 = RCPI_TO_dBm((u4CRxv4th & CONNAC2X_RX_VT_RCPI1_MASK) >>
+	i4RSSI1 = RCPI_TO_dBm((u4RCPI & CONNAC2X_RX_VT_RCPI1_MASK) >>
 			      CONNAC2X_RX_VT_RCPI1_OFFSET);
 
 	if (prAdapter->rWifiVar.ucNSS > 2) {
-		i4RSSI2 = RCPI_TO_dBm((u4CRxv4th & CONNAC2X_RX_VT_RCPI2_MASK) >>
+		i4RSSI2 = RCPI_TO_dBm((u4RCPI & CONNAC2X_RX_VT_RCPI2_MASK) >>
 				      CONNAC2X_RX_VT_RCPI2_OFFSET);
-		i4RSSI3 = RCPI_TO_dBm((u4CRxv4th & CONNAC2X_RX_VT_RCPI3_MASK) >>
+		i4RSSI3 = RCPI_TO_dBm((u4RCPI & CONNAC2X_RX_VT_RCPI3_MASK) >>
 				      CONNAC2X_RX_VT_RCPI3_OFFSET);
 
 		i4BytesWritten += kalScnprintf(pcCommand + i4BytesWritten,
@@ -1963,23 +1987,29 @@ int32_t connac2x_show_stat_info(
 	static uint32_t au4RxFifoCnt[ENUM_BAND_NUM] = {0};
 	static uint32_t au4AmpduTxSfCnt[ENUM_BAND_NUM] = {0};
 	static uint32_t au4AmpduTxAckSfCnt[ENUM_BAND_NUM] = {0};
+	static uint32_t au4LastRxMpduCnt[ENUM_BAND_NUM] = {0};
+	static uint32_t au4LastFcsError[ENUM_BAND_NUM] = {0};
+	static uint32_t au4LastRxFifoCnt[ENUM_BAND_NUM] = {0};
+	static uint32_t au4LastAmpduTxSfCnt[ENUM_BAND_NUM] = {0};
+	static uint32_t au4LastAmpduTxAckSfCnt[ENUM_BAND_NUM] = {0};
 	struct RX_CTRL *prRxCtrl;
 	uint32_t u4InstantRxPer[ENUM_BAND_NUM];
 	uint32_t u4InstantTxMpduPer[ENUM_BAND_NUM];
-	struct PARAM_CUSTOM_SW_CTRL_STRUCT rSwCtrlInfo;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+#if CFG_SUPPORT_ADVANCE_CONTROL
+	struct PARAM_CUSTOM_SW_CTRL_STRUCT rSwCtrlInfo;
 	int16_t i2Wf0AvgPwr = 0, i2Wf1AvgPwr = 0;
+#endif
 	uint32_t u4BufLen = 0;
-	uint8_t ucRaTableNum = sizeof(RATE_TBLE) / sizeof(char *);
-	uint8_t ucRaStatusNum = sizeof(RA_STATUS_TBLE) / sizeof(char *);
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucRaTableNum = ARRAY_SIZE(RATE_TBLE);
+	uint8_t ucRaStatusNum = ARRAY_SIZE(RA_STATUS_TBLE);
+	uint8_t ucBssIndex;
 	struct PARAM_LINK_SPEED_EX rLinkSpeed = {0};
 
 #if 0
-	uint8_t ucRaLtModeNum = sizeof(LT_MODE_TBLE) / sizeof(char *);
-	uint8_t ucRaSgiUnSpStateNum = sizeof(SGI_UNSP_STATE_TBLE) /
-								sizeof(char *);
-	uint8_t ucRaBwStateNum = sizeof(BW_STATE_TBLE) / sizeof(char *);
+	uint8_t ucRaLtModeNum = ARRAY_SIZE(LT_MODE_TBLE);
+	uint8_t ucRaSgiUnSpStateNum = ARRAY_SIZE(SGI_UNSP_STATE_TBLE);
+	uint8_t ucRaBwStateNum = ARRAY_SIZE(BW_STATE_TBLE);
 #endif
 	uint8_t aucAggRange[AGG_RANGE_SEL_NUM];
 	uint32_t au4RangeCtrl[AGG_RANGE_SEL_4BYTE_NUM];
@@ -2023,13 +2053,21 @@ int32_t connac2x_show_stat_info(
 	}
 
 	for (ucDbdcIdx = 0; ucDbdcIdx < ENUM_BAND_NUM; ucDbdcIdx++) {
-		au4RxMpduCnt[ucDbdcIdx] += g_arMibInfo[ucDbdcIdx].u4RxMpduCnt;
-		au4FcsError[ucDbdcIdx] += g_arMibInfo[ucDbdcIdx].u4FcsError;
-		au4RxFifoCnt[ucDbdcIdx] += g_arMibInfo[ucDbdcIdx].u4RxFifoFull;
-		au4AmpduTxSfCnt[ucDbdcIdx] +=
-			g_arMibInfo[ucDbdcIdx].u4AmpduTxSfCnt;
-		au4AmpduTxAckSfCnt[ucDbdcIdx] +=
-			g_arMibInfo[ucDbdcIdx].u4AmpduTxAckSfCnt;
+		au4RxMpduCnt[ucDbdcIdx] += (
+			g_arMibInfo[ucDbdcIdx].u4RxMpduCnt -
+			au4LastRxMpduCnt[ucDbdcIdx]);
+		au4FcsError[ucDbdcIdx] += (
+			g_arMibInfo[ucDbdcIdx].u4FcsError -
+			au4LastFcsError[ucDbdcIdx]);
+		au4RxFifoCnt[ucDbdcIdx] += (
+			g_arMibInfo[ucDbdcIdx].u4RxFifoFull -
+			au4LastRxFifoCnt[ucDbdcIdx]);
+		au4AmpduTxSfCnt[ucDbdcIdx] += (
+			g_arMibInfo[ucDbdcIdx].u4AmpduTxSfCnt -
+			au4LastAmpduTxSfCnt[ucDbdcIdx]);
+		au4AmpduTxAckSfCnt[ucDbdcIdx] += (
+			g_arMibInfo[ucDbdcIdx].u4AmpduTxAckSfCnt -
+			au4LastAmpduTxAckSfCnt[ucDbdcIdx]);
 
 		u4RxPer[ucDbdcIdx] =
 		    ((au4RxMpduCnt[ucDbdcIdx] + au4FcsError[ucDbdcIdx]) == 0) ?
@@ -2063,6 +2101,17 @@ int32_t connac2x_show_stat_info(
 				u4AmpduTxAckSfCnt) /
 				prQueryStaStatistics->rMibInfo[ucDbdcIdx].
 				u4AmpduTxSfCnt);
+
+		au4LastRxMpduCnt[ucDbdcIdx] =
+			g_arMibInfo[ucDbdcIdx].u4RxMpduCnt;
+		au4LastFcsError[ucDbdcIdx] =
+			g_arMibInfo[ucDbdcIdx].u4FcsError;
+		au4LastRxFifoCnt[ucDbdcIdx] =
+			g_arMibInfo[ucDbdcIdx].u4RxFifoFull;
+		au4LastAmpduTxSfCnt[ucDbdcIdx] =
+			g_arMibInfo[ucDbdcIdx].u4AmpduTxSfCnt;
+		au4LastAmpduTxAckSfCnt[ucDbdcIdx] =
+			g_arMibInfo[ucDbdcIdx].u4AmpduTxAckSfCnt;
 	}
 
 	rRssi = RCPI_TO_dBm(prQueryStaStatistics->ucRcpi);
@@ -2114,7 +2163,7 @@ int32_t connac2x_show_stat_info(
 			i4BytesWritten += kalScnprintf(
 				pcCommand + i4BytesWritten,
 				i4TotalLen - i4BytesWritten,
-				"%-20s%s%d, PER = %d.%1d%%, instant PER = %d.%1d%%\n",
+				"%-20s%s%u, PER = %u.%1u%%, instant PER = %u.%1u%%\n",
 				"Rate1 Fail Cnt", " = ",
 				u4Rate1FailCnt[u2Idx], u4Per/10, u4Per%10,
 				u4InstantPer/10, u4InstantPer%10);
@@ -2122,7 +2171,7 @@ int32_t connac2x_show_stat_info(
 			i4BytesWritten += kalScnprintf(
 				pcCommand + i4BytesWritten,
 				i4TotalLen - i4BytesWritten,
-				"%-20s%s%d, PER = %d.%1d%%, instant PER = %d%%\n",
+				"%-20s%s%u, PER = %u.%1u%%, instant PER = %u%%\n",
 				"Rate1 Fail Cnt", " = ",
 				prQueryStaStatistics->u4Rate1FailCnt,
 				u4Per/10, u4Per%10, u4InstantPer);
@@ -2151,13 +2200,13 @@ int32_t connac2x_show_stat_info(
 			i4BytesWritten += kalScnprintf(
 				pcCommand + i4BytesWritten,
 				i4TotalLen - i4BytesWritten,
-				"%-20s%s%d\n", "RX Success", " = ",
+				"%-20s%s%u\n", "RX Success", " = ",
 				au4RxMpduCnt[ucDbdcIdx]);
 
 			i4BytesWritten += kalScnprintf(
 				pcCommand + i4BytesWritten,
 				i4TotalLen - i4BytesWritten,
-				"%-20s%s%d, PER = %d.%1d%%, instant PER = %d.%1d%%\n",
+				"%-20s%s%u, PER = %u.%1u%%, instant PER = %u.%1u%%\n",
 				"RX with CRC", " = ", au4FcsError[ucDbdcIdx],
 				u4RxPer[ucDbdcIdx]/10, u4RxPer[ucDbdcIdx]%10,
 				u4InstantRxPer[ucDbdcIdx]/10,
@@ -2166,7 +2215,7 @@ int32_t connac2x_show_stat_info(
 			i4BytesWritten += kalScnprintf(
 				pcCommand + i4BytesWritten,
 				i4TotalLen - i4BytesWritten,
-				"%-20s%s%d\n", "RX drop FIFO full", " = ",
+				"%-20s%s%u\n", "RX drop FIFO full", " = ",
 				au4RxFifoCnt[ucDbdcIdx]);
 #if 0
 			i4BytesWritten += kalScnprintf(
@@ -2193,10 +2242,11 @@ int32_t connac2x_show_stat_info(
 
 		if (fgResetCnt) {
 			kalMemZero(au4RxMpduCnt, sizeof(au4RxMpduCnt));
-			kalMemZero(au4FcsError, sizeof(au4RxMpduCnt));
-			kalMemZero(au4RxFifoCnt, sizeof(au4RxMpduCnt));
-			kalMemZero(au4AmpduTxSfCnt, sizeof(au4RxMpduCnt));
-			kalMemZero(au4AmpduTxAckSfCnt, sizeof(au4RxMpduCnt));
+			kalMemZero(au4FcsError, sizeof(au4FcsError));
+			kalMemZero(au4RxFifoCnt, sizeof(au4RxFifoCnt));
+			kalMemZero(au4AmpduTxSfCnt, sizeof(au4AmpduTxSfCnt));
+			kalMemZero(au4AmpduTxAckSfCnt,
+				sizeof(au4AmpduTxAckSfCnt));
 		}
 	}
 
@@ -2213,22 +2263,21 @@ int32_t connac2x_show_stat_info(
 		rStatus = kalIoctlByBssIdx(prAdapter->prGlueInfo,
 				   wlanoidQueryRssi,
 				   &rLinkSpeed, sizeof(rLinkSpeed),
-				   TRUE, TRUE, TRUE,
 				   &u4BufLen, ucBssIndex);
 
 		if (rStatus != WLAN_STATUS_SUCCESS)
 			DBGLOG(REQ, WARN, "unable to retrieve rssi\n");
 
-		if (IS_BSS_INDEX_VALID(ucBssIndex))
+		if (ucBssIndex < MAX_BSSID_NUM)
 			rRssi = rLinkSpeed.rLq[ucBssIndex].cRssi;
 
+#if CFG_SUPPORT_ADVANCE_CONTROL
 		rSwCtrlInfo.u4Data = 0;
 		rSwCtrlInfo.u4Id = CMD_SW_DBGCTL_ADVCTL_GET_ID + 1;
 #if 0
 		rStatus = kalIoctl(prAdapter->prGlueInfo,
 				   wlanoidQuerySwCtrlRead, &rSwCtrlInfo,
-				   sizeof(rSwCtrlInfo), TRUE, TRUE, TRUE,
-				   &u4BufLen);
+				   sizeof(rSwCtrlInfo), &u4BufLen);
 #endif
 		DBGLOG(REQ, LOUD, "rStatus %u, rSwCtrlInfo.u4Data 0x%x\n",
 		       rStatus, rSwCtrlInfo.u4Data);
@@ -2242,6 +2291,7 @@ int32_t connac2x_show_stat_info(
 					"%-20s%s%d %d\n", "NOISE", " = ",
 					i2Wf0AvgPwr, i2Wf1AvgPwr);
 		}
+#endif
 
 #ifndef SOC3_0
 		/* Last RX Rate */
@@ -2802,16 +2852,13 @@ int32_t connac2x_show_stat_info(
 			}
 		}
 	}
-
-	kalMemZero(g_arMibInfo, sizeof(g_arMibInfo));
-
 	return i4BytesWritten;
 }
 
 #if defined(_HIF_PCIE) || defined(_HIF_AXI)
 static void connac2x_show_wfdma_axi_debug_log(
-	IN struct ADAPTER *prAdapter,
-	IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type)
 {
 	uint32_t pdma_base_cr;
 	uint32_t i = 0;
@@ -2845,7 +2892,7 @@ static void connac2x_show_wfdma_axi_debug_log(
 			pos += kalSnprintf(buf + pos, u4BufferSize - pos, "\n");
 	}
 
-	DBGLOG(HAL, INFO, "%s", buf);
+	DBGLOG(HAL, DEBUG, "%s", buf);
 	kalMemFree(buf, VIR_MEM_TYPE, u4BufferSize);
 }
 
@@ -2860,7 +2907,7 @@ void connac2x_show_wfdma_interrupt_info(
 	uint32_t u4RegValue = 0;
 
 	/* Dump Interrupt Status info */
-	DBGLOG(HAL, INFO, "Interrupt Status:\n");
+	DBGLOG(HAL, DEBUG, "Interrupt Status:\n");
 
 	/* Dump Global Status CR */
 	u4hostBaseCrAddr = WFDMA_TYPE_HOST ?
@@ -2871,7 +2918,7 @@ void connac2x_show_wfdma_interrupt_info(
 
 	HAL_MCR_RD(prAdapter, u4DmaCfgCrAddr, &u4RegValue);
 
-	DBGLOG(INIT, INFO, "\t Global INT STA(0x%08x): 0x%08x\n",
+	DBGLOG(INIT, DEBUG, "\t Global INT STA(0x%08x): 0x%08x\n",
 		u4DmaCfgCrAddr, u4RegValue);
 
 	/* Dump PDMA Status CR */
@@ -2889,12 +2936,12 @@ void connac2x_show_wfdma_interrupt_info(
 
 		HAL_MCR_RD(prAdapter, u4DmaCfgCrAddr, &u4RegValue);
 
-		DBGLOG(HAL, INFO, "\t WFDMA DMA %d INT STA(0x%08x): 0x%08x\n",
+		DBGLOG(HAL, DEBUG, "\t WFDMA DMA %d INT STA(0x%08x): 0x%08x\n",
 				idx, u4DmaCfgCrAddr, u4RegValue);
 	}
 
 	/* Dump Interrupt Enable Info */
-	DBGLOG(HAL, INFO, "Interrupt Enable:\n");
+	DBGLOG(HAL, DEBUG, "Interrupt Enable:\n");
 
 	/* Dump Global Enable CR */
 	u4hostBaseCrAddr = WFDMA_TYPE_HOST ?
@@ -2905,7 +2952,7 @@ void connac2x_show_wfdma_interrupt_info(
 
 	HAL_MCR_RD(prAdapter, u4DmaCfgCrAddr, &u4RegValue);
 
-	DBGLOG(INIT, INFO, "\t Global INT ENA(0x%08x): 0x%08x\n",
+	DBGLOG(INIT, DEBUG, "\t Global INT ENA(0x%08x): 0x%08x\n",
 		u4DmaCfgCrAddr, u4RegValue);
 
 	/* Dump PDMA Enable CR */
@@ -2923,7 +2970,7 @@ void connac2x_show_wfdma_interrupt_info(
 
 		HAL_MCR_RD(prAdapter, u4DmaCfgCrAddr, &u4RegValue);
 
-		DBGLOG(HAL, INFO, "\t WFDMA DMA %d INT ENA(0x%08x): 0x%08x\n",
+		DBGLOG(HAL, DEBUG, "\t WFDMA DMA %d INT ENA(0x%08x): 0x%08x\n",
 			idx, u4DmaCfgCrAddr, u4RegValue);
 	}
 }
@@ -2953,10 +3000,10 @@ void connac2x_show_wfdma_glo_info(
 		HAL_MCR_RD(prAdapter, u4DmaCfgCrAddr,
 			   &GloCfgValue.word);
 
-		DBGLOG(HAL, INFO, "WFDMA DMA (%d) GLO Config Info:\n", idx);
-		DBGLOG(INIT, INFO, "\t GLO Control (0x%08x): 0x%08x\n",
+		DBGLOG(HAL, DEBUG, "WFDMA DMA (%d) GLO Config Info:\n", idx);
+		DBGLOG(INIT, DEBUG, "\t GLO Control (0x%08x): 0x%08x\n",
 			u4DmaCfgCrAddr, GloCfgValue.word);
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"\t GLO Control EN T/R bit=(%d/%d), Busy T/R bit=(%d/%d)\n",
 			GloCfgValue.field_conn2x.tx_dma_en,
 			GloCfgValue.field_conn2x.rx_dma_en,
@@ -2990,8 +3037,8 @@ void connac2x_show_wfdma_ring_info(
 	prBusInfo = prChipInfo->bus_info;
 
 	/* Dump All Ring Info */
-	DBGLOG(HAL, INFO, "TX Ring Configuration\n");
-	DBGLOG(HAL, INFO, "%4s %20s %8s %10s %6s %6s %6s %6s\n",
+	DBGLOG(HAL, DEBUG, "TX Ring Configuration\n");
+	DBGLOG(HAL, DEBUG, "%4s %20s %8s %10s %6s %6s %6s %6s\n",
 		"Idx", "Attr", "Reg", "Base", "Cnt", "CIDX", "DIDX", "QCnt");
 
 	/* Dump TX Ring */
@@ -3025,7 +3072,7 @@ void connac2x_show_wfdma_ring_info(
 			(u4_hw_cidx_value - u4_hw_didx_value) :
 			(u4_hw_cidx_value - u4_hw_didx_value + u4_hw_cnt_value);
 
-		DBGLOG(HAL, INFO, "%4d %20s %8x %10lx %6x %6x %6x %6x\n",
+		DBGLOG(HAL, DEBUG, "%4d %20s %8x %10lx %6x %6x %6x %6x\n",
 			idx,
 			group->name,
 			u4DmaCfgCrAddr, u8_hw_desc_base_value,
@@ -3034,8 +3081,8 @@ void connac2x_show_wfdma_ring_info(
 
 	}
 
-	DBGLOG(HAL, INFO, "RX Ring Configuration\n");
-	DBGLOG(HAL, INFO, "%4s %20s %8s %10s %6s %6s %6s %6s\n",
+	DBGLOG(HAL, DEBUG, "RX Ring Configuration\n");
+	DBGLOG(HAL, DEBUG, "%4s %20s %8s %10s %6s %6s %6s %6s\n",
 		"Idx", "Attr", "Reg", "Base", "Cnt", "CIDX", "DIDX", "QCnt");
 
 	/* Dump RX Ring */
@@ -3070,7 +3117,7 @@ void connac2x_show_wfdma_ring_info(
 			(u4_hw_didx_value - u4_hw_cidx_value
 			+ u4_hw_cnt_value - 1);
 
-		DBGLOG(HAL, INFO, "%4d %20s 0x%9x %10lx %6x %6x %6x %6x\n",
+		DBGLOG(HAL, DEBUG, "%4d %20s 0x%9x %10lx %6x %6x %6x %6x\n",
 			idx,
 			group->name,
 			u4DmaCfgCrAddr, u8_hw_desc_base_value,
@@ -3079,14 +3126,18 @@ void connac2x_show_wfdma_ring_info(
 	}
 }
 
-void connac2x_show_wfdma_desc(IN struct ADAPTER *prAdapter)
+void connac2x_show_wfdma_desc(struct ADAPTER *prAdapter)
 {
+#define WFDMA_DUMP_TX_RING_CNT 3
+#define WFDMA_DUMP_RX_RING_CNT 2
 	struct BUS_INFO *prBusInfo;
 	struct GL_HIF_INFO *prHifInfo = NULL;
 	struct RTMP_TX_RING *prTxRing;
 	struct RTMP_RX_RING *prRxRing;
 	struct wfdma_group_info *prGroup;
-	uint32_t i = 0, u4SwIdx;
+	uint32_t i, j, k, u4SwIdx, u4Didx[WFDMA_DUMP_RX_RING_CNT];
+	uint32_t u4Cidx[WFDMA_DUMP_RX_RING_CNT];
+	u_int8_t fgSkip = FALSE;
 
 	if (!prAdapter)
 		return;
@@ -3099,40 +3150,70 @@ void connac2x_show_wfdma_desc(IN struct ADAPTER *prAdapter)
 		prGroup = &prBusInfo->wfmda_host_tx_group[i];
 		if (!prGroup->dump_ring_content)
 			continue;
-		DBGLOG(HAL, INFO, "Dump WFDMA Tx Ring[%s]\n", prGroup->name);
+
+		DBGLOG(HAL, DEBUG, "Dump WFDMA Tx Ring[%s]\n", prGroup->name);
 		prTxRing = &prHifInfo->TxRing[i];
+		/* dump didx + (-2, -1, 0) */
 		u4SwIdx = prGroup->didx;
-		kalDumpTxRing(prAdapter->prGlueInfo, prTxRing,
-			      u4SwIdx, true);
-		u4SwIdx = prGroup->didx == 0 ?
-			prGroup->cnt - 1 : prGroup->didx - 1;
-		kalDumpTxRing(prAdapter->prGlueInfo, prTxRing, u4SwIdx, true);
-		u4SwIdx = prGroup->didx == prGroup->cnt - 1 ?
-			0 : prGroup->didx + 1;
-		kalDumpTxRing(prAdapter->prGlueInfo, prTxRing, u4SwIdx, true);
+		for (j = 0; j < WFDMA_DUMP_TX_RING_CNT; j++) {
+			kalDumpTxRing(prAdapter->prGlueInfo,
+				      prTxRing, u4SwIdx, true);
+			DEC_RING_INDEX(u4SwIdx, prGroup->cnt);
+		}
 	}
 
 	for (i = 0; i < prBusInfo->wfmda_host_rx_group_len; i++) {
 		prGroup = &prBusInfo->wfmda_host_rx_group[i];
 		if (!prGroup->dump_ring_content)
 			continue;
-		DBGLOG(HAL, INFO, "Dump WFDMA Rx Ring[%s]\n", prGroup->name);
+
+		DBGLOG(HAL, DEBUG, "Dump WFDMA Rx Ring[%s]\n", prGroup->name);
 		prRxRing = &prHifInfo->RxRing[i];
+		/* dump didx + (-1, 0) */
 		u4SwIdx = prGroup->didx;
-		kalDumpRxRing(prAdapter->prGlueInfo, prRxRing,
-					  u4SwIdx, true, 64);
-		u4SwIdx = prGroup->didx == 0 ?
-			prGroup->cnt - 1 : prGroup->didx - 1;
-		kalDumpRxRing(prAdapter->prGlueInfo, prRxRing,
-					  u4SwIdx, true, 64);
-		u4SwIdx = prGroup->didx == prGroup->cnt - 1 ?
-			0 : prGroup->didx + 1;
-		kalDumpRxRing(prAdapter->prGlueInfo, prRxRing,
-					  u4SwIdx, true, 64);
+		for (j = 0; j < WFDMA_DUMP_RX_RING_CNT; j++) {
+			kalDumpRxRing(prAdapter->prGlueInfo,
+				      prRxRing, u4SwIdx, true);
+			u4Didx[j] = u4SwIdx;
+			DEC_RING_INDEX(u4SwIdx, prGroup->cnt);
+		}
+
+		/* dump cidx + (0, 1) */
+		u4SwIdx = prGroup->cidx;
+		for (j = 0; j < WFDMA_DUMP_RX_RING_CNT; j++) {
+			/* skip dumped cell */
+			fgSkip = FALSE;
+			for (k = 0; k < WFDMA_DUMP_RX_RING_CNT; k++) {
+				if (u4SwIdx == u4Didx[k]) {
+					fgSkip = TRUE;
+					break;
+				}
+			}
+			if (!fgSkip)
+				kalDumpRxRing(prAdapter->prGlueInfo,
+					      prRxRing, u4SwIdx, true);
+			u4Cidx[j] = u4SwIdx;
+			INC_RING_INDEX(u4SwIdx, prGroup->cnt);
+		}
+
+		/* dump idx (0, 1) */
+		for (j = 0; j < WFDMA_DUMP_RX_RING_CNT; j++) {
+			/* skip dumped cell */
+			fgSkip = FALSE;
+			for (k = 0; k < WFDMA_DUMP_RX_RING_CNT; k++) {
+				if (j == u4Didx[k] || j == u4Cidx[k]) {
+					fgSkip = TRUE;
+					break;
+				}
+			}
+			if (!fgSkip)
+				kalDumpRxRing(prAdapter->prGlueInfo,
+					      prRxRing, j, true);
+		}
 	}
 }
 
-static void connac2xDumpPPDebugCr(struct ADAPTER *prAdapter)
+void connac2xDumpPPDebugCr(struct ADAPTER *prAdapter)
 {
 	struct BUS_INFO *prBusInfo;
 	struct PP_TOP_CR *prCr;
@@ -3141,7 +3222,7 @@ static void connac2xDumpPPDebugCr(struct ADAPTER *prAdapter)
 	if (!prAdapter)
 		return;
 
-	DBGLOG(HAL, INFO, "PP info:\n");
+	DBGLOG(HAL, DEBUG, "PP info:\n");
 
 	prBusInfo = prAdapter->chip_info->bus_info;
 	prCr = prBusInfo->prPpTopCr;
@@ -3157,7 +3238,7 @@ static void connac2xDumpPPDebugCr(struct ADAPTER *prAdapter)
 	if (prCr->rDbgCs5.u4Addr != 0)
 		HAL_MCR_RD(prAdapter, prCr->rDbgCs5.u4Addr, &u4Value[6]);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"PP[0x%08x]=0x%08x,[0x%08x]=0x%08x,[0x%08x]=0x%08x,[0x%08x]=0x%08x,",
 		prCr->rDbgCtrl.u4Addr, u4Value[0],
 		prCr->rDbgCs0.u4Addr, u4Value[1],
@@ -3165,7 +3246,7 @@ static void connac2xDumpPPDebugCr(struct ADAPTER *prAdapter)
 		prCr->rDbgCs2.u4Addr, u4Value[3]);
 
 	if (prCr->rDbgCs3.u4Addr != 0)
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 		"PP[0x%08x]=0x%08x,[0x%08x]=0x%08x,[0x%08x]=0x%08x,",
 			prCr->rDbgCs3.u4Addr, u4Value[4],
 			prCr->rDbgCs4.u4Addr, u4Value[5],
@@ -3218,7 +3299,7 @@ static void connac2x_dump_wfdma_dbg_value(
 			get_debug_value,
 			set_debug_flag_value == 0x112 ? "\n" : "; ");
 	}
-	DBGLOG(HAL, INFO, "%s", buf);
+	DBGLOG(HAL, DEBUG, "%s", buf);
 
 	pos = 0;
 	pos += kalSnprintf(buf + pos, BUF_SIZE - pos,
@@ -3234,7 +3315,7 @@ static void connac2x_dump_wfdma_dbg_value(
 			get_debug_value,
 			set_debug_flag_value == 0x125 ? "\n" : "; ");
 	}
-	DBGLOG(HAL, INFO, "%s", buf);
+	DBGLOG(HAL, DEBUG, "%s", buf);
 
 	pos = 0;
 	pos += kalSnprintf(buf + pos, BUF_SIZE - pos,
@@ -3250,7 +3331,7 @@ static void connac2x_dump_wfdma_dbg_value(
 			get_debug_value,
 			set_debug_flag_value == 0x131 ? "\n" : "; ");
 	}
-	DBGLOG(HAL, INFO, "%s", buf);
+	DBGLOG(HAL, DEBUG, "%s", buf);
 
 	pos = 0;
 	pos += kalSnprintf(buf + pos, BUF_SIZE - pos,
@@ -3266,7 +3347,7 @@ static void connac2x_dump_wfdma_dbg_value(
 			get_debug_value,
 			set_debug_flag_value == 0x154 ? "\n" : "; ");
 	}
-	DBGLOG(HAL, INFO, "%s", buf);
+	DBGLOG(HAL, DEBUG, "%s", buf);
 
 	kalMemFree(buf, VIR_MEM_TYPE, BUF_SIZE);
 }
@@ -3294,10 +3375,10 @@ void connac2x_show_wfdma_info_by_type(
 		prDbgOps = prAdapter->chip_info->prDebugOps;
 
 	/* Dump WFMDA info */
-	DBGLOG(HAL, INFO, "==============================\n");
-	DBGLOG(HAL, INFO, "%s WFMDA Configuration:\n",
+	DBGLOG(HAL, DEBUG, "==============================\n");
+	DBGLOG(HAL, DEBUG, "%s WFMDA Configuration:\n",
 	       enum_wfdma_type == WFDMA_TYPE_HOST ? "HOST" : "WM");
-	DBGLOG(HAL, INFO, "==============================\n");
+	DBGLOG(HAL, DEBUG, "==============================\n");
 	connac2x_show_wfdma_interrupt_info(
 		prAdapter, enum_wfdma_type, u4DmaNum);
 	connac2x_show_wfdma_glo_info(
@@ -3313,7 +3394,7 @@ void connac2x_show_wfdma_info_by_type(
 			enum_wfdma_type);
 }
 
-void connac2x_show_wfdma_info(IN struct ADAPTER *prAdapter)
+void connac2x_show_wfdma_info(struct ADAPTER *prAdapter)
 {
 	struct BUS_INFO *prBusInfo;
 	struct mt66xx_chip_info *prChipInfo;
@@ -3343,12 +3424,9 @@ void connac2x_show_wfdma_info(IN struct ADAPTER *prAdapter)
 	connac2x_show_wfdma_desc(prAdapter);
 
 	connac2xDumpPPDebugCr(prAdapter);
-#if CFG_MTK_MDDP_SUPPORT
-	mddpNotifyDumpDebugInfo();
-#endif
 }
 
-void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter)
+void connac2x_show_dmashdl_info(struct ADAPTER *prAdapter)
 {
 	struct BUS_INFO *prBusInfo;
 	struct DMASHDL_CFG *prCfg;
@@ -3364,7 +3442,7 @@ void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 	uint32_t ple_upg_hif;
 	uint8_t is_mismatch = FALSE;
 
-	DBGLOG(HAL, INFO, "DMASHDL info:\n");
+	DBGLOG(HAL, DEBUG, "DMASHDL info:\n");
 
 	prBusInfo = prAdapter->chip_info->bus_info;
 	prCfg = prBusInfo->prDmashdlCfg;
@@ -3373,7 +3451,7 @@ void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 	asicConnac2xDmashdlGetPktMaxPage(prAdapter);
 
 	HAL_MCR_RD(prAdapter, prCfg->rErrorFlagCtrl.u4Addr, &value);
-	DBGLOG(HAL, INFO, "DMASHDL ERR FLAG CTRL(0x%08x): 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "DMASHDL ERR FLAG CTRL(0x%08x): 0x%08x\n",
 	       prCfg->rErrorFlagCtrl.u4Addr, value);
 
 	/* Dump Group 0~14 info */
@@ -3381,7 +3459,7 @@ void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 		if (prCfg->afgRefillEn[idx] == 0)
 			continue;
 
-		DBGLOG(HAL, INFO, "Group %d info:\n", idx);
+		DBGLOG(HAL, DEBUG, "Group %d info:\n", idx);
 		asicConnac2xDmashdlGetGroupControl(prAdapter, idx);
 		rsv_cnt = asicConnac2xDmashdlGetRsvCount(prAdapter, idx);
 		src_cnt = asicConnac2xDmashdlGetSrcCount(prAdapter, idx);
@@ -3392,7 +3470,7 @@ void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 
 	/* Dump Group 15 info */
 	idx = ENUM_DMASHDL_GROUP_15;
-	DBGLOG(HAL, INFO, "Group %d info:\n", idx);
+	DBGLOG(HAL, DEBUG, "Group %d info:\n", idx);
 	asicConnac2xDmashdlGetGroupControl(prAdapter, idx);
 	asicConnac2xDmashdlGetRsvCount(prAdapter, idx);
 	asicConnac2xDmashdlGetSrcCount(prAdapter, idx);
@@ -3403,54 +3481,54 @@ void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter)
 		prCfg->rStatusRdFfaCnt.u4Shift;
 	free_pg_cnt = (value & prCfg->rStatusRdFreePageCnt.u4Mask) >>
 		prCfg->rStatusRdFreePageCnt.u4Shift;
-	DBGLOG(HAL, INFO, "\tDMASHDL Status_RD(0x%08x): 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "\tDMASHDL Status_RD(0x%08x): 0x%08x\n",
 		prCfg->rStatusRdFreePageCnt.u4Addr, value);
-	DBGLOG(HAL, INFO, "\tfree page cnt = 0x%03x, ffa cnt = 0x%03x\n",
+	DBGLOG(HAL, DEBUG, "\tfree page cnt = 0x%03x, ffa cnt = 0x%03x\n",
 		free_pg_cnt, ffa_cnt);
 
-	DBGLOG(HAL, INFO, "\nDMASHDL Counter Check:\n");
+	DBGLOG(HAL, DEBUG, "\nDMASHDL Counter Check:\n");
 	HAL_MCR_RD(prAdapter, prCfg->rHifPgInfoHifRsvCnt.u4Addr, &value);
 	ple_rpg_hif = (value & prCfg->rHifPgInfoHifRsvCnt.u4Mask) >>
 		  prCfg->rHifPgInfoHifRsvCnt.u4Shift;
 	ple_upg_hif = (value & prCfg->rHifPgInfoHifSrcCnt.u4Mask) >>
 		prCfg->rHifPgInfoHifSrcCnt.u4Shift;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tPLE:The used/reserved pages of PLE HIF group=0x%03x/0x%03x\n",
 		 ple_upg_hif, ple_rpg_hif);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tDMASHDL:The total used pages of group0~14=0x%03x\n",
 		total_src_cnt);
 
 	if (ple_upg_hif != total_src_cnt) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tPLE used pages & total used pages mismatch!\n");
 		is_mismatch = TRUE;
 	}
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total reserved pages of group0~14=0x%03x\n",
 		total_rsv_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total ffa pages of group0~14=0x%03x\n",
 		ffa_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total free pages of group0~14=0x%03x\n",
 		free_pg_cnt);
 
 	if (free_pg_cnt != total_rsv_cnt + ffa_cnt) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tmismatch(total_rsv_cnt + ffa_cnt in DMASHDL)\n");
 		is_mismatch = TRUE;
 	}
 
 	if (free_pg_cnt != ple_rpg_hif) {
-		DBGLOG(HAL, INFO, "\tmismatch(reserved pages in PLE)\n");
+		DBGLOG(HAL, DEBUG, "\tmismatch(reserved pages in PLE)\n");
 		is_mismatch = TRUE;
 	}
 
 
 	if (!is_mismatch)
-		DBGLOG(HAL, INFO, "DMASHDL: no counter mismatch\n");
+		DBGLOG(HAL, DEBUG, "DMASHDL: no counter mismatch\n");
 }
 
 
@@ -3516,6 +3594,11 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	uint32_t buf_size = 1024, pos = 0;
 	char *buf;
 
+	if (!prAdapter) {
+		DBGLOG(HAL, ERROR, "prAdapter NULL\n");
+		return;
+	}
+
 	prBusInfo = prAdapter->chip_info->bus_info;
 	prCr = prBusInfo->prPleTopCr;
 
@@ -3569,13 +3652,13 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	HAL_MCR_RD(prAdapter, prCr->rFsmPeekCr11.u4Addr, &ple_peek[11]);
 
 	/* Error Status Info */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"PLE Error Status(0x%08x):0x%08x,Error Status1(0x%08x):0x%08x\n",
 			prCr->rIntN9ErrSts.u4Addr, int_n9_err,
 			prCr->rIntN9ErrSts1.u4Addr, int_n9_err1);
 
 	/* FSM PEEK CR */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"00(0x%08x):0x%08x,01(0x%08x):0x%08x,02(0x%08x):0x%08x,03(0x%08x):0x%08x,04(0x%08x):0x%08x,05(0x%08x):0x%08x,",
 			prCr->rFsmPeekCr00.u4Addr, ple_peek[0],
 			prCr->rFsmPeekCr01.u4Addr, ple_peek[1],
@@ -3584,7 +3667,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 			prCr->rFsmPeekCr04.u4Addr, ple_peek[4],
 			prCr->rFsmPeekCr05.u4Addr, ple_peek[5]);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"06(0x%08x):0x%08x,07(0x%08x):0x%08x,08(0x%08x):0x%08x,09(0x%08x):0x%08x,10(0x%08x):0x%08x,11(0x%08x):0x%08x\n",
 			prCr->rFsmPeekCr06.u4Addr, ple_peek[6],
 			prCr->rFsmPeekCr07.u4Addr, ple_peek[7],
@@ -3600,7 +3683,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	pg_num = (ple_buf_ctrl & prCr->rPbufCtrlTotalPageNum.u4Mask) >>
 			 prCr->rPbufCtrlTotalPageNum.u4Shift;
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Buffer Control(0x%08x):0x%08x,Page Size=%d, Page Offset=%d, Total Page=%d\n",
 		prCr->rPbufCtrl.u4Addr,
 		ple_buf_ctrl,
@@ -3615,7 +3698,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	ffa_cnt = (pg_flow_ctrl[0] & prCr->rFreepgCntFfaCnt.u4Mask) >>
 		  prCr->rFreepgCntFfaCnt.u4Shift;
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Free page counter(0x%08x):0x%08x,The toal page number of free=0x%03x,The free page numbers of free for all=0x%03x\n",
 		prCr->rFreepgCnt.u4Addr,
 		pg_flow_ctrl[0], fpg_cnt, ffa_cnt);
@@ -3627,13 +3710,13 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	fpg_tail = (pg_flow_ctrl[1] &
 		    prCr->rFreepgHeadTailFreepgTail.u4Mask) >>
 		   prCr->rFreepgHeadTailFreepgTail.u4Shift;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Free page tail/head FID(0x%08x):0x%08x,The tail/head page of free page list=0x%03x/0x%03x\n",
 		prCr->rFreepgHeadTail.u4Addr,
 		pg_flow_ctrl[1], fpg_tail, fpg_head);
 
 	/* Flow-Control: Show PLE HIF Group information */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Reserved page counter of HIF group(0x%08x):0x%08x,status(0x%08x):0x%08x\n",
 		prCr->rPgHifGroup.u4Addr, pg_flow_ctrl[2],
 		prCr->rHifPgInfo.u4Addr, pg_flow_ctrl[3]);
@@ -3656,7 +3739,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	       upg_hif, rpg_hif);
 
 	/* Flow-Control: Show PLE CPU Group information */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Reserved page counter of CPU group(0x%08x):0x%08x,status(0x%08x):0x%08x\n",
 		prCr->rPgCpuGroup.u4Addr, pg_flow_ctrl[4],
 		prCr->rCpuPgInfo.u4Addr, pg_flow_ctrl[5]);
@@ -3679,7 +3762,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	       upg_cpu, rpg_cpu);
 
 	/* Flow-Control: Show PLE WMTXD Group information */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Reserved page counter of HIF_WMTXD group(0x%08x):0x%08x,status(0x%08x):0x%08x\n",
 	prCr->rPgHifWmtxdGroup.u4Addr, pg_flow_ctrl[8],
 	prCr->rHifWmtxdPgInfo.u4Addr, pg_flow_ctrl[9]);
@@ -3703,7 +3786,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 	       upg_cpu, rpg_cpu);
 
 	/* Flow-Control: Show PLE TXCMD Group information */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Reserved page counter of HIF_TXCMD group(0x%08x):0x%08x,status(0x%08x):0x%08x\n",
 	prCr->rPgHifTxcmdGroup.u4Addr, pg_flow_ctrl[6],
 	prCr->rHifTxcmdPgInfo.u4Addr, pg_flow_ctrl[7]);
@@ -3748,24 +3831,24 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 						i + (j % 6) * 32);
 				}
 			}
-			DBGLOG(HAL, INFO, "%s\n", buf);
+			DBGLOG(HAL, DEBUG, "%s\n", buf);
 		}
-		DBGLOG(HAL, INFO, ", ");
+		DBGLOG(HAL, DEBUG, ", ");
 	}
 
 	/* Queue Empty Status */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"QUEUE_EMPTY(0x%08x):0x%08xTXD QUEUE_EMPTY(0x%08x):0x%08x\n",
 			prCr->rQueueEmpty.u4Addr, ple_empty,
 			prCr->rTxdQueueEmpty.u4Addr, ple_txd_empty);
 
 	/* Nonempty Queue Status */
-	DBGLOG(HAL, INFO, "Nonempty Q info:");
+	DBGLOG(HAL, DEBUG, "Nonempty Q info:");
 
 	for (i = 0; i < 31; i++) {
 		if (((ple_stat[0] & (0x1 << i)) >> i) == 0) {
 			if (ple_queue_empty_info[i].QueueName != NULL)
-				DBGLOG(HAL, INFO, "\t%s: ",
+				DBGLOG(HAL, DEBUG, "\t%s: ",
 					ple_queue_empty_info[i].QueueName);
 		}
 	}
@@ -3782,7 +3865,7 @@ void connac2x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd)
 				if (((dis_sta_map[j % 6] & 0x1 << i) >> i) == 1)
 					ctrl = 1;
 
-				DBGLOG(HAL, INFO, "\tSTA%d AC%d: ctrl = %s",
+				DBGLOG(HAL, DEBUG, "\tSTA%d AC%d: ctrl = %s",
 				       sta_num, ac_num, sta_ctrl_reg[ctrl]);
 			}
 		}
@@ -3842,13 +3925,13 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 	HAL_MCR_RD(prAdapter, prCr->rFsmPeekCr09.u4Addr, &pse_peek[9]);
 
 	/* Status Info */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"PSE Int Status(0x%08x):0x%08x, PSE Error Status(0x%08x):0x%08x, PSE Error 1 Status(0x%08x):0x%08x\n",
 		prCr->rIntN9Sts.u4Addr, int_n9_sta,
 		prCr->rIntN9ErrSts.u4Addr, int_n9_err,
 		prCr->rIntN9Err1Sts.u4Addr, int_n9_err1);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"00(0x%08x):0x%08x, 01(0x%08x):0x%08x, 02(0x%08x):0x%08x, 03(0x%08x):0x%08x, 04(0x%08x):0x%08x\n",
 		prCr->rFsmPeekCr00.u4Addr, pse_peek[0],
 		prCr->rFsmPeekCr01.u4Addr, pse_peek[1],
@@ -3856,7 +3939,7 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 		prCr->rFsmPeekCr03.u4Addr, pse_peek[3],
 		prCr->rFsmPeekCr04.u4Addr, pse_peek[4]);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"05(0x%08x):0x%08x, 06(0x%08x):0x%08x, 07(0x%08x):0x%08x, 08(0x%08x):0x%08x, 09(0x%08x):0x%08x\n",
 		prCr->rFsmPeekCr05.u4Addr, pse_peek[5],
 		prCr->rFsmPeekCr06.u4Addr, pse_peek[6],
@@ -3870,7 +3953,7 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 	pg_num = (pse_buf_ctrl & prCr->rPbufCtrlTotalPageNum.u4Mask) >>
 		 prCr->rPbufCtrlTotalPageNum.u4Shift;
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Packet Buffer Control(0x%08x): 0x%08x,Page Size=%d, Page Offset=%d, Total page=%d\n",
 		prCr->rPbufCtrl.u4Addr,
 		pse_buf_ctrl, pg_sz,
@@ -3886,7 +3969,7 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 		prCr->rFreepgCntFfaCnt.u4Shift;
 
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"Free page counter(0x%08x): 0x%08x,The toal page number of free=0x%03x,The free page numbers of free for all=0x%03x\n",
 		prCr->rFreepgCnt.u4Addr, freepg_cnt,
 		fpg_cnt, ffa_cnt);
@@ -3899,7 +3982,7 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 		prCr->rFreepgHeadTailFreepgTail.u4Mask) >>
 		prCr->rFreepgHeadTailFreepgTail.u4Shift;
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"Free page tail/head(0x%08x): 0x%08x,The tail/head page of free page list=0x%03x/0x%03x\n",
 		prCr->rFreepgHeadTail.u4Addr, freepg_head_tail,
 		fpg_tail, fpg_head);
@@ -3910,7 +3993,7 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 		HAL_MCR_RD(prAdapter, group->quota_addr, &group_quota);
 		HAL_MCR_RD(prAdapter, group->pg_info_addr, &group_info);
 
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 		"Reserved page counter of %s group(0x%08x):0x%08x,status(0x%08x):0x%08x\n",
 		       group->name, group->quota_addr, group_quota,
 		       group->pg_info_addr, group_info);
@@ -3935,7 +4018,7 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 	}
 
 	/* Queue Empty Status */
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"QUEUE_EMPTY(0x%08x):0x%08x,QUEUE_EMPTY_MASK(0x%08x):0x%08x\n",
 		prCr->rQueueEmpty.u4Addr, pse_stat,
 		prCr->rQueueEmpty.u4Mask, pse_stat_mask);
@@ -4018,11 +4101,11 @@ void connac2x_show_pse_info(struct ADAPTER *prAdapter)
 		prCr->rQueueEmptyRlsQEmtpy.u4Shift));
 
 	/* Nonempty Queue Status */
-	DBGLOG(HAL, INFO, "Nonempty Q info:");
+	DBGLOG(HAL, DEBUG, "Nonempty Q info:");
 	for (i = 0; i < 31; i++) {
 		if (((pse_stat & (0x1 << i)) >> i) == 0) {
 			if (pse_queue_empty_info[i].QueueName != NULL)
-				DBGLOG(HAL, INFO, "\t%s: ",
+				DBGLOG(HAL, DEBUG, "\t%s: ",
 				       pse_queue_empty_info[i].QueueName);
 		}
 	}
@@ -4042,7 +4125,7 @@ void connac2x_DumpWfsyscpupcr(struct ADAPTER *prAdapter)
 	char log_buf_lp[CPUPCR_LOG_NUM][CPUPCR_BUF_SZ];
 
 	for (i = 0; i < CPUPCR_LOG_NUM; i++) {
-		log_sec = local_clock();
+		log_sec = kalGetTimeTickNs();
 		log_nsec = do_div(log_sec, 1000000000)/1000;
 		HAL_MCR_RD(prAdapter, WFSYS_CPUPCR_ADDR, &var_pc);
 		HAL_MCR_RD(prAdapter, WFSYS_LP_ADDR, &var_lp);
@@ -4062,14 +4145,14 @@ void connac2x_DumpWfsyscpupcr(struct ADAPTER *prAdapter)
 			    var_lp);
 	}
 
-	DBGLOG(HAL, INFO, "wm pc=%s%s%s%s%s\n",
+	DBGLOG(HAL, DEBUG, "wm pc=%s%s%s%s%s\n",
 	       log_buf_pc[0],
 	       log_buf_pc[1],
 	       log_buf_pc[2],
 	       log_buf_pc[3],
 	       log_buf_pc[4]);
 
-	DBGLOG(HAL, INFO, "wm lp=%s%s%s%s%s\n",
+	DBGLOG(HAL, DEBUG, "wm lp=%s%s%s%s%s\n",
 	       log_buf_lp[0],
 	       log_buf_lp[1],
 	       log_buf_lp[2],
@@ -4153,69 +4236,34 @@ void connac2x_DumpCrRange(
 
 #endif /* _HIF_PCIE || _HIF_AXI */
 
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-int connac2x_get_rx_rate_info(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		OUT uint32_t *pu4Rate, OUT uint32_t *pu4Nss,
-		OUT uint32_t *pu4RxMode, OUT uint32_t *pu4FrMode,
-		OUT uint32_t *pu4Sgi)
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+int connac2x_get_rx_rate_info(const uint32_t *prRxV,
+		struct RxRateInfo *prRxRateInfo)
 {
-	struct STA_RECORD *prStaRec;
 	uint32_t rxmode = 0, rate = 0, frmode = 0, sgi = 0, nsts = 0;
-	uint32_t groupid = 0, stbc = 0, nss = 0;
-	uint32_t u4RxVector0 = 0, u4RxVector1 = 0, u4RxVector2 = 0;
-	uint8_t ucWlanIdx, ucStaIdx;
+	uint32_t stbc = 0, nss = 0, mu = 0;
 
-	if ((!pu4Rate) || (!pu4Nss) || (!pu4RxMode) || (!pu4FrMode) ||
-		(!pu4Sgi))
+	if (!prRxRateInfo || !prRxV)
 		return -1;
-
-	prStaRec = aisGetStaRecOfAP(prAdapter, ucBssIdx);
-	if (prStaRec) {
-		ucWlanIdx = prStaRec->ucWlanIndex;
-	} else {
-		DBGLOG(SW4, ERROR, "prStaRecOfAP is null\n");
-		return -1;
-	}
-
-	if (wlanGetStaIdxByWlanIdx(prAdapter, ucWlanIdx, &ucStaIdx) ==
-		WLAN_STATUS_SUCCESS) {
-
-		if ((prAdapter->arStaRec[ucStaIdx].fgPRXVValid == 0) ||
-			(prAdapter->arStaRec[ucStaIdx].fgCRXVValid == 0)) {
-			DBGLOG_LIMITED(SW4, TEMP, "CRxV or PRxV is invalid\n");
-			return -1;
-		}
-
-		u4RxVector0 = prAdapter->arStaRec[ucStaIdx].u4RxVector0;
-		u4RxVector1 = prAdapter->arStaRec[ucStaIdx].u4RxVector1;
-		u4RxVector2 = prAdapter->arStaRec[ucStaIdx].u4RxVector2;
-	} else {
-		DBGLOG(SW4, ERROR, "wlanGetStaIdxByWlanIdx fail\n");
-		return -1;
-	}
 
 	/* P-RXV1 */
-	rate = (u4RxVector0 & CONNAC2X_RX_VT_RX_RATE_MASK)
+	rate = (prRxV[0] & CONNAC2X_RX_VT_RX_RATE_MASK)
 				>> CONNAC2X_RX_VT_RX_RATE_OFFSET;
-	nsts = ((u4RxVector0 & CONNAC2X_RX_VT_NSTS_MASK)
-				>> CONNAC2X_RX_VT_NSTS_OFFSET);
+	nsts = (prRxV[0] & CONNAC2X_RX_VT_NSTS_MASK)
+				>> CONNAC2X_RX_VT_NSTS_OFFSET;
+	frmode = (prRxV[0] & CONNAC2X_RX_VT_FR_MODE_MASK_V2)
+					>> CONNAC2X_RX_VT_FR_MODE_OFFSET_V2;
+	sgi = (prRxV[0] & CONNAC2X_RX_VT_SHORT_GI_MASK_V2)
+					>> CONNAC2X_RX_VT_SHORT_GI_OFFSET_V2;
+	rxmode = (prRxV[0] & CONNAC2X_RX_VT_RX_MODE_MASK_V2)
+					>> CONNAC2X_RX_VT_RX_MODE_OFFSET_V2;
+	stbc = (prRxV[0] & CONNAC2X_RX_VT_STBC_MASK_V2)
+				>> CONNAC2X_RX_VT_STBC_OFFSET_V2;
+	mu = prRxV[0] & CONNAC2X_RX_VT_MU;
 
-	/* C-B-0 */
-	rxmode = (u4RxVector1 & CONNAC2X_RX_VT_RX_MODE_MASK)
-				>> CONNAC2X_RX_VT_RX_MODE_OFFSET;
-	frmode = (u4RxVector1 & CONNAC2X_RX_VT_FR_MODE_MASK)
-				>> CONNAC2X_RX_VT_FR_MODE_OFFSET;
-	sgi = (u4RxVector1 & CONNAC2X_RX_VT_SHORT_GI_MASK)
-				>> CONNAC2X_RX_VT_SHORT_GI_OFFSET;
-	stbc = (u4RxVector1 & CONNAC2X_RX_VT_STBC_MASK)
-				>> CONNAC2X_RX_VT_STBC_OFFSET;
-	/* C-B-1 */
-	groupid = (u4RxVector2 & CONNAC2X_RX_VT_GROUP_ID_MASK)
-				>> CONNAC2X_RX_VT_GROUP_ID_OFFSET;
+	if (mu == 0)
+		nsts += 1;
 
-	/* Since NSTS gets from RXRPT, always plus one */
-	nsts += 1;
 	if (nsts == 1)
 		nss = nsts;
 	else
@@ -4226,11 +4274,11 @@ int connac2x_get_rx_rate_info(IN struct ADAPTER *prAdapter,
 		return -1;
 	}
 
-	*pu4Rate = rate;
-	*pu4Nss = nss;
-	*pu4RxMode = rxmode;
-	*pu4FrMode = frmode;
-	*pu4Sgi = sgi;
+	prRxRateInfo->u4Rate = rate;
+	prRxRateInfo->u4Nss = nss;
+	prRxRateInfo->u4Mode = rxmode;
+	prRxRateInfo->u4Bw = frmode;
+	prRxRateInfo->u4Gi = sgi;
 
 	DBGLOG(SW4, TRACE,
 		   "rxmode=[%u], rate=[%u], bw=[%u], sgi=[%u], nss=[%u]\n",

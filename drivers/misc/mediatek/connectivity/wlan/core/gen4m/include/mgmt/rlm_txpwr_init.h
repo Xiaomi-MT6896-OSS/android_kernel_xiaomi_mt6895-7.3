@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/
- *						include/mgmt/rlm_txpwr_init.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "rlm_txpwr_init.h"
@@ -82,10 +31,33 @@
 #define PWR_LIMIT_UNII2A_IN_MW_MHZ BIT(2)
 #define PWR_LIMIT_UNII2C_IN_MW_MHZ BIT(3)
 #define PWR_LIMIT_UNII3_IN_MW_MHZ  BIT(4)
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+#define LPI_SUPPORT         TRUE  /* Support     6G Low Power Indoor mode */
+#define LPI_NON_SUPPORT     FALSE /* Non-support 6G Low Power Indoor mode */
+#define SP_SUPPORT          TRUE  /* Support     6G Standord Power mode   */
+#define SP_NON_SUPPORT      FALSE /* Non-support 6G Standord Power mode   */
+#define VLP_SUPPORT         TRUE  /* Support     6G Very Low Power mode   */
+#define VLP_NON_SUPPORT     FALSE /* Non-support 6G Very Low Power mode   */
+#endif /* CFG_SUPPORT_WIFI_6G_PWR_MODE */
+
+#ifdef OPLUS_FEATURE_WIFI_PWR_LMT
+#include "oplus_rlm_txpwr_init_lmt.h"
+#endif /*OPLUS_FEATURE_WIFI_PWR_LMT*/
+/* Include channel /rate group power limit header file */
+#if (CFG_SUPPORT_PWR_LMT_EMI == 1)
+#if (COUNTRY_CHANNEL_TXPOWER_LIMIT_CHANNEL_DEFINE == 1)
+#include "rlm_txpwr_data_emi_pri.h"
+#else
+#include "rlm_txpwr_data_emi_cent.h"
+#endif /* COUNTRY_CHANNEL_TXPOWER_LIMIT_CHANNEL_DEFINE == 1*/
+#else
+#include "rlm_txpwr_data.h"
+#endif /*CFG_SUPPORT_PWR_LMT_EMI == 1*/
 
 #if CFG_SUPPORT_PWR_LIMIT_COUNTRY
 #if (CFG_SUPPORT_WIFI_6G == 1)
 /*Set to MAX_TX_PWR = 63dBm if larger than it*/
+/* For 802.11ax 6G Low Power Indoor mode setting*/
 struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
 	g_rRlmPowerLimitDefault[] = {
 
@@ -1268,7 +1240,27 @@ struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
 		, 0
 	}
 };
-#else
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+/* For 802.11ax 6G Very Low Power mode setting */
+struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
+	g_rRlmPowerLimitDefault_VLP[] = {
+	/*Default*/
+	{	{0, 0}
+		, {63, 63, 63, 63, 63, 63, 63, 63, 63}
+		, 0
+	}
+};
+/* For 802.11ax 6G Standard Power mode setting */
+struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
+	g_rRlmPowerLimitDefault_SP[] = {
+	/*Default*/
+	{	{0, 0}
+		, {63, 63, 63, 63, 63, 63, 63, 63, 63}
+		, 0
+	}
+};
+#endif /* CFG_SUPPORT_WIFI_6G_PWR_MODE */
+#else /* CFG_SUPPORT_WIFI_6G */
 struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
 	g_rRlmPowerLimitDefault[] = {
 
@@ -1283,7 +1275,7 @@ struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
 	}
 	,
 	{	{'N', 'Z'}
-		, {63, 46, 46, 60, 63}
+		, {63, 46, 46, 60, 28}
 		, 0
 	}
 	,
@@ -1833,7 +1825,7 @@ struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
 	}
 	,
 	{	{'A', 'Z'}
-		, {40, 34, 48, 60, 60}
+		, {40, 34, 48, 60, 28}
 		, 0
 	}
 	,
@@ -2453,664 +2445,97 @@ struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
 };
 #endif
 
-struct COUNTRY_POWER_LIMIT_TABLE_CONFIGURATION_HE
-	g_rRlmPowerLimitConfigurationHE[] = {
-	/*Default*/
-	{	{0, 0}
-		, 36,
-			{64, 64, 64, /* RU26 L,H,U */
-			64, 64, 64,  /* RU52 L,H,U*/
-			64, 64, 64,  /* RU106 L,H,U*/
-			64, 64, 64,  /* RU242 L,H,U*/
-			64, 64, 64,  /* RU484 L,H,U*/
-			64, 64, 64}  /* RU996 L,H,U*/
-	}
+
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp0[] = {
+	{'A','F'}, {'A','L'}, {'A','M'}, {'A','O'}, {'A','T'}, {'A','U'}, {'A','Z'},
+	{'B','E'}, {'B','G'}, {'B','Y'},
+	{'C','H'}, {'C','I'}, {'C','M'}, {'C','Y'}, {'C','Z'},
+	{'D','E'}, {'D','K'},
+	{'E','E'}, {'E','G'}, {'E','S'},
+	{'F','I'}, {'F','R'},
+	{'G','B'}, {'G','E'}, {'G','R'},
+	{'H','R'}, {'H','U'},
+	{'I','R'}, {'I','S'}, {'I','T'},
+	{'J','M'},
+	{'K','G'},
+	{'L','I'}, {'L','U'}, {'L','V'}, {'L','Y'}, {'L','T'},
+	{'M','K'}, {'M','N'}, {'M','T'}, {'M','U'}, {'M','Y'},
+	{'N','G'}, {'N','I'}, {'N','L'}, {'N','O'}, {'N','Z'},
+	{'P','L'}, {'P','T'},
+	{'R','O'}, {'R','U'},
+	{'S','E'}, {'S','I'}, {'S','K'}, {'S','Y'},
+	{'T','J'}, {'T','M'}, {'T','R'},
+	{'V','N'},
+	{'Y','E'},
+	{'Z','M'}
 };
-
-struct COUNTRY_POWER_LIMIT_TABLE_CONFIGURATION_HE_BW160
-	g_rRlmPowerLimitConfigurationHEBW160[] = {
-	/*Default*/
-	{	{0, 0}
-		, 36,
-			{64, 64, 64, /* RU26 L,H,U */
-			64, 64, 64,  /* RU52 L,H,U*/
-			64, 64, 64,  /* RU106 L,H,U*/
-			64, 64, 64,  /* RU242 L,H,U*/
-			64, 64, 64,  /* RU484 L,H,U*/
-			64, 64, 64,  /* RU996 L,H,U*/
-			64, 64, 64}  /* RU1992 L,H,U*/
-	}
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp1[] = {
+	{'B','O'},
+	{'C','A'},
+	{'G','T'},
+	{'H','N'},
+	{'P','A'}, {'P','Y'},
+	{'U','Y'}, {'U','S'}
 };
-
-
-#if (CFG_SUPPORT_WIFI_6G == 1)
-struct COUNTRY_POWER_LIMIT_TABLE_CONFIGURATION_6E
-	g_rRlmPowerLimitConfiguration6E[] = {
-	/*Default*/
-	{	{0, 0}
-		, 36,
-			{64, 64, 64, /* RU26 L,H,U */
-			64, 64, 64,  /* RU52 L,H,U*/
-			64, 64, 64,  /* RU106 L,H,U*/
-			64, 64, 64,  /* RU242 L,H,U*/
-			64, 64, 64,  /* RU484 L,H,U*/
-			64, 64, 64,  /* RU996 L,H,U*/
-			64, 64, 64}  /* RU1992 L,H,U*/
-	}
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp2[] = {
+	{'I','N'}
 };
-#endif
-
-#if (CFG_SUPPORT_DYNA_TX_PWR_CTRL_11AC_V2_SETTING == 1)
-struct COUNTRY_POWER_LIMIT_TABLE_CONFIGURATION
-	g_rRlmPowerLimitConfiguration[] = {
-	{	{'A', 'I'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'A', 'Z'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'B', 'W'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'G', 'D'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'L', 'B'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'L', 'R'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'W', 'S'}
-		, 165, {48, 48, 48, 48, 48, 48, 40, 40, 40, 40, 40, 40}
-	}
-	,
-	{	{'U', 'S'}
-		, 1, {39, 39, 39, 39, 34, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 6, {60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 11, {39, 39, 39, 39, 33, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 3, {60, 60, 60, 60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 9, {60, 60, 60, 60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 36, {48, 48, 48, 48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 40, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 48, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 52, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 60, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 64, {48, 48, 48, 48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 100, {48, 48, 48, 48, 37, 37, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 116, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 140, {48, 48, 48, 48, 42, 42, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 149, {60, 60, 60, 60, 41, 41, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 157, {60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 165, {60, 60, 60, 60, 42, 42, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 38, {48, 48, 48, 48, 48, 48, 27, 27, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 46, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 54, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 62, {48, 48, 48, 48, 48, 48, 28, 28, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 102, {48, 48, 48, 48, 48, 48, 29, 29, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 110, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 134, {48, 48, 48, 48, 48, 48, 41, 41, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 151, {60, 60, 60, 60, 60, 60, 36, 36, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 159, {60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 42, {48, 48, 48, 48, 48, 48, 48, 48, 24, 24, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 58, {48, 48, 48, 48, 48, 48, 48, 48, 26, 26, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 106, {48, 48, 48, 48, 48, 48, 48, 48, 25, 25, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 122, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 155, {60, 60, 60, 60, 60, 60, 60, 60, 36, 36, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 50, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-	{	{'U', 'S'}
-		, 114, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-	{	{'T', 'W'}
-		, 1, {48, 48, 48, 39, 34, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 6, {60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 11, {39, 39, 39, 39, 33, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 3, {60, 60, 60, 60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 9, {60, 60, 60, 60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 36, {48, 48, 48, 48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 40, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 48, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 52, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 60, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 64, {48, 48, 48, 48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 100, {48, 48, 48, 48, 37, 37, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 116, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 140, {48, 48, 48, 48, 42, 42, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 149, {60, 60, 60, 60, 41, 41, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 157, {60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 165, {60, 60, 60, 60, 42, 42, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 38, {48, 48, 48, 48, 48, 48, 27, 27, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 46, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 54, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 62, {48, 48, 48, 48, 48, 48, 28, 28, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 102, {48, 48, 48, 48, 48, 48, 29, 29, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 110, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 134, {48, 48, 48, 48, 48, 48, 41, 41, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 151, {60, 60, 60, 60, 60, 60, 36, 36, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 159, {60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 42, {48, 48, 48, 48, 48, 48, 48, 48, 24, 24, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 58, {48, 48, 48, 48, 48, 48, 48, 48, 26, 26, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 106, {48, 48, 48, 48, 48, 48, 48, 48, 25, 25, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 122, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 155, {60, 60, 60, 60, 60, 60, 60, 60, 36, 36, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 50, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-	{	{'T', 'W'}
-		, 114, {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-		/*Default*/
-	{	{0, 0}
-		, 165, {63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63}
-	}
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp3[] = {
+	{'M','X'}
 };
-#else
-struct COUNTRY_POWER_LIMIT_TABLE_CONFIGURATION
-	g_rRlmPowerLimitConfiguration[] = {
-
-	{	{'A', 'I'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'A', 'Z'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'B', 'W'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'G', 'D'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'L', 'B'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'L', 'R'}
-		, 144, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'W', 'S'}
-		, 165, {40, 40, 40, 40, 40, 40, 40, 40, 40}
-	}
-	,
-	{	{'U', 'S'}
-		, 1, {39, 34, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 6, {60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 11, {39, 33, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 3, {60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 9, {60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 36, {48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 40, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 48, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 52, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 60, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 64, {48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 100, {48, 37, 37, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 116, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 140, {48, 42, 42, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 149, {60, 41, 41, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 157, {60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 165, {60, 42, 42, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 38, {48, 48, 48, 27, 27, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 46, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 54, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 62, {48, 48, 48, 28, 28, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 102, {48, 48, 48, 29, 29, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 110, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 134, {48, 48, 48, 41, 41, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 151, {60, 60, 60, 36, 36, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 159, {60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 42, {48, 48, 48, 48, 48, 24, 24, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 58, {48, 48, 48, 48, 48, 26, 26, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 106, {48, 48, 48, 48, 48, 25, 25, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 122, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'U', 'S'}
-		, 155, {60, 60, 60, 60, 60, 36, 36, 60, 60}
-	}
-	,
-	{	{'U', 'S'}
-		, 50, {48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-	{	{'U', 'S'}
-		, 114, {48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-	{	{'T', 'W'}
-		, 1, {39, 34, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 6, {60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 11, {39, 33, 32, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 3, {60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 9, {60, 60, 60, 31, 30, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 36, {48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 40, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 48, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 52, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 60, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 64, {48, 36, 36, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 100, {48, 37, 37, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 116, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 140, {48, 42, 42, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 149, {60, 41, 41, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 157, {60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 165, {60, 42, 42, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 38, {48, 48, 48, 27, 27, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 46, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 54, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 62, {48, 48, 48, 28, 28, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 102, {48, 48, 48, 29, 29, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 110, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 134, {48, 48, 48, 41, 41, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 151, {60, 60, 60, 36, 36, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 159, {60, 60, 60, 60, 60, 60, 60, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 42, {48, 48, 48, 48, 48, 24, 24, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 58, {48, 48, 48, 48, 48, 26, 26, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 106, {48, 48, 48, 48, 48, 25, 25, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 122, {48, 48, 48, 48, 48, 48, 48, 48, 48}
-	}
-	,
-	{	{'T', 'W'}
-		, 155, {60, 60, 60, 60, 60, 36, 36, 60, 60}
-	}
-	,
-	{	{'T', 'W'}
-		, 50, {48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-	{	{'T', 'W'}
-		, 114, {48, 48, 48, 48, 48, 48, 48, 24, 24}
-	}
-	,
-
-	/*Default*/
-	{	{0, 0}
-		, 165, {63, 63, 63, 63, 63, 63, 63, 63, 63}
-	}
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp4[] = {
+	{'B','R'}
 };
-#endif
-
-static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp0[] = {};
-
-static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp1[] = {};
-
-static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp2[] = {};
-
-static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp3[] = {};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp5[] = {
+	{'J','P'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp6[] = {
+	{'C','N'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp7[] = {
+	{'T','W'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp8[] = {
+	{'A','R'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrp9[] = {
+	{'E','C'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrpa[] = {
+	{'A','E'},
+	{'B','A'}, {'B','D'}, {'B','H'},
+	{'D','Z'},
+	{'E','T'},
+	{'G','H'},
+	{'H','K'},
+	{'I','D'}, {'I','L'}, {'I','Q'},
+	{'J','O'},
+	{'K','E'}, {'K','W'}, {'K','Z'}, {'K','H'},
+	{'L','A'}, {'L','B'}, {'L','K'},
+	{'M','A'}, {'M','D'}, {'M','M'}, {'M','O'},
+	{'N','P'},
+	{'O','M'},
+	{'P','H'}, {'P','K'}, {'P','S'},
+	{'Q','A'},
+	{'R','S'},
+	{'S','G'},
+	{'T','N'}, {'T','Z'}, {'T','H'},
+	{'U','A'}, {'U','Z'},
+	{'Z','A'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrpb[] = {
+	{'C','L'}, {'C','R'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrpc[] = {
+	{'S','A'}
+};
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2CountryLimitGrpd[] = {
+	{'C','O'},
+	{'D','O'},
+	{'P','E'},
+	{'S','V'},
+	{'T','T'}
+};
 
 struct COUNTRY_POWER_LIMIT_GROUP_TABLE arSupportCountryPowerLmtGrps[] = {
 	{
@@ -3136,14 +2561,292 @@ struct COUNTRY_POWER_LIMIT_GROUP_TABLE arSupportCountryPowerLmtGrps[] = {
 		sizeof(g_u2CountryLimitGrp3) /
 			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
 		g_u2CountryLimitGrp3
+	},
+	{
+		{'G', '4'},
+		sizeof(g_u2CountryLimitGrp4) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrp4
+	},
+	{
+		{'G', '5'},
+		sizeof(g_u2CountryLimitGrp5) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrp5
+	},
+	{
+		{'G', '6'},
+		sizeof(g_u2CountryLimitGrp6) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrp6
+	},
+	{
+		{'G', '7'},
+		sizeof(g_u2CountryLimitGrp7) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrp7
+	},
+	{
+		{'G', '8'},
+		sizeof(g_u2CountryLimitGrp8) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrp8
+	},
+	{
+		{'G', '9'},
+		sizeof(g_u2CountryLimitGrp9) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrp9
+	},
+	{
+		{'G', 'a'},
+		sizeof(g_u2CountryLimitGrpa) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrpa
+	},
+	{
+		{'G', 'b'},
+		sizeof(g_u2CountryLimitGrpb) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrpb
+	},
+	{
+		{'G', 'c'},
+		sizeof(g_u2CountryLimitGrpc) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrpc
+	},
+	{
+		{'G', 'd'},
+		sizeof(g_u2CountryLimitGrpd) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2CountryLimitGrpd
 	}
 
 #define COUNTRY_LIMIT_GROUP_NUM \
 		(sizeof(arSupportCountryPowerLmtGrps) \
 			/ sizeof(struct COUNTRY_POWER_LIMIT_GROUP_TABLE))
 };
-#endif
 
+#ifdef OPLUS_FEATURE_WIFI_PWR_LMT
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp0[] = {
+	{'A','E'}, {'A','F'}, {'A','L'}, {'A','M'}, {'A','O'}, {'A','T'}, {'A','U'}, {'A','Z'},
+	{'B','A'}, {'B','D'}, {'B','E'}, {'B','G'}, {'B','H'}, {'B','O'}, {'B','Y'},
+	{'C','H'}, {'C','I'}, {'C','M'}, {'C','Y'}, {'C','Z'},
+	{'D','E'}, {'D','K'}, {'D','Z'},
+	{'E','E'}, {'E','G'}, {'E','S'}, {'E','T'},
+	{'F','I'}, {'F','R'},
+	{'G','B'}, {'G','E'}, {'G','H'}, {'G','R'},
+	{'H','K'}, {'H','R'}, {'H','U'},
+	{'I','D'}, {'I','E'}, {'I','L'}, {'I','Q'}, {'I','R'}, {'I','S'}, {'I','T'},
+	{'J','M'}, {'J','O'},
+	{'K','E'}, {'K','G'}, {'K','H'}, {'K','W'}, {'K','Z'},
+	{'L','A'}, {'L','B'}, {'L','I'}, {'L','K'}, {'L','T'}, {'L','U'}, {'L','V'}, {'L','Y'},
+	{'M','A'}, {'M','D'}, {'M','E'}, {'M','K'}, {'M','M'}, {'M','N'}, {'M','O'}, {'M','T'}, {'M','U'}, {'M','Y'},
+	{'N','G'}, {'N','I'}, {'N','L'}, {'N','O'}, {'N','P'}, {'N','Z'},
+	{'O','M'},
+	{'P','H'}, {'P','K'}, {'P','L'}, {'P','S'}, {'P','T'},
+	{'Q','A'},
+	{'R','O'}, {'R','S'}, {'R','U'},
+	{'S','A'}, {'S','E'}, {'S','G'}, {'S','I'}, {'S','K'}, {'S','Y'},
+	{'T','H'}, {'T','J'}, {'T','M'}, {'T','N'}, {'T','R'}, {'T','Z'},
+	{'U','A'}, {'U','Z'},
+	{'V','N'},
+	{'Y','E'},
+	{'Z','A'}
+};
+
+/*FCC&NCC*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp1[] = {
+	{'C','A'}, {'C','L'}, {'C','O'}, {'C','R'},
+	{'D','O'},
+	{'G','T'},
+	{'H','N'},
+	{'P','A'}, {'P','E'},{'P','Y'},
+	{'S','V'},
+	{'T','W'},
+	{'U','Y'}, {'U','S'}
+};
+
+/*IN*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp2[] = {
+	{'I','N'}
+};
+
+/*MX*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp3[] = {
+	{'M','X'}
+};
+
+/*BR*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp4[] = {
+	{'B','R'}
+};
+
+/*JP*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp5[] = {
+	{'J','P'}
+};
+
+/*CN*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp6[] = {
+	{'C','N'}
+};
+
+/*lisa fcc*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp7[] = {
+        {'B','L'},{'B','R'},
+        {'C','L'},{'C','O'},
+        {'M','X'},
+        {'P','E'},{'P','Y'},
+        {'T','W'}
+};
+
+/*AR*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp8[] = {
+	{'A','R'}
+};
+
+/*EC*/
+static struct COUNTRY_POWER_LIMIT_COUNTRY_CODE g_u2oplusCountryLimitGrp9[] = {
+	{'E','C'}
+};
+
+struct COUNTRY_POWER_LIMIT_GROUP_TABLE oplusarSupportCountryPowerLmtGrps[] = {
+	{
+		{'G', '0'},
+		sizeof(g_u2oplusCountryLimitGrp0) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp0
+	},
+	{
+		{'G', '1'},
+		sizeof(g_u2oplusCountryLimitGrp1) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp1
+	},
+	{
+		{'G', '2'},
+		sizeof(g_u2oplusCountryLimitGrp2) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp2
+	},
+	{
+		{'G', '3'},
+		sizeof(g_u2oplusCountryLimitGrp3) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp3
+	},
+	{
+		{'G', '4'},
+		sizeof(g_u2oplusCountryLimitGrp4) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp4
+	},
+	{
+		{'G', '5'},
+		sizeof(g_u2oplusCountryLimitGrp5) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp5
+	},
+	{
+		{'G', '6'},
+		sizeof(g_u2oplusCountryLimitGrp6) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp6
+	},
+	{
+		{'G', '7'},
+		sizeof(g_u2oplusCountryLimitGrp7) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp7
+	},
+	{
+		{'G', '8'},
+		sizeof(g_u2oplusCountryLimitGrp8) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp8
+	},
+	{
+		{'G', '9'},
+		sizeof(g_u2oplusCountryLimitGrp9) /
+			sizeof(struct COUNTRY_POWER_LIMIT_COUNTRY_CODE),
+		g_u2oplusCountryLimitGrp9
+	}
+
+#define OPLUS_COUNTRY_LIMIT_GROUP_NUM \
+		(sizeof(oplusarSupportCountryPowerLmtGrps) \
+			/ sizeof(struct COUNTRY_POWER_LIMIT_GROUP_TABLE))
+};
+#endif /* OPLUS_FEATURE_WIFI_PWR_LMT */
+
+#endif
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+struct COUNTRY_PWR_MODE_6G_SUPPORT_TABLE g_rCountryPwrMode6GSupport[] = {
+	{
+		{'U', 'S'},
+		{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}}, /* Ch2 */
+		{
+			/* UNII-5 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-6 */
+			{{SP_NON_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-7 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-8 */
+			{{SP_NON_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}}
+		}
+	},
+	{
+		{'C', 'A'},
+		{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}}, /* Ch2 */
+		{
+			/* UNII-5 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-6 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-7 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-8 */
+			{{SP_NON_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}}
+		}
+	},
+	{
+		/* Default */
+		{0, 0},
+		{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}}, /* Ch2 */
+		{
+			/* UNII-5 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-6 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-7 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}},
+			/* UNII-8 */
+			{{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}}
+		}
+	}
+};
+#else
+struct COUNTRY_PWR_MODE_6G_SUPPORT_TABLE g_rCountryPwrMode6GSupport[] = {
+	{
+		/* Default */
+		{0, 0},
+		{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}, /* Ch2 */
+		{
+			{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}, /* UNII-5 */
+			{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}, /* UNII-6 */
+			{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}, /* UNII-7 */
+			{SP_SUPPORT, LPI_SUPPORT, VLP_SUPPORT}  /* UNII-8 */
+		}
+	}
+};
+#endif /* CFG_SUPPORT_CE_6G_PWR_REGULATIONS */
+#define COUNTRY_PWR_MODE_6G_SUPPORT_TABLE_SIZE \
+		(sizeof(g_rCountryPwrMode6GSupport) \
+			/ sizeof(struct COUNTRY_PWR_MODE_6G_SUPPORT_TABLE))
+#endif /* CFG_SUPPORT_WIFI_6G_PWR_MODE */
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************

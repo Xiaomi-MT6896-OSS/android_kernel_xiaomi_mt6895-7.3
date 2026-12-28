@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: @(#) p2p_nic.c@@
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   p2p_nic.c
@@ -74,6 +24,7 @@
 
 #include "precomp.h"
 
+#if CFG_ENABLE_WIFI_DIRECT
 /******************************************************************************
  *                              C O N S T A N T S
  ******************************************************************************
@@ -121,12 +72,12 @@
  */
 /*----------------------------------------------------------------------------*/
 void
-nicRxAddP2pDevice(IN struct ADAPTER *prAdapter,
-		IN struct EVENT_P2P_DEV_DISCOVER_RESULT *prP2pResult,
-		IN uint8_t *pucRxIEBuf,
-		IN uint16_t u2RxIELength)
+nicRxAddP2pDevice(struct ADAPTER *prAdapter,
+		struct EVENT_P2P_DEV_DISCOVER_RESULT *prP2pResult,
+		uint8_t *pucRxIEBuf,
+		uint16_t u2RxIELength)
 {
-	struct P2P_INFO *prP2pInfo = (struct P2P_INFO *) NULL;
+	struct P2P_DEV_INFO *prP2pInfo = (struct P2P_DEV_INFO *) NULL;
 	struct EVENT_P2P_DEV_DISCOVER_RESULT *prTargetResult =
 		(struct EVENT_P2P_DEV_DISCOVER_RESULT *) NULL;
 	uint32_t u4Idx = 0;
@@ -171,26 +122,26 @@ nicRxAddP2pDevice(IN struct ADAPTER *prAdapter,
 				ASSERT(pucIeBuf == NULL);
 				pucIeBuf = prP2pInfo->pucCurrIePtr;
 
-				if (((unsigned long) prP2pInfo->pucCurrIePtr
-					+ (unsigned long) u2RxIELength) >
-				    (unsigned long)&
+				if (((uintptr_t) prP2pInfo->pucCurrIePtr
+					+ (uintptr_t) u2RxIELength) >
+				    (uintptr_t)&
 				    prP2pInfo->aucCommIePool
 				    [CFG_MAX_COMMON_IE_BUF_LEN]) {
 
 					/* Common Buffer is no enough. */
 					u2RxIELength =
-					    (uint16_t) ((unsigned long)
+					    (uint16_t) ((uintptr_t)
 					    &prP2pInfo->aucCommIePool
 					    [CFG_MAX_COMMON_IE_BUF_LEN] -
-						(unsigned long)
+						(uintptr_t)
 						prP2pInfo->pucCurrIePtr);
 				}
 
 				/* Step to next buffer address. */
 				prP2pInfo->pucCurrIePtr =
-				    (uint8_t *) ((unsigned long)
+				    (uint8_t *) ((uintptr_t)
 					prP2pInfo->pucCurrIePtr +
-					(unsigned long) u2RxIELength);
+					(uintptr_t) u2RxIELength);
 			}
 
 			/* Restore buffer pointer. */
@@ -231,37 +182,31 @@ nicRxAddP2pDevice(IN struct ADAPTER *prAdapter,
 				(void *) prP2pResult,
 				sizeof(struct EVENT_P2P_DEV_DISCOVER_RESULT));
 
-			/* printk("DVC FND %d " MACSTR", " MACSTR "\n",
-			 * prP2pInfo->u4DeviceNum,
-			 * MAC2STR(prP2pResult->aucDeviceAddr),
-			 * MAC2STR(prTargetResult->aucDeviceAddr));
-			 */
-
 			if (u2RxIELength) {
 				prTargetResult->pucIeBuf =
 					prP2pInfo->pucCurrIePtr;
 
-				if (((unsigned long) prP2pInfo->pucCurrIePtr
-					+ (unsigned long) u2RxIELength) >
-				    (unsigned long)
+				if (((uintptr_t) prP2pInfo->pucCurrIePtr
+					+ (uintptr_t) u2RxIELength) >
+				    (uintptr_t)
 				    &prP2pInfo->aucCommIePool
 				    [CFG_MAX_COMMON_IE_BUF_LEN]) {
 
 					/* Common Buffer is no enough. */
 					u2IELength =
-						(uint16_t) ((unsigned long)
+						(uint16_t) ((uintptr_t)
 						&prP2pInfo->aucCommIePool
 						[CFG_MAX_COMMON_IE_BUF_LEN] -
-						(unsigned long)
+						(uintptr_t)
 						prP2pInfo->pucCurrIePtr);
 				} else {
 					u2IELength = u2RxIELength;
 				}
 
 				prP2pInfo->pucCurrIePtr =
-				    (uint8_t *) ((unsigned long)
+				    (uint8_t *) ((uintptr_t)
 				    prP2pInfo->pucCurrIePtr
-				    + (unsigned long) u2IELength);
+				    + (uintptr_t) u2IELength);
 
 				kalMemCopy((void *) prTargetResult->pucIeBuf,
 					(void *) pucRxIEBuf,
@@ -281,3 +226,4 @@ nicRxAddP2pDevice(IN struct ADAPTER *prAdapter,
 		}
 	}
 }				/* nicRxAddP2pDevice */
+#endif /* CFG_ENABLE_WIFI_DIRECT */

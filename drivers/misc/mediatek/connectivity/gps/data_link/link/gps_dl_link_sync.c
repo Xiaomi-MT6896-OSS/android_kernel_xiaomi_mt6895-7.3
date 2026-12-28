@@ -17,7 +17,9 @@
 #include "gps_dl_name_list.h"
 #include "gps_dl_context.h"
 #include "gps_dl_subsys_reset.h"
-
+#if GPS_DL_ON_LINUX
+#include <asm/bitops.h>
+#endif
 
 #define GDL_TEST_TRUE_AND_SET_FALSE(x, x_old) \
 	do {                \
@@ -40,8 +42,11 @@ enum GDL_RET_STATUS gps_dl_link_wait_on(struct gps_each_link_waitable *p, long *
 	bool is_fired;
 
 	p->waiting = true;
-	/* TODO: check race conditions? */
+#if GPS_DL_ON_LINUX
+	is_fired = test_and_clear_bit(0, &p->fired);
+#else
 	GDL_TEST_TRUE_AND_SET_FALSE(p->fired, is_fired);
+#endif
 	if (is_fired) {
 		GDL_LOGD("waitable = %s, no wait return", gps_dl_waitable_type_name(p->type));
 		p->waiting = false;
@@ -74,12 +79,24 @@ enum GDL_RET_STATUS gps_dl_link_try_wait_on(enum gps_dl_link_id_enum link_id,
 {
 	struct gps_each_link *p_link;
 	struct gps_each_link_waitable *p;
-	bool is_fired;
 
 	p_link = gps_dl_link_get(link_id);
 	p = &p_link->waitables[type];
+	return gps_dl_waitable_try_wait_on(p);
+}
 
+enum GDL_RET_STATUS gps_dl_waitable_try_wait_on(struct gps_each_link_waitable *p)
+{
+	bool is_fired;
+
+	if (!p)
+		return GDL_FAIL;
+
+#if GPS_DL_ON_LINUX
+	is_fired = test_and_clear_bit(0, &p->fired);
+#else
 	GDL_TEST_TRUE_AND_SET_FALSE(p->fired, is_fired);
+#endif
 	if (is_fired) {
 		GDL_LOGD("waitable = %s, okay", gps_dl_waitable_type_name(p->type));
 		p->waiting = false;
@@ -89,14 +106,15 @@ enum GDL_RET_STATUS gps_dl_link_try_wait_on(enum gps_dl_link_id_enum link_id,
 	return GDL_FAIL;
 }
 
-void gps_dl_link_wake_up(struct gps_each_link_waitable *p)
+bool gps_dl_link_wake_up2(struct gps_each_link_waitable *p)
 {
 	bool is_fired = false;
 
-	ASSERT_NOT_NULL(p, GDL_VOIDF());
+	ASSERT_NOT_NULL(p, false);
 
 	if (!p->waiting) {
-		if (p->type == GPS_DL_WAIT_WRITE || p->type == GPS_DL_WAIT_READ) {
+		if (p->type == GPS_DL_WAIT_WRITE || p->type == GPS_DL_WAIT_READ ||
+			p->type == GPS_DL_WAIT_STATE_NTF) {
 			/* normal case for read/write, not show warning */
 			GDL_LOGD("waitable = %s, nobody waiting",
 				gps_dl_waitable_type_name(p->type));
@@ -107,15 +125,27 @@ void gps_dl_link_wake_up(struct gps_each_link_waitable *p)
 		}
 	}
 
+#if GPS_DL_ON_LINUX
+	is_fired = test_and_set_bit(0, &p->fired);
+#else
 	GDL_TEST_FALSE_AND_SET_TRUE(p->fired, is_fired);
+#endif
 	GDL_LOGD("waitable = %s, fired = %d", gps_dl_waitable_type_name(p->type), is_fired);
 
 	if (!is_fired) {
 #if GPS_DL_ON_LINUX
 		wake_up(&p->wq);
+		return true;
 #else
 #endif
 	}
+
+	return false;
+}
+
+void gps_dl_link_wake_up(struct gps_each_link_waitable *p)
+{
+	(void)gps_dl_link_wake_up2(p);
 }
 
 void gps_dl_link_open_wait(enum gps_dl_link_id_enum link_id, long *p_sigval)
@@ -205,7 +235,7 @@ void gps_dl_link_close_wait(enum gps_dl_link_id_enum link_id, long *p_sigval)
 		; /* show warnning */
 }
 
-void gps_dl_link_close_ack(enum gps_dl_link_id_enum link_id, bool hw_suspend)
+void gps_dl_link_close_ack(enum gps_dl_link_id_enum link_id, bool okay, bool hw_suspend)
 {
 	struct gps_each_link *p = gps_dl_link_get(link_id);
 
@@ -217,6 +247,7 @@ void gps_dl_link_close_ack(enum gps_dl_link_id_enum link_id, bool hw_suspend)
 	else
 		gps_each_link_change_state_from(link_id, LINK_CLOSING, LINK_CLOSED);
 
+	gps_each_link_set_bool_flag(link_id, LINK_CLOSE_RESULT_OKAY, okay);
 	gps_dl_link_wake_up(&p->waitables[GPS_DL_WAIT_OPEN_CLOSE]);
 	gps_each_link_give_big_lock(link_id);
 }

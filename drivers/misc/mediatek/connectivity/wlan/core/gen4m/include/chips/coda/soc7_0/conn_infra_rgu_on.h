@@ -1,6 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef __CONN_INFRA_RGU_ON_REGS_H__
@@ -32,6 +32,9 @@ extern "C" {
 #define CONN_INFRA_RGU_ON_WFSYS_SW_RST_B_WFSYS_SW_RST_B_ADDR   CONN_INFRA_RGU_ON_WFSYS_SW_RST_B_ADDR
 #define CONN_INFRA_RGU_ON_WFSYS_SW_RST_B_WFSYS_SW_RST_B_MASK   0x00000001
 #define CONN_INFRA_RGU_ON_WFSYS_SW_RST_B_WFSYS_SW_RST_B_SHFT   0
+
+#define CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_ADDR (CONN_INFRA_RGU_ON_BASE + 0x158)
+#define CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_MASK 0x00000001
 
 #ifdef __cplusplus
 }

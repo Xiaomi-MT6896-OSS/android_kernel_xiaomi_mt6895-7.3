@@ -4,7 +4,8 @@
  * Copyright (C) 2020 XiaoMi, Inc.
  */
 
-#define pr_fmt(fmt)	"mi-disp-debugfs:[%s:%d] " fmt, __func__, __LINE__
+//#define pr_fmt(fmt)	"mi-disp-debugfs:[%s:%d] " fmt, __func__, __LINE__
+#define pr_fmt(fmt) "[mi-disp-debugfs]" fmt
 #include <linux/slab.h>
 #include <linux/fs.h>
 #include <linux/types.h>
@@ -16,6 +17,7 @@
 #include "mi_disp_core.h"
 #include "mi_disp_feature.h"
 #include "mi_disp_print.h"
+#include "mtk_dsi.h"
 
 #define DEBUG_LOG_DEBUGFS_NAME  "debug_log"
 
@@ -210,3 +212,4 @@ int mi_disp_debugfs_deinit(void *d_display, int disp_id)
 
 	return ret;
 }
+

@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux
- *      /platform.c#3
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "platform.c"
@@ -85,6 +34,10 @@
 #if CFG_ENABLE_EARLY_SUSPEND
 #include <linux/earlysuspend.h>
 #endif
+#if CFG_SUPPORT_NETEVENT_NOTIFY
+#include <linux/neighbour.h>
+#include <net/netevent.h>
+#endif
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -107,38 +60,49 @@
  *                           P R I V A T E   D A T A
  *******************************************************************************
  */
-static const uint8_t *apucDebugNetdevState[] = {
-	(uint8_t *) DISP_STRING("NETDEV_UNKNOWN"),
-	(uint8_t *) DISP_STRING("NETDEV_UP"),
-	(uint8_t *) DISP_STRING("NETDEV_DOWN"),
-	(uint8_t *) DISP_STRING("NETDEV_REBOOT"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGE"),
-	(uint8_t *) DISP_STRING("NETDEV_REGISTER"),
-	(uint8_t *) DISP_STRING("NETDEV_UNREGISTER"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGEMTU"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGEADDR"),
-	(uint8_t *) DISP_STRING("NETDEV_GOING_DOWN"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGENAME"),
-	(uint8_t *) DISP_STRING("NETDEV_FEAT_CHANGE"),
-	(uint8_t *) DISP_STRING("NETDEV_BONDING_FAILOVER"),
-	(uint8_t *) DISP_STRING("NETDEV_PRE_UP"),
-	(uint8_t *) DISP_STRING("NETDEV_PRE_TYPE_CHANGE"),
-	(uint8_t *) DISP_STRING("NETDEV_POST_TYPE_CHANGE"),
-	(uint8_t *) DISP_STRING("NETDEV_POST_INIT"),
-	(uint8_t *) DISP_STRING("NETDEV_UNREGISTER_FINAL"),
-	(uint8_t *) DISP_STRING("NETDEV_RELEASE"),
-	(uint8_t *) DISP_STRING("NETDEV_NOTIFY_PEERS"),
-	(uint8_t *) DISP_STRING("NETDEV_JOIN"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGEUPPER"),
-	(uint8_t *) DISP_STRING("NETDEV_RESEND_IGMP"),
-	(uint8_t *) DISP_STRING("NETDEV_PRECHANGEMTU"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGEINFODATA"),
-	(uint8_t *) DISP_STRING("NETDEV_BONDING_INFO"),
-	(uint8_t *) DISP_STRING("NETDEV_PRECHANGEUPPER"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGELOWERSTATE"),
-	(uint8_t *) DISP_STRING("NETDEV_UDP_TUNNEL_PUSH_INFO"),
-	(uint8_t *) DISP_STRING("NETDEV_UNKNOWN"),
-	(uint8_t *) DISP_STRING("NETDEV_CHANGE_TX_QUEUE_LEN"),
+static const char *const apucDebugNetdevState[] = {
+	"NETDEV_UNKNOWN",
+	"NETDEV_UP",
+	"NETDEV_DOWN",
+	"NETDEV_REBOOT",
+	"NETDEV_CHANGE",
+	"NETDEV_REGISTER",
+	"NETDEV_UNREGISTER",
+	"NETDEV_CHANGEMTU",
+	"NETDEV_CHANGEADDR",
+#if (KERNEL_VERSION(5, 0, 0) <= CFG80211_VERSION_CODE)
+	"NETDEV_PRE_CHANGEADDR",
+#endif
+	"NETDEV_GOING_DOWN",
+	"NETDEV_CHANGENAME",
+	"NETDEV_FEAT_CHANGE",
+	"NETDEV_BONDING_FAILOVER",
+	"NETDEV_PRE_UP",
+	"NETDEV_PRE_TYPE_CHANGE",
+	"NETDEV_POST_TYPE_CHANGE",
+	"NETDEV_POST_INIT",
+#if (KERNEL_VERSION(4, 17, 0) > CFG80211_VERSION_CODE)
+	"NETDEV_UNREGISTER_FINAL",
+#endif
+	"NETDEV_RELEASE",
+	"NETDEV_NOTIFY_PEERS",
+	"NETDEV_JOIN",
+	"NETDEV_CHANGEUPPER",
+	"NETDEV_RESEND_IGMP",
+	"NETDEV_PRECHANGEMTU",
+	"NETDEV_CHANGEINFODATA",
+	"NETDEV_BONDING_INFO",
+	"NETDEV_PRECHANGEUPPER",
+	"NETDEV_CHANGELOWERSTATE",
+	"NETDEV_UDP_TUNNEL_PUSH_INFO",
+	"NETDEV_UNKNOWN",
+	"NETDEV_CHANGE_TX_QUEUE_LEN",
+#if (KERNEL_VERSION(4, 17, 0) <= CFG80211_VERSION_CODE)
+	"NETDEV_CVLAN_FILTER_PUSH_INFO",
+	"NETDEV_CVLAN_FILTER_DROP_INFO",
+	"NETDEV_SVLAN_FILTER_PUSH_INFO",
+	"NETDEV_SVLAN_FILTER_DROP_INFO",
+#endif
 };
 
 /*******************************************************************************
@@ -166,38 +130,42 @@ static int netdev_event(struct notifier_block *nb,
 	struct GLUE_INFO *prGlueInfo = NULL;
 
 	if (prDev == NULL) {
-		/* DBGLOG(REQ, INFO, ("netdev_event: device is empty.\n")); */
+		/* DBGLOG(REQ, DEBUG, ("netdev_event: device is empty.\n")); */
 		return NOTIFY_DONE;
 	}
 
 	if ((strncmp(prDev->name, "p2p", 3) != 0)
+#ifdef CFG_COMBO_SLT_GOLDEN
+	    && (strncmp(prDev->name, "ra", 2) != 0)
+#endif
+#if CFG_SUPPORT_NAN
+		&& (strncmp(prDev->name, "aware", 5) != 0)
+#endif
 	    && (strncmp(prDev->name, "wlan", 4) != 0)) {
-		/* DBGLOG(REQ, INFO, ("netdev_event: xxx\n")); */
+		/* DBGLOG(REQ, DEBUG, ("netdev_event: xxx\n")); */
 		return NOTIFY_DONE;
 	}
 #if 0				/* CFG_SUPPORT_PASSPOINT */
 	{
-		/* printk(KERN_INFO
-		 *        "[netdev_event] IPV4_DAD is unlock now!!\n");
-		 */
 		prGlueInfo->fgIsDad = FALSE;
 	}
 #endif /* CFG_SUPPORT_PASSPOINT */
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	if (prGlueInfo == NULL) {
-		DBGLOG(REQ, INFO, "netdev_event: prGlueInfo is empty.\n");
+		DBGLOG(REQ, DEBUG, "%s: prGlueInfo is empty.\n", __func__);
 		return NOTIFY_DONE;
 	}
 
 	if (prGlueInfo->fgIsInSuspendMode == FALSE) {
-		/* DBGLOG(REQ, INFO,
+		/* DBGLOG(REQ, DEBUG,
 		 *  ("netdev_event: MEDIA_STATE_DISCONNECTED. (%d)\n",
 		 * prGlueInfo->eParamMediaStateIndicated));
 		 */
-		return NOTIFY_DONE;
+		/* return NOTIFY_DONE; */
 	}
 
+	DBGLOG(REQ, DEBUG, "%s: set net addr\n", __func__);
 	kalSetNetAddressFromInterface(prGlueInfo, prDev, TRUE);
 
 	return NOTIFY_DONE;
@@ -213,13 +181,16 @@ static int net6dev_event(struct notifier_block *nb,
 	struct GLUE_INFO *prGlueInfo = NULL;
 
 	if (prDev == NULL) {
-		DBGLOG(REQ, INFO, "net6dev_event: device is empty.\n");
+		DBGLOG(REQ, DEBUG, "%s: device is empty.\n", __func__);
 		return NOTIFY_DONE;
 	}
 
 	if ((strncmp(prDev->name, "p2p", 3) != 0)
+#ifdef CFG_COMBO_SLT_GOLDEN
+	    && (strncmp(prDev->name, "ra", 2) != 0)
+#endif
 	    && (strncmp(prDev->name, "wlan", 4) != 0)) {
-		DBGLOG(REQ, INFO, "net6dev_event: xxx\n");
+		DBGLOG(REQ, DEBUG, "%s: xxx\n", __func__);
 		return NOTIFY_DONE;
 	}
 
@@ -236,21 +207,15 @@ static int net6dev_event(struct notifier_block *nb,
 	}
 
 	if (prGlueInfo == NULL) {
-		DBGLOG(REQ, INFO, "netdev_event: prGlueInfo is empty.\n");
+		DBGLOG(REQ, DEBUG, "netdev_event: prGlueInfo is empty.\n");
 		return NOTIFY_DONE;
 	}
-	/* printk(KERN_INFO "[net6dev_event] IPV6_DAD is unlock now!!\n"); */
+
 	prGlueInfo->fgIs6Dad = FALSE;
 
 	return NOTIFY_DONE;
 }
 #endif /* CFG_SUPPORT_PASSPOINT */
-
-#if 1       /* unused  */
-static struct notifier_block inetaddr_notifier = {
-	.notifier_call = netdev_event,
-};
-#endif
 
 #if 0				/* CFG_SUPPORT_PASSPOINT */
 static struct notifier_block inet6addr_notifier = {
@@ -258,11 +223,13 @@ static struct notifier_block inet6addr_notifier = {
 };
 #endif /* CFG_SUPPORT_PASSPOINT */
 
-void wlanRegisterInetAddrNotifier(void)
+void wlanRegisterInetAddrNotifier(struct GLUE_INFO *prGlueInfo)
 {
+	prGlueInfo->inetaddr_notifier.notifier_call = netdev_event;
+
 #if CFG_ENABLE_NET_DEV_NOTIFY
 
-	register_inetaddr_notifier(&inetaddr_notifier);
+	register_inetaddr_notifier(&prGlueInfo->inetaddr_notifier);
 #if 0				/* CFG_SUPPORT_PASSPOINT */
 	register_inet6addr_notifier(&inet6addr_notifier);
 #endif /* CFG_SUPPORT_PASSPOINT */
@@ -270,11 +237,11 @@ void wlanRegisterInetAddrNotifier(void)
 #endif
 }
 
-void wlanUnregisterInetAddrNotifier(void)
+void wlanUnregisterInetAddrNotifier(struct GLUE_INFO *prGlueInfo)
 {
 #if CFG_ENABLE_NET_DEV_NOTIFY
 
-	unregister_inetaddr_notifier(&inetaddr_notifier);
+	unregister_inetaddr_notifier(&prGlueInfo->inetaddr_notifier);
 #if 0				/* CFG_SUPPORT_PASSPOINT */
 	unregister_inetaddr_notifier(&inet6addr_notifier);
 #endif /* CFG_SUPPORT_PASSPOINT */
@@ -300,10 +267,12 @@ int glRegisterEarlySuspend(struct early_suspend *prDesc,
 {
 	int ret = 0;
 
+	prDesc->level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN;
+
 	if (wlanSuspend != NULL)
 		prDesc->suspend = wlanSuspend;
 	else {
-		DBGLOG(REQ, INFO,
+		DBGLOG(REQ, DEBUG,
 		       "glRegisterEarlySuspend wlanSuspend ERROR.\n");
 		ret = -1;
 	}
@@ -311,7 +280,7 @@ int glRegisterEarlySuspend(struct early_suspend *prDesc,
 	if (wlanResume != NULL)
 		prDesc->resume = wlanResume;
 	else {
-		DBGLOG(REQ, INFO,
+		DBGLOG(REQ, DEBUG,
 		       "glRegisterEarlySuspend wlanResume ERROR.\n");
 		ret = -1;
 	}
@@ -356,9 +325,9 @@ int glUnregisterEarlySuspend(struct early_suspend *prDesc)
  *           FALSE
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalCfgDataRead(IN struct GLUE_INFO *prGlueInfo,
-			IN uint32_t u4Offset,
-			IN ssize_t len, OUT uint16_t *pu2Data)
+u_int8_t kalCfgDataRead(struct GLUE_INFO *prGlueInfo,
+			uint32_t u4Offset,
+			ssize_t len, uint16_t *pu2Data)
 {
 	if (pu2Data == NULL)
 		return FALSE;
@@ -392,8 +361,8 @@ u_int8_t kalCfgDataRead(IN struct GLUE_INFO *prGlueInfo,
  *           FALSE
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalCfgDataRead16(IN struct GLUE_INFO *prGlueInfo,
-			  IN uint32_t u4Offset, OUT uint16_t *pu2Data)
+u_int8_t kalCfgDataRead16(struct GLUE_INFO *prGlueInfo,
+			  uint32_t u4Offset, uint16_t *pu2Data)
 {
 	if (pu2Data == NULL)
 		return FALSE;
@@ -428,7 +397,7 @@ u_int8_t kalCfgDataRead16(IN struct GLUE_INFO *prGlueInfo,
  *           FALSE
  */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalCfgDataWrite16(IN struct GLUE_INFO *prGlueInfo,
+u_int8_t kalCfgDataWrite16(struct GLUE_INFO *prGlueInfo,
 			   uint32_t u4Offset, uint16_t u2Data)
 {
 	if (u4Offset + sizeof(unsigned short) > MAX_CFG_FILE_WIFI_REC_SIZE)
@@ -461,8 +430,8 @@ u_int8_t kalCfgDataWrite16(IN struct GLUE_INFO *prGlueInfo,
  */
 /*----------------------------------------------------------------------------*/
 
-u_int8_t kalCfgDataWrite8(IN struct GLUE_INFO *prGlueInfo,
-			   IN uint32_t u4Offset, IN uint8_t u1Data)
+u_int8_t kalCfgDataWrite8(struct GLUE_INFO *prGlueInfo,
+			   uint32_t u4Offset, uint8_t u1Data)
 {
 	if (u4Offset + sizeof(unsigned char) > MAX_CFG_FILE_WIFI_REC_SIZE)
 		return FALSE;
@@ -488,6 +457,12 @@ static int wlan_netdev_notifier_call(struct notifier_block *nb,
 		return NOTIFY_DONE;
 
 	if ((strncmp(dev->name, "wlan", 4) != 0) &&
+#ifdef CFG_COMBO_SLT_GOLDEN
+			(strncmp(dev->name, "ra", 2) != 0) &&
+#endif
+#if CFG_SUPPORT_NAN
+			(strncmp(dev->name, "aware", 5) != 0) &&
+#endif
 			(strncmp(dev->name, "p2p", 3) != 0) &&
 			(strncmp(dev->name, "ap", 2) != 0)) {
 		return NOTIFY_DONE;
@@ -499,16 +474,88 @@ static int wlan_netdev_notifier_call(struct notifier_block *nb,
 	return NOTIFY_DONE;
 }
 
+#if (CFG_SUPPORT_MULTI_CARD == 0)
 static struct notifier_block wlan_netdev_notifier = {
 	.notifier_call = wlan_netdev_notifier_call,
 };
+#endif
 
-void wlanRegisterNetdevNotifier(void)
+void wlanRegisterNetdevNotifier(struct GLUE_INFO *prGlueInfo)
 {
-	register_netdevice_notifier(&wlan_netdev_notifier);
+	struct notifier_block *prNotifier = NULL;
+
+	prNotifier = &(WLAN_GET_DATA(wlan_netdev_notifier));
+#if CFG_SUPPORT_MULTI_CARD
+	prNotifier->notifier_call = wlan_netdev_notifier_call;
+#endif
+
+	register_netdevice_notifier(prNotifier);
 }
 
-void wlanUnregisterNetdevNotifier(void)
+void wlanUnregisterNetdevNotifier(struct GLUE_INFO *prGlueInfo)
 {
-	unregister_netdevice_notifier(&wlan_netdev_notifier);
+	struct notifier_block *prNotifier = NULL;
+
+	prNotifier = &(WLAN_GET_DATA(wlan_netdev_notifier));
+
+	unregister_netdevice_notifier(prNotifier);
 }
+
+#if CFG_SUPPORT_NETEVENT_NOTIFY
+static int wlan_netevent_notifier_call(struct notifier_block *nb,
+		unsigned long event, void *ptr)
+{
+	struct GLUE_INFO *prGlueInfo = container_of(nb,
+				struct GLUE_INFO, wlan_netevent_notifier);
+	struct neighbour *neighbour = ptr;
+	uint8_t ucBssIndex;
+
+	if (!neighbour || !neighbour->dev)
+		return NOTIFY_DONE;
+
+	if (!prGlueInfo->prAdapter)
+		return NOTIFY_DONE;
+
+	ucBssIndex = wlanGetBssIdxByNetInterface(prGlueInfo, neighbour->dev);
+	if (ucBssIndex >= MAX_BSSID_NUM)
+		return NOTIFY_DONE;
+
+	switch (event) {
+	case NETEVENT_NEIGH_UPDATE:
+		DBGLOG(REQ, TRACE, "nud new state: 0x%02x.\n",
+			neighbour->nud_state);
+#if ARP_MONITER_ENABLE
+		arpMonHandleNudState(prGlueInfo->prAdapter,
+			neighbour->nud_state, ucBssIndex);
+#endif
+		break;
+	}
+
+	return NOTIFY_DONE;
+}
+
+void wlanRegisterNeteventNotifier(struct GLUE_INFO *prGlueInfo)
+{
+	int ret;
+
+	if (!prGlueInfo)
+		return;
+
+	prGlueInfo->wlan_netevent_notifier.notifier_call =
+					wlan_netevent_notifier_call;
+	ret = register_netevent_notifier(&prGlueInfo->wlan_netevent_notifier);
+	if (ret)
+		DBGLOG(REQ, INFO,
+			"Failed to register netevent notifier, ret=%d\n",
+			ret);
+}
+
+void wlanUnregisterNeteventNotifier(struct GLUE_INFO *prGlueInfo)
+{
+	if (!prGlueInfo)
+		return;
+
+	unregister_netevent_notifier(&prGlueInfo->wlan_netevent_notifier);
+}
+#endif
+

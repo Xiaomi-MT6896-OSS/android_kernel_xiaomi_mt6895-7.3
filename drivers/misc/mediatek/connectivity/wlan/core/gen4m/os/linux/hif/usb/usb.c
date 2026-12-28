@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /******************************************************************************
 *[File]             usb.c
 *[Version]          v1.0
@@ -76,6 +30,16 @@
 #include <linux/usb.h>
 #include <linux/mutex.h>
 
+#if CFG_CHIP_RESET_USE_DTS_GPIO_NUM
+#include <linux/of.h>
+#include <linux/of_address.h>
+#include <linux/of_irq.h>
+#include <linux/of_gpio.h>
+#endif
+#if CFG_ENABLE_GKI_SUPPORT
+#include <linux/gpio.h>
+#endif
+
 #include <linux/mm.h>
 #ifndef CONFIG_X86
 #include <asm/memory.h>
@@ -101,6 +65,14 @@
 #define MTK_USB_BULK_IN_MAX_EP          5
 #define MTK_USB_BULK_OUT_MIN_EP         4
 #define MTK_USB_BULK_OUT_MAX_EP         9
+#if CFG_DC_USB_WOW_CALLBACK
+#ifdef MT6639
+#define WIFI_POWER_OFF_DONE     (0x7C05B120)
+#endif
+#ifdef MT7925
+#define WIFI_POWER_OFF_DONE     (0x7C059400)
+#endif
+#endif
 
 static const struct usb_device_id mtk_usb_ids[] = {
 	/* {USB_DEVICE(0x0E8D,0x6632), .driver_info = MT_MAC_BASE}, */
@@ -127,6 +99,14 @@ static const struct usb_device_id mtk_usb_ids[] = {
 		.driver_info = (kernel_ulong_t)&mt66xx_driver_data_mt7961},
 #endif /* MT7961 */
 	/* If customer usb id is presented, add to the table. */
+#ifdef MT6639
+	{	USB_DEVICE_AND_INTERFACE_INFO(0x0E8D, 0x6639, 0xff, 0xff, 0xff),
+		.driver_info = (kernel_ulong_t)&mt66xx_driver_data_mt6639},
+#endif /* MT6639 */
+#ifdef MT7925
+	{	USB_DEVICE_AND_INTERFACE_INFO(0x0E8D, 0x7925, 0xff, 0xff, 0xff),
+		.driver_info = (kernel_ulong_t)&mt66xx_driver_data_mt7925},
+#endif /* MT7925 */
 	CUST_USB_ID_TABLES
 	{ /* end: all zeroes */ },
 };
@@ -160,7 +140,11 @@ static struct usb_driver mtk_usb_driver = {
 	.suspend = NULL,
 	.resume = NULL,
 	.reset_resume = NULL,
+#if CFG_USB_AUTO_SUSPEND
+	.supports_autosuspend = 1,
+#else
 	.supports_autosuspend = 0,
+#endif
 };
 
 /*******************************************************************************
@@ -189,6 +173,16 @@ static int mtk_usb_bulk_out_msg(struct GL_HIF_INFO *prHifInfo, uint32_t len,
 *                              F U N C T I O N S
 ********************************************************************************
 */
+
+struct mt66xx_hif_driver_data *get_platform_driver_data_by_dev(void *ctx)
+{
+	return get_platform_driver_data();
+}
+
+struct mt66xx_hif_driver_data *get_platform_driver_data(void)
+{
+	return (struct mt66xx_hif_driver_data *) mtk_usb_ids[0].driver_info;
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -221,7 +215,6 @@ static int mtk_usb_probe(struct usb_interface *intf, const struct usb_device_id 
 
 	DBGLOG(HAL, EVENT, "wlan_probe()\n");
 	if (pfWlanProbe((void *) intf, (void *) id->driver_info) != WLAN_STATUS_SUCCESS) {
-		/* printk(KERN_WARNING DRV_NAME"pfWlanProbe fail!call pfWlanRemove()\n"); */
 		pfWlanRemove();
 		DBGLOG(HAL, ERROR, "wlan_probe() failed\n");
 		ret = -1;
@@ -251,10 +244,15 @@ static void mtk_usb_disconnect(struct usb_interface *intf)
 	prGlueInfo  = (struct GLUE_INFO *)usb_get_intfdata(intf);
 
 	glUsbSetState(&prGlueInfo->rHifInfo, USB_STATE_LINK_DOWN);
-
+#if CFG_DC_USB_WOW_CALLBACK
+	if (prGlueInfo->rHifInfo.fgUsbShutdown) {
+		DBGLOG(HAL, WARN, "usb shutdown\n");
+	} else
+#endif
+	{
 	if (g_fgDriverProbed)
 		pfWlanRemove();
-
+	}
 	usb_set_intfdata(intf, NULL);
 	usb_put_dev(interface_to_usbdev(intf));
 
@@ -300,14 +298,27 @@ static int mtk_usb_resume(struct usb_interface *intf)
 		glUsbSetState(&prGlueInfo->rHifInfo, USB_STATE_LINK_UP);
 		halEnableInterrupt(prGlueInfo->prAdapter);
 
+#if CFG_WOW_SUPPORT
 		if (prGlueInfo->prAdapter->rWifiVar.ucWow) {
 			DBGLOG(HAL, EVENT, "leave WOW flow\n");
 			kalWowProcess(prGlueInfo, FALSE);
 		}
+#endif
 	}
 
+	prGlueInfo->fgIsInSuspendMode = FALSE;
+
 	/* Allow upper layers to call the device hard_start_xmit routine. */
-	netif_tx_start_all_queues(prGlueInfo->prDevHandler);
+	netif_tx_wake_all_queues(prGlueInfo->prDevHandler);
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prGlueInfo->prAdapter->chip_info->fgIsSupportL0p5Reset) {
+		cancel_work_sync(&prGlueInfo->rWfsysResetWork);
+
+		if (glReSchWfsysReset(prGlueInfo->prAdapter))
+			DBGLOG(REQ, WARN, "reschedule L0.5 reset procedure\n");
+	}
+#endif
 
 	DBGLOG(HAL, STATE, "mtk_usb_resume() done ret=%d!\n", ret);
 
@@ -318,17 +329,42 @@ static int mtk_usb_resume(struct usb_interface *intf)
 static int mtk_usb_suspend(struct usb_interface *intf, pm_message_t message)
 {
 	struct GLUE_INFO *prGlueInfo = (struct GLUE_INFO *)usb_get_intfdata(intf);
-	uint8_t count = 0;
+	uint32_t count = 0;
 	struct BUS_INFO *prBusInfo = NULL;
 	int ret = 0;
 
 	DBGLOG(HAL, STATE, "mtk_usb_suspend()\n");
 
+	if (!prGlueInfo || !prGlueInfo->prDevHandler)
+		return -EPERM;
+
+	/* TODO : support auto-suspend in stopped dev?
+	* ref : history of __dev_open()
+	*/
+#if !CFG_USB_AUTO_SUSPEND
+	if (PMSG_IS_AUTO(message) &&
+		!netif_running(prGlueInfo->prDevHandler)) {
+		DBGLOG(HAL, WARN, "unable suspend w/o ruuning dev\n");
+		return -EPERM;
+	}
+#endif
+	prGlueInfo->fgIsInSuspendMode = TRUE;
+
 	/* Stop upper layers calling the device hard_start_xmit routine. */
 	netif_tx_stop_all_queues(prGlueInfo->prDevHandler);
 
-	/* change to non-READY state to block cfg80211 ops */
-	glUsbSetState(&prGlueInfo->rHifInfo, USB_STATE_PRE_SUSPEND_START);
+#if CFG_WOW_SUPPORT
+	/* wait wiphy device do cfg80211 suspend done, then start hif suspend */
+	if (IS_FEATURE_ENABLED(prGlueInfo->prAdapter->rWifiVar.ucWow))
+		wlanWaitCfg80211SuspendDone(prGlueInfo);
+#endif
+	/* change to pre-Suspend state & block cfg80211 ops */
+	glUsbSetState(&prGlueInfo->rHifInfo, USB_STATE_PRE_SUSPEND);
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prGlueInfo->prAdapter->chip_info->fgIsSupportL0p5Reset)
+		cancel_work_sync(&prGlueInfo->rWfsysResetWork);
+#endif
 
 	wlanSuspendPmHandle(prGlueInfo);
 
@@ -342,19 +378,26 @@ static int mtk_usb_suspend(struct usb_interface *intf, pm_message_t message)
 
 	halUSBPreSuspendCmd(prGlueInfo->prAdapter);
 
-	while (prGlueInfo->rHifInfo.state != USB_STATE_PRE_SUSPEND_DONE) {
-		if (count > 25) {
+	while (prGlueInfo->rHifInfo.state != USB_STATE_SUSPEND) {
+		if (count > 250) {
 			DBGLOG(HAL, ERROR, "pre_suspend timeout\n");
 			ret = -EFAULT;
 			break;
 		}
-		msleep(20);
+		mdelay(2);
 		count++;
 	}
 
-	glUsbSetState(&prGlueInfo->rHifInfo, USB_STATE_SUSPEND);
 	halDisableInterrupt(prGlueInfo->prAdapter);
 	halTxCancelAllSending(prGlueInfo->prAdapter);
+
+#if CFG_WOW_SUPPORT
+	/* pending cmd will be kept in queue and no one to handle it after HIF resume.
+	 * In STR, it will result in cmd buf full and then cmd buf alloc fail .
+	 */
+	if (IS_FEATURE_ENABLED(prGlueInfo->prAdapter->rWifiVar.ucWow))
+		wlanReleaseAllTxCmdQueue(prGlueInfo->prAdapter);
+#endif
 
 	DBGLOG(HAL, STATE, "mtk_usb_suspend() done!\n");
 
@@ -393,10 +436,10 @@ static int mtk_usb_reset_resume(struct usb_interface *intf)
 *         non-zero   if fail, the return value of usb_control_msg()
 */
 /*----------------------------------------------------------------------------*/
-int32_t mtk_usb_vendor_request(IN struct GLUE_INFO *prGlueInfo,
-		IN uint8_t uEndpointAddress, IN uint8_t RequestType,
-	    IN uint8_t Request, IN uint16_t Value, IN uint16_t Index,
-	    IN void *TransferBuffer, IN uint32_t TransferBufferLength)
+int32_t mtk_usb_vendor_request(struct GLUE_INFO *prGlueInfo,
+		uint8_t uEndpointAddress, uint8_t RequestType,
+	    uint8_t Request, uint16_t Value, uint16_t Index,
+	    void *TransferBuffer, uint32_t TransferBufferLength)
 {
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
 	struct BUS_INFO *prBusInfo = NULL;
@@ -413,8 +456,13 @@ int32_t mtk_usb_vendor_request(IN struct GLUE_INFO *prGlueInfo,
 		return -EFAULT;
 	}
 
+	if (prHifInfo == NULL) {
+		DBGLOG(REQ, WARN, "prHifInfo = NULL\n");
+		return -EINVAL;
+	}
+
 	if (unlikely(TransferBufferLength > prHifInfo->vendor_req_buf_sz)) {
-		DBGLOG(REQ, ERROR, "len %u exceeds limit %zu\n",
+		DBGLOG(REQ, ERROR, "len %u exceeds limit %u\n",
 			TransferBufferLength,
 			prHifInfo->vendor_req_buf_sz);
 		return -E2BIG;
@@ -430,7 +478,16 @@ int32_t mtk_usb_vendor_request(IN struct GLUE_INFO *prGlueInfo,
 
 	mutex_lock(&prHifInfo->vendor_req_sem);
 
-	if (RequestType == prBusInfo->u4device_vender_request_out) {
+	if (prHifInfo->stateSyncCtrl != USB_STATE_LINK_UP &&
+	    RequestType != DEVICE_VENDOR_REQUEST_UHW_IN &&
+	    RequestType != DEVICE_VENDOR_REQUEST_UHW_OUT) {
+		mutex_unlock(&prHifInfo->vendor_req_sem);
+		DBGLOG(HAL, WARN, "forbid usb vendor request\n");
+		return -EPERM;
+	}
+
+	if (RequestType == prBusInfo->u4device_vender_request_out ||
+	    RequestType == DEVICE_VENDOR_REQUEST_UHW_OUT) {
 		if (xfer_buf)
 			memcpy(xfer_buf, TransferBuffer, TransferBufferLength);
 		ret = usb_control_msg(prHifInfo->udev,
@@ -439,7 +496,8 @@ int32_t mtk_usb_vendor_request(IN struct GLUE_INFO *prGlueInfo,
 				      Request, RequestType, Value, Index,
 				      xfer_buf, TransferBufferLength,
 				      VENDOR_TIMEOUT_MS);
-	} else if (RequestType == prBusInfo->u4device_vender_request_in) {
+	} else if (RequestType == prBusInfo->u4device_vender_request_in ||
+		   RequestType == DEVICE_VENDOR_REQUEST_UHW_IN) {
 		ret = usb_control_msg(prHifInfo->udev,
 				      usb_rcvctrlpipe(prHifInfo->udev,
 				      uEndpointAddress),
@@ -454,6 +512,40 @@ int32_t mtk_usb_vendor_request(IN struct GLUE_INFO *prGlueInfo,
 	return (ret == TransferBufferLength) ? 0 : ret;
 }
 
+#if CFG_DC_USB_WOW_CALLBACK
+void mtk_usb_shutdown_vnd_cmd(struct GLUE_INFO *prGlueInfo)
+{
+	int ret = 0;
+	uint32_t u4Data = 0;
+
+	DBGLOG(INIT, ERROR, "mtk_usb_vnd_cmd\n");
+
+	if (prGlueInfo && prGlueInfo->prAdapter) {
+
+		HAL_MCR_RD(prGlueInfo->prAdapter, WIFI_POWER_OFF_DONE, &u4Data);
+		DBGLOG(REQ, STATE, "Read data is: %x\n", u4Data);
+#ifdef MT6639
+		u4Data |= BIT(1);
+#endif
+#ifdef MT7925
+		u4Data |= BIT(15);
+#endif
+		DBGLOG(REQ, STATE, "Write data is: %x\n", u4Data);
+		HAL_MCR_WR(prGlueInfo->prAdapter, WIFI_POWER_OFF_DONE, u4Data);
+
+		ret = usb_control_msg(prGlueInfo->rHifInfo.udev,
+				usb_sndctrlpipe(prGlueInfo->rHifInfo.udev, 0),
+				VND_REQ_USB_SHUTDOWN,
+				DEVICE_VENDOR_REQUEST_OUT,
+				0, 0, NULL, 0, 100);
+
+		if (ret)
+			DBGLOG(INIT, ERROR,
+			"mtk_usb_vnd_cmd ERROR: %d\n", ret);
+	}
+}
+#endif
+
 /*----------------------------------------------------------------------------*/
 /*!
 * \brief USB Bulk IN msg
@@ -466,7 +558,8 @@ int32_t mtk_usb_vendor_request(IN struct GLUE_INFO *prGlueInfo,
 * \retval
 */
 /*----------------------------------------------------------------------------*/
-static int mtk_usb_bulk_in_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len, OUT uint8_t *buffer, int InEp)
+static int mtk_usb_bulk_in_msg(struct GL_HIF_INFO *prHifInfo, uint32_t len,
+		uint8_t *buffer, int InEp)
 {
 	int ret = 0;
 	uint32_t count;
@@ -477,6 +570,12 @@ static int mtk_usb_bulk_in_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len
 	}
 
 	mutex_lock(&prHifInfo->vendor_req_sem);
+
+	if (prHifInfo->stateSyncCtrl != USB_STATE_LINK_UP) {
+		mutex_unlock(&prHifInfo->vendor_req_sem);
+		DBGLOG(HAL, WARN, "forbid usb bulk in\n");
+		return -1;
+	}
 
 	/* do a blocking bulk read to get data from the device */
 	ret = usb_bulk_msg(prHifInfo->udev,
@@ -498,7 +597,8 @@ static int mtk_usb_bulk_in_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len
 	return ret;
 }
 
-static int mtk_usb_intr_in_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len, OUT uint8_t *buffer, int InEp)
+static int mtk_usb_intr_in_msg(struct GL_HIF_INFO *prHifInfo, uint32_t len,
+		uint8_t *buffer, int InEp)
 {
 	int ret = 0;
 	uint32_t count;
@@ -509,6 +609,12 @@ static int mtk_usb_intr_in_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len
 	}
 
 	mutex_lock(&prHifInfo->vendor_req_sem);
+
+	if (prHifInfo->stateSyncCtrl != USB_STATE_LINK_UP) {
+		mutex_unlock(&prHifInfo->vendor_req_sem);
+		DBGLOG(HAL, WARN, "forbid usb interrupt in\n");
+		return -1;
+	}
 
 	/* do a blocking interrupt read to get data from the device */
 	ret = usb_interrupt_msg(prHifInfo->udev,
@@ -542,7 +648,8 @@ static int mtk_usb_intr_in_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len
 * \retval
 */
 /*----------------------------------------------------------------------------*/
-static int mtk_usb_bulk_out_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t len, IN uint8_t *buffer, int OutEp)
+static int mtk_usb_bulk_out_msg(struct GL_HIF_INFO *prHifInfo, uint32_t len,
+		uint8_t *buffer, int OutEp)
 {
 	int ret = 0;
 	uint32_t count;
@@ -553,6 +660,12 @@ static int mtk_usb_bulk_out_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t le
 	}
 
 	mutex_lock(&prHifInfo->vendor_req_sem);
+
+	if (prHifInfo->stateSyncCtrl != USB_STATE_LINK_UP) {
+		mutex_unlock(&prHifInfo->vendor_req_sem);
+		DBGLOG(HAL, WARN, "forbid usb bulk out\n");
+		return -1;
+	}
 
 	/* do a blocking bulk read to get data from the device */
 	ret = usb_bulk_msg(prHifInfo->udev,
@@ -586,7 +699,7 @@ static int mtk_usb_bulk_out_msg(IN struct GL_HIF_INFO *prHifInfo, IN uint32_t le
 /*----------------------------------------------------------------------------*/
 uint32_t glRegisterBus(probe_card pfProbe, remove_card pfRemove)
 {
-	int ret = 0;
+	uint32_t ret = 0;
 
 	ASSERT(pfProbe);
 	ASSERT(pfRemove);
@@ -599,7 +712,6 @@ uint32_t glRegisterBus(probe_card pfProbe, remove_card pfRemove)
 	mtk_usb_driver.suspend = mtk_usb_suspend;
 	mtk_usb_driver.resume = mtk_usb_resume;
 	mtk_usb_driver.reset_resume = mtk_usb_reset_resume;
-	mtk_usb_driver.supports_autosuspend = 1;
 
 	ret = (usb_register(&mtk_usb_driver) == 0) ? WLAN_STATUS_SUCCESS : WLAN_STATUS_FAILURE;
 
@@ -617,10 +729,6 @@ uint32_t glRegisterBus(probe_card pfProbe, remove_card pfRemove)
 /*----------------------------------------------------------------------------*/
 void glUnregisterBus(remove_card pfRemove)
 {
-	if (g_fgDriverProbed) {
-		pfRemove();
-		g_fgDriverProbed = FALSE;
-	}
 	usb_deregister(&mtk_usb_driver);
 }				/* end of glUnregisterBus() */
 
@@ -664,8 +772,17 @@ void glUdmaRxAggEnable(struct GLUE_INFO *prGlueInfo, u_int8_t enable)
 		kalDevRegWrite(prGlueInfo, prBusInfo->u4UdmaWlCfg_1_Addr, u4Value);
 	} else {
 		kalDevRegRead(prGlueInfo, prBusInfo->u4UdmaWlCfg_0_Addr, &u4Value);
-		u4Value &= ~UDMA_WLCFG_0_RX_AGG_EN(1);
-		kalDevRegWrite(prGlueInfo, prBusInfo->u4UdmaWlCfg_0_Addr, u4Value);
+		/* enable UDMA TX & RX */
+		u4Value &= ~(UDMA_WLCFG_0_RX_AGG_LMT_MASK |
+			UDMA_WLCFG_0_RX_AGG_TO_MASK);
+		kalDevRegWrite(prGlueInfo,
+			prBusInfo->u4UdmaWlCfg_0_Addr, u4Value);
+
+		kalDevRegRead(prGlueInfo,
+			prBusInfo->u4UdmaWlCfg_1_Addr, &u4Value);
+		u4Value &= ~UDMA_WLCFG_1_RX_AGG_PKT_LMT_MASK;
+		kalDevRegWrite(prGlueInfo,
+			prBusInfo->u4UdmaWlCfg_1_Addr, u4Value);
 	}
 }
 
@@ -677,6 +794,11 @@ void *glUsbInitQ(struct GL_HIF_INFO *prHifInfo, struct list_head *prHead, uint32
 	INIT_LIST_HEAD(prHead);
 
 	prUsbReqs = kcalloc(u4Cnt, sizeof(struct USB_REQ), GFP_ATOMIC);
+	if (prUsbReqs == NULL) {
+		DBGLOG(HAL, ERROR, "glUsbInitQ() kcalloc error\n");
+		goto error;
+	}
+
 	prUsbReq = prUsbReqs;
 
 	for (i = 0; i < u4Cnt; ++i) {
@@ -694,6 +816,7 @@ void *glUsbInitQ(struct GL_HIF_INFO *prHifInfo, struct list_head *prHead, uint32
 		prUsbReq++;
 	}
 
+error:
 	return (void *) prUsbReqs;
 }
 
@@ -785,6 +908,24 @@ void glUsbSetState(struct GL_HIF_INFO *prHifInfo, enum usb_state state)
 
 /*----------------------------------------------------------------------------*/
 /*!
+* \brief This function set USB stateSyncCtrl which is used to determine if it's
+*        allowed to send synchronous usb control.
+*
+* \param[in] prHifInfo  Pointer to the struct GL_HIF_INFO structure
+* \param[in] state      Specify new usb state
+*
+* \retval none
+*/
+/*----------------------------------------------------------------------------*/
+void glUsbSetStateSyncCtrl(struct GL_HIF_INFO *prHifInfo, enum usb_state state)
+{
+	mutex_lock(&prHifInfo->vendor_req_sem);
+	prHifInfo->stateSyncCtrl = state;
+	mutex_unlock(&prHifInfo->vendor_req_sem);
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
 * \brief This function is a wrapper of submit urb to ensure driver can transmit
 *        WiFi packet when WiFi path of device is allowed.
 *
@@ -801,26 +942,21 @@ int glUsbSubmitUrb(struct GL_HIF_INFO *prHifInfo, struct urb *urb,
 	unsigned long flags;
 	uint32_t ret = 0;
 
-	if (type == SUBMIT_TYPE_RX_EVENT || type == SUBMIT_TYPE_RX_DATA)
-		return usb_submit_urb(urb, GFP_ATOMIC);
-
 	spin_lock_irqsave(&prHifInfo->rStateLock, flags);
 	if (type == SUBMIT_TYPE_TX_CMD) {
 		if (!(prHifInfo->state == USB_STATE_LINK_UP ||
 			prHifInfo->state == USB_STATE_PRE_RESUME ||
-			prHifInfo->state == USB_STATE_PRE_SUSPEND_START ||
-			prHifInfo->state == USB_STATE_READY)) {
+			prHifInfo->state == USB_STATE_PRE_SUSPEND)) {
 			spin_unlock_irqrestore(&prHifInfo->rStateLock, flags);
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"not allowed to transmit CMD packet. (%d)\n",
 				prHifInfo->state);
 			return -ESHUTDOWN;
 		}
 	} else if (type == SUBMIT_TYPE_TX_DATA) {
-		if (prHifInfo->state != USB_STATE_LINK_UP ||
-			prHifInfo->state == USB_STATE_READY) {
+		if (!(prHifInfo->state == USB_STATE_LINK_UP)) {
 			spin_unlock_irqrestore(&prHifInfo->rStateLock, flags);
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"not allowed to transmit DATA packet. (%d)\n",
 				prHifInfo->state);
 			return -ESHUTDOWN;
@@ -857,13 +993,20 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
 	struct USB_REQ *prUsbReq, *prUsbReqNext;
 	uint32_t i;
-#if CFG_USB_TX_AGG
 	uint8_t ucTc;
+#if CFG_CHIP_RESET_SUPPORT
+	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
+
+	prChipInfo = prGlueInfo->prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
 #endif
 
 	prHifInfo->eEventEpType = USB_EVENT_TYPE;
 	prHifInfo->fgEventEpDetected = FALSE;
-
+#if CFG_DC_USB_WOW_CALLBACK
+	prHifInfo->fgUsbShutdown = FALSE;
+#endif
 	prHifInfo->intf = (struct usb_interface *)ulCookie;
 	prHifInfo->udev = interface_to_usbdev(prHifInfo->intf);
 
@@ -889,7 +1032,7 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 		}
 	}
 	ASSERT(prHifInfo->eEventEpType != EVENT_EP_TYPE_UNKONW);
-	DBGLOG(HAL, INFO, "Event EP Type: %x\n", prHifInfo->eEventEpType);
+	DBGLOG(HAL, DEBUG, "Event EP Type: %x\n", prHifInfo->eEventEpType);
 
 	prHifInfo->prGlueInfo = prGlueInfo;
 	usb_set_intfdata(prHifInfo->intf, prGlueInfo);
@@ -900,37 +1043,39 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 	spin_lock_init(&prHifInfo->rTxDataQLock);
 	spin_lock_init(&prHifInfo->rRxEventQLock);
 	spin_lock_init(&prHifInfo->rRxDataQLock);
+#if CFG_CHIP_RESET_SUPPORT
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp)
+		spin_lock_init(&prHifInfo->rRxWdtQLock);
+#endif
 	spin_lock_init(&prHifInfo->rStateLock);
 
 	mutex_init(&prHifInfo->vendor_req_sem);
 	prHifInfo->vendor_req_buf = kzalloc(VND_REQ_BUF_SIZE, GFP_KERNEL);
 	if (!prHifInfo->vendor_req_buf) {
-		DBGLOG(HAL, ERROR, "kzalloc vendor_req_buf %zu error\n",
+		DBGLOG(HAL, ERROR, "kzalloc vendor_req_buf %u error\n",
 			VND_REQ_BUF_SIZE);
 		goto error;
 	}
 	prHifInfo->vendor_req_buf_sz = VND_REQ_BUF_SIZE;
 
-#if CFG_USB_TX_AGG
 	for (ucTc = 0; ucTc < USB_TC_NUM; ++ucTc) {
 		prHifInfo->u4AggRsvSize[ucTc] = 0;
 		init_usb_anchor(&prHifInfo->rTxDataAnchor[ucTc]);
 	}
-#else
-	init_usb_anchor(&prHifInfo->rTxDataAnchor);
-#endif
 	init_usb_anchor(&prHifInfo->rRxDataAnchor);
 	init_usb_anchor(&prHifInfo->rRxEventAnchor);
+#if CFG_CHIP_RESET_SUPPORT
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp)
+		init_usb_anchor(&prHifInfo->rRxWdtAnchor);
+#endif
 
 	/* TX CMD */
 	prHifInfo->prTxCmdReqHead = glUsbInitQ(prHifInfo, &prHifInfo->rTxCmdFreeQ, USB_REQ_TX_CMD_CNT);
-	prUsbReq = list_entry(prHifInfo->rTxCmdFreeQ.next, struct USB_REQ, list);
 	i = 0;
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxCmdFreeQ, list) {
 		prUsbReq->prBufCtrl = &prHifInfo->rTxCmdBufCtrl[i];
-#if CFG_USB_CONSISTENT_DMA
-		prUsbReq->prBufCtrl->pucBuf = usb_alloc_coherent(prHifInfo->udev, USB_TX_CMD_BUF_SIZE, GFP_ATOMIC,
-								 &prUsbReq->prUrb->transfer_dma);
+#ifdef CFG_PREALLOC_MEMORY
+		prUsbReq->prBufCtrl->pucBuf = preallocGetMem(MEM_ID_TX_CMD);
 #else
 		prUsbReq->prBufCtrl->pucBuf = kmalloc(USB_TX_CMD_BUF_SIZE, GFP_ATOMIC);
 #endif
@@ -942,8 +1087,6 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 		++i;
 	}
 
-	glUsbInitQ(prHifInfo, &prHifInfo->rTxCmdSendingQ, 0);
-
 	/* TX Data FFA */
 	prHifInfo->arTxDataFfaReqHead = glUsbInitQ(prHifInfo,
 							&prHifInfo->rTxDataFfaQ, USB_REQ_TX_DATA_FFA_CNT);
@@ -952,10 +1095,9 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 		QUEUE_INITIALIZE(&prUsbReq->rSendingDataMsduInfoList);
 		*((uint8_t *)&prUsbReq->prPriv) = FFA_MASK;
 		prUsbReq->prBufCtrl = &prHifInfo->rTxDataFfaBufCtrl[i];
-#if CFG_USB_CONSISTENT_DMA
+#ifdef CFG_PREALLOC_MEMORY
 		prUsbReq->prBufCtrl->pucBuf =
-		    usb_alloc_coherent(prHifInfo->udev, USB_TX_DATA_BUFF_SIZE, GFP_ATOMIC,
-				       &prUsbReq->prUrb->transfer_dma);
+			preallocGetMem(MEM_ID_TX_DATA_FFA);
 #else
 		prUsbReq->prBufCtrl->pucBuf = kmalloc(USB_TX_DATA_BUFF_SIZE, GFP_ATOMIC);
 #endif
@@ -969,7 +1111,6 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 	}
 
 	/* TX Data */
-#if CFG_USB_TX_AGG
 	for (ucTc = 0; ucTc < USB_TC_NUM; ++ucTc) {
 		/* Only for TC0 ~ TC3 and DBDC1_TC */
 		if (ucTc >= TC4_INDEX && ucTc < USB_DBDC1_TC)
@@ -982,10 +1123,9 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 			/* TODO: every endpoint should has an unique and only TC */
 			*((uint8_t *)&prUsbReq->prPriv) = ucTc;
 			prUsbReq->prBufCtrl = &prHifInfo->rTxDataBufCtrl[ucTc][i];
-#if CFG_USB_CONSISTENT_DMA
+#ifdef CFG_PREALLOC_MEMORY
 			prUsbReq->prBufCtrl->pucBuf =
-			    usb_alloc_coherent(prHifInfo->udev, USB_TX_DATA_BUFF_SIZE, GFP_ATOMIC,
-					       &prUsbReq->prUrb->transfer_dma);
+				preallocGetMem(MEM_ID_TX_DATA);
 #else
 			prUsbReq->prBufCtrl->pucBuf = kmalloc(USB_TX_DATA_BUFF_SIZE, GFP_ATOMIC);
 #endif
@@ -998,41 +1138,21 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 			++i;
 		}
 
-		DBGLOG(INIT, INFO, "USB Tx URB INIT Tc[%u] cnt[%u] len[%u]\n", ucTc, i,
+		DBGLOG(INIT, DEBUG,
+		       "USB Tx URB INIT Tc[%u] cnt[%u] len[%u]\n", ucTc, i,
 		       prHifInfo->rTxDataBufCtrl[ucTc][0].u4BufSize);
 	}
-#else
-	glUsbInitQ(prHifInfo, &prHifInfo->rTxDataFreeQ, USB_REQ_TX_DATA_CNT);
-	prUsbReq = list_entry(prHifInfo->rTxDataFreeQ.next, struct USB_REQ, list);
-	i = 0;
-	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxDataFreeQ, list) {
-		QUEUE_INITIALIZE(&prUsbReq->rSendingDataMsduInfoList);
-		prUsbReq->prBufCtrl = &prHifInfo->rTxDataBufCtrl[i];
-#if CFG_USB_CONSISTENT_DMA
-		prUsbReq->prBufCtrl->pucBuf =
-		    usb_alloc_coherent(prHifInfo->udev, USB_TX_DATA_BUF_SIZE, GFP_ATOMIC,
-				       &prUsbReq->prUrb->transfer_dma);
-#else
-		prUsbReq->prBufCtrl->pucBuf = kmalloc(USB_TX_DATA_BUF_SIZE, GFP_ATOMIC);
-#endif
-		if (prUsbReq->prBufCtrl->pucBuf == NULL) {
-			DBGLOG(HAL, ERROR, "kmalloc() reports error\n");
-			goto error;
-		}
-		prUsbReq->prBufCtrl->u4BufSize = USB_TX_DATA_BUF_SIZE;
-		++i;
-	}
-#endif
-
-	glUsbInitQ(prHifInfo, &prHifInfo->rTxCmdCompleteQ, 0);
-	glUsbInitQ(prHifInfo, &prHifInfo->rTxDataCompleteQ, 0);
 
 	/* RX EVENT */
 	prHifInfo->prRxEventReqHead = glUsbInitQ(prHifInfo, &prHifInfo->rRxEventFreeQ, USB_REQ_RX_EVENT_CNT);
 	i = 0;
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rRxEventFreeQ, list) {
 		prUsbReq->prBufCtrl = &prHifInfo->rRxEventBufCtrl[i];
+#ifdef CFG_PREALLOC_MEMORY
+		prUsbReq->prBufCtrl->pucBuf = preallocGetMem(MEM_ID_RX_EVENT);
+#else
 		prUsbReq->prBufCtrl->pucBuf = kmalloc(USB_RX_EVENT_BUF_SIZE, GFP_ATOMIC);
+#endif
 		if (prUsbReq->prBufCtrl->pucBuf == NULL) {
 			DBGLOG(HAL, ERROR, "kmalloc() reports error\n");
 			goto error;
@@ -1047,7 +1167,11 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 	i = 0;
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rRxDataFreeQ, list) {
 		prUsbReq->prBufCtrl = &prHifInfo->rRxDataBufCtrl[i];
+#ifdef CFG_PREALLOC_MEMORY
+		prUsbReq->prBufCtrl->pucBuf = preallocGetMem(MEM_ID_RX_DATA);
+#else
 		prUsbReq->prBufCtrl->pucBuf = kmalloc(USB_RX_DATA_BUF_SIZE, GFP_ATOMIC);
+#endif
 		if (prUsbReq->prBufCtrl->pucBuf == NULL) {
 			DBGLOG(HAL, ERROR, "kmalloc() reports error\n");
 			goto error;
@@ -1057,11 +1181,45 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
 		++i;
 	}
 
-	glUsbInitQ(prHifInfo, &prHifInfo->rRxEventCompleteQ, 0);
-	glUsbInitQ(prHifInfo, &prHifInfo->rRxDataCompleteQ, 0);
+#if CFG_CHIP_RESET_SUPPORT
+	/* RX WDT interrupt */
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp) {
+		prHifInfo->prRxWdtReqHead = glUsbInitQ(prHifInfo,
+						       &prHifInfo->rRxWdtFreeQ,
+						       USB_REQ_RX_WDT_CNT);
+		i = 0;
+		list_for_each_entry_safe(prUsbReq, prUsbReqNext,
+					 &prHifInfo->rRxWdtFreeQ, list) {
+			prUsbReq->prBufCtrl = &prHifInfo->rRxWdtBufCtrl[i];
+			prUsbReq->prBufCtrl->pucBuf = kmalloc(
+				USB_RX_WDT_BUF_SIZE, GFP_ATOMIC);
+			if (prUsbReq->prBufCtrl->pucBuf == NULL) {
+				DBGLOG(HAL, ERROR, "kmalloc() reports error\n");
+				goto error;
+			}
+			prUsbReq->prBufCtrl->u4BufSize = USB_RX_WDT_BUF_SIZE;
+			prUsbReq->prBufCtrl->u4ReadSize = 0;
+			++i;
+		}
+	}
+#endif
+
+	INIT_LIST_HEAD(&prHifInfo->rTxCmdSendingQ);
+	INIT_LIST_HEAD(&prHifInfo->rTxCmdCompleteQ);
+	INIT_LIST_HEAD(&prHifInfo->rTxDataCompleteQ);
+	INIT_LIST_HEAD(&prHifInfo->rRxEventCompleteQ);
+	INIT_LIST_HEAD(&prHifInfo->rRxDataCompleteQ);
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp)
+		INIT_LIST_HEAD(&prHifInfo->rRxWdtCompleteQ);
+#endif
 
 	glUsbSetState(prHifInfo, USB_STATE_LINK_UP);
+	glUsbSetStateSyncCtrl(prHifInfo, USB_STATE_LINK_UP);
 	prGlueInfo->u4InfType = MT_DEV_INF_USB;
+
+	prBusInfo->ucVndReqToMcuFailCnt = 0;
 
 	return;
 
@@ -1084,97 +1242,107 @@ void glClearHifInfo(struct GLUE_INFO *prGlueInfo)
 	/* struct GL_HIF_INFO *prHifInfo = NULL; */
 	/* ASSERT(prGlueInfo); */
 	/* prHifInfo = &prGlueInfo->rHifInfo; */
-#if CFG_USB_TX_AGG
 	uint8_t ucTc;
-#endif
 	struct USB_REQ *prUsbReq, *prUsbReqNext;
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+#if CFG_CHIP_RESET_SUPPORT
+	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
 
-#if CFG_USB_TX_AGG
+	if (prGlueInfo->prAdapter == NULL) {
+		DBGLOG(INIT, WARN, "Adapter is null\n");
+		return;
+	}
+	prChipInfo = prGlueInfo->prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
+#endif
+
 	for (ucTc = 0; ucTc < USB_TC_NUM; ++ucTc) {
 		if (ucTc >= TC4_INDEX && ucTc < USB_DBDC1_TC)
 			continue;
 		list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxDataFreeQ[ucTc], list) {
-#if CFG_USB_CONSISTENT_DMA
-			usb_free_coherent(prHifInfo->udev, USB_TX_DATA_BUFF_SIZE,
-				prUsbReq->prBufCtrl->pucBuf, prUsbReq->prUrb->transfer_dma);
-#else
+#ifndef CFG_PREALLOC_MEMORY
 			kfree(prUsbReq->prBufCtrl->pucBuf);
 #endif
 			usb_free_urb(prUsbReq->prUrb);
 		}
 	}
-#else
-	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxDataFreeQ, list) {
-#if CFG_USB_CONSISTENT_DMA
-		usb_free_coherent(prHifInfo->udev, USB_TX_DATA_BUFF_SIZE,
-			prUsbReq->prBufCtrl->pucBuf, prUsbReq->prUrb->transfer_dma);
-#else
-		kfree(prUsbReq->prBufCtrl->pucBuf);
-#endif
-		usb_free_urb(prUsbReq->prUrb);
-	}
-#endif
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxDataFfaQ, list) {
-#if CFG_USB_CONSISTENT_DMA
-		usb_free_coherent(prHifInfo->udev, USB_TX_DATA_BUFF_SIZE,
-			prUsbReq->prBufCtrl->pucBuf, prUsbReq->prUrb->transfer_dma);
-#else
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
 #endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxCmdFreeQ, list) {
-#if CFG_USB_CONSISTENT_DMA
-		usb_free_coherent(prHifInfo->udev, USB_TX_CMD_BUF_SIZE,
-			prUsbReq->prBufCtrl->pucBuf, prUsbReq->prUrb->transfer_dma);
-#else
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
 #endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxCmdCompleteQ, list) {
-#if CFG_USB_CONSISTENT_DMA
-		usb_free_coherent(prHifInfo->udev, USB_TX_CMD_BUF_SIZE,
-			prUsbReq->prBufCtrl->pucBuf, prUsbReq->prUrb->transfer_dma);
-#else
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
 #endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rTxDataCompleteQ, list) {
-#if CFG_USB_CONSISTENT_DMA
-		usb_free_coherent(prHifInfo->udev, USB_TX_CMD_BUF_SIZE,
-			prUsbReq->prBufCtrl->pucBuf, prUsbReq->prUrb->transfer_dma);
-#else
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
 #endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rRxDataFreeQ, list) {
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
+#endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rRxEventFreeQ, list) {
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
+#endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
+#if CFG_CHIP_RESET_SUPPORT
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp) {
+		list_for_each_entry_safe(prUsbReq, prUsbReqNext,
+					 &prHifInfo->rRxWdtFreeQ, list) {
+			kfree(prUsbReq->prBufCtrl->pucBuf);
+			usb_free_urb(prUsbReq->prUrb);
+		}
+	}
+#endif
+
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rRxDataCompleteQ, list) {
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
+#endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
 
 	list_for_each_entry_safe(prUsbReq, prUsbReqNext, &prHifInfo->rRxEventCompleteQ, list) {
+#ifndef CFG_PREALLOC_MEMORY
 		kfree(prUsbReq->prBufCtrl->pucBuf);
+#endif
 		usb_free_urb(prUsbReq->prUrb);
 	}
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp) {
+		list_for_each_entry_safe(prUsbReq, prUsbReqNext,
+					 &prHifInfo->rRxWdtCompleteQ, list) {
+			kfree(prUsbReq->prBufCtrl->pucBuf);
+			usb_free_urb(prUsbReq->prUrb);
+		}
+	}
+#endif
 
 	kfree(prHifInfo->prTxCmdReqHead);
 	kfree(prHifInfo->arTxDataFfaReqHead);
@@ -1182,12 +1350,46 @@ void glClearHifInfo(struct GLUE_INFO *prGlueInfo)
 		kfree(prHifInfo->arTxDataReqHead[ucTc]);
 	kfree(prHifInfo->prRxEventReqHead);
 	kfree(prHifInfo->prRxDataReqHead);
-
+#if CFG_CHIP_RESET_SUPPORT
+	if (prChipInfo->fgIsSupportL0p5Reset && prBusInfo->fgIsSupportWdtEp)
+		kfree(prHifInfo->prRxWdtReqHead);
+#endif
 	mutex_destroy(&prHifInfo->vendor_req_sem);
 	kfree(prHifInfo->vendor_req_buf);
 	prHifInfo->vendor_req_buf = NULL;
 	prHifInfo->vendor_req_buf_sz = 0;
 } /* end of glClearHifInfo() */
+
+/*----------------------------------------------------------------------------*/
+/*!
+* \brief This function reset necessary hif related info when chip reset.
+*
+* \param[in] prGlueInfo Pointer to glue info structure
+*
+* \return (none)
+*/
+/*----------------------------------------------------------------------------*/
+void glResetHifInfo(struct GLUE_INFO *prGlueInfo)
+{
+	struct GL_HIF_INFO *prHifInfo;
+	struct BUS_INFO *prBusInfo;
+
+	ASSERT(prGlueInfo);
+
+	prHifInfo = &prGlueInfo->rHifInfo;
+	prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
+
+	/* If chip supports event endpoint detection, ex: MT7961, then we shall
+	 * do the procedure again after chip reset. Otherwise, chip will be fail
+	 * to receive event in the re-initialization stage after chip reset.
+	 */
+	prHifInfo->fgEventEpDetected = FALSE;
+
+	glUsbSetState(prHifInfo, USB_STATE_LINK_UP);
+	glUsbSetStateSyncCtrl(prHifInfo, USB_STATE_LINK_UP);
+
+	prBusInfo->ucVndReqToMcuFailCnt = 0;
+} /* end of glResetHifInfo() */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1271,14 +1473,12 @@ void glBusFreeIrq(void *pvData, void *pvCookie)
 
 	ASSERT(pvData);
 	if (!pvData) {
-		/* printk(KERN_INFO DRV_NAME"%s null pvData\n", __FUNCTION__); */
 		return;
 	}
 	prNetDevice = (struct net_device *)pvData;
 	prGlueInfo = (struct GLUE_INFO *) pvCookie;
 	ASSERT(prGlueInfo);
 	if (!prGlueInfo) {
-		/* printk(KERN_INFO DRV_NAME"%s no glue info\n", __FUNCTION__); */
 		return;
 	}
 
@@ -1345,17 +1545,27 @@ int32_t glGetUsbDeviceSerialNumber(struct usb_device *dev, uint8_t *buffer, uint
 * \retval FALSE         operation fail
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalDevRegRead(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register, OUT uint32_t *pu4Value)
+u_int8_t kalDevRegRead(struct GLUE_INFO *prGlueInfo, uint32_t u4Register,
+		uint32_t *pu4Value)
 {
 	struct BUS_INFO *prBusInfo = NULL;
 	int ret = 0;
 	uint8_t ucRetryCount = 0;
+	uint8_t ucTotalFailCnt;
 
 	ASSERT(prGlueInfo);
 	ASSERT(pu4Value);
 
 	prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
 	*pu4Value = 0xFFFFFFFF;
+
+	ucTotalFailCnt = prBusInfo->ucVndReqToMcuFailCnt;
+
+	if (ucTotalFailCnt >= VND_REQ_FAIL_TH) {
+		DBGLOG(HAL, TRACE, "vendor reqs keep failure over %d times\n",
+		       VND_REQ_FAIL_TH);
+		return FALSE;
+	}
 
 	do {
 		ret = mtk_usb_vendor_request(prGlueInfo,
@@ -1371,6 +1581,11 @@ u_int8_t kalDevRegRead(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register, 
 				"usb_control_msg() status: %d retry: %u\n",
 				ret, ucRetryCount);
 
+		if (ret) {
+			if (ucTotalFailCnt < 0xff)
+				ucTotalFailCnt++;
+		} else
+			ucTotalFailCnt = 0;
 
 		ucRetryCount++;
 		if (ucRetryCount > HIF_USB_ACCESS_RETRY_LIMIT)
@@ -1385,6 +1600,22 @@ u_int8_t kalDevRegRead(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register, 
 		DBGLOG(HAL, TRACE, "Get CR[0x%08x] value[0x%08x]\n",
 			u4Register, *pu4Value);
 	}
+
+	if (kalIsResetting() == FALSE) {
+		if (ret == -ENODEV) {
+			/* No such device error, L0.5 reset always fail */
+			ucTotalFailCnt = VND_REQ_FAIL_TH;
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_SER_L0P5_FAIL);
+		} else if (ucTotalFailCnt >= VND_REQ_FAIL_TH) {
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_CMD_EVT_FAIL);
+		}
+	}
+
+	prBusInfo->ucVndReqToMcuFailCnt = ucTotalFailCnt;
 
 	return (ret) ? FALSE : TRUE;
 }				/* end of kalDevRegRead() */
@@ -1401,14 +1632,25 @@ u_int8_t kalDevRegRead(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register, 
 * \retval FALSE         operation fail
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalDevRegWrite(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register, IN uint32_t u4Value)
+u_int8_t kalDevRegWrite(struct GLUE_INFO *prGlueInfo, uint32_t u4Register,
+		uint32_t u4Value)
 {
 	int ret = 0;
 	uint8_t ucRetryCount = 0;
 	struct BUS_INFO *prBusInfo = NULL;
+	uint8_t ucTotalFailCnt;
 
 	ASSERT(prGlueInfo);
 	prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
+
+	ucTotalFailCnt = prBusInfo->ucVndReqToMcuFailCnt;
+
+	if (ucTotalFailCnt >= VND_REQ_FAIL_TH) {
+		DBGLOG(HAL, TRACE, "vendor reqs keep failure over %d times\n",
+		       VND_REQ_FAIL_TH);
+		return FALSE;
+	}
+
 	do {
 		ret = mtk_usb_vendor_request(prGlueInfo,
 			0,
@@ -1424,6 +1666,12 @@ u_int8_t kalDevRegWrite(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register,
 				"usb_control_msg() status: %d retry: %u\n",
 				ret, ucRetryCount);
 
+		if (ret) {
+			if (ucTotalFailCnt < 0xff)
+				ucTotalFailCnt++;
+		} else
+			ucTotalFailCnt = 0;
+
 		ucRetryCount++;
 		if (ucRetryCount > HIF_USB_ACCESS_RETRY_LIMIT)
 			break;
@@ -1435,11 +1683,193 @@ u_int8_t kalDevRegWrite(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register,
 				  HIF_USB_ERR_DESC_STR "usb_writel() reports error: %x retry: %u", ret, ucRetryCount);
 		DBGLOG(HAL, ERROR, "usb_writel() reports error: %x retry: %u\n", ret, ucRetryCount);
 	} else {
-		DBGLOG(HAL, INFO, "Set CR[0x%08x] value[0x%08x]\n", u4Register, u4Value);
+		DBGLOG(HAL, DEBUG,
+		       "Set CR[0x%08x] value[0x%08x]\n", u4Register, u4Value);
 	}
+
+	if (kalIsResetting() == FALSE) {
+		if (ret == -ENODEV) {
+			/* No such device error, L0.5 reset always fail */
+			ucTotalFailCnt = VND_REQ_FAIL_TH;
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_SER_L0P5_FAIL);
+		} else if (ucTotalFailCnt >= VND_REQ_FAIL_TH) {
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_CMD_EVT_FAIL);
+		}
+	}
+
+	prBusInfo->ucVndReqToMcuFailCnt = ucTotalFailCnt;
 
 	return (ret) ? FALSE : TRUE;
 }				/* end of kalDevRegWrite() */
+
+/*----------------------------------------------------------------------------*/
+/*!
+* \brief Read a 32-bit device register through UHW
+*
+* \param[in] prGlueInfo Pointer to the GLUE_INFO_T structure.
+* \param[in] u4Register Register offset
+* \param[in] pu4Value   Pointer to variable used to store read value
+*
+* \retval TRUE          operation success
+* \retval FALSE         operation fail
+*/
+/*----------------------------------------------------------------------------*/
+u_int8_t kalDevUhwRegRead(struct GLUE_INFO *prGlueInfo,
+			  uint32_t u4Register, uint32_t *pu4Value)
+{
+	struct BUS_INFO *prBusInfo = NULL;
+	int ret = 0;
+	uint8_t ucRetryCount = 0;
+	uint8_t ucTotalFailCnt;
+
+	ASSERT(prGlueInfo);
+	ASSERT(pu4Value);
+
+	prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
+	*pu4Value = 0xFFFFFFFF;
+
+	ucTotalFailCnt = prBusInfo->ucVndReqToMcuFailCnt;
+
+	do {
+		ret = mtk_usb_vendor_request(prGlueInfo,
+			0,
+			DEVICE_VENDOR_REQUEST_UHW_IN,
+			VND_REQ_UHW_READ,
+			(u4Register & 0xffff0000) >> 16,
+			(u4Register & 0x0000ffff), pu4Value,
+				       sizeof(*pu4Value));
+
+		if (ret || ucRetryCount)
+			DBGLOG(HAL, ERROR,
+				"usb_control_msg() status: %d retry: %u\n",
+				ret, ucRetryCount);
+
+		if (ret) {
+			if (ucTotalFailCnt < 0xff)
+				ucTotalFailCnt++;
+		} else
+			ucTotalFailCnt = 0;
+
+		ucRetryCount++;
+		if (ucRetryCount > HIF_USB_ACCESS_RETRY_LIMIT)
+			break;
+	} while (ret);
+
+	if (ret) {
+		kalSendAeeWarning(HIF_USB_ERR_TITLE_STR, HIF_USB_ERR_DESC_STR
+				  "USB() reports error: %x retry: %u", ret,
+				  ucRetryCount);
+		DBGLOG(HAL, ERROR, "usb_readl() reports error: %x retry: %u\n",
+		       ret, ucRetryCount);
+	} else {
+		DBGLOG(HAL, TRACE, "Get CR[0x%08x] value[0x%08x]\n",
+			u4Register, *pu4Value);
+	}
+
+	if (kalIsResetting() == FALSE) {
+		if (ret == -ENODEV) {
+			/* No such device error, L0.5 reset always fail */
+			ucTotalFailCnt = VND_REQ_FAIL_TH;
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_SER_L0P5_FAIL);
+		} else if (ucTotalFailCnt >= VND_REQ_FAIL_TH) {
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_CMD_EVT_FAIL);
+		}
+	}
+
+	prBusInfo->ucVndReqToMcuFailCnt = ucTotalFailCnt;
+
+	return (ret) ? FALSE : TRUE;
+}				/* end of kalDevUhwRegRead() */
+
+/*----------------------------------------------------------------------------*/
+/*!
+* \brief Write a 32-bit device register through UHW
+*
+* \param[in] prGlueInfo Pointer to the GLUE_INFO_T structure.
+* \param[in] u4Register Register offset
+* \param[in] u4Value    Value to be written
+*
+* \retval TRUE          operation success
+* \retval FALSE         operation fail
+*/
+/*----------------------------------------------------------------------------*/
+u_int8_t kalDevUhwRegWrite(struct GLUE_INFO *prGlueInfo,
+			   uint32_t u4Register, uint32_t u4Value)
+{
+	int ret = 0;
+	uint8_t ucRetryCount = 0;
+	struct BUS_INFO *prBusInfo = NULL;
+	uint8_t ucTotalFailCnt;
+
+	ASSERT(prGlueInfo);
+	prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
+
+	ucTotalFailCnt = prBusInfo->ucVndReqToMcuFailCnt;
+
+	do {
+		ret = mtk_usb_vendor_request(prGlueInfo,
+			0,
+			DEVICE_VENDOR_REQUEST_UHW_OUT,
+			VND_REQ_UHW_WRITE,
+			(u4Register & 0xffff0000) >> 16,
+			(u4Register & 0x0000ffff),
+			&u4Value,
+				       sizeof(u4Value));
+
+		if (ret || ucRetryCount)
+			DBGLOG(HAL, ERROR,
+				"usb_control_msg() status: %d retry: %u\n",
+				ret, ucRetryCount);
+
+		if (ret) {
+			if (ucTotalFailCnt < 0xff)
+				ucTotalFailCnt++;
+		} else
+			ucTotalFailCnt = 0;
+
+		ucRetryCount++;
+		if (ucRetryCount > HIF_USB_ACCESS_RETRY_LIMIT)
+			break;
+
+	} while (ret);
+
+	if (ret) {
+		kalSendAeeWarning(HIF_USB_ERR_TITLE_STR, HIF_USB_ERR_DESC_STR
+				  "uhw_writel() reports error: %x retry: %u",
+				  ret, ucRetryCount);
+		DBGLOG(HAL, ERROR, "uhw_writel() reports error: %x retry: %u\n",
+		       ret, ucRetryCount);
+	} else {
+		DBGLOG(HAL, TRACE, "Set CR[0x%08x] value[0x%08x]\n", u4Register,
+		       u4Value);
+	}
+
+	if (kalIsResetting() == FALSE) {
+		if (ret == -ENODEV) {
+			/* No such device error, L0.5 reset always fail */
+			ucTotalFailCnt = VND_REQ_FAIL_TH;
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_SER_L0P5_FAIL);
+		} else if (ucTotalFailCnt >= VND_REQ_FAIL_TH) {
+			GL_DEFAULT_RESET_TRIGGER(
+				prGlueInfo->prAdapter,
+				RST_CMD_EVT_FAIL);
+		}
+	}
+
+	prBusInfo->ucVndReqToMcuFailCnt = ucTotalFailCnt;
+
+	return (ret) ? FALSE : TRUE;
+}				/* end of kalDevUhwRegWrite() */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1456,8 +1886,8 @@ u_int8_t kalDevRegWrite(IN struct GLUE_INFO *prGlueInfo, IN uint32_t u4Register,
 */
 /*----------------------------------------------------------------------------*/
 u_int8_t
-kalDevPortRead(IN struct GLUE_INFO *prGlueInfo,
-	       IN uint16_t u2Port, IN uint32_t u4Len, OUT uint8_t *pucBuf, IN uint32_t u4ValidOutBufSize)
+kalDevPortRead(struct GLUE_INFO *prGlueInfo, uint16_t u2Port, uint32_t u4Len,
+	       uint8_t *pucBuf, uint32_t u4ValidOutBufSize, u_int8_t isPollMode)
 {
 	struct GL_HIF_INFO *prHifInfo = NULL;
 	uint8_t *pucDst = NULL;
@@ -1466,7 +1896,9 @@ kalDevPortRead(IN struct GLUE_INFO *prGlueInfo,
 	/* int bNum = 0; */
 
 #if DBG
-	DBGLOG(HAL, INFO, "++kalDevPortRead++ buf:0x%p, port:0x%x, length:%d\n", pucBuf, u2Port, u4Len);
+	DBGLOG(HAL, DEBUG,
+	       "++%s++ buf:0x%p, port:0x%x, length:%d\n",
+	       __func__, pucBuf, u2Port, u4Len);
 #endif
 
 	ASSERT(prGlueInfo);
@@ -1523,8 +1955,8 @@ kalDevPortRead(IN struct GLUE_INFO *prGlueInfo,
 */
 /*----------------------------------------------------------------------------*/
 u_int8_t
-kalDevPortWrite(IN struct GLUE_INFO *prGlueInfo,
-		IN uint16_t u2Port, IN uint32_t u4Len, IN uint8_t *pucBuf, IN uint32_t u4ValidInBufSize)
+kalDevPortWrite(struct GLUE_INFO *prGlueInfo, uint16_t u2Port, uint32_t u4Len,
+		uint8_t *pucBuf, uint32_t u4ValidInBufSize)
 {
 	struct GL_HIF_INFO *prHifInfo = NULL;
 	uint8_t *pucSrc = NULL;
@@ -1533,7 +1965,9 @@ kalDevPortWrite(IN struct GLUE_INFO *prGlueInfo,
 	/* int bNum = 0; */
 
 #if DBG
-	DBGLOG(HAL, INFO, "++kalDevPortWrite++ buf:0x%p, port:0x%x, length:%d\n", pucBuf, u2Port, u4Len);
+	DBGLOG(HAL, DEBUG,
+	       "++%s++ buf:0x%p, port:0x%x, length:%d\n",
+	       __func__, pucBuf, u2Port, u4Len);
 #endif
 
 	ASSERT(prGlueInfo);
@@ -1578,7 +2012,7 @@ kalDevPortWrite(IN struct GLUE_INFO *prGlueInfo,
 * \return (none)
 */
 /*----------------------------------------------------------------------------*/
-void glSetPowerState(IN struct GLUE_INFO *prGlueInfo, IN uint32_t ePowerMode)
+void glSetPowerState(struct GLUE_INFO *prGlueInfo, uint32_t ePowerMode)
 {
 }
 
@@ -1593,7 +2027,8 @@ void glSetPowerState(IN struct GLUE_INFO *prGlueInfo, IN uint32_t ePowerMode)
 * \retval FALSE         operation fail
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalDevWriteData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *prMsduInfo)
+u_int8_t kalDevWriteData(struct GLUE_INFO *prGlueInfo,
+		struct MSDU_INFO *prMsduInfo)
 {
 	halTxUSBSendData(prGlueInfo, prMsduInfo);
 	return TRUE;
@@ -1609,7 +2044,7 @@ u_int8_t kalDevWriteData(IN struct GLUE_INFO *prGlueInfo, IN struct MSDU_INFO *p
 * \retval FALSE         operation fail
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalDevKickData(IN struct GLUE_INFO *prGlueInfo)
+u_int8_t kalDevKickData(struct GLUE_INFO *prGlueInfo)
 {
 #if 0
 	halTxUSBKickData(prGlueInfo);
@@ -1629,14 +2064,14 @@ u_int8_t kalDevKickData(IN struct GLUE_INFO *prGlueInfo)
 * \retval FALSE         operation fail
 */
 /*----------------------------------------------------------------------------*/
-enum ENUM_CMD_TX_RESULT kalDevWriteCmd(IN struct GLUE_INFO *prGlueInfo,
-		IN struct CMD_INFO *prCmdInfo, IN uint8_t ucTC)
+enum ENUM_CMD_TX_RESULT kalDevWriteCmd(struct GLUE_INFO *prGlueInfo,
+		struct CMD_INFO *prCmdInfo, uint8_t ucTC)
 {
 	halTxUSBSendCmd(prGlueInfo, ucTC, prCmdInfo);
 	return CMD_TX_RESULT_SUCCESS;
 }
 
-void glGetDev(void *ctx, struct device **dev)
+void glGetDev(void *ctx, void **dev)
 {
 	struct usb_interface *prUsbIntf = (struct usb_interface *) ctx;
 	struct usb_device *prUsbDev = interface_to_usbdev(prUsbIntf);
@@ -1649,10 +2084,157 @@ void glGetHifDev(struct GL_HIF_INFO *prHif, struct device **dev)
 	*dev = &(prHif->udev->dev);
 }
 
-#if CFG_CHIP_RESET_SUPPORT
-void kalRemoveProbe(IN struct GLUE_INFO *prGlueInfo)
+void glGetChipInfo(void **prChipInfo)
 {
-	DBGLOG(INIT, WARN, "[SER][L0] not support..\n");
+	struct mt66xx_hif_driver_data *prDriverData;
+
+	prDriverData = get_platform_driver_data();
+	if (!prDriverData)
+		return;
+
+	*prChipInfo = (void *)prDriverData->chip_info;
+}
+
+void glGetChipInfoByGlue(struct GLUE_INFO *prGlueInfo, void **prChipInfo)
+{
+	glGetChipInfo(prChipInfo);
+}
+
+#if CFG_CHIP_RESET_SUPPORT
+void kalRemoveProbe(struct GLUE_INFO *prGlueInfo)
+{
+	uint32_t gpio_num, default_level, action_level, invert_time;
+#if CFG_CHIP_RESET_USE_DTS_GPIO_NUM
+	struct device_node *node;
+#endif
+#if CFG_ENABLE_GKI_SUPPORT
+	uint32_t i4Status;
+#else
+	typedef void (*func_ptr) (unsigned int gpio, int init_value);
+	char *func_name = "mtk_gpio_set_value";
+	void *pvAddr = NULL;
+#endif
+
+#if CFG_CHIP_RESET_USE_DTS_GPIO_NUM
+	node = of_find_compatible_node(NULL,
+				       NULL,
+				       CHIP_RESET_DTS_COMPATIBLE_NAME);
+	if (!node) {
+		DBGLOG(HAL, ERROR,
+		       "[SER][L0]: Failed to find dts node: %s\n",
+		       CHIP_RESET_DTS_COMPATIBLE_NAME);
+		return;
+	}
+	if (of_property_read_u32(node, CHIP_RESET_GPIO_PROPERTY_NAME,
+				&gpio_num) != 0) {
+		DBGLOG(HAL, ERROR,
+		       "[SER][L0]: Failed to get gpio_num : %s\n",
+		       CHIP_RESET_GPIO_PROPERTY_NAME);
+		return;
+	}
+	if (of_property_read_u32(node, CHIP_RESET_INVERT_PROPERTY_NAME,
+				&invert_time) != 0) {
+		DBGLOG(HAL, WARN,
+		       "[SER][L0]: Failed to get invert_time : %s\n",
+		       CHIP_RESET_INVERT_PROPERTY_NAME);
+		invert_time = RESET_PIN_SET_LOW_TIME;
+	}
+	if (of_property_read_u32(node, CHIP_RESET_DEFAULT_VAL_PROPERTY_NAME,
+				&default_level) != 0) {
+		DBGLOG(HAL, WARN,
+		       "[SER][L0]: Failed to get default_level : %s\n",
+		       CHIP_RESET_DEFAULT_VAL_PROPERTY_NAME);
+		default_level = 1;
+	}
+	default_level = (default_level == 0) ? 0 : 1;
+	action_level = (default_level == 0) ? 1 : 0;
+#else
+	gpio_num = WIFI_DONGLE_RESET_GPIO_PIN;
+	invert_time = RESET_PIN_SET_LOW_TIME;
+	default_level = 1;
+	action_level = 0;
+#endif
+
+	DBGLOG(HAL, DEBUG,
+	       "[SER][L0]: wifi reset gpio %d pull %s %dms\n",
+	       gpio_num, (action_level == 0) ? "down" : "up", invert_time);
+
+#if CFG_ENABLE_GKI_SUPPORT
+	i4Status = gpio_request(gpio_num, "wifi-reset");
+	if (i4Status < 0) {
+		DBGLOG(HAL, ERROR,
+		       "[SER][L0]: gpio_request(%d,%s) %d failed\n",
+		       gpio_num, "wifi-reset", i4Status);
+		return;
+	}
+	i4Status = gpio_direction_output(gpio_num, action_level);
+	DBGLOG(HAL, WARN,
+	       "[SER][L0]: Invoke gpio_direction_output (%d, %d) %d\n",
+	       gpio_num, action_level, i4Status);
+	mdelay(invert_time);
+	i4Status = gpio_direction_output(gpio_num, default_level);
+	DBGLOG(HAL, WARN,
+	       "[SER][L0]: Invoke gpio_direction_output (%d, %d) %d\n",
+	       gpio_num, default_level, i4Status);
+	gpio_free(gpio_num);
+#else
+	pvAddr = GLUE_SYMBOL_GET(func_name);
+
+	if (!pvAddr) {
+		DBGLOG(HAL, ERROR, "[SER][L0]%s: No Exported Func Found [%s]\n",
+		       __func__, func_name);
+	} else {
+		func_ptr pFunc = (func_ptr) pvAddr;
+		DBGLOG(HAL, WARN, "[SER][L0]%s: Invoke %s(%d,%d)\n",
+		       __func__, func_name, gpio_num, action_level);
+		pFunc(gpio_num, action_level);
+		mdelay(invert_time);
+		DBGLOG(HAL, WARN, "[SER][L0]%s: Invoke %s(%d,%d)\n",
+		       __func__, func_name, gpio_num, default_level);
+		pFunc(gpio_num, default_level);
+		GLUE_SYMBOL_PUT(func_name);
+	}
+#endif
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Check HIF state to determine if L0.5 reset shall be postponed.
+ *
+ * \param[in] prGlueInfo
+ *
+ * \return TRUE  if L0.5 reset shall be postponed.
+ *         FALSE  otherwise
+ */
+/*----------------------------------------------------------------------------*/
+u_int8_t kalCheckWfsysResetPostpone(struct GLUE_INFO *prGlueInfo)
+{
+	struct GL_HIF_INFO *prHifInfo;
+	unsigned long flags;
+	u_int8_t fgPostpone = FALSE;
+
+	prHifInfo = &prGlueInfo->rHifInfo;
+
+	spin_lock_bh(&prGlueInfo->rSpinLock[SPIN_LOCK_WFSYS_RESET]);
+
+	if (prGlueInfo->prAdapter->fgIsCfgSuspend)
+		fgPostpone = TRUE;
+
+	spin_unlock_bh(&prGlueInfo->rSpinLock[SPIN_LOCK_WFSYS_RESET]);
+
+	if (fgPostpone)
+		goto END;
+
+	spin_lock_irqsave(&prHifInfo->rStateLock, flags);
+
+	if (prHifInfo->state == USB_STATE_PRE_SUSPEND ||
+	    prHifInfo->state == USB_STATE_SUSPEND)
+		fgPostpone = TRUE;
+
+	spin_unlock_irqrestore(&prHifInfo->rStateLock, flags);
+
+END:
+	return fgPostpone;
 }
 #endif
 

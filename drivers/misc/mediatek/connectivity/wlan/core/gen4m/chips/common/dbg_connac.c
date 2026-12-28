@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /******************************************************************************
  *[File]             dbg_connac.c
  *[Version]          v1.0
@@ -123,7 +77,7 @@ static char *BW_STATE_TBLE[] = {"UNCHANGED", "DOWN", "N/A"};
  *******************************************************************************
  */
 
-void halShowPseInfo(IN struct ADAPTER *prAdapter)
+void halShowPseInfo(struct ADAPTER *prAdapter)
 {
 #define BUF_SIZE 512
 
@@ -155,179 +109,179 @@ void halShowPseInfo(IN struct ADAPTER *prAdapter)
 	HAL_MCR_RD(prAdapter, PSE_PLE_PG_INFO, &pg_flow_ctrl[15]);
 
 	/* Configuration Info */
-	DBGLOG(HAL, INFO, "PSE Configuration Info:\n");
+	DBGLOG(HAL, DEBUG, "PSE Configuration Info:\n");
 
 	HAL_MCR_RD(prAdapter, PSE_GC, &value);
-	DBGLOG(HAL, INFO, "\tGC(0x82068000): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tGC(0x82068000): 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, PSE_INT_STS, &value);
-	DBGLOG(HAL, INFO, "\tINT_STS(0x82068024): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tINT_STS(0x82068024): 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, PSE_INT_ERR_STS, &value);
-	DBGLOG(HAL, INFO, "\tINT_ERR_STS(0x82068028): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tINT_ERR_STS(0x82068028): 0x%08x\n", value);
 
-	DBGLOG(HAL, INFO, "\tPacket Buffer Control(0x82068014): 0x%08x\n",
+	DBGLOG(HAL, DEBUG, "\tPacket Buffer Control(0x82068014): 0x%08x\n",
 		pse_buf_ctrl);
 	pg_sz = (pse_buf_ctrl & (0x1 << 31)) >> 31;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tPage Size=%d(%d bytes per page)\n",
 		pg_sz, (pg_sz == 1 ? 256 : 128));
 	page_offset  = (pse_buf_ctrl & 0x3FFFFFF) >> 17;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		 "\t\tPage Offset=%d(in unit of 2KB)\n", page_offset);
 	pg_num = (pse_buf_ctrl & PSE_TOTAL_PAGE_NUM_MASK);
-	DBGLOG(HAL, INFO, "\t\tAvailable Total Page=%d pages\n", pg_num);
+	DBGLOG(HAL, DEBUG, "\t\tAvailable Total Page=%d pages\n", pg_num);
 	/* Page Flow Control */
-	DBGLOG(HAL, INFO, "PSE Page Flow Control:\n");
+	DBGLOG(HAL, DEBUG, "PSE Page Flow Control:\n");
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tFree page counter(0x82068100): 0x%08x\n", pg_flow_ctrl[0]);
 	fpg_cnt = pg_flow_ctrl[0] & 0xfff;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe toal page number of free=0x%03x\n", fpg_cnt);
 	ffa_cnt = (pg_flow_ctrl[0] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe free page numbers of free for all=0x%03x\n", ffa_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tFree page head and tail(0x82068104): 0x%08x\n",
 		pg_flow_ctrl[1]);
 	fpg_head = pg_flow_ctrl[1] & 0xfff;
 	fpg_tail = (pg_flow_ctrl[1] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe tail/head page of free page list=0x%03x/0x%03x\n",
 		fpg_tail, fpg_head);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of HIF0 group(0x82068110): 0x%08x\n",
 		pg_flow_ctrl[2]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tHIF0 group page status(0x82068114): 0x%08x\n",
 		pg_flow_ctrl[3]);
 	min_q = pg_flow_ctrl[2] & 0xfff;
 	max_q = (pg_flow_ctrl[2] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of HIF0 group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[3] & 0xfff;
 	used_pg = (pg_flow_ctrl[3] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of HIF0 group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of HIF1 group(0x82068118): 0x%08x\n",
 		pg_flow_ctrl[4]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tHIF1 group page status(0x8206811c): 0x%08x\n",
 		pg_flow_ctrl[5]);
 	min_q = pg_flow_ctrl[4] & 0xfff;
 	max_q = (pg_flow_ctrl[4] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of HIF1 group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[5] & 0xfff;
 	used_pg = (pg_flow_ctrl[5] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of HIF1 group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of CPU group(0x82068150): 0x%08x\n",
 		pg_flow_ctrl[6]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tCPU group page status(0x82068154): 0x%08x\n",
 		pg_flow_ctrl[7]);
 	min_q = pg_flow_ctrl[6] & 0xfff;
 	max_q = (pg_flow_ctrl[6] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of CPU group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[7] & 0xfff;
 	used_pg = (pg_flow_ctrl[7] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of CPU group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of LMAC0 group(0x82068170): 0x%08x\n",
 		pg_flow_ctrl[8]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tLMAC0 group page status(0x82068174): 0x%08x\n",
 		pg_flow_ctrl[9]);
 	min_q = pg_flow_ctrl[8] & 0xfff;
 	max_q = (pg_flow_ctrl[8] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of LMAC0 group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[9] & 0xfff;
 	used_pg = (pg_flow_ctrl[9] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of LMAC0 group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of LMAC1 group(0x82068178): 0x%08x\n",
 		pg_flow_ctrl[10]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tLMAC1 group page status(0x8206817c): 0x%08x\n",
 		pg_flow_ctrl[11]);
 	min_q = pg_flow_ctrl[10] & 0xfff;
 	max_q = (pg_flow_ctrl[10] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of LMAC1 group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[11] & 0xfff;
 	used_pg = (pg_flow_ctrl[11] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of LMAC1 group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of LMAC2 group(0x82068180): 0x%08x\n",
 		pg_flow_ctrl[12]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tLMAC2 group page status(0x82068184): 0x%08x\n",
 		pg_flow_ctrl[13]);
 	min_q = pg_flow_ctrl[12] & 0xfff;
 	max_q = (pg_flow_ctrl[12] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of LMAC2 group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[13] & 0xfff;
 	used_pg = (pg_flow_ctrl[13] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of LMAC2 group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of PLE group(0x82068190): 0x%08x\n",
 		pg_flow_ctrl[14]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tPLE group page status(0x82068194): 0x%08x\n",
 		pg_flow_ctrl[15]);
 	min_q = pg_flow_ctrl[14] & 0xfff;
 	max_q = (pg_flow_ctrl[14] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of PLE group=0x%03x/0x%03x\n",
 		max_q, min_q);
 	rsv_pg = pg_flow_ctrl[15] & 0xfff;
 	used_pg = (pg_flow_ctrl[15] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of PLE group=0x%03x/0x%03x\n",
 		used_pg, rsv_pg);
 	/* Queue Empty Status */
-	DBGLOG(HAL, INFO, "PSE Queue Empty Status:\n");
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG, "PSE Queue Empty Status:\n");
+	DBGLOG(HAL, DEBUG,
 		"\tQUEUE_EMPTY(0x820680b0): 0x%08x\n",
 		pse_stat);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tQUEUE_EMPTY_MASK(0x820680b4): 0x%08x\n",
 		pse_queue_empty_mask);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tCPU Q0/1/2/3 empty=%d/%d/%d/%d\n",
 		 pse_stat & 0x1, ((pse_stat & 0x2) >> 1),
 		 ((pse_stat & 0x4) >> 2), ((pse_stat & 0x8) >> 3));
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tHIF Q0/1/2/3 empty=%d/%d/%d/%d\n",
 		 ((pse_stat & (0x1 << 16)) >> 16),
 		 ((pse_stat & (0x1 << 17)) >> 17),
 		 ((pse_stat & (0x1 << 18)) >> 18),
 		 ((pse_stat & (0x1 << 19)) >> 19));
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tLMAC TX Q empty=%d\n",
 		 ((pse_stat & (0x1 << 24)) >> 24));
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tRLS_Q empty=%d\n",
 		 ((pse_stat & (0x1 << 31)) >> 31));
 
@@ -342,7 +296,7 @@ void halShowPseInfo(IN struct ADAPTER *prAdapter)
 				"PSE_PEEK_CR_%u[0x%08x/0x%08x] ",
 				i, addr, value);
 		}
-		DBGLOG(HAL, INFO, "%s\n", buf);
+		DBGLOG(HAL, DEBUG, "%s\n", buf);
 
 		kalMemZero(buf, BUF_SIZE);
 		pos = 0;
@@ -353,7 +307,7 @@ void halShowPseInfo(IN struct ADAPTER *prAdapter)
 				"PSE_ENQ_%u[0x%08x/0x%08x] ",
 				i, addr, value);
 		}
-		DBGLOG(HAL, INFO, "%s\n", buf);
+		DBGLOG(HAL, DEBUG, "%s\n", buf);
 
 		kalMemZero(buf, BUF_SIZE);
 		pos = 0;
@@ -364,7 +318,7 @@ void halShowPseInfo(IN struct ADAPTER *prAdapter)
 				"PSE_DEQ_%u[0x%08x/0x%08x] ",
 				i, addr, value);
 		}
-		DBGLOG(HAL, INFO, "%s\n", buf);
+		DBGLOG(HAL, DEBUG, "%s\n", buf);
 
 		kalMemFree(buf, VIR_MEM_TYPE, BUF_SIZE);
 	}
@@ -431,7 +385,7 @@ void halSetPleInt(struct ADAPTER *prAdapter, bool fgTrigger,
 	HAL_MCR_WR(prAdapter, PLE_TO_N9_INT, u4Val);
 }
 
-void halShowPleInfo(IN struct ADAPTER *prAdapter,
+void halShowPleInfo(struct ADAPTER *prAdapter,
 	u_int8_t fgDumpTxd)
 {
 #define BUF_SIZE 1024
@@ -479,141 +433,141 @@ void halShowPleInfo(IN struct ADAPTER *prAdapter,
 	HAL_MCR_RD(prAdapter, STATION_PAUSE2, &sta_pause[2]);
 	HAL_MCR_RD(prAdapter, STATION_PAUSE3, &sta_pause[3]);
 	/* Configuration Info */
-	DBGLOG(HAL, INFO, "PLE Configuration Info:\n");
+	DBGLOG(HAL, DEBUG, "PLE Configuration Info:\n");
 
 	HAL_MCR_RD(prAdapter, PLE_GC, &value);
-	DBGLOG(HAL, INFO, "\tGC(0x82060000): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tGC(0x82060000): 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, PLE_INT_STS, &value);
-	DBGLOG(HAL, INFO, "\tINT_STS(0x82060024): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tINT_STS(0x82060024): 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, PLE_INT_ERR_STS, &value);
-	DBGLOG(HAL, INFO, "\tINT_ERR_STS(0x82060028): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tINT_ERR_STS(0x82060028): 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, PLE_QUEUE_CMD_ERR_STS, &value);
-	DBGLOG(HAL, INFO, "\tQUEUE_CMD_ERR_STS(0x82060550): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tQUEUE_CMD_ERR_STS(0x82060550): 0x%08x\n", value);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tPacket Buffer Control(0x82060014): 0x%08x\n",
 		ple_buf_ctrl[0]);
 	pg_sz = (ple_buf_ctrl[0] & (0x1 << 31)) >> 31;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tPage Size=%d(%d bytes per page)\n",
 		pg_sz, (pg_sz == 1 ? 128 : 64));
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tPage Offset=%d(in unit of 2KB)\n",
 		(ple_buf_ctrl[0] & (0xf << 17)) >> 17);
 	pg_num = (ple_buf_ctrl[0] & 0xfff);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tTotal Page=%d pages\n", (ple_buf_ctrl[0] & 0xfff));
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tRelease Control(0x82060030): 0x%08x\n", ple_buf_ctrl[1]);
 	bit_field_1 = (ple_buf_ctrl[1] & 0x1f);
 	bit_field_2 = ((ple_buf_ctrl[1] & (0x3 << 6)) >> 6);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tNormalTx Release Pid/Qid=%d/%d\n",
 		bit_field_2, bit_field_1);
 	bit_field_1 = ((ple_buf_ctrl[1] & (0x1f << 8)) >> 8);
 	bit_field_2 = ((ple_buf_ctrl[1] & (0x3 << 14)) >> 14);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tDropTx Release Pid/Qid=%d/%d\n", bit_field_2, bit_field_1);
 	bit_field_1 = ((ple_buf_ctrl[1] & (0x1f << 16)) >> 16);
 	bit_field_2 = ((ple_buf_ctrl[1] & (0x3 << 22)) >> 22);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tBCN0 Release Pid/Qid=%d/%d\n", bit_field_2, bit_field_1);
 	bit_field_1 = ((ple_buf_ctrl[1] & (0x1f << 24)) >> 24);
 	bit_field_2 = ((ple_buf_ctrl[1] & (0x3 << 30)) >> 30);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tBCN1 Release Pid/Qid=%d/%d\n", bit_field_2, bit_field_1);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tHIF Report Control(0x82060034): 0x%08x\n", ple_buf_ctrl[2]);
 	bit_field_1 = ((ple_buf_ctrl[2] & (0x1 << 1)) >> 1);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tHostReportQSel/HostReportDisable=%d/%d\n",
 			  (ple_buf_ctrl[2] & 0x1), bit_field_1);
 	/* Page Flow Control */
-	DBGLOG(HAL, INFO, "PLE Page Flow Control:\n");
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG, "PLE Page Flow Control:\n");
+	DBGLOG(HAL, DEBUG,
 		"\tFree page counter(0x82060100): 0x%08x\n", pg_flow_ctrl[0]);
 	fpg_cnt = pg_flow_ctrl[0] & 0xfff;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe toal page number of free=0x%03x\n", fpg_cnt);
 	ffa_cnt = (pg_flow_ctrl[0] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe free page numbers of free for all=0x%03x\n", ffa_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tFree page head and tail(0x82060104): 0x%08x\n",
 		pg_flow_ctrl[1]);
 	fpg_head = pg_flow_ctrl[1] & 0xfff;
 	fpg_tail = (pg_flow_ctrl[1] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe tail/head page of free page list=0x%03x/0x%03x\n",
 		fpg_tail, fpg_head);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of HIF group(0x82060110): 0x%08x\n",
 		pg_flow_ctrl[2]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tHIF group page status(0x82060114): 0x%08x\n",
 		pg_flow_ctrl[3]);
 	hif_min_q = pg_flow_ctrl[2] & 0xfff;
 	hif_max_q = (pg_flow_ctrl[2] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of HIF group=0x%03x/0x%03x\n",
 		hif_max_q, hif_min_q);
 	rpg_hif = pg_flow_ctrl[3] & 0xfff;
 	upg_hif = (pg_flow_ctrl[3] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of HIF group=0x%03x/0x%03x\n",
 		upg_hif, rpg_hif);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tReserved page counter of CPU group(0x82060150): 0x%08x\n",
 		pg_flow_ctrl[4]);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tCPU group page status(0x82060154): 0x%08x\n",
 		pg_flow_ctrl[5]);
 	cpu_min_q = pg_flow_ctrl[4] & 0xfff;
 	cpu_max_q = (pg_flow_ctrl[4] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe max/min quota pages of CPU group=0x%03x/0x%03x\n",
 		cpu_max_q, cpu_min_q);
 	rpg_cpu = pg_flow_ctrl[5] & 0xfff;
 	upg_cpu = (pg_flow_ctrl[5] & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\t\tThe used/reserved pages of CPU group=0x%03x/0x%03x\n",
 		upg_cpu, rpg_cpu);
 
 	if (((ple_stat[0] & (0x1 << 24)) >> 24) == 0) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tAC0_QUEUE_EMPTY0(0x82060300): 0x%08x\n",
 			ple_stat[1]);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tAC1_QUEUE_EMPTY0(0x82060310): 0x%08x\n",
 			ple_stat[5]);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tAC2_QUEUE_EMPTY0(0x82060320): 0x%08x\n",
 			ple_stat[9]);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tAC3_QUEUE_EMPTY0(0x82060330): 0x%08x\n",
 			ple_stat[13]);
 
 		for (j = 0; j < 16; j = j + 4) {
 			if (j % 4 == 0)
-				DBGLOG(HAL, INFO, "\tNonempty AC%d Q of STA#:",
+				DBGLOG(HAL, DEBUG, "\tNonempty AC%d Q of STA#:",
 					j / 4);
 
 			for (i = 0; i < 32; i++) {
 				if (((ple_stat[j + 1] & (0x1 << i)) >> i) == 0)
-					DBGLOG(HAL, INFO, "%d ",
+					DBGLOG(HAL, DEBUG, "%d ",
 						i + (j % 4) * 32);
 			}
 		}
 
-		DBGLOG(HAL, INFO, "\n");
+		DBGLOG(HAL, DEBUG, "\n");
 	}
 
-	DBGLOG(HAL, INFO, "Nonempty Q info:\n");
+	DBGLOG(HAL, DEBUG, "Nonempty Q info:\n");
 
 	for (i = 0; i < 31; i++) {
 		if (((ple_stat[0] & (0x1 << i)) >> i) == 0) {
 			if (Queue_Empty_info[i].QueueName != NULL)
-				DBGLOG(HAL, INFO, "\t%s: ",
+				DBGLOG(HAL, DEBUG, "\t%s: ",
 					Queue_Empty_info[i].QueueName);
 			else
 				continue;
@@ -626,7 +580,7 @@ void halShowPleInfo(IN struct ADAPTER *prAdapter,
 				uint32_t ac_num = j / 4, ctrl = 0;
 				uint32_t sta_num = i + (j % 4) * 32;
 
-				DBGLOG(HAL, INFO, "\tSTA%d AC%d: ",
+				DBGLOG(HAL, DEBUG, "\tSTA%d AC%d: ",
 					sta_num, ac_num);
 				if (((sta_pause[j % 4] & 0x1 << i) >> i) == 1)
 					ctrl = 2;
@@ -634,7 +588,7 @@ void halShowPleInfo(IN struct ADAPTER *prAdapter,
 				if (((dis_sta_map[j % 4] & 0x1 << i) >> i) == 1)
 					ctrl = 1;
 
-				DBGLOG(HAL, INFO, " ctrl = %s",
+				DBGLOG(HAL, DEBUG, " ctrl = %s",
 					sta_ctrl_reg[ctrl]);
 			}
 		}
@@ -651,14 +605,14 @@ void halShowPleInfo(IN struct ADAPTER *prAdapter,
 				i, addr, value,
 				i == (PLE_PEEK_CR_NUM - 1) ? "\n" : ", ");
 		}
-		DBGLOG(HAL, INFO, "%s\n", buf);
+		DBGLOG(HAL, DEBUG, "%s\n", buf);
 		kalMemFree(buf, VIR_MEM_TYPE, BUF_SIZE);
 	}
 
 #undef BUF_SIZE
 }
 
-void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
+void halShowDmaschInfo(struct ADAPTER *prAdapter)
 {
 	struct mt66xx_chip_info *prChipInfo;
 	uint32_t value = 0;
@@ -726,7 +680,7 @@ void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
 		Group_Mapping_Q[mapping_group] |= 1 << mapping_qidx;
 	}
 
-	DBGLOG(HAL, INFO, "Dma scheduler info:\n");
+	DBGLOG(HAL, DEBUG, "Dma scheduler info:\n");
 	HAL_MCR_RD(prAdapter, MT_HIF_DMASHDL_CTRL_SIGNAL, &value);
 	pktin_int_refill_ena =
 		(value & DMASHDL_PKTIN_INT_REFILL_ENA) ? TRUE : FALSE;
@@ -738,48 +692,49 @@ void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
 	hif_ask_sub_ena = (value & DMASHDL_HIF_ASK_SUB_ENA) ? TRUE : FALSE;
 	ple_txd_gt_max_size_flag_clr =
 		(value & DMASHDL_PLE_TXD_GT_MAX_SIZE_FLAG_CLR) ? TRUE : FALSE;
-	DBGLOG(HAL, INFO, "DMASHDL Ctrl Signal(0x5000A018): 0x%08x\n", value);
-	DBGLOG(HAL, INFO, "\tple_txd_gt_max_size_flag_clr(BIT0) = %d\n",
+	DBGLOG(HAL, DEBUG, "DMASHDL Ctrl Signal(0x5000A018): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG, "\tple_txd_gt_max_size_flag_clr(BIT0) = %d\n",
 		ple_txd_gt_max_size_flag_clr);
-	DBGLOG(HAL, INFO, "\thif_ask_sub_ena(BIT16) = %d\n", hif_ask_sub_ena);
-	DBGLOG(HAL, INFO, "\tple_sub_ena(BIT17) = %d\n", ple_sub_ena);
-	DBGLOG(HAL, INFO, "\tple_add_int_refill_ena(BIT29) = %d\n",
+	DBGLOG(HAL, DEBUG, "\thif_ask_sub_ena(BIT16) = %d\n", hif_ask_sub_ena);
+	DBGLOG(HAL, DEBUG, "\tple_sub_ena(BIT17) = %d\n", ple_sub_ena);
+	DBGLOG(HAL, DEBUG, "\tple_add_int_refill_ena(BIT29) = %d\n",
 		ple_add_int_refill_ena);
-	DBGLOG(HAL, INFO, "\tpdma_add_int_refill_ena(BIT30) = %d\n",
+	DBGLOG(HAL, DEBUG, "\tpdma_add_int_refill_ena(BIT30) = %d\n",
 		pdma_add_int_refill_ena);
-	DBGLOG(HAL, INFO, "\tpktin_int_refill(BIT31)_ena = %d\n",
+	DBGLOG(HAL, DEBUG, "\tpktin_int_refill(BIT31)_ena = %d\n",
 		pktin_int_refill_ena);
 	HAL_MCR_RD(prAdapter, MT_HIF_DMASHDL_PKT_MAX_SIZE, &value);
 	ple_pkt_max_sz = GET_PLE_PKT_MAX_SIZE_NUM(value);
 	pse_pkt_max_sz = GET_PSE_PKT_MAX_SIZE_NUM(value);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"DMASHDL Packet_max_size(0x5000A01c): 0x%08x\n", value);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"PLE/PSE packet max size=0x%03x/0x%03x\n",
 		 ple_pkt_max_sz, pse_pkt_max_sz);
 	HAL_MCR_RD(prAdapter, MT_HIF_DMASHDL_ERROR_FLAG_CTRL, &value);
-	DBGLOG(HAL, INFO, "DMASHDL ERR FLAG CTRL(0x5000A09c): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG,
+	       "DMASHDL ERR FLAG CTRL(0x5000A09c): 0x%08x\n", value);
 	HAL_MCR_RD(prAdapter, MT_HIF_DMASHDL_STATUS_RD, &value);
 	ffa_cnt = (value & DMASHDL_FFA_CNT_MASK) >> DMASHDL_FFA_CNT_OFFSET;
 	free_pg_cnt = (value & DMASHDL_FREE_PG_CNT_MASK) >>
 		DMASHDL_FREE_PG_CNT_OFFSET;
-	DBGLOG(HAL, INFO, "DMASHDL Status_RD(0x5000A100): 0x%08x\n", value);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG, "DMASHDL Status_RD(0x5000A100): 0x%08x\n", value);
+	DBGLOG(HAL, DEBUG,
 		"free page cnt = 0x%03x, ffa cnt = 0x%03x\n",
 		free_pg_cnt, ffa_cnt);
 	HAL_MCR_RD(prAdapter,
 		CONN_HIF_DMASHDL_REFILL_CONTROL(u4BaseAddr), &value);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"DMASHDL ReFill Control(0x5000A010): 0x%08x\n", value);
 
 	for (groupidx = 0; groupidx < 16; groupidx++) {
-		DBGLOG(HAL, INFO, "Group %d info:", groupidx);
+		DBGLOG(HAL, DEBUG, "Group %d info:", groupidx);
 		HAL_MCR_RD(prAdapter, status_addr, &value);
 		rsv_cnt = (value & DMASHDL_RSV_CNT_MASK) >>
 			DMASHDL_RSV_CNT_OFFSET;
 		src_cnt = (value & DMASHDL_SRC_CNT_MASK) >>
 			DMASHDL_SRC_CNT_OFFSET;
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tDMASHDL Status_RD_GP%d(0x%08x): 0x%08x\n",
 			groupidx, status_addr, value);
 		HAL_MCR_RD(prAdapter, quota_addr, &value);
@@ -787,13 +742,13 @@ void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
 			DMASHDL_MAX_QUOTA_OFFSET;
 		min_quota = (value & DMASHDL_MIN_QUOTA_MASK) >>
 			DMASHDL_MIN_QUOTA_OFFSET;
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tDMASHDL Group%d control(0x%08x): 0x%08x\n",
 			groupidx, quota_addr, value);
 
 		if ((groupidx & 0x1) == 0) {
 			HAL_MCR_RD(prAdapter, pkt_cnt_addr, &value);
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 			"\tDMASHDL RD_group_pkt_cnt_%d(0x%08x): 0x%08x\n",
 			groupidx / 2, pkt_cnt_addr, value);
 			odd_group_pktin_cnt = GET_ODD_GROUP_PKT_IN_CNT(value);
@@ -805,18 +760,18 @@ void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
 			ask_cnt = odd_group_ask_cnt;
 		}
 
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\trsv_cnt = 0x%03x, src_cnt = 0x%03x\n",
 			rsv_cnt, src_cnt);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tmax/min quota = 0x%03x/ 0x%03x\n",
 			max_quota, min_quota);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"\tpktin_cnt = 0x%02x, ask_cnt = 0x%02x",
 			pktin_cnt, ask_cnt);
 
 		if (hif_ask_sub_ena && pktin_cnt != ask_cnt) {
-			DBGLOG(HAL, INFO, ", mismatch!");
+			DBGLOG(HAL, DEBUG, ", mismatch!");
 			is_mismatch = TRUE;
 		}
 
@@ -827,7 +782,7 @@ void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
 			break;
 		}
 
-		DBGLOG(HAL, INFO, "\tMapping Qidx: 0x%x",
+		DBGLOG(HAL, DEBUG, "\tMapping Qidx: 0x%x",
 		       Group_Mapping_Q[groupidx]);
 
 		total_src_cnt += src_cnt;
@@ -839,70 +794,70 @@ void halShowDmaschInfo(IN struct ADAPTER *prAdapter)
 			pkt_cnt_addr = pkt_cnt_addr + 4;
 	}
 
-	DBGLOG(HAL, INFO, "\nCounter Check:\n");
+	DBGLOG(HAL, DEBUG, "\nCounter Check:\n");
 	HAL_MCR_RD(prAdapter, PLE_HIF_PG_INFO, &value);
 	ple_rpg_hif = value & 0xfff;
 	ple_upg_hif = (value & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"PLE:\n\tThe used/reserved pages of PLE HIF group=0x%03x/0x%03x\n",
 	ple_upg_hif, ple_rpg_hif);
 	HAL_MCR_RD(prAdapter, PSE_HIF1_PG_INFO, &value);
 	pse_rpg_hif = value & 0xfff;
 	pse_upg_hif = (value & (0xfff << 16)) >> 16;
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	"PSE:\n\tThe used/reserved pages of PSE HIF group=0x%03x/0x%03x\n",
 	pse_upg_hif, pse_rpg_hif);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"DMASHDL:\n\tThe total used pages of group0~14=0x%03x",
 		 total_src_cnt);
 
 	if (ple_upg_hif != total_src_cnt) {
-		DBGLOG(HAL, INFO, ", mismatch!");
+		DBGLOG(HAL, DEBUG, ", mismatch!");
 		is_mismatch = TRUE;
 	}
 
-	DBGLOG(HAL, INFO, "\n");
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG, "\n");
+	DBGLOG(HAL, DEBUG,
 		"\tThe total reserved pages of group0~14=0x%03x\n",
 		total_rsv_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total ffa pages of group0~14=0x%03x\n",
 		ffa_cnt);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"\tThe total free pages of group0~14=0x%03x", free_pg_cnt);
 
 	if (free_pg_cnt != total_rsv_cnt + ffa_cnt) {
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			", mismatch(total_rsv_cnt + ffa_cnt in DMASHDL)");
 		is_mismatch = TRUE;
 	}
 
 	if (free_pg_cnt != ple_rpg_hif) {
-		DBGLOG(HAL, INFO, ", mismatch(reserved pages in PLE)");
+		DBGLOG(HAL, DEBUG, ", mismatch(reserved pages in PLE)");
 		is_mismatch = TRUE;
 	}
 
-	DBGLOG(HAL, INFO, "\n");
-	DBGLOG(HAL, INFO, "\tThe used pages of group15=0x%03x", pse_src_cnt);
+	DBGLOG(HAL, DEBUG, "\n");
+	DBGLOG(HAL, DEBUG, "\tThe used pages of group15=0x%03x", pse_src_cnt);
 
 	if (pse_upg_hif != pse_src_cnt) {
-		DBGLOG(HAL, INFO, ", mismatch!");
+		DBGLOG(HAL, DEBUG, ", mismatch!");
 		is_mismatch = TRUE;
 	}
 
-	DBGLOG(HAL, INFO, "\n");
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG, "\n");
+	DBGLOG(HAL, DEBUG,
 		"\tThe reserved pages of group15=0x%03x", pse_rsv_cnt);
 
 	if (pse_rpg_hif != pse_rsv_cnt) {
-		DBGLOG(HAL, INFO, ", mismatch!");
+		DBGLOG(HAL, DEBUG, ", mismatch!");
 		is_mismatch = TRUE;
 	}
 
-	DBGLOG(HAL, INFO, "\n");
+	DBGLOG(HAL, DEBUG, "\n");
 
 	if (!is_mismatch)
-		DBGLOG(HAL, INFO, "DMASHDL: no counter mismatch\n");
+		DBGLOG(HAL, DEBUG, "DMASHDL: no counter mismatch\n");
 }
 
 /* return: new pos */
@@ -961,7 +916,7 @@ void halDumpRegInRange(struct ADAPTER *prAdapter,
 			reg += offset;
 			kalMdelay(1);
 		}
-		DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+		DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 		pos = 0;
 	}
 }
@@ -1083,7 +1038,7 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 
 	char *buf = (char *) kalMemAlloc(BUF_SIZE, VIR_MEM_TYPE);
 
-	DBGLOG(HAL, INFO, "Dump for band0\n");
+	DBGLOG(HAL, DEBUG, "Dump for band0\n");
 	HAL_MCR_WR(prAdapter, 0x820F082C, 0xF);
 	HAL_MCR_WR(prAdapter, 0x80025100, 0x1F);
 	HAL_MCR_WR(prAdapter, 0x80025104, 0x07070707);
@@ -1095,7 +1050,7 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 			pos, cr_band0, sizeof(uint32_t),
 			ARRAY_SIZE(cr_band0));
 
-		DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+		DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 		pos = 0;
 
 		kalMemZero(buf, BUF_SIZE);
@@ -1103,13 +1058,13 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 			pos = halDumpRegInArray(prAdapter, buf, BUF_SIZE,
 				pos, cr_band0_loop, sizeof(uint32_t),
 				ARRAY_SIZE(cr_band0_loop));
-			DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+			DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 			pos = 0;
 			kalMdelay(1);
 		}
 	}
 
-	DBGLOG(HAL, INFO, "Dump for band1\n");
+	DBGLOG(HAL, DEBUG, "Dump for band1\n");
 	HAL_MCR_WR(prAdapter, 0x820F082C, 0xF);
 	HAL_MCR_WR(prAdapter, 0x80025100, 0x1F);
 	HAL_MCR_WR(prAdapter, 0x80025104, 0x07070707);
@@ -1121,7 +1076,7 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 			pos, cr_band1, sizeof(uint32_t),
 			ARRAY_SIZE(cr_band1));
 
-		DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+		DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 		pos = 0;
 
 		kalMemZero(buf, BUF_SIZE);
@@ -1129,17 +1084,17 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 			pos = halDumpRegInArray(prAdapter, buf, BUF_SIZE,
 				pos, cr_band1_loop, sizeof(uint32_t),
 				ARRAY_SIZE(cr_band1_loop));
-			DBGLOG(HAL, INFO, "Dump CR: %s\n", buf);
+			DBGLOG(HAL, DEBUG, "Dump CR: %s\n", buf);
 			pos = 0;
 			kalMdelay(1);
 		}
 	}
 
-	DBGLOG(HAL, INFO, "Dump for ARB\n");
+	DBGLOG(HAL, DEBUG, "Dump for ARB\n");
 	HAL_MCR_RD(prAdapter, 0x820F3200, &u4RegValue1);
 	HAL_MCR_RD(prAdapter, 0x820F3278, &u4RegValue2);
 	HAL_MCR_RD(prAdapter, 0x820F327C, &u4RegValue3);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"ARB_DBG: B[0]Read 0x820F3200=0x%x Read 0x820F3278=0x%x Read 0x820F327C=0x%x\n",
 		u4RegValue1, u4RegValue2, u4RegValue3);
 
@@ -1150,13 +1105,13 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 		/* [15:11]:tx_que_num */
 		HAL_MCR_WR(prAdapter, 0x80025108, 0x4d4dacac);
 		HAL_MCR_RD(prAdapter, 0x820F0024, &u4RegValue1);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"ARB_DBG: B[0]Set 0x80025108 = 0x4d4dacac read 0x820F0024=0x%x\n",
 			u4RegValue1);
 		/* queue freeze flag */
 		HAL_MCR_WR(prAdapter, 0x80025108, 0x6c6c6d6d);
 		HAL_MCR_RD(prAdapter, 0x820F0024, &u4RegValue1);
-		DBGLOG(HAL, INFO,
+		DBGLOG(HAL, DEBUG,
 			"ARB_DBG: B[0]Set 0x80025108 = 0x6c6c6d6d read 0x820F0024=0x%x\n",
 			u4RegValue1);
 	}
@@ -1167,7 +1122,7 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 			HAL_MCR_WR(prAdapter, 0x80025108,
 				cr_arb_debug_flag_loop[j]);
 			HAL_MCR_RD(prAdapter, 0x820F0024, &u4RegValue1);
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"ARB_DBG: B[0]Set 0x80025108 = 0x%x read 0x820F0024=0x%x\n",
 				cr_arb_debug_flag_loop[j], u4RegValue1);
 		}
@@ -1177,7 +1132,7 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 			HAL_MCR_WR(prAdapter, 0x820f3060,
 				cr_arb_queue_sel_loop[j]);
 			HAL_MCR_RD(prAdapter, 0x820F0024, &u4RegValue1);
-			DBGLOG(HAL, INFO,
+			DBGLOG(HAL, DEBUG,
 				"ARB_DBG: B[0]Set 0x80025108 = 0x04040505 Set 0x820f3060 = 0x%x read 0x820F0024=0x%x\n",
 				cr_arb_queue_sel_loop[j], u4RegValue1);
 		}
@@ -1187,179 +1142,6 @@ void haldumpMacInfo(struct ADAPTER *prAdapter)
 		kalMemFree(buf, VIR_MEM_TYPE, BUF_SIZE);
 #undef LOOP_COUNT
 #undef BUF_SIZE
-}
-
-static char *q_idx_mcu_str[] = {"RQ0", "RQ1", "RQ2", "RQ3", "Invalid"};
-static char *pkt_ft_str[] = {"cut_through", "store_forward",
-	"cmd", "PDA_FW_Download"};
-static char *hdr_fmt_str[] = {
-	"Non-80211-Frame",
-	"Command-Frame",
-	"Normal-80211-Frame",
-	"enhanced-80211-Frame",
-};
-static char *p_idx_str[] = {"LMAC", "MCU"};
-static char *q_idx_lmac_str[] = {"WMM0_AC0", "WMM0_AC1", "WMM0_AC2", "WMM0_AC3",
-	"WMM1_AC0", "WMM1_AC1", "WMM1_AC2", "WMM1_AC3",
-	"WMM2_AC0", "WMM2_AC1", "WMM2_AC2", "WMM2_AC3",
-	"WMM3_AC0", "WMM3_AC1", "WMM3_AC2", "WMM3_AC3",
-	"Band0_ALTX", "Band0_BMC", "Band0_BNC", "Band0_PSMP",
-	"Band1_ALTX", "Band1_BMC", "Band1_BNC", "Band1_PSMP",
-	"Invalid"};
-
-void halDumpTxdInfo(IN struct ADAPTER *prAdapter, uint8_t *tmac_info)
-{
-	struct TMAC_TXD_S *txd_s;
-	struct TMAC_TXD_0 *txd_0;
-	struct TMAC_TXD_1 *txd_1;
-	uint8_t q_idx = 0;
-
-	txd_s = (struct TMAC_TXD_S *)tmac_info;
-	txd_0 = &txd_s->TxD0;
-	txd_1 = &txd_s->TxD1;
-
-	DBGLOG(HAL, INFO, "TMAC_TXD Fields:\n");
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_0:\n");
-	DBGLOG(HAL, INFO, "\t\tPortID=%d(%s)\n",
-			txd_0->p_idx, p_idx_str[txd_0->p_idx]);
-
-	if (txd_0->p_idx == P_IDX_LMAC)
-		q_idx = txd_0->q_idx % 0x18;
-	else
-		q_idx = ((txd_0->q_idx == TxQ_IDX_MCU_PDA) ?
-			txd_0->q_idx : (txd_0->q_idx % 0x4));
-
-	DBGLOG(HAL, INFO, "\t\tQueID=0x%x(%s %s)\n", txd_0->q_idx,
-			 (txd_0->p_idx == P_IDX_LMAC ? "LMAC" : "MCU"),
-			 txd_0->p_idx == P_IDX_LMAC ?
-				q_idx_lmac_str[q_idx] : q_idx_mcu_str[q_idx]);
-	DBGLOG(HAL, INFO, "\t\tTxByteCnt=%d\n", txd_0->TxByteCount);
-	DBGLOG(HAL, INFO, "\t\tIpChkSumOffload=%d\n", txd_0->IpChkSumOffload);
-	DBGLOG(HAL, INFO, "\t\tUdpTcpChkSumOffload=%d\n",
-						txd_0->UdpTcpChkSumOffload);
-	DBGLOG(HAL, INFO, "\t\tEthTypeOffset=%d\n", txd_0->EthTypeOffset);
-
-	DBGLOG(HAL, INFO, "\tTMAC_TXD_1:\n");
-	DBGLOG(HAL, INFO, "\t\twlan_idx=%d\n", txd_1->wlan_idx);
-	DBGLOG(HAL, INFO, "\t\tHdrFmt=%d(%s)\n",
-			 txd_1->hdr_format, hdr_fmt_str[txd_1->hdr_format]);
-	DBGLOG(HAL, INFO, "\t\tHdrInfo=0x%x\n", txd_1->hdr_info);
-
-	switch (txd_1->hdr_format) {
-	case TMI_HDR_FT_NON_80211:
-		DBGLOG(HAL, INFO,
-			"\t\t\tMRD=%d, EOSP=%d, RMVL=%d, VLAN=%d, ETYP=%d\n",
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_0_BIT_MRD),
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_0_BIT_EOSP),
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_0_BIT_RMVL),
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_0_BIT_VLAN),
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_0_BIT_ETYP));
-		break;
-
-	case TMI_HDR_FT_CMD:
-		DBGLOG(HAL, INFO, "\t\t\tRsvd=0x%x\n", txd_1->hdr_info);
-		break;
-
-	case TMI_HDR_FT_NOR_80211:
-		DBGLOG(HAL, INFO, "\t\t\tHeader Len=%d(WORD)\n",
-				 txd_1->hdr_info & TMI_HDR_INFO_2_MASK_LEN);
-		break;
-
-	case TMI_HDR_FT_ENH_80211:
-		DBGLOG(HAL, INFO, "\t\t\tEOSP=%d, AMS=%d\n",
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_3_BIT_EOSP),
-			txd_1->hdr_info & (1 << TMI_HDR_INFO_3_BIT_AMS));
-		break;
-	}
-
-	DBGLOG(HAL, INFO, "\t\tTxDFormatType=%d(%s format)\n", txd_1->ft,
-		(txd_1->ft == TMI_FT_LONG ?
-		"Long - 8 DWORD" : "Short - 3 DWORD"));
-	DBGLOG(HAL, INFO, "\t\ttxd_len=%d page(%d DW)\n",
-		txd_1->txd_len == 0 ? 1 : 2, (txd_1->txd_len + 1) * 16);
-	DBGLOG(HAL, INFO,
-		"\t\tHdrPad=%d(Padding Mode: %s, padding bytes: %d)\n",
-		txd_1->hdr_pad,
-		((txd_1->hdr_pad & (TMI_HDR_PAD_MODE_TAIL << 1)) ?
-		"tail" : "head"), (txd_1->hdr_pad & 0x1 ? 2 : 0));
-	DBGLOG(HAL, INFO, "\t\tUNxV=%d\n", txd_1->UNxV);
-	DBGLOG(HAL, INFO, "\t\tamsdu=%d\n", txd_1->amsdu);
-	DBGLOG(HAL, INFO, "\t\tTID=%d\n", txd_1->tid);
-	DBGLOG(HAL, INFO, "\t\tpkt_ft=%d(%s)\n",
-			 txd_1->pkt_ft, pkt_ft_str[txd_1->pkt_ft]);
-	DBGLOG(HAL, INFO, "\t\town_mac=%d\n", txd_1->OwnMacAddr);
-
-	if (txd_s->TxD1.ft == TMI_FT_LONG) {
-		struct TMAC_TXD_L *txd_l = (struct TMAC_TXD_L *)tmac_info;
-		struct TMAC_TXD_2 *txd_2 = &txd_l->TxD2;
-		struct TMAC_TXD_3 *txd_3 = &txd_l->TxD3;
-		struct TMAC_TXD_4 *txd_4 = &txd_l->TxD4;
-		struct TMAC_TXD_5 *txd_5 = &txd_l->TxD5;
-		struct TMAC_TXD_6 *txd_6 = &txd_l->TxD6;
-
-		DBGLOG(HAL, INFO, "\tTMAC_TXD_2:\n");
-		DBGLOG(HAL, INFO, "\t\tsub_type=%d\n", txd_2->sub_type);
-		DBGLOG(HAL, INFO, "\t\tfrm_type=%d\n", txd_2->frm_type);
-		DBGLOG(HAL, INFO, "\t\tNDP=%d\n", txd_2->ndp);
-		DBGLOG(HAL, INFO, "\t\tNDPA=%d\n", txd_2->ndpa);
-		DBGLOG(HAL, INFO, "\t\tSounding=%d\n", txd_2->sounding);
-		DBGLOG(HAL, INFO, "\t\tRTS=%d\n", txd_2->rts);
-		DBGLOG(HAL, INFO, "\t\tbc_mc_pkt=%d\n", txd_2->bc_mc_pkt);
-		DBGLOG(HAL, INFO, "\t\tBIP=%d\n", txd_2->bip);
-		DBGLOG(HAL, INFO, "\t\tDuration=%d\n", txd_2->duration);
-		DBGLOG(HAL, INFO, "\t\tHE(HTC Exist)=%d\n", txd_2->htc_vld);
-		DBGLOG(HAL, INFO, "\t\tFRAG=%d\n", txd_2->frag);
-		DBGLOG(HAL, INFO, "\t\tReamingLife/MaxTx time=%d\n",
-			txd_2->max_tx_time);
-		DBGLOG(HAL, INFO, "\t\tpwr_offset=%d\n", txd_2->pwr_offset);
-		DBGLOG(HAL, INFO, "\t\tba_disable=%d\n", txd_2->ba_disable);
-		DBGLOG(HAL, INFO, "\t\ttiming_measure=%d\n",
-			txd_2->timing_measure);
-		DBGLOG(HAL, INFO, "\t\tfix_rate=%d\n", txd_2->fix_rate);
-		DBGLOG(HAL, INFO, "\tTMAC_TXD_3:\n");
-		DBGLOG(HAL, INFO, "\t\tNoAck=%d\n", txd_3->no_ack);
-		DBGLOG(HAL, INFO, "\t\tPF=%d\n", txd_3->protect_frm);
-		DBGLOG(HAL, INFO, "\t\ttx_cnt=%d\n", txd_3->tx_cnt);
-		DBGLOG(HAL, INFO, "\t\tremain_tx_cnt=%d\n",
-			txd_3->remain_tx_cnt);
-		DBGLOG(HAL, INFO, "\t\tsn=%d\n", txd_3->sn);
-		DBGLOG(HAL, INFO, "\t\tpn_vld=%d\n", txd_3->pn_vld);
-		DBGLOG(HAL, INFO, "\t\tsn_vld=%d\n", txd_3->sn_vld);
-		DBGLOG(HAL, INFO, "\tTMAC_TXD_4:\n");
-		DBGLOG(HAL, INFO, "\t\tpn_low=0x%x\n", txd_4->pn_low);
-		DBGLOG(HAL, INFO, "\tTMAC_TXD_5:\n");
-		DBGLOG(HAL, INFO, "\t\ttx_status_2_host=%d\n",
-			txd_5->tx_status_2_host);
-		DBGLOG(HAL, INFO, "\t\ttx_status_2_mcu=%d\n",
-			txd_5->tx_status_2_mcu);
-		DBGLOG(HAL, INFO, "\t\ttx_status_fmt=%d\n",
-			txd_5->tx_status_fmt);
-
-		if (txd_5->tx_status_2_host || txd_5->tx_status_2_mcu)
-			DBGLOG(HAL, INFO, "\t\tpid=%d\n", txd_5->pid);
-
-		if (txd_2->fix_rate)
-			DBGLOG(HAL, INFO,
-				"\t\tda_select=%d\n", txd_5->da_select);
-
-		DBGLOG(HAL, INFO, "\t\tpwr_mgmt=0x%x\n", txd_5->pwr_mgmt);
-		DBGLOG(HAL, INFO, "\t\tpn_high=0x%x\n", txd_5->pn_high);
-
-		if (txd_2->fix_rate) {
-			DBGLOG(HAL, INFO, "\tTMAC_TXD_6:\n");
-			DBGLOG(HAL, INFO, "\t\tfix_rate_mode=%d\n",
-				txd_6->fix_rate_mode);
-			DBGLOG(HAL, INFO, "\t\tGI=%d(%s)\n", txd_6->gi,
-				(txd_6->gi == 0 ? "LONG" : "SHORT"));
-			DBGLOG(HAL, INFO, "\t\tldpc=%d(%s)\n", txd_6->ldpc,
-				(txd_6->ldpc == 0 ? "BCC" : "LDPC"));
-			DBGLOG(HAL, INFO, "\t\tTxBF=%d\n", txd_6->TxBF);
-			DBGLOG(HAL, INFO, "\t\ttx_rate=0x%x\n", txd_6->tx_rate);
-			DBGLOG(HAL, INFO, "\t\tant_id=%d\n", txd_6->ant_id);
-			DBGLOG(HAL, INFO, "\t\tdyn_bw=%d\n", txd_6->dyn_bw);
-			DBGLOG(HAL, INFO, "\t\tbw=%d\n", txd_6->bw);
-		}
-	}
 }
 
 void halShowTxdInfo(
@@ -1377,7 +1159,7 @@ void halShowTxdInfo(
 }
 
 int32_t halShowStatInfo(struct ADAPTER *prAdapter,
-			IN char *pcCommand, IN int i4TotalLen,
+			char *pcCommand, int i4TotalLen,
 			struct PARAM_HW_WLAN_INFO *prHwWlanInfo,
 			struct PARAM_GET_STA_STATISTICS *prQueryStaStatistics,
 			u_int8_t fgResetCnt, uint32_t u4StatGroup)
@@ -1402,17 +1184,16 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 	int16_t i2Wf0AvgPwr = 0, i2Wf1AvgPwr = 0;
 	uint32_t u4BufLen = 0;
 #if (CFG_SUPPORT_RA_GEN == 1)
-	uint8_t ucRaTableNum = sizeof(RATE_TBLE) / sizeof(char *);
-	uint8_t ucRaStatusNum = sizeof(RA_STATUS_TBLE) / sizeof(char *);
-	uint8_t ucRaLtModeNum = sizeof(LT_MODE_TBLE) / sizeof(char *);
-	uint8_t ucRaSgiUnSpStateNum = sizeof(SGI_UNSP_STATE_TBLE) /
-								sizeof(char *);
-	uint8_t ucRaBwStateNum = sizeof(BW_STATE_TBLE) / sizeof(char *);
+	uint8_t ucRaTableNum = ARRAY_SIZE(RATE_TBLE);
+	uint8_t ucRaStatusNum = ARRAY_SIZE(RA_STATUS_TBLE);
+	uint8_t ucRaLtModeNum = ARRAY_SIZE(LT_MODE_TBLE);
+	uint8_t ucRaSgiUnSpStateNum = ARRAY_SIZE(SGI_UNSP_STATE_TBLE);
+	uint8_t ucRaBwStateNum = ARRAY_SIZE(BW_STATE_TBLE);
 	uint8_t ucAggRange[AGG_RANGE_SEL_NUM] = {0};
 	uint32_t u4RangeCtrl_0, u4RangeCtrl_1;
 	enum AGG_RANGE_TYPE_T eRangeType = ENUM_AGG_RANGE_TYPE_TX;
 #endif
-	uint8_t ucBssIndex = AIS_DEFAULT_INDEX;
+	uint8_t ucBssIndex;
 	struct PARAM_LINK_SPEED_EX rLinkSpeed = {0};
 
 	ucSkipAr = prQueryStaStatistics->ucSkipAr;
@@ -1604,11 +1385,11 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 
 		rStatus = kalIoctlByBssIdx(prAdapter->prGlueInfo,
 				   wlanoidQueryRssi, &rLinkSpeed,
-				   sizeof(rLinkSpeed), TRUE, TRUE, TRUE,
+				   sizeof(rLinkSpeed),
 				   &u4BufLen, ucBssIndex);
 		if (rStatus != WLAN_STATUS_SUCCESS)
 			DBGLOG(REQ, WARN, "unable to retrieve rssi\n");
-		if (ucBssIndex < BSSID_NUM)
+		if (ucBssIndex < MAX_BSSID_NUM)
 			rRssi = rLinkSpeed.rLq[ucBssIndex].cRssi;
 
 		rSwCtrlInfo.u4Data = 0;
@@ -1616,8 +1397,7 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 #if (CFG_SUPPORT_RA_GEN == 0)
 		rStatus = kalIoctl(prAdapter->prGlueInfo,
 				   wlanoidQuerySwCtrlRead, &rSwCtrlInfo,
-				   sizeof(rSwCtrlInfo), TRUE, TRUE, TRUE,
-				   &u4BufLen);
+				   sizeof(rSwCtrlInfo), &u4BufLen);
 #endif
 		DBGLOG(REQ, LOUD, "rStatus %u, rSwCtrlInfo.u4Data 0x%x\n",
 		       rStatus, rSwCtrlInfo.u4Data);
@@ -1703,14 +1483,14 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 				i4BytesWritten += kalScnprintf(
 					pcCommand + i4BytesWritten,
 					i4TotalLen - i4BytesWritten,
-					"%-20s%s%ld.%1ld dBm\n",
+					"%-20s%s%u.%1u dBm\n",
 					"Chip Out TX Power", " = ",
-					TX_VECTOR_GET_TX_PWR(
+					(uint32_t)(TX_VECTOR_GET_TX_PWR(
 					    &prQueryStaStatistics->rTxVector[
-						ucDbdcIdx]) >> 1,
-					5 * (TX_VECTOR_GET_TX_PWR(
+						ucDbdcIdx]) >> 1),
+					(uint32_t)(5 * (TX_VECTOR_GET_TX_PWR(
 					    &prQueryStaStatistics->rTxVector[
-						ucDbdcIdx]) % 2));
+						ucDbdcIdx]) % 2)));
 
 			if (!prAdapter->rWifiVar.fgDbDcModeEn)
 				break;
@@ -1758,16 +1538,20 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 			" = ", u2LinkSpeed);
 
 		if (!prQueryStaStatistics->ucSkipAr) {
+#if (CFG_SUPPORT_RA_GEN == 1)
 			i4BytesWritten += kalScnprintf(
 				pcCommand + i4BytesWritten,
 				i4TotalLen - i4BytesWritten,
 				"%-20s%s%s\n", "RateTable", " = ",
-#if (CFG_SUPPORT_RA_GEN == 1)
 				prQueryStaStatistics->ucArTableIdx <
 				(ucRaTableNum - 1) ?
 				RATE_TBLE[prQueryStaStatistics->ucArTableIdx] :
 				RATE_TBLE[ucRaTableNum - 1]);
 #else
+			i4BytesWritten += kalScnprintf(
+				pcCommand + i4BytesWritten,
+				i4TotalLen - i4BytesWritten,
+				"%-20s%s%s\n", "RateTable", " = ",
 				prQueryStaStatistics->ucArTableIdx < 6 ?
 				RATE_TBLE[prQueryStaStatistics->ucArTableIdx] :
 				RATE_TBLE[6]);
@@ -1776,18 +1560,23 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 			if (wlanGetStaIdxByWlanIdx(prAdapter,
 				(uint8_t)(prHwWlanInfo->u4Index), &ucStaIdx) ==
 				WLAN_STATUS_SUCCESS) {
+#if (CFG_SUPPORT_RA_GEN == 1)
 				i4BytesWritten += kalScnprintf(
 					pcCommand + i4BytesWritten,
 					i4TotalLen - i4BytesWritten,
 					"%-20s%s%d\n", "2G Support 256QAM TX",
 					" = ",
-#if (CFG_SUPPORT_RA_GEN == 1)
 					((prAdapter->arStaRec[ucStaIdx].u4Flags
 					& MTK_SYNERGY_CAP_SUPPORT_24G_MCS89) ||
 					(prQueryStaStatistics->
 					ucDynamicGband256QAMState == 2)) ?
 					1 : 0);
 #else
+				i4BytesWritten += kalScnprintf(
+					pcCommand + i4BytesWritten,
+					i4TotalLen - i4BytesWritten,
+					"%-20s%s%d\n", "2G Support 256QAM TX",
+					" = ",
 					(prAdapter->arStaRec[ucStaIdx].u4Flags &
 					MTK_SYNERGY_CAP_SUPPORT_24G_MCS89) ?
 					1 : 0);
@@ -2145,52 +1934,23 @@ int32_t halShowStatInfo(struct ADAPTER *prAdapter,
 	return i4BytesWritten;
 }
 
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-int connac_get_rx_rate_info(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		OUT uint32_t *pu4Rate, OUT uint32_t *pu4Nss,
-		OUT uint32_t *pu4RxMode, OUT uint32_t *pu4FrMode,
-		OUT uint32_t *pu4Sgi)
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+int connac_get_rx_rate_info(const uint32_t *prRxV,
+		struct RxRateInfo *prRxRateInfo)
 {
-	struct STA_RECORD *prStaRec;
 	uint32_t rxmode = 0, rate = 0, frmode = 0, sgi = 0, nsts = 0;
 	uint32_t groupid = 0, stbc = 0, nss = 0;
-	uint32_t u4RxVector0 = 0, u4RxVector1 = 0;
-	uint8_t ucWlanIdx, ucStaIdx;
 
-	if ((!pu4Rate) || (!pu4Nss) || (!pu4RxMode) || (!pu4FrMode) ||
-		(!pu4Sgi))
+	if (!prRxRateInfo || !prRxV)
 		return -1;
 
-	prStaRec = aisGetStaRecOfAP(prAdapter, ucBssIdx);
-	if (prStaRec) {
-		ucWlanIdx = prStaRec->ucWlanIndex;
-	} else {
-		DBGLOG(SW4, ERROR, "prStaRecOfAP is null\n");
-		return -1;
-	}
-
-	if (wlanGetStaIdxByWlanIdx(prAdapter, ucWlanIdx, &ucStaIdx) ==
-		WLAN_STATUS_SUCCESS) {
-		u4RxVector0 = prAdapter->arStaRec[ucStaIdx].u4RxVector0;
-		u4RxVector1 = prAdapter->arStaRec[ucStaIdx].u4RxVector1;
-		if ((u4RxVector0 == 0) || (u4RxVector1 == 0)) {
-			DBGLOG_LIMITED(SW4, WARN,
-					"RxVector1 or RxVector2 is 0\n");
-			return -1;
-		}
-	} else {
-		DBGLOG(SW4, ERROR, "wlanGetStaIdxByWlanIdx fail\n");
-		return -1;
-	}
-
-	rate = (u4RxVector0 & RX_VT_RX_RATE_MASK) >> RX_VT_RX_RATE_OFFSET;
-	nsts = ((u4RxVector1 & RX_VT_NSTS_MASK) >> RX_VT_NSTS_OFFSET);
-	stbc = ((u4RxVector0 & RX_VT_STBC_MASK) >> RX_VT_STBC_OFFSET);
-	rxmode = (u4RxVector0 & RX_VT_RX_MODE_MASK) >> RX_VT_RX_MODE_OFFSET;
-	frmode = (u4RxVector0 & RX_VT_FR_MODE_MASK) >> RX_VT_FR_MODE_OFFSET;
-	sgi = u4RxVector0 & RX_VT_SHORT_GI;
-	groupid = (u4RxVector1 & RX_VT_GROUP_ID_MASK) >> RX_VT_GROUP_ID_OFFSET;
+	rate = (prRxV[0] & RX_VT_RX_RATE_MASK) >> RX_VT_RX_RATE_OFFSET;
+	nsts = (prRxV[1] & RX_VT_NSTS_MASK) >> RX_VT_NSTS_OFFSET;
+	stbc = (prRxV[0] & RX_VT_STBC_MASK) >> RX_VT_STBC_OFFSET;
+	rxmode = (prRxV[0] & RX_VT_RX_MODE_MASK) >> RX_VT_RX_MODE_OFFSET;
+	frmode = (prRxV[0] & RX_VT_FR_MODE_MASK) >> RX_VT_FR_MODE_OFFSET;
+	sgi = prRxV[0] & RX_VT_SHORT_GI;
+	groupid = (prRxV[1] & RX_VT_GROUP_ID_MASK) >> RX_VT_GROUP_ID_OFFSET;
 
 	if ((groupid == 0) || (groupid == 63))
 		nsts += 1;
@@ -2204,11 +1964,11 @@ int connac_get_rx_rate_info(IN struct ADAPTER *prAdapter,
 		return -1;
 	}
 
-	*pu4Rate = rate;
-	*pu4Nss = nss;
-	*pu4RxMode = rxmode;
-	*pu4FrMode = frmode;
-	*pu4Sgi = sgi;
+	prRxRateInfo->u4Rate = rate;
+	prRxRateInfo->u4Nss = nss;
+	prRxRateInfo->u4Mode = rxmode;
+	prRxRateInfo->u4Bw = frmode;
+	prRxRateInfo->u4Gi = sgi;
 
 	DBGLOG(SW4, TRACE,
 		   "rxmode=[%u], rate=[%u], bw=[%u], sgi=[%u], nss=[%u]\n",

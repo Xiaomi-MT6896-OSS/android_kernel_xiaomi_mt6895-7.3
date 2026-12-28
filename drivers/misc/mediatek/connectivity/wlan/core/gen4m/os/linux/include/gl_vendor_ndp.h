@@ -1,7 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*
@@ -90,6 +89,7 @@ struct NdiIfaceDelete {
 extern struct NanDataPathInitiatorNDPE g_ndpReqNDPE;
 extern uint8_t g_aucNanServiceName[NAN_MAX_SERVICE_NAME_LEN];
 extern uint8_t g_aucNanServiceId[6];
+extern uint8_t g_ucNanLowPowerMode;
 
 enum mtk_wlan_ndp_sub_cmd {
 	MTK_WLAN_VENDOR_ATTR_NDP_INVALID = 0,
@@ -116,7 +116,11 @@ enum mtk_wlan_ndp_sub_cmd {
 	/* Command to indicate the peer about the end request being received */
 	MTK_WLAN_VENDOR_ATTR_NDP_END_IND = 11,
 	/* Command to indicate the peer of schedule update */
-	MTK_WLAN_VENDOR_ATTR_NDP_SCHEDULE_UPDATE_IND = 12
+	MTK_WLAN_VENDOR_ATTR_NDP_SCHEDULE_UPDATE_IND = 12,
+	/* Command to transmit Out-of-bound action frame for keep-alive */
+	MTK_WLAN_VENDOR_ATTR_NDP_OOB_ACTION_TX = 13,
+	/* Command to transmit Out-of-bound action frame was sent */
+	MTK_WLAN_VENDOR_ATTR_NDP_OOB_ACTION_TX_STATUS = 14,
 };
 
 enum mtk_wlan_vendor_attr_ndp_params {
@@ -208,6 +212,7 @@ enum mtk_wlan_vendor_attr_ndp_params {
 	 * and ndp confirm.
 	 */
 	MTK_WLAN_VENDOR_ATTR_NDP_TRANSPORT_PROTOCOL = 29,
+
 	/* keep last */
 	MTK_WLAN_VENDOR_ATTR_NDP_PARAMS_AFTER_LAST,
 	MTK_WLAN_VENDOR_ATTR_NDP_PARAMS_MAX =
@@ -221,7 +226,6 @@ enum mtk_wlan_vendor_attr_ndp_cfg_security {
 
 extern const struct nla_policy
 	mtk_wlan_vendor_ndp_policy[MTK_WLAN_VENDOR_ATTR_NDP_PARAMS_MAX + 1];
-
 
 /*******************************************************************************
  *                  F U N C T I O N   D E C L A R A T I O N S
@@ -237,34 +241,39 @@ uint32_t nanNdpInitiatorRspEvent(struct ADAPTER *prAdapter,
 				 struct _NAN_NDP_INSTANCE_T *prNDP,
 				 uint32_t rTxDoneStatus);
 
+uint32_t nanNdpResponderUserTimeoutEvent(struct ADAPTER *prAdapter,
+					 uint32_t ndp_instance_id,
+					 uint16_t u2TransId);
+
 uint32_t nanNdpResponderRspEvent(struct ADAPTER *prAdapter,
 				 struct _NAN_NDP_INSTANCE_T *prNDP,
 				 uint32_t rTxDoneStatus);
 
 uint32_t nanNdpEndRspEvent(struct ADAPTER *prAdapter,
-			   struct _NAN_NDP_INSTANCE_T *prNDP,
-			   uint32_t rTxDoneStatus);
+				 enum _ENUM_DP_PROTOCOL_REASON_CODE_T eReason,
+				 uint16_t u2TransId,
+				 uint32_t rTxDoneStatus);
 
-uint32_t nanNdiCreateHandler(struct GLUE_INFO *prGlueInfo, struct nlattr **tb);
+int32_t nanNdiCreateHandler(struct GLUE_INFO *prGlueInfo, struct nlattr **tb);
 
-uint32_t nanNdiDeleteHandler(struct GLUE_INFO *prGlueInfo, struct nlattr **tb);
+int32_t nanNdiDeleteHandler(struct GLUE_INFO *prGlueInfo, struct nlattr **tb);
 
-uint32_t nanNdpInitiatorReqHandler(struct GLUE_INFO *prGlueInfo,
+int32_t nanNdpInitiatorReqHandler(struct GLUE_INFO *prGlueInfo,
 				   struct nlattr **tb);
 
-uint32_t nanNdpResponderReqHandler(struct GLUE_INFO *prGlueInfo,
+int32_t nanNdpResponderReqHandler(struct GLUE_INFO *prGlueInfo,
 				   struct nlattr **tb);
 
-uint32_t nanNdpEndReqHandler(struct GLUE_INFO *prGlueInfo, struct nlattr **tb);
+int32_t nanNdpEndReqHandler(struct GLUE_INFO *prGlueInfo, struct nlattr **tb);
 
-uint32_t nanNdpDataIndEvent(IN struct ADAPTER *prAdapter,
+uint32_t nanNdpDataIndEvent(struct ADAPTER *prAdapter,
 			    struct _NAN_NDP_INSTANCE_T *prNDP,
 			    struct _NAN_NDL_INSTANCE_T *prNDL);
 
-uint32_t nanNdpDataConfirmEvent(IN struct ADAPTER *prAdapter,
+uint32_t nanNdpDataConfirmEvent(struct ADAPTER *prAdapter,
 				struct _NAN_NDP_INSTANCE_T *prNDP);
 
-uint32_t nanNdpDataTerminationEvent(IN struct ADAPTER *prAdapter,
+uint32_t nanNdpDataTerminationEvent(struct ADAPTER *prAdapter,
 				    struct _NAN_NDP_INSTANCE_T *prNDP);
 
 int mtk_cfg80211_vendor_ndp(struct wiphy *wiphy, struct wireless_dev *wdev,

@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/
- *							include/mgmt/aa_fsm.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   aa_fsm.h
@@ -84,11 +33,26 @@
 /* Retry interval for retransmiting association-request MMPDU. */
 #define TX_ASSOCIATION_RETRY_TIMEOUT_TU             100	/* TU. */
 
-/* Wait for a response to a transmitted authentication-request MMPDU. */
-#define DOT11_AUTHENTICATION_RESPONSE_TIMEOUT_TU    512	/* TU. */
+/* Retry interval for external authentication */
+#define EXTERNAL_AUTHENTICATION_TIMEOUT_TU	1500	/* TU */
 
+/* Wait for a response to a transmitted authentication-request MMPDU. */
+#define DOT11_AUTHENTICATION_RESPONSE_TIMEOUT_TU    512/* TU. */
+#if CFG_MTK_FPGA_PLATFORM
+/* Wait for a response to a transmitted association-request MMPDU. */
+#define DOT11_ASSOCIATION_RESPONSE_TIMEOUT_TU       5120/* TU. */
+
+/* Wait for a response to a transmitted SAE authentication MMPDU. */
+/* 2000 msec is the default value on 802.11-REVmd-D0.5 */
+#define DOT11_RSNA_SAE_RETRANS_PERIOD_TU            5120
+#else
 /* Wait for a response to a transmitted association-request MMPDU. */
 #define DOT11_ASSOCIATION_RESPONSE_TIMEOUT_TU       512	/* TU. */
+
+/* Wait for a response to a transmitted SAE authentication MMPDU. */
+/* 2000 msec is the default value on 802.11-REVmd-D0.5 */
+#define DOT11_RSNA_SAE_RETRANS_PERIOD_TU            2000
+#endif
 
 /* The maximum time to wait for JOIN process complete. */
 /* Beacon Interval, 20 * 100TU = 2 sec. */
@@ -100,11 +64,20 @@
 /* Maximum Retry Count for accept a JOIN request. */
 #define JOIN_MAX_RETRY_FAILURE_COUNT                2	/* Times */
 
+#if CFG_MTK_FPGA_PLATFORM
+#define TX_AUTHENTICATION_RESPONSE_TIMEOUT_TU        5120 /* TU. */
+#else
 #define TX_AUTHENTICATION_RESPONSE_TIMEOUT_TU        512 /* TU. */
-
+#endif
 #define TX_ASSOCIATE_TIMEOUT_TU        2048 /* TU. */
 #define JOIN_MAX_RETRY_OVERLOAD_RN		    1	/* Times */
 
+#if CFG_AP_80211KVR_INTERFACE
+#define SAP_CHAN_NOISE_GET_INFO_PERIOD              5000 /* ms */
+#endif
+
+#define TX_ACTION_RETRY_TIMEOUT_TU                  1000 /* TU. */
+#define TX_ACTION_RESPONSE_TIMEOUT_TU               1000 /* TU. */
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -157,80 +130,96 @@ enum ENUM_AA_FRM_TYPE {
 /* Routines in saa_fsm.c                                                      */
 /*----------------------------------------------------------------------------*/
 void
-saaFsmSteps(IN struct ADAPTER *prAdapter,
-	    IN struct STA_RECORD *prStaRec,
-	    IN enum ENUM_AA_STATE eNextState,
-	    IN struct SW_RFB *prRetainedSwRfb);
+saaFsmSteps(struct ADAPTER *prAdapter,
+	    struct STA_RECORD *prStaRec,
+	    enum ENUM_AA_STATE eNextState,
+	    struct SW_RFB *prRetainedSwRfb);
 
 uint32_t
-saaFsmSendEventJoinComplete(IN struct ADAPTER *prAdapter,
-			    uint32_t rJoinStatus, struct STA_RECORD *prStaRec,
-			    struct SW_RFB *prSwRfb);
+saaFsmSendEventJoinComplete(struct ADAPTER *prAdapter,
+		enum ENUM_AA_STATE ePreviousState, uint32_t rJoinStatus,
+		struct STA_RECORD *prStaRec, struct SW_RFB *prSwRfb);
 
-void saaFsmRunEventStart(IN struct ADAPTER *prAdapter,
-			 IN struct MSG_HDR *prMsgHdr);
+void saaFsmRunEventStart(struct ADAPTER *prAdapter,
+			 struct MSG_HDR *prMsgHdr);
 
 uint32_t
-saaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
-		     IN struct MSDU_INFO *prMsduInfo,
-		     IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+saaFsmRunEventTxDone(struct ADAPTER *prAdapter,
+		     struct MSDU_INFO *prMsduInfo,
+		     enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-void saaFsmRunEventTxReqTimeOut(IN struct ADAPTER
-				*prAdapter, IN unsigned long plParamPtr);
+void saaFsmRunEventTxReqTimeOut(struct ADAPTER
+				*prAdapter, uintptr_t plParamPtr);
 
-void saaFsmRunEventRxRespTimeOut(IN struct ADAPTER
-				 *prAdapter, IN unsigned long ulParamPtr);
+void saaFsmRunEventRxRespTimeOut(struct ADAPTER
+				 *prAdapter, uintptr_t ulParamPtr);
 
-void saaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
-			  IN struct SW_RFB *prSwRfb);
+void saaFsmRunEventRxAuth(struct ADAPTER *prAdapter,
+			  struct SW_RFB *prSwRfb);
 
-uint32_t saaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
-			       IN struct SW_RFB *prSwRfb);
+uint32_t saaFsmRunEventRxAssoc(struct ADAPTER *prAdapter,
+			       struct SW_RFB *prSwRfb);
 
-uint32_t saaFsmRunEventRxDeauth(IN struct ADAPTER
-				*prAdapter, IN struct SW_RFB *prSwRfb);
+uint32_t saaFsmRunEventRxDeauth(struct ADAPTER
+				*prAdapter, struct SW_RFB *prSwRfb);
 
-uint32_t saaFsmRunEventRxDisassoc(IN struct ADAPTER
-				  *prAdapter, IN struct SW_RFB *prSwRfb);
+uint32_t saaFsmRunEventRxDisassoc(struct ADAPTER
+				  *prAdapter, struct SW_RFB *prSwRfb);
 
-void saaFsmRunEventAbort(IN struct ADAPTER *prAdapter,
-			 IN struct MSG_HDR *prMsgHdr);
+void saaFsmRunEventAbort(struct ADAPTER *prAdapter,
+			 struct MSG_HDR *prMsgHdr);
 
-void saaChkDeauthfrmParamHandler(IN struct ADAPTER
-				 *prAdapter, IN struct SW_RFB *prSwRfb,
-				 IN struct STA_RECORD *prStaRec);
+void saaFsmStateAbort(struct ADAPTER *prAdapter,
+			struct STA_RECORD *prStaRec,
+			struct SW_RFB *prRetainedSwRfb);
 
-void
-saaChkDisassocfrmParamHandler(IN struct ADAPTER *prAdapter,
-			      IN struct WLAN_DISASSOC_FRAME *prDisassocFrame,
-			      IN struct STA_RECORD *prStaRec,
-			      IN struct SW_RFB *prSwRfb);
+void saaChkDeauthfrmParamHandler(struct ADAPTER
+				 *prAdapter, struct SW_RFB *prSwRfb,
+				 struct STA_RECORD *prStaRec);
 
 void
-saaSendDisconnectMsgHandler(IN struct ADAPTER *prAdapter,
-			    IN struct STA_RECORD *prStaRec,
-			    IN struct BSS_INFO *prAisBssInfo,
-			    IN enum ENUM_AA_FRM_TYPE eFrmType);
+saaChkDisassocfrmParamHandler(struct ADAPTER *prAdapter,
+			      struct WLAN_DISASSOC_FRAME *prDisassocFrame,
+			      struct STA_RECORD *prStaRec,
+			      struct SW_RFB *prSwRfb);
 
-void saaFsmRunEventFTContinue(IN struct ADAPTER *prAdapter,
-			      IN struct MSG_HDR *prMsgHdr);
+void
+saaSendDisconnectMsgHandler(struct ADAPTER *prAdapter,
+			    struct STA_RECORD *prStaRec,
+			    struct BSS_INFO *prAisBssInfo,
+			    enum ENUM_AA_FRM_TYPE eFrmType);
 
-void saaFsmRunEventExternalAuthDone(IN struct ADAPTER *prAdapter,
-				    IN struct MSG_HDR *prMsgHdr);
+void saaFsmRunEventFTContinue(struct ADAPTER *prAdapter,
+			      struct MSG_HDR *prMsgHdr);
+
+void saaFsmRunEventExternalAuthDone(struct ADAPTER *prAdapter,
+				    struct MSG_HDR *prMsgHdr);
 
 /*----------------------------------------------------------------------------*/
 /* Routines in aaa_fsm.c                                                      */
 /*----------------------------------------------------------------------------*/
-void aaaFsmRunEventRxAuth(IN struct ADAPTER *prAdapter,
-			  IN struct SW_RFB *prSwRfb);
+void aaaFsmRunEventRxAuth(struct ADAPTER *prAdapter,
+			  struct SW_RFB *prSwRfb);
 
-uint32_t aaaFsmRunEventRxAssoc(IN struct ADAPTER *prAdapter,
-			       IN struct SW_RFB *prSwRfb);
+uint32_t aaaFsmRunEventRxAssoc(struct ADAPTER *prAdapter,
+			       struct SW_RFB *prSwRfb);
 
 uint32_t
-aaaFsmRunEventTxDone(IN struct ADAPTER *prAdapter,
-		     IN struct MSDU_INFO *prMsduInfo,
-		     IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+aaaFsmRunEventTxDone(struct ADAPTER *prAdapter,
+		     struct MSDU_INFO *prMsduInfo,
+		     enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
+#if CFG_AP_80211KVR_INTERFACE
+void aaaMulAPAgentChanNoiseInitWorkHandler(
+	struct work_struct *work);
 
+void aaaMulAPAgentChanNoiseCollectionWorkHandler(
+	struct work_struct *work);
+
+void aaaMulAPAgentStaEventNotify(struct STA_RECORD *prStaRec,
+	unsigned char *pucAddr, unsigned char fgIsConnected);
+
+void aaaMulAPAgentUnassocStaMeasureTimeout(
+	struct ADAPTER *prAdapter, uintptr_t ulParamPtr);
+#endif
 #endif /* _AA_FSM_H */

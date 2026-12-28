@@ -1,14 +1,6 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- *  Copyright (c) 2016 MediaTek Inc.
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License version 2 as
- *  published by the Free Software Foundation.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- *  See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #include "btmtk_config.h"
@@ -280,13 +272,17 @@ static unsigned int timestamp[BTMTK_SDIO_RX_CHECKPOINT_NUM][BTMTK_SDIO_TIMESTAMP
 
 static inline unsigned long btmtk_kallsyms_lookup_name(const char *name)
 {
+#ifndef CONFIG_DISABLE_SYMBOL_GET_SET
 	void *addr = NULL;
-
+#if CFG_GKI_SUPPORT
 	addr = __symbol_get(name);
 	if (addr)
 		__symbol_put(name);
-
+#endif
 	return (unsigned long)addr;
+#else
+	return 0;
+#endif
 }
 
 static unsigned int btmtk_sdio_get_microseconds(void)
@@ -830,7 +826,7 @@ static int btmtk_sdio_load_fw_cfg_setting(char *block_name, struct fw_cfg_struct
 static bool btmtk_sdio_load_bt_cfg_item(struct bt_cfg_struct *bt_cfg_content,
 					char *searchcontent)
 {
-	bool ret = true;
+	bool ret = false;
 	char text[128]; /* save for search text */
 	unsigned long text_value = 0;
 
@@ -1222,7 +1218,7 @@ static int btmtk_sdio_load_setting_files(char *bin_name, struct device *dev,
 				BTMTK_ERR("btmtk_sdio_load_code_from_cfg_files %s failed!!", BT_CFG_NAME);
 				return err;
 			}
-			snprintf(g_card->bt_cfg_file_name, MAX_BIN_FILE_NAME_LEN, "%s", BT_CFG_NAME);
+			(void)snprintf(g_card->bt_cfg_file_name, MAX_BIN_FILE_NAME_LEN, "%s", BT_CFG_NAME);
 		}
 
 		if (btmtk_sdio_load_bt_cfg_item(&data->bt_cfg, data->setting_file)) {
@@ -2222,7 +2218,7 @@ static int btmtk_sdio_picus_operation(bool enable)
 
 	u8 cmd[] = {0xBE, 0xFC, 0x01, 0x15};
 	u8 event[] = {0x0E, 0x04, 0x01, 0xBE, 0xFC, 0x00};
-	int ret = -1;	/* if successful, 0 */
+	int ret = 0;	/* if successful, 0 */
 
 	if (enable == false)
 		cmd[3] = 0x00;
@@ -2460,7 +2456,7 @@ static void btmtk_set_eeprom2ctrler(uint8_t *buf,
 						size_t buf_size,
 						int device)
 {
-	int ret = -1;
+	int ret = 0;
 	uint8_t set_bdaddr[] = {0x1A, 0xFC, 0x06,
 			0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 	uint8_t set_bdaddr_e[] = {0x0E, 0x04, 0x01,
@@ -2654,7 +2650,7 @@ static void btmtk_set_eeprom2ctrler(uint8_t *buf,
 
 static void btmtk_set_pa(uint8_t pa)
 {
-	int ret = -1;
+	int ret = 0;
 	uint8_t epa[] = {0x70, 0xFD, 0x09,
 		0x00,
 		0x07, 0x00, 0x00, 0x00, 0x07, 0x07, 0x00, 0x00};
@@ -2681,7 +2677,7 @@ static void btmtk_set_pa(uint8_t pa)
 
 static void btmtk_set_duplex(uint8_t duplex)
 {
-	int ret = -1;
+	int ret = 0;
 	uint8_t ant[] = {0x71, 0xFD, 0x01, 0x00};
 	uint8_t ant_e[] = {0x0E, 0x04, 0x01,
 		0x71, 0xFD, 0x00};
@@ -2830,7 +2826,7 @@ static void btmtk_eeprom_bin_file(struct btmtk_sdio_card *card)
 	const struct firmware *cfg_fw = NULL;
 	const struct firmware *bin_fw = NULL;
 
-	int ret = -1;
+	int ret = 0;
 	int chipid = card->func->device;
 
 	BTMTK_INFO("%X series", chipid);
@@ -3152,12 +3148,27 @@ static int btmtk_sdio_set_audio_slave(void)
 static int btmtk_sdio_read_pin_mux_setting(u32 *value)
 {
 	int ret = 0;
-	u8 cmd[] = { 0xD1, 0xFC, 0x04, 0x54, 0x30, 0x02, 0x81 };
+	u8 *cmd = NULL;
+	u8 cmd_7668[] = { 0xD1, 0xFC, 0x04, 0x54, 0x30, 0x02, 0x81 };
+	u8 cmd_7663[] = { 0xD1, 0xFC, 0x04, 0x54, 0x50, 0x00, 0x78 };
 	u8 event[] = { 0x0E, 0x08, 0x01, 0xD1, 0xFC };
 
 	BTMTK_INFO();
 
-	ret = btmtk_sdio_send_hci_cmd(HCI_COMMAND_PKT, cmd, sizeof(cmd),
+#if SUPPORT_MT7668
+	if (is_mt7668(g_card))
+		cmd = cmd_7668;
+#endif
+#if SUPPORT_MT7663
+	if (is_mt7663(g_card))
+		cmd = cmd_7663;
+#endif
+	if (!cmd) {
+		BTMTK_INFO("not supported");
+		return 0;
+	}
+
+	ret = btmtk_sdio_send_hci_cmd(HCI_COMMAND_PKT, cmd, READ_CR_CMD_LEN,
 		event, sizeof(event), COMP_EVENT_TIMO);
 
 	if (ret)
@@ -3198,7 +3209,7 @@ static int btmtk_sdio_write_pin_mux_setting(u32 value)
 	cmd[9] = ((value & 0x00FF0000) >> 16);
 	cmd[10] = ((value & 0xFF000000) >> 24);
 
-	ret = btmtk_sdio_send_hci_cmd(HCI_COMMAND_PKT, cmd, cmd[2] + 3,
+	ret = btmtk_sdio_send_hci_cmd(HCI_COMMAND_PKT, cmd, WRITE_CR_CMD_LEN,
 		event, sizeof(event), COMP_EVENT_TIMO);
 
 	return ret;
@@ -3240,7 +3251,7 @@ static int btmtk_sdio_set_audio_pin_mux(void)
 		BTMTK_ERR("btmtk_sdio_read_pin_mux_setting error(%d)", ret);
 		return ret;
 	}
-	BTMTK_INFO("confirm pinmux %04x", pinmux);
+	BTMTK_INFO("confirm pinmux %08x", pinmux);
 
 	return ret;
 }
@@ -3401,7 +3412,7 @@ static int btmtk_sdio_send_wohci(u8 type, u32 len, u8 *data)
  */
 static int btmtk_sdio_need_load_rom_patch(void)
 {
-	u32 ret = -1;
+	u32 ret = 0;
 	u8 cmd[] = {0x1, 0x17, 0x1, 0x0, 0x1};
 	u8 event[] = {0x2, 0x17, 0x1, 0x0};
 
@@ -3506,7 +3517,7 @@ static int btmtk_sdio_download_rom_patch(struct btmtk_sdio_card *card)
 	u32 u4FwVersion = 0;
 	u32 u4ChipId = 0;
 	u32 u32ReadCRValue = 0;
-	int  patch_status = 0;
+	int patch_status = 0;
 	char strDateTime[17];
 	bool load_sysram3 = false;
 	int retry = 20;
@@ -3531,7 +3542,7 @@ static int btmtk_sdio_download_rom_patch(struct btmtk_sdio_card *card)
 		/* Bin filename format : "mt$$$$_patch_e%.bin" */
 		/*     $$$$ : chip id */
 		/*     % : fw version + 1 (in HEX) */
-		snprintf(uFirmwareName, MAX_BIN_FILE_NAME_LEN, "mt%04x_patch_e%x_hdr.bin",
+		(void)snprintf(uFirmwareName, MAX_BIN_FILE_NAME_LEN, "mt%04x_patch_e%x_hdr.bin",
 				u4ChipId & 0xffff, (u4FwVersion & 0x0ff) + 1);
 		BTMTK_INFO("request_firmware(firmware name %s)", uFirmwareName);
 		ret = request_firmware(&fw_firmware, uFirmwareName,
@@ -3549,7 +3560,7 @@ static int btmtk_sdio_download_rom_patch(struct btmtk_sdio_card *card)
 	if ((fw_firmware->data[8] >= '0') && (fw_firmware->data[8] <= '9'))
 		memcpy(fw_version_str, fw_firmware->data, FW_VERSION_SIZE - 1);
 	else
-		sprintf(fw_version_str, "%.4s-%.2s-%.2s.%.1s.%.2s.%.1s.%.1s.%.2s",
+		(void)sprintf(fw_version_str, "%.4s-%.2s-%.2s.%.1s.%.2s.%.1s.%.1s.%.2s",
 			fw_firmware->data, fw_firmware->data + 4, fw_firmware->data + 6,
 			fw_firmware->data + 8, fw_firmware->data + 9,
 			fw_firmware->data + 11, fw_firmware->data + 12,
@@ -3657,6 +3668,11 @@ sysram3:
 
 patch_end:
 	ret = btmtk_sdio_readl(0, &u32ReadCRValue);
+	if (ret) {
+		BTMTK_ERR("read chipid fail(%d)", ret);
+		ret = -EIO;
+		goto done;
+	}
 	BTMTK_INFO("read chipid =  %x", u32ReadCRValue);
 
 	/*Set interrupt output*/
@@ -4110,14 +4126,14 @@ static int btmtk_sdio_card_to_host(struct btmtk_private *priv, const u8 *event, 
 				/* Drop by driver, don't send to stack */
 				goto exit;
 
-			} else {
-				BTMTK_DBG("%s compare fail", __func__);
-		BTSDIO_INFO_RAW(event_need_compare, event_need_compare_len,
-			"%s: event_need_compare:", __func__);
-		BTSDIO_INFO_RAW(skb->data, buf_len,
-			"%s: skb->data:", __func__);
-			}
+		} else {
+			BTMTK_DBG("%s compare fail", __func__);
+			BTSDIO_INFO_RAW(event_need_compare, event_need_compare_len,
+				"%s: event_need_compare:", __func__);
+			BTSDIO_INFO_RAW(skb->data, buf_len,
+				"%s: skb->data:", __func__);
 		}
+	}
 	}
 
 	if (is_fwdump == 0) {
@@ -4423,7 +4439,9 @@ static int btmtk_sdio_push_data_to_metabuffer(
 						bool use_type)
 {
 	int remainLen = 0;
-
+	if (len < 0) {
+		return -1;
+	}
 	if (metabuffer->write_p >= metabuffer->read_p)
 		remainLen = metabuffer->write_p - metabuffer->read_p;
 	else
@@ -4878,9 +4896,17 @@ int btmtk_sdio_reset_dongle(void)
 void btmtk_resetko_notify(unsigned int event, void *data)
 {
 	BTMTK_INFO("%s: event: %d", __func__, event);
-	if (event == MODULE_NOTIFY_PRE_RESET)
+	if (event == MODULE_NOTIFY_PRE_RESET) {
+		BTMTK_INFO("send RFSM_EVENT_L0_RESET_READY");
 		send_reset_event(RESET_MODULE_TYPE_BT,
 				RFSM_EVENT_L0_RESET_READY);
+	}
+
+	if (event == MODULE_NOTIFY_RESET_DONE) {
+		need_reset_stack = 1;
+		BTMTK_INFO("need_reset_stack %d", need_reset_stack);
+		wake_up_interruptible(&inq);
+	}
 }
 
 void btmtk_resetko_reset(void)
@@ -5176,7 +5202,7 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 		g_card->woble_ws = wakeup_source_register(NULL, "btevent_woble");
 #elif (defined(LINUX_OS) && (KERNEL_VERSION(5, 4, 0) > LINUX_VERSION_CODE)) ||	\
 	(defined(ANDROID_OS) && (KERNEL_VERSION(4, 19, 0) > LINUX_VERSION_CODE))
-		g_card->woble_ws = wakeup_source_register(NULL, "btevent_woble");
+		g_card->woble_ws = wakeup_source_register("btevent_woble");
 #else
 		g_card->woble_ws = wakeup_source_register(NULL, "btevent_woble");
 #endif
@@ -5191,7 +5217,7 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 		g_card->eint_ws = wakeup_source_register(NULL, "btevent_eint");
 #elif (defined(LINUX_OS) && (KERNEL_VERSION(5, 4, 0) > LINUX_VERSION_CODE)) ||	\
 	(defined(ANDROID_OS) && (KERNEL_VERSION(4, 19, 0) > LINUX_VERSION_CODE))
-		g_card->eint_ws = wakeup_source_register(NULL, "btevent_eint");
+		g_card->eint_ws = wakeup_source_register("btevent_eint");
 #else
 		g_card->eint_ws = wakeup_source_register(NULL, "btevent_eint");
 #endif
@@ -5210,7 +5236,7 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 	g_card->lp_ws = wakeup_source_register(NULL, "btevent_lp");
 #elif (defined(LINUX_OS) && (KERNEL_VERSION(5, 4, 0) > LINUX_VERSION_CODE)) ||	\
 	(defined(ANDROID_OS) && (KERNEL_VERSION(4, 19, 0) > LINUX_VERSION_CODE))
-	g_card->lp_ws = wakeup_source_register(NULL, "btevent_lp");
+	g_card->lp_ws = wakeup_source_register("btevent_lp");
 #else
 	g_card->lp_ws = wakeup_source_register(NULL, "btevent_lp");
 #endif
@@ -5391,7 +5417,7 @@ static int btmtk_sdio_trigger_fw_assert(void)
 
 static int btmtk_sdio_send_get_vendor_cap(void)
 {
-	int ret = -1;
+	int ret = 0;
 	u8 get_vendor_cap_cmd[] = { 0x53, 0xFD, 0x00 };
 	u8 get_vendor_cap_event[] = { 0x0e, 0x12, 0x01, 0x53, 0xFD, 0x00};
 
@@ -5410,7 +5436,7 @@ static int btmtk_sdio_send_get_vendor_cap(void)
 static int btmtk_sdio_send_read_BDADDR_cmd(void)
 {
 	u8 cmd[] = { 0x09, 0x10, 0x00 };
-	int ret = -1;
+	int ret = 0;
 	unsigned char zero[BD_ADDRESS_SIZE];
 
 	BTMTK_DBG("begin");
@@ -5437,7 +5463,7 @@ static int btmtk_sdio_send_read_BDADDR_cmd(void)
 
 static int btmtk_sdio_set_Woble_APCF_filter_parameter(void)
 {
-	int ret = -1;
+	int ret = 0;
 	u8 cmd[] = { 0x57, 0xfd, 0x0a, 0x01, 0x00, 0x5a, 0x20, 0x00, 0x20, 0x00, 0x01, 0x80, 0x00 };
 	u8 event[] = { 0x0e, 0x07, 0x01, 0x57, 0xfd, 0x00, 0x01/*, 00, 63*/ };
 
@@ -5746,7 +5772,6 @@ Finish:
 	return ret;
 }
 
-#if ((CFG_ENABLE_DEBUG_WRITE == TRUE) || (LOWER_POWER_SINK != TRUE))
 static int btmtk_sdio_send_leave_woble_suspend_cmd(void)
 {
 	int ret = 0;	/* if successful, 0 */
@@ -5765,12 +5790,11 @@ static int btmtk_sdio_send_leave_woble_suspend_cmd(void)
 	}
 	return ret;
 }
-#endif
 
 #if !LOWER_POWER_SINK
 static int btmtk_sdio_del_Woble_APCF_inde(void)
 {
-	int ret = -1;
+	int ret = 0;
 	u8 cmd[] = { 0x57, 0xfd, 0x03, 0x01, 0x01, 0x5a };
 	u8 event[] = { 0x0e, 0x07, 0x01, 0x57, 0xfd, 0x00, 0x01, /* 00, 63 */ };
 
@@ -5791,7 +5815,7 @@ static void btmtk_sdio_check_wobx_debug_log(void)
 	u8 cmd[] = { 0xCE, 0xFC, 0x04, 0xFF, 0xFF, 0xFF, 0xFF };
 	u8 event[] = { 0xE8 };
 	u8 *p = NULL, *pend = NULL;
-	int ret = -1;
+	int ret = 0;
 	u8 recv_len = 0;
 
 	BTMTK_INFO("%s: begin", __func__);
@@ -5974,7 +5998,10 @@ static int btmtk_sdio_suspend(struct device *dev)
 	int fops_state = 0;
 	int ret = 0;
 	mmc_pm_flag_t pm_flags;
-	struct irq_desc *desc;
+	struct irq_desc *desc = NULL;
+#if (KERNEL_VERSION(5, 11, 0) <= LINUX_VERSION_CODE)
+	struct irq_data *data = NULL;
+#endif
 
 	BTMTK_INFO("begin");
 
@@ -6003,7 +6030,15 @@ static int btmtk_sdio_suspend(struct device *dev)
 			/* clear irq data before enable woble irq to avoid DUT wake up
 			 *  automatically by edge trigger, sync from Jira CONN-50629
 			 */
+#if (KERNEL_VERSION(5, 11, 0) > LINUX_VERSION_CODE)
 			desc = irq_to_desc(g_card->wobt_irq);
+#else
+			data = irq_get_irq_data(g_card->wobt_irq);
+			if (data)
+				desc = irq_data_to_desc(data);
+			else
+				BTMTK_ERR("%s:can't get data\n", __func__);
+#endif
 			if (desc)
 				desc->irq_data.chip->irq_ack(&desc->irq_data);
 			else
@@ -6082,7 +6117,10 @@ static int btmtk_sdio_resume(struct device *dev)
 static void btmtk_sdio_shutdown(struct device *dev)
 {
 	int fops_state = 0;
-	struct irq_desc *desc;
+	struct irq_desc *desc = NULL;
+#if (KERNEL_VERSION(5, 11, 0) <= LINUX_VERSION_CODE)
+	struct irq_data *data = NULL;
+#endif
 
 	BTMTK_INFO("begin");
 
@@ -6111,7 +6149,15 @@ static void btmtk_sdio_shutdown(struct device *dev)
 			/* clear irq data before enable woble irq to avoid DUT wake up
 			 *  automatically by edge trigger, sync from Jira CONN-50629
 			 */
+#if (KERNEL_VERSION(5, 11, 0) > LINUX_VERSION_CODE)
 			desc = irq_to_desc(g_card->wobt_irq);
+#else
+			data = irq_get_irq_data(g_card->wobt_irq);
+			if (data)
+				desc = irq_data_to_desc(data);
+			else
+				BTMTK_ERR("%s:can't get data\n", __func__);
+#endif
 			if (desc)
 				desc->irq_data.chip->irq_ack(&desc->irq_data);
 			else
@@ -6327,7 +6373,7 @@ ssize_t btmtk_fops_write(struct file *filp, const char __user *buf,
 	static u8 hci_packet_type = 0xff;
 	u32 copy_size = 0;
 	unsigned long c_result = 0;
-	u8 pkt_type = 0xff;
+	u8 pkt_type = 0;
 	u32 pkt_len = 0;
 	unsigned char *pkt_data = NULL;
 	int fops_state = 0;
@@ -6494,7 +6540,6 @@ ssize_t btmtk_fops_write(struct file *filp, const char __user *buf,
 	memcpy(&skb->data[0], pkt_data, copy_size - 1);
 
 	skb->len = copy_size - 1;
-	skb_queue_tail(&g_card->tx_queue, skb);
 
 	if (bt_cb(skb)->pkt_type == HCI_COMMAND_PKT) {
 		u8 fw_assert_cmd[] = { 0x6F, 0xFC, 0x05, 0x01, 0x02, 0x01, 0x00, 0x08 };
@@ -6512,6 +6557,7 @@ ssize_t btmtk_fops_write(struct file *filp, const char __user *buf,
 			BTMTK_INFO("got command: 0x01 10 00 (READ_LOCAL_VERSION)");
 	}
 
+	skb_queue_tail(&g_card->tx_queue, skb);
 	wake_up_interruptible(&g_priv->main_thread.wait_q);
 
 	retval = copy_size;
@@ -6852,15 +6898,19 @@ static ssize_t btmtk_fops_writefwlog(
 #if (CFG_ENABLE_DEBUG_WRITE == 0)
 	return -ENODEV;
 #else
+
 	struct sk_buff *skb = NULL;
-	int i = 0, len = 0, val = 0, ret = -1;
+	int i = 0, len = 0, val = 0, ret = 0;
 	/*+1 is for i_fwlog_buf[count] = 0, end string byte*/
 	int i_fwlog_buf_size = HCI_MAX_COMMAND_BUF_SIZE + 1;
 	u8 *i_fwlog_buf = NULL;
 	u8 *o_fwlog_buf = NULL;
 	int fops_state = 0;
 	u32 crAddr = 0, crValue = 0;
-	struct irq_desc *desc;
+	struct irq_desc *desc = NULL;
+#if (KERNEL_VERSION(5, 11, 0) <= LINUX_VERSION_CODE)
+	struct irq_data *data = NULL;
+#endif
 
 	if (g_priv == NULL || g_priv->adapter == NULL) {
 		BTMTK_ERR("g_priv is NULL");
@@ -6936,7 +6986,15 @@ static ssize_t btmtk_fops_writefwlog(
 				/* clear irq data before enable woble irq to avoid DUT wake up
 				 *  automatically by edge trigger, sync from Jira CONN-50629
 				 */
+#if (KERNEL_VERSION(5, 11, 0) > LINUX_VERSION_CODE)
 				desc = irq_to_desc(g_card->wobt_irq);
+#else
+				data = irq_get_irq_data(g_card->wobt_irq);
+				if (data)
+					desc = irq_data_to_desc(data);
+				else
+					BTMTK_ERR("%s:can't get data\n", __func__);
+#endif
 				if (desc)
 					desc->irq_data.chip->irq_ack(&desc->irq_data);
 				else
@@ -7320,7 +7378,11 @@ static int BTMTK_init(void)
 	BTMTK_INFO("%s driver(major %d) installed.",
 			"BT_chrdevfwlog", BT_majorfwlog);
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	pBTClass = class_create("BT_chrdev");
+#else
+	pBTClass = class_create(THIS_MODULE, "BT_chrdev");
+#endif
 	if (IS_ERR(pBTClass)) {
 		BTMTK_ERR("class create fail, error code(%ld)",
 			PTR_ERR(pBTClass));
@@ -7476,6 +7538,13 @@ static int __init btmtk_sdio_init_module(void)
 {
 	int ret = 0;
 
+#if CFG_SUPPORT_CHIP_RESET_KO
+	/* Register reset function to reset ko */
+	resetko_register_module(RESET_MODULE_TYPE_BT,
+				"bt",
+				btmtk_resetko_notify);
+#endif
+
 	ret = BTMTK_init();
 	if (ret) {
 		BTMTK_ERR("BTMTK_init failed!");
@@ -7494,14 +7563,6 @@ static int __init btmtk_sdio_init_module(void)
 
 	BTMTK_INFO("SDIO Driver Registration Success");
 
-#if CFG_SUPPORT_CHIP_RESET_KO
-	/* Register reset function to reset ko */
-	resetko_register_module(RESET_MODULE_TYPE_BT,
-				"bt",
-				TRIGGER_RESET_TYPE_GPIO_API,
-				btmtk_resetko_reset,
-				btmtk_resetko_notify);
-#endif
 	/* Clear the flag in case user removes the card. */
 	user_rmmod = 0;
 

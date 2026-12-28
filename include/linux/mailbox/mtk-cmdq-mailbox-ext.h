@@ -158,6 +158,7 @@ struct cmdq_pkt {
 	bool			self_loop;
 	void			*flush_item;
 	struct completion	cmplt;
+	u32			buf_cnt;
 	struct cmdq_buf_pool	cur_pool;
 #if IS_ENABLED(CONFIG_MTK_CMDQ_MBOX_EXT)
 	bool			mdp;
@@ -169,6 +170,8 @@ struct cmdq_pkt {
 #endif	/* end of CONFIG_MTK_CMDQ_MBOX_EXT */
 	bool			task_alloc;
 	bool			task_alive;
+	bool			no_pool;
+	bool			no_irq;
 	struct cmdq_pkt_err	err_data;
 	cmdq_aee_cb		aee_cb;
 	u32			vcp_eng;
@@ -286,11 +289,13 @@ void cmdq_thread_dump_all(void *mbox_cmdq, const bool lock, const bool dump_pkt,
 void cmdq_thread_dump_all_seq(void *mbox_cmdq, struct seq_file *seq);
 void cmdq_mbox_thread_remove_task(struct mbox_chan *chan,
 	struct cmdq_pkt *pkt);
+void cmdq_check_thread_complete(struct mbox_chan *chan);
 void cmdq_mbox_enable(void *chan);
 void cmdq_mbox_disable(void *chan);
 s32 cmdq_mbox_get_usage(void *chan);
 void *cmdq_mbox_get_base(void *chan);
 phys_addr_t cmdq_mbox_get_base_pa(void *chan);
+u32 cmdq_mbox_get_tpr(void *chan);
 phys_addr_t cmdq_dev_get_base_pa(struct device *dev);
 phys_addr_t cmdq_mbox_get_dummy_reg(void *chan);
 phys_addr_t cmdq_mbox_get_spr_pa(void *chan, u8 spr);

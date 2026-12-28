@@ -6,8 +6,8 @@
 #include <linux/kernel.h>
 //#include <linux/err.h>
 #include <linux/string.h>
-#include <linux/of_platform.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include "connfem.h"
@@ -26,6 +26,14 @@
  *			    D A T A   T Y P E S
  ******************************************************************************/
 
+/*
+ * When CONFIG_OF is not set, for_each_property_of_node() is not defined,
+ * we need to define it to avoid build break.
+ */
+#ifndef CONFIG_OF
+#define for_each_property_of_node(dn, pp) \
+	for (pp = dn->properties; pp != NULL; pp = pp->next)
+#endif
 
 /*******************************************************************************
  *		    F U N C T I O N   D E C L A R A T I O N S
@@ -46,16 +54,11 @@ static int cfm_epaelna_flags_subsys_populate(
 		struct connfem_epaelna_flag_tbl_entry *tbl,
 		struct cfm_container **result_out);
 
-static struct connfem_epaelna_flag_tbl_entry*
-	cfm_epaelna_flags_subsys_find(
-		char *name,
-		struct connfem_epaelna_flag_tbl_entry *tbl);
-
 /*******************************************************************************
  *			    P U B L I C   D A T A
  ******************************************************************************/
 char *cfm_subsys_name[CONNFEM_SUBSYS_NUM] = {
-	/* [CONNFEM_SUBSYS_NONE] */ NULL,
+	/* [CONNFEM_SUBSYS_NONE] */ CFM_DT_NODE_COMMON,
 	/* [CONNFEM_SUBSYS_WIFI] */ CFM_DT_NODE_WIFI,
 	/* [CONNFEM_SUBSYS_BT]   */ CFM_DT_NODE_BT
 };
@@ -86,7 +89,7 @@ static int fem_id_shift[CONNFEM_PORT_NUM][FEMID_ITEMS] = {
 };
 
 static struct connfem_epaelna_subsys_cb *subsys_cb[CONNFEM_SUBSYS_NUM] = {
-	/* [CONNFEM_SUBSYS_NONE] */ NULL,
+	/* [CONNFEM_SUBSYS_NONE] */ &cfm_cm_epaelna_cb,
 	/* [CONNFEM_SUBSYS_WIFI] */ &cfm_wf_epaelna_cb,
 	/* [CONNFEM_SUBSYS_BT]   */ &cfm_bt_epaelna_cb
 };
@@ -121,18 +124,13 @@ void cfm_epaelna_flags_free(struct cfm_epaelna_flags_config *flags)
 	if (!flags)
 		return;
 
-	if (flags->name_entries) {
-		cfm_container_entries_free((void **)flags->name_entries);
-		flags->name_entries = NULL;
-	}
-
-	if (flags->names) {
-		cfm_container_free(flags->names);
-		flags->names = NULL;
+	if (flags->pairs) {
+		cfm_container_free(flags->pairs);
+		flags->pairs = NULL;
 	}
 }
 
-int cfm_epaelna_feminfo_populate(struct cfm_dt_epaelna_context *dt,
+int cfm_epaelna_feminfo_populate(struct device_node **parts_np,
 				  struct connfem_epaelna_fem_info *result_out)
 {
 	struct connfem_epaelna_fem_info result;
@@ -146,7 +144,7 @@ int cfm_epaelna_feminfo_populate(struct cfm_dt_epaelna_context *dt,
 	 * know if a FEM does exist, and could do some FEM protection logic.
 	 */
 	for (i = 0; i < CONNFEM_PORT_NUM; i++) {
-		np = dt->parts_np[i];
+		np = parts_np[i];
 
 		/* VID, PID */
 		cfm_epaelna_feminfo_part_populate(np, &result.part[i]);
@@ -197,7 +195,7 @@ static int cfm_epaelna_feminfo_part_populate(struct device_node *np,
 	value = 0;
 	err = of_property_read_u32(np, CFM_DT_PROP_VID, &value);
 	if (err < 0 || value > 0xFF) {
-		pr_info("[WARN] %s.%s: %d missing or not a 8-bit value, err %d",
+		pr_info("%s.%s: %d missing or not a 8-bit value, err %d",
 			np->name, CFM_DT_PROP_VID, value, err);
 		value = 0;
 	}
@@ -207,7 +205,7 @@ static int cfm_epaelna_feminfo_part_populate(struct device_node *np,
 	value = 0;
 	err = of_property_read_u32(np, CFM_DT_PROP_PID, &value);
 	if (err < 0 || value > 0xFF) {
-		pr_info("[WARN] %s.%s: %d missing or not a 8-bit value, err %d",
+		pr_info("%s.%s: %d missing or not a 8-bit value, err %d",
 			np->name, CFM_DT_PROP_PID, value, err);
 		value = 0;
 	}
@@ -284,7 +282,7 @@ static int cfm_epaelna_pincfg_mapping_populate(
 
 	/* Check if we still have enough storage for new pins */
 	if (pctl_data->pin_cnt + result.count > CONNFEM_EPAELNA_PIN_COUNT) {
-		pr_info("[WARN] Too many ANTSEL PINs! Not enough space for %d",
+		pr_info("Too many ANTSEL PINs! Not enough space for %d",
 			pctl_data->pin_cnt);
 		cfm_epaelna_pininfo_dump(&result);
 		return -ENOMEM;
@@ -325,19 +323,19 @@ static int cfm_epaelna_pincfg_mapping_populate(
 	return 0;
 
 mapping_populate_read_err:
-	pr_info("[WARN] %s,pin:%d idx:%d,real idx:%d,Read err %d",
+	pr_info("%s,pin:%d idx:%d,real idx:%d,Read err %d",
 		CFM_DT_PROP_MAPPING,
 		p, i, (start + i), err);
 	return err;
 
 mapping_populate_polarity_err:
-	pr_info("[WARN] %s,pin:%d idx:%d,real idx:%d,Polarity %d is not 0 or 1",
+	pr_info("%s,pin:%d idx:%d,real idx:%d,Polarity %d is not 0 or 1",
 		CFM_DT_PROP_MAPPING,
 		p, i, (start + i), value);
 	return err;
 
 mapping_populate_outofbound_err:
-	pr_info("[WARN] %s,pin:%d idx:%d,real idx:%d,Value %d exceeds 8-bit",
+	pr_info("%s,pin:%d idx:%d,real idx:%d,Value %d exceeds 8-bit",
 		CFM_DT_PROP_MAPPING,
 		p, i, (start + i), value);
 	return err;
@@ -374,7 +372,7 @@ static int cfm_epaelna_pincfg_laa_pinmux_populate(
 	/* Check if we still have enough storage for new pins */
 	if (pctl_data->laa_cnt + result.count >
 	    CONNFEM_EPAELNA_LAA_PIN_COUNT) {
-		pr_info("[WARN] Too many LAA PINs! Not enough space for %d",
+		pr_info("Too many LAA PINs! Not enough space for %d",
 			pctl_data->laa_cnt);
 		cfm_epaelna_laainfo_dump(&result);
 		return -ENOMEM;
@@ -421,20 +419,20 @@ static int cfm_epaelna_pincfg_laa_pinmux_populate(
 	return 0;
 
 laa_pinmux_populate_read_err:
-	pr_info("[WARN] %s,pin:%d idx:%d,real idx:%d,Read err %d",
+	pr_info("%s,pin:%d idx:%d,real idx:%d,Read err %d",
 		CFM_DT_PROP_LAA_PINMUX,
 		p, i, (start + i), err);
 	return err;
 
 laa_pinmux_populate_pin_outofbound_err:
-	pr_info("[WARN] %s,pin:%d idx:%d,real idx:%d,Value 0x%x,GPIO exceed %d",
+	pr_info("%s,pin:%d idx:%d,real idx:%d,Value 0x%x,GPIO exceed %d",
 		CFM_DT_PROP_LAA_PINMUX,
 		p, i, (start + i),
 		value[i], 0xFFFF);
 	return err;
 
 laa_pinmux_populate_pin_mismatch_err:
-	pr_info("[WARN] %s,pin:%d idx:%d,GPIO mismatch WF:%d/MD:%d",
+	pr_info("%s,pin:%d idx:%d,GPIO mismatch WF:%d/MD:%d",
 		CFM_DT_PROP_LAA_PINMUX,
 		p, start,
 		CFM_DT_GET_PIN_NO(value[CFM_DT_LAA_PINMUX_WF_INDEX]),
@@ -473,47 +471,38 @@ int cfm_epaelna_flags_populate(
 			continue;
 
 		if (!subsys_cb[s]->flags_get) {
-			pr_info("[WARN] Undefined %s.flags_get",
+			pr_info("Undefined %s.flags_get",
 				cfm_subsys_name[s]);
 			continue;
 		}
 
 		if (!subsys_cb[s]->flags_tbl_get) {
-			pr_info("[WARN] Undefined %s.flags_tbl_get",
+			pr_info("Undefined %s.flags_tbl_get",
 				cfm_subsys_name[s]);
 			continue;
 		}
 
 		tbl = subsys_cb[s]->flags_tbl_get();
 		if (!tbl) {
-			pr_info("[WARN] %s flags mapping table is NULL",
+			pr_info("%s flags mapping table is NULL",
 				cfm_subsys_name[s]);
 			continue;
 		}
 
 		err = cfm_epaelna_flags_subsys_populate(dt_flags->np[s],
 							tbl,
-							&result[s].names);
+							&result[s].pairs);
 		if (err < 0)
 			break;
 
-		result[s].name_entries = (char **)cfm_container_entries(
-							result[s].names);
-
-		if (result[s].names && (result[s].names->cnt > 0) &&
-		    !result[s].name_entries) {
-			err = -ENOMEM;
-			break;
-		}
-
-		cfm_epaelna_flags_names_dump(s, result[s].names);
+		cfm_epaelna_flags_pairs_dump(s, result[s].pairs);
 
 		result[s].obj = subsys_cb[s]->flags_get();
 		if (!result[s].obj) {
 			/* If subsys doesn't want to return its flags struct,
 			 * doesn't harm us, so continue normally...
 			 */
-			pr_info("[WARN] %s flags structure is NULL, continue..",
+			pr_info("%s flags structure is NULL, continue..",
 				cfm_subsys_name[s]);
 		}
 	}
@@ -535,7 +524,7 @@ int cfm_epaelna_flags_populate(
  * cfm_epaelna_flags_subsys_populate
  *	Function traverses through all props in the give subsys' flags node,
  *	and updates subsys' flags structure through mapping table,
- *	and collect flag names into the ConnFem container.
+ *	and collect flag name/value pairs into the ConnFem container.
  *
  *	On success, the container will be allocated, caller needs to release it
  *	via cfm_container_free().
@@ -543,7 +532,7 @@ int cfm_epaelna_flags_populate(
  * Parameters
  *	np	  : Pointer to subsys' flags device tree node
  *	tbl	  : Pointer to subsys' flags mapping table
- *	result_out: Pointer to ConnFem container for storing flags names
+ *	result_out: Pointer to ConnFem container for storing flags name/value
  *
  * Return value
  *	0	: Success, result output will be valid
@@ -559,14 +548,15 @@ static int cfm_epaelna_flags_subsys_populate(
 	struct property *prop = NULL;
 	struct connfem_epaelna_flag_tbl_entry *entry;
 	struct cfm_container *result = NULL;
+	struct connfem_epaelna_flag_pair *pair;
 
-	/* Prepare flags names container storage */
+	/* Prepare flags pairs container storage */
 	i = 0;
 	for_each_property_of_node(np, prop) {
 		i++;
 	}
 
-	result = cfm_container_alloc(i, CONNFEM_FLAG_NAME_SIZE);
+	result = cfm_container_alloc(i, sizeof(struct connfem_epaelna_flag_pair));
 	if (!result)
 		return -ENOMEM;
 
@@ -585,7 +575,7 @@ static int cfm_epaelna_flags_subsys_populate(
 		/* Discard flag with name exceeding length limit */
 		len = strlen(prop->name) + 1;
 		if (len > CONNFEM_FLAG_NAME_SIZE) {
-			pr_info("[WARN] Drop '%s' prop, len %u > %u",
+			pr_info("Drop '%s' prop, len %u > %u",
 				prop->name,
 				len - 1,
 				CONNFEM_FLAG_NAME_SIZE - 1);
@@ -593,22 +583,34 @@ static int cfm_epaelna_flags_subsys_populate(
 		}
 
 		/* Double check if container is big enough to keep this flag */
-		if (i + 1 <= result->cnt) {
-			memcpy(cfm_container_entry(result, i),
-			       prop->name,
-			       len);
-
-			/* Update subsys' flags table only if all else ok.
-			 * No need to check for NULL, as already done at:
-			 * cfm_epaelna_flags_subsys_find.
-			 */
-			*(entry->addr) = true;
-
-			i++;
-		} else {
+		pair = cfm_container_entry(result, i);
+		if (i >= result->cnt || !pair) {
 			pr_info("[ERR] Drop '%s' prop, too many flags %d > %d",
 				prop->name, i + 1, result->cnt);
+			continue;
 		}
+
+		/* Update subsys' flags value */
+		if (prop->length == 0) {
+			/* always enable boolean flag */
+			*(entry->addr) = true;
+
+		} else if (prop->length == 1 && prop->value) {
+			/* assign the specified 1 byte value */
+			*(entry->addr) = *((unsigned char*)prop->value);
+
+		} else {
+			/* skip property with multi-bytes value */
+			pr_info("Drop '%s' prop, multi-bytes(%d) value unsupported",
+				prop->name,
+				prop->length);
+			continue;
+		}
+
+		/* Update subsys' flags container entry */
+		memcpy(pair->name, prop->name, len);
+		pair->value = *(entry->addr);
+		i++;
 	}
 
 	/* Updates container size, the end result could be smaller,
@@ -625,7 +627,7 @@ static int cfm_epaelna_flags_subsys_populate(
  * connfem_epaelna_flag_tbl_entry
  *	Function traverses through all props in the give subsys' flags node,
  *	and updates subsys' flags structure through mapping table,
- *	and collect flag names into the ConnFem container.
+ *	and collect flag name/value pairs into the ConnFem container.
  *
  *	On success, the container will be allocated, caller needs to release it
  *	via cfm_container_free().
@@ -638,7 +640,7 @@ static int cfm_epaelna_flags_subsys_populate(
  *	Pointer to the subsys' flag table entry, or NULL if can't be found.
  *
  */
-static struct connfem_epaelna_flag_tbl_entry*
+struct connfem_epaelna_flag_tbl_entry*
 	cfm_epaelna_flags_subsys_find(
 		char *name,
 		struct connfem_epaelna_flag_tbl_entry *tbl)
@@ -654,6 +656,18 @@ static struct connfem_epaelna_flag_tbl_entry*
 	return NULL;
 }
 
+struct connfem_epaelna_subsys_cb*
+	cfm_epaelna_flags_subsys_cb_get(
+		enum connfem_subsys subsys)
+{
+	if (subsys >= CONNFEM_SUBSYS_NUM) {
+		pr_info("%s, invalid subsys = %d", __func__, subsys);
+		return NULL;
+	}
+
+	return subsys_cb[subsys];
+}
+
 void cfm_epaelna_config_dump(struct cfm_epaelna_config *cfg)
 {
 	int i;
@@ -666,7 +680,9 @@ void cfm_epaelna_config_dump(struct cfm_epaelna_config *cfg)
 	pr_info("ePAeLNA Config, available:%d", cfg->available);
 
 	cfm_epaelna_feminfo_dump(&cfg->fem_info);
+	cfm_epaelna_feminfo_dump(&cfg->bt_fem_info);
 	cfm_epaelna_pininfo_dump(&cfg->pin_cfg.pin_info);
+	cfm_epaelna_pininfo_dump(&cfg->bt_pin_cfg.pin_info);
 	cfm_epaelna_laainfo_dump(&cfg->pin_cfg.laa_pin_info);
 
 	for (i = 0; i < CONNFEM_SUBSYS_NUM; i++)
@@ -714,7 +730,7 @@ void cfm_epaelna_pininfo_dump(struct connfem_epaelna_pin_info *pin_info)
 
 	for (i = 0; i < pin_info->count; i++) {
 		if (ant_pos >= sizeof(ant_log) - 1) {
-			pr_info("[WARN] ant_pos:%d >= ant_log size:%zu",
+			pr_info("ant_pos:%d >= ant_log size:%zu",
 				ant_pos,
 				sizeof(ant_log) - 1);
 				break;
@@ -723,7 +739,7 @@ void cfm_epaelna_pininfo_dump(struct connfem_epaelna_pin_info *pin_info)
 			"%4d,",
 			pin_info->pin[i].antsel);
 		if (c < 0 || c >= sizeof(ant_log) - ant_pos) {
-			pr_info("[WARN] c:%d,ant_log size:%zu",
+			pr_info("c:%d,ant_log size:%zu",
 				c,
 				sizeof(ant_log));
 				break;
@@ -732,7 +748,7 @@ void cfm_epaelna_pininfo_dump(struct connfem_epaelna_pin_info *pin_info)
 		}
 
 		if (fem_pos >= sizeof(fem_log) - 1) {
-			pr_info("[WARN] fem_pos:%d > fem_log size:%zu",
+			pr_info("fem_pos:%d > fem_log size:%zu",
 				fem_pos,
 				sizeof(fem_log) - 1);
 				break;
@@ -741,7 +757,7 @@ void cfm_epaelna_pininfo_dump(struct connfem_epaelna_pin_info *pin_info)
 			"0x%02x,",
 			pin_info->pin[i].fem);
 		if (c < 0 || c >= sizeof(fem_log) - fem_pos) {
-			pr_info("[WARN] c:%d,fem_log size:%zu",
+			pr_info("c:%d,fem_log size:%zu",
 				c,
 				sizeof(fem_log));
 				break;
@@ -750,7 +766,7 @@ void cfm_epaelna_pininfo_dump(struct connfem_epaelna_pin_info *pin_info)
 		}
 
 		if (pol_pos >= sizeof(pol_log) - 1) {
-			pr_info("[WARN] pol_pos:%d > pol_log size:%zu",
+			pr_info("pol_pos:%d > pol_log size:%zu",
 				pol_pos,
 				sizeof(pol_log) - 1);
 				break;
@@ -759,7 +775,7 @@ void cfm_epaelna_pininfo_dump(struct connfem_epaelna_pin_info *pin_info)
 			"%4d,",
 			pin_info->pin[i].polarity);
 		if (c < 0 || c >= sizeof(pol_log) - pol_pos) {
-			pr_info("[WARN] c:%d,pol_log size:%zu",
+			pr_info("c:%d,pol_log size:%zu",
 				c,
 				sizeof(pol_log));
 				break;
@@ -800,9 +816,7 @@ void cfm_epaelna_laainfo_dump(struct connfem_epaelna_laa_pin_info *laa)
 void cfm_epaelna_flags_dump(enum connfem_subsys subsys,
 			    struct cfm_epaelna_flags_config *flags)
 {
-	unsigned int cnt = 0;
-
-	if (subsys <= CONNFEM_SUBSYS_NONE || subsys >= CONNFEM_SUBSYS_NUM)
+	if (subsys >= CONNFEM_SUBSYS_NUM)
 		return;
 
 	if (!flags) {
@@ -812,16 +826,13 @@ void cfm_epaelna_flags_dump(enum connfem_subsys subsys,
 
 	cfm_epaelna_flags_obj_dump(subsys, flags->obj);
 
-	cfm_epaelna_flags_names_dump(subsys, flags->names);
-
-	if (flags->names)
-		cnt = flags->names->cnt;
-	cfm_epaelna_flags_name_entries_dump(subsys, cnt, flags->name_entries);
+	cfm_epaelna_flags_pairs_dump(subsys, flags->pairs);
 }
 
 void cfm_epaelna_flags_obj_dump(enum connfem_subsys subsys,
 				void *flags_obj)
 {
+	struct connfem_epaelna_flags_common *cm_flags = NULL;
 	struct connfem_epaelna_flags_wifi *wf_flags = NULL;
 	struct connfem_epaelna_flags_bt *bt_flags = NULL;
 
@@ -831,10 +842,26 @@ void cfm_epaelna_flags_obj_dump(enum connfem_subsys subsys,
 	}
 
 	switch (subsys) {
+	case CONNFEM_SUBSYS_NONE:
+		cm_flags = (struct connfem_epaelna_flags_common *)flags_obj;
+		pr_info("CmFlags.rxmode: 0x%02x", cm_flags->rxmode);
+		pr_info("CmFlags.fe_ant_cnt: 0x%02x", cm_flags->fe_ant_cnt);
+		pr_info("CmFlags.fe_main_bt_share_lp2g: 0x%02x", cm_flags->fe_main_bt_share_lp2g);
+		pr_info("CmFlags.fe_conn_spdt: 0x%02x", cm_flags->fe_conn_spdt);
+		pr_info("CmFlags.fe_reserved: 0x%02x", cm_flags->fe_reserved);
+		pr_info("CmFlags.bd_type: 0x%02x", cm_flags->bd_type);
+		pr_info("CmFlags.fe_conn_dpdt_sp3t: 0x%02x", cm_flags->fe_conn_dpdt_sp3t);
+		pr_info("CmFlags.fe_bt_wf_usage: 0x%02x", cm_flags->fe_bt_wf_usage);
+		pr_info("CmFlags.fe_conn_spdt_2: 0x%02x", cm_flags->fe_conn_spdt_2);
+		break;
+
 	case CONNFEM_SUBSYS_WIFI:
 		wf_flags = (struct connfem_epaelna_flags_wifi *)flags_obj;
 		pr_info("WfFlags.open_loop: %d", wf_flags->open_loop);
 		pr_info("WfFlags.laa: %d", wf_flags->laa);
+		pr_info("WfFlags.epa_option: %d", wf_flags->epa_option);
+		pr_info("WfFlags.only_2g: %d", wf_flags->only_2g);
+		pr_info("WfFlags.nv_attr: %d", wf_flags->nv_attr);
 		break;
 
 	case CONNFEM_SUBSYS_BT:
@@ -843,6 +870,8 @@ void cfm_epaelna_flags_obj_dump(enum connfem_subsys subsys,
 		pr_info("BtFlags.epa_elna: %d", bt_flags->epa_elna);
 		pr_info("BtFlags.elna: %d", bt_flags->elna);
 		pr_info("BtFlags.epa: %d", bt_flags->epa);
+		pr_info("BtFlags.efem_mode: %d", bt_flags->efem_mode);
+		pr_info("BtFlags.rx_mode: %d", bt_flags->rx_mode);
 		break;
 
 	default:
@@ -850,44 +879,60 @@ void cfm_epaelna_flags_obj_dump(enum connfem_subsys subsys,
 	}
 }
 
-void cfm_epaelna_flags_names_dump(enum connfem_subsys subsys,
-				  struct cfm_container *names)
+void cfm_epaelna_flags_pairs_dump(enum connfem_subsys subsys,
+				  struct cfm_container *pairs)
 {
 	int i;
+	struct connfem_epaelna_flag_pair *pair;
 
-	if (!names) {
-		pr_info("[%s]FlagNames, (null)", cfm_subsys_name[subsys]);
+	if (!pairs) {
+		pr_info("[%s]FlagPairs, (null)", cfm_subsys_name[subsys]);
 		return;
 	}
 
-	pr_info("[%s]FlagNames, count:%d, entry_sz:%d",
-		cfm_subsys_name[subsys], names->cnt, names->entry_sz);
+	pr_info("[%s]FlagPairs, count:%d, entry_sz:%d",
+		cfm_subsys_name[subsys], pairs->cnt, pairs->entry_sz);
 
-	for (i = 0; i < names->cnt; i++) {
-		pr_info("[%s]FlagNames, [%d]'%s'",
-			cfm_subsys_name[subsys],
-			i,
-			(char *)cfm_container_entry(names, i));
+	for (i = 0; i < pairs->cnt; i++) {
+		pair = (struct connfem_epaelna_flag_pair*)
+			cfm_container_entry(pairs, i);
+		if (pair) {
+			pr_info("[%s]FlagPairs, [%d]'%s':0x%02x",
+				cfm_subsys_name[subsys],
+				i,
+				pair->name,
+				pair->value);
+		} else {
+			pr_info("[%s]FlagPairs, [%d]pair = NULL",
+				cfm_subsys_name[subsys],
+				i);
+		}
 	}
 }
 
-void cfm_epaelna_flags_name_entries_dump(enum connfem_subsys subsys,
-					 unsigned int cnt,
-					 char **name_entries)
+int cfm_epaelna_flags_config_get(void* ctx,
+		struct cfm_epaelna_flags_config** flags_config)
 {
-	int i;
+	struct connfem_epa_context *cfm = NULL;
 
-	if (!name_entries) {
-		pr_info("[%s]FlagNameEntries, (null)", cfm_subsys_name[subsys]);
-		return;
-	}
+	if (!ctx || !flags_config)
+		return -EINVAL;
 
-	pr_info("[%s]FlagNameEntries, count:%d", cfm_subsys_name[subsys], cnt);
+	cfm = (struct connfem_epa_context *)ctx;
 
-	for (i = 0; i < cnt; i++) {
-		pr_info("[%s]FlagNameEntries, [%d]'%s'",
-			cfm_subsys_name[subsys],
-			i,
-			(char *)name_entries[i]);
-	}
+	*flags_config = cfm->epaelna.flags_cfg;
+	return 0;
+}
+
+int cfm_epaelna_available_get(void* ctx, bool *avail)
+{
+	struct connfem_epa_context *cfm = NULL;
+
+	if (!ctx || !avail)
+		return -EINVAL;
+
+	cfm = (struct connfem_epa_context *)ctx;
+
+	*avail = cfm->epaelna.available;
+	return 0;
 }

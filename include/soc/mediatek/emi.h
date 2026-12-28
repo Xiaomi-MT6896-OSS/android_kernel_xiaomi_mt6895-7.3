@@ -103,5 +103,8 @@ int mtk_emimpu_debugdump_register(emimpu_debug_dump debug_func);
 int mtk_emimpu_iommu_handling_register(emimpu_iommu_handler iommu_handling_func);
 void mtk_clear_md_violation(void);
 
-#endif /* __EMI_H__ */
+static inline void mtk_emiisu_record_off(void)
+{
+}
 
+#endif /* __EMI_H__ */

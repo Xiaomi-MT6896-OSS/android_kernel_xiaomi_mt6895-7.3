@@ -12,10 +12,10 @@
 #include <linux/irqreturn.h>
 #include <linux/workqueue.h>
 #include <linux/pm_qos.h>
+#include <linux/version.h>
 
 #include "conninfra.h"
 #include "conn_power_throttling.h"
-#include <linux/string.h>
 #include "btmtk_define.h"
 #include "btmtk_main.h"
 
@@ -88,6 +88,7 @@
 #undef SUPPORT_BT_THREAD
 #define SUPPORT_BT_THREAD	(1)
 #define SUPPORT_COREDUMP	(1)
+#define EMI_DUMP_LEN 128
 
 #define DRIVER_CMD_CHECK	(1)
 
@@ -107,6 +108,7 @@ typedef enum wmt_pkt_dir {
 } WMT_PKT_DIR_T;
 
 typedef enum wmt_opcode {
+	WMT_OPCODE_TSSI_CFG = 0x02,
 	WMT_OPCODE_FUNC_CTRL = 0x06,
 	WMT_OPCODE_RF_CAL = 0x14,
 	WMT_OPCODE_0XF0 = 0xF0,
@@ -121,7 +123,9 @@ enum wmt_blank_state {
 };
 
 enum bt_irq_type {
+#if (DTS_REORDERED == 0)
 	BGF2AP_BTIF_WAKEUP_IRQ,
+#endif
 	BGF2AP_SW_IRQ,
 	BT_CONN2AP_SW_IRQ,
 	BGF2AP_IRQ_MAX
@@ -202,9 +206,20 @@ struct bt_dump_queue {
 #define BT_BTIF_DUMP_DMA		0x08
 #define BT_BTIF_DUMP_ALL		0x0F
 
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0))
+struct sched_param {
+	int sched_priority;
+};
+#endif
+
 struct bt_dbg_st {
 	bool rt_thd_enable;
 	uint8_t rx_buf_ctrl;
+};
+
+struct reset_work_struct {
+	struct work_struct work;
+	unsigned char reason[128];
 };
 
 typedef void (*BT_STATE_CHANGE_CB) (uint8_t state);
@@ -393,10 +408,16 @@ struct btmtk_btif_dev {
 
 	/* blank status */
 	int32_t		blank_state;
-
+#if (SUPPORT_BEIF == 0)
 	/* btif deep idle ctrl */
 	struct btif_deepidle_ctrl btif_dpidle_ctrl;
+#else
+	struct delayed_work normal_sleep_work;
+#endif
 
+	/* bt FW config */
+	uint8_t *fw_cfg;
+	uint32_t fw_cfg_len;
 };
 
 #define BTMTK_GET_DEV(bdev) (&bdev->pdev->dev)
@@ -406,7 +427,7 @@ int bt_request_irq(enum bt_irq_type irq_type);
 void bt_enable_irq(enum bt_irq_type irq_type);
 void bt_disable_irq(enum bt_irq_type irq_type);
 void bt_free_irq(enum bt_irq_type irq_type);
-void bt_trigger_reset(void);
+void bt_trigger_reset(unsigned char *reason);
 int bt_chip_reset_flow(enum bt_reset_level rst_level,
 			     enum consys_drv_type drv,
 			     char *reason);
@@ -423,6 +444,8 @@ void btmtk_cif_dump_fw_no_rsp(unsigned int flag);
 void btmtk_cif_dump_rxd_backtrace(void);
 void btmtk_reset_init(void);
 void bt_notify_state(void);
+int32_t btmtk_irq_register(void);
+void btmtk_irq_deregister(void);
 int32_t btmtk_intcmd_query_thermal(void);
 
 static inline void bt_wake_lock_init(struct bt_wake_lock *plock)
@@ -481,7 +504,7 @@ static inline void bt_release_wake_lock(struct bt_wake_lock *plock)
 static inline void bt_psm_init(struct bt_psm_ctrl *psm)
 {
 	init_completion(&psm->comp);
-	memcpy(psm->wake_lock.name, "bt_psm", 6);
+	strscpy(psm->wake_lock.name, "bt_psm", 6);
 	psm->wake_lock.name[6] = '\0';
 	bt_wake_lock_init(&psm->wake_lock);
 }
@@ -504,6 +527,10 @@ static inline int osal_strtol(const char *str, unsigned int adecimal, long *res)
  */
 #define HCI_EV_VENDOR			0xff
 
+#if SUPPORT_BEIF
+void btmtk_set_beif_reg(void);
+#endif
+
 int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal);
 int32_t btmtk_set_power_off(struct hci_dev *hdev, u_int8_t for_precal);
 int btmtk_btif_internal_trx (uint8_t *buf, uint32_t count, BT_RX_EVT_HANDLER_CB cb, bool send_to_stack, bool is_blocking);
@@ -525,6 +552,8 @@ void btmtk_connsys_log_register_event_cb(void (*func)(void));
 void btmtk_connsys_log_deinit(void);
 void btmtk_connsys_log_hold_sem(void);
 void btmtk_connsys_log_release_sem(void);
+void btmtk_btif_cif_mutex_lock(struct btmtk_dev *bdev);
+void btmtk_btif_cif_mutex_unlock(struct btmtk_dev *bdev);
 ssize_t btmtk_connsys_log_read_to_user(char __user *buf, size_t count);
 unsigned int btmtk_connsys_log_get_buf_size(void);
 int btmtk_cif_send_calibration(struct btmtk_dev *bdev);

@@ -6,7 +6,7 @@
 #include "gps_dl_config.h"
 #include "gps_dl_context.h"
 #include "gps_dl_time_tick.h"
-
+#include "gps_dl_hw_dep_macro.h"
 #include "gps_dl_hal.h"
 #if GPS_DL_MOCK_HAL
 #include "gps_mock_hal.h"
@@ -17,7 +17,11 @@
 
 #include "gps/gps_usrt_apb.h"
 #include "gps/gps_l5_usrt_apb.h"
+#if GPS_DL_CONNAC2
 #include "gps/bgf_gps_dma.h"
+#elif GPS_DL_CONNAC3
+#include "gps/conn_mcu_dma.h"
+#endif
 #include "conn_infra/conn_host_csr_top.h"
 
 void gps_dl_hw_usrt_rx_irq_enable(enum gps_dl_link_id_enum link_id, bool enable)
@@ -28,6 +32,12 @@ void gps_dl_hw_usrt_rx_irq_enable(enum gps_dl_link_id_enum link_id, bool enable)
 		GDL_HW_SET_GPS_ENTRY2(link_id, 0, GPS_USRT_APB_APB_INTEN_TXIEN, GPS_L5_USRT_APB_APB_INTEN_TXIEN);
 }
 
+/*This macro is simply used as a record to avoid confusion. The detailed definition is as follows:*/
+/* bit2  bit0 */
+/*  0     1   => 6631 */
+/*  1     0   => 6635/6637 */
+/*  0     0   => 6686 */
+#define GPS_DSP_CFG_BITMASK_ADIE_IS_MT6686              (0UL << 0)
 #define GPS_DSP_CFG_BITMASK_ADIE_IS_MT6631              (1UL << 0)
 #define GPS_DSP_CFG_BITMASK_MVCD_SPEED_UP               (1UL << 1)
 #define GPS_DSP_CFG_BITMASK_ADIE_IS_MT6635_E2_OR_AFTER  (1UL << 2)
@@ -40,7 +50,12 @@ unsigned int gps_dl_hw_get_mcub_a2d1_cfg(enum gps_dl_link_id_enum link_id, bool 
 	unsigned int cfg = 0;
 
 	cfg |= GPS_DSP_CFG_BITMASK_MVCD_SPEED_UP;
-	cfg |= GPS_DSP_CFG_BITMASK_ADIE_IS_MT6635_E2_OR_AFTER;
+	if ((0x6635 == gps_dl_hal_get_adie_ver()) || (0x6637 == gps_dl_hal_get_adie_ver()))
+		cfg |= GPS_DSP_CFG_BITMASK_ADIE_IS_MT6635_E2_OR_AFTER;
+	else if (0x6686 == gps_dl_hal_get_adie_ver())
+		cfg |= GPS_DSP_CFG_BITMASK_ADIE_IS_MT6686;
+	else
+		cfg |= GPS_DSP_CFG_BITMASK_ADIE_IS_MT6631;
 	if (!is_1byte_mode)
 		cfg |= GPS_DSP_CFG_BITMASK_USRT_4BYTE_MODE;
 #if GPS_DL_USE_TIA
@@ -218,8 +233,8 @@ enum GDL_RET_STATUS gps_dl_hal_wait_and_handle_until_usrt_has_nodata_or_rx_dma_d
 		else
 			gps_dl_hw_print_dma_status_struct(dma_ch, &dma_status);
 
-		if (GDL_HW_EXTRACT_ENTRY(BGF_GPS_DMA_DMA1_START_STR, dma_status.intr_flag) &&
-			GDL_HW_EXTRACT_ENTRY(BGF_GPS_DMA_DMA1_STATE_STATE, dma_status.state) == 0x01) {
+		if (GDL_HW_GET_GPS_DMA_START_STR_STATUS(dma_status.intr_flag) &&
+				GDL_HW_MAY_GET_DMA_STATE_STATUS(dma_status.state)) {
 			if (gps_dl_only_show_wait_done_log()) {
 				gps_dl_set_show_reg_rw_log(last_rw_log_on);
 				gps_dl_hw_print_dma_status_struct(dma_ch, &dma_status);
@@ -243,8 +258,12 @@ enum GDL_RET_STATUS gps_dl_hal_wait_and_handle_until_usrt_has_nodata_or_rx_dma_d
 		else
 			gps_dl_hw_print_usrt_status_struct(link_id, &usrt_status);
 
+#if GPS_DL_CONNAC2
 		if (GDL_HW_EXTRACT_ENTRY(GPS_USRT_APB_APB_STA_REGE, usrt_status.state) ||
 			GDL_HW_EXTRACT_ENTRY(GPS_USRT_APB_APB_STA_NODAINTB, usrt_status.state)) {
+#elif GPS_DL_CONNAC3
+		if (GDL_HW_EXTRACT_ENTRY(GPS_USRT_APB_APB_STA_NODAINTB, usrt_status.state)) {
+#endif
 			if (gps_dl_only_show_wait_done_log()) {
 				gps_dl_set_show_reg_rw_log(last_rw_log_on);
 				gps_dl_hw_print_usrt_status_struct(link_id, &usrt_status);

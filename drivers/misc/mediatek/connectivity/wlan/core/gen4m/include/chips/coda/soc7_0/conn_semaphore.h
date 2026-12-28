@@ -1,6 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef __CONN_SEMAPHORE_REGS_H__
@@ -13,7 +13,6 @@ extern "C" {
 #endif
 
 #define CONN_SEMAPHORE_BASE                                    0x18070000
-
 #define CONN_SEMAPHORE_CONN_SEMA00_M0_OWN_STA_ADDR             (CONN_SEMAPHORE_BASE + 0x0000)
 #define CONN_SEMAPHORE_CONN_SEMA01_M0_OWN_STA_ADDR             (CONN_SEMAPHORE_BASE + 0x0004)
 #define CONN_SEMAPHORE_CONN_SEMA02_M0_OWN_STA_ADDR             (CONN_SEMAPHORE_BASE + 0x0008)
@@ -165,6 +164,10 @@ extern "C" {
 #define CONN_SEMAPHORE_CONN_SEMA24_M0_OWN_REL_CONN_SEMA24_M0_OWN_REL_MASK 0x00000001
 #define CONN_SEMAPHORE_CONN_SEMA24_M0_OWN_REL_CONN_SEMA24_M0_OWN_REL_SHFT 0
 
+/* for ponsot (mt6897) only */
+#define CONN_SEMAPHORE_CONN_SEMA_M0_TIMEOUT_INT_RESET_BY_SW_ADDR \
+	(CONN_SEMAPHORE_BASE + 0x0900)
+#define CONN_SEMAPHORE_CONN_SEMA_M0_TIMEOUT_INT_RESET_BY_SW_MASK 0x00000001
 #ifdef __cplusplus
 }
 #endif

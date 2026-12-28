@@ -33,6 +33,7 @@ enum gps_each_link_waitable_type {
 	GPS_DL_WAIT_WRITE,
 	GPS_DL_WAIT_READ,
 	GPS_DL_WAIT_RESET,
+	GPS_DL_WAIT_STATE_NTF,
 	GPS_DL_WAIT_NUM
 };
 
@@ -42,9 +43,11 @@ struct gps_each_link_state_list {
 	bool to_be_closed;
 	bool is_resetting;
 	bool open_result_okay;
+	bool close_result_okay;
 	bool user_open;
 	bool need_a2z_dump;
 	bool suspend_to_clk_ext;
+	bool miss_mnlbin_ack;
 };
 
 enum gps_each_link_bool_state {
@@ -57,6 +60,8 @@ enum gps_each_link_bool_state {
 	LINK_OPEN_RESULT_OKAY,
 	LINK_NEED_A2Z_DUMP,
 	LINK_SUSPEND_TO_CLK_EXT,
+	LINK_MISS_MNLBIN_ACK,
+	LINK_CLOSE_RESULT_OKAY,
 	BOOL_STATE_NUM
 };
 
@@ -82,8 +87,10 @@ struct gps_each_link_waitable {
 #if GPS_DL_ON_LINUX
 	/* TODO: use completion */
 	wait_queue_head_t wq;
-#endif
+	unsigned long fired;
+#else
 	bool fired;
+#endif
 	bool waiting;
 	enum gps_each_link_wait_status status;
 	enum gps_each_link_waitable_type type;
@@ -220,7 +227,9 @@ enum GDL_RET_STATUS gps_dl_link_wait_on(struct gps_each_link_waitable *p, long *
 
 enum GDL_RET_STATUS gps_dl_link_try_wait_on(enum gps_dl_link_id_enum link_id,
 	enum gps_each_link_waitable_type type);
+enum GDL_RET_STATUS gps_dl_waitable_try_wait_on(struct gps_each_link_waitable *p);
 
+bool gps_dl_link_wake_up2(struct gps_each_link_waitable *p);
 void gps_dl_link_wake_up(struct gps_each_link_waitable *p);
 
 enum gps_dl_link_event_id {
@@ -260,7 +269,7 @@ void gps_dl_link_open_wait(enum gps_dl_link_id_enum link_id, long *p_sigval);
 void gps_dl_link_open_ack(enum gps_dl_link_id_enum link_id, bool okay, bool hw_resume);
 
 void gps_dl_link_close_wait(enum gps_dl_link_id_enum link_id, long *p_sigval);
-void gps_dl_link_close_ack(enum gps_dl_link_id_enum link_id, bool hw_suspend);
+void gps_dl_link_close_ack(enum gps_dl_link_id_enum link_id, bool okay, bool hw_suspend);
 
 void gps_dl_link_reset_ack(enum gps_dl_link_id_enum link_id);
 void gps_dl_link_on_post_conn_reset(enum gps_dl_link_id_enum link_id);

@@ -136,8 +136,10 @@ else
         $(FM_CHIP)-objs += chips/$(FM_CHIP_PATH)_fm_rds.o
         $(FM_CHIP)-objs += chips/$(FM_CHIP_PATH)_fm_lib.o
     else
+        ccflags-y += -I$(KO_CODE_PATH)/chips/mt6631/inc
         $(FM_CHIP)-objs += chips/mt6635/pub/mt6635_fm_rds.o
         $(FM_CHIP)-objs += chips/connac2x/pub/connac2x_fm_lib.o
+        $(FM_CHIP)-objs += chips/mt6631/pub/mt6631_op_fm_lib.o
         ccflags-y += -DFM_DTS_PROBE
     endif
 endif
@@ -177,4 +179,3 @@ $(MODULE_NAME)-objs += $($(FM_CHIP)-objs)
 #obj-$(CONFIG_MTK_FMRADIO) += private/
 
 obj-y += dummy.o
-

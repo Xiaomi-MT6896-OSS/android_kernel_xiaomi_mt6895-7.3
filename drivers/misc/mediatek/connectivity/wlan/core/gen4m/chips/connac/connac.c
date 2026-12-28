@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   connac.c
  *  \brief  Internal driver stack will export the required procedures here
  *          for GLUE Layer.
@@ -76,6 +30,9 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
+static uint32_t connac_McuInit(struct ADAPTER *prAdapter);
+static void connac_McuDeInit(struct ADAPTER *prAdapter);
+
 uint8_t *apucConnacFwName[] = {
 	(uint8_t *) CFG_FW_FILENAME "_soc1_0",
 	NULL
@@ -137,9 +94,10 @@ void connacConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 	uint8_t *pucNameIdx, uint8_t ucMaxNameIdx)
 {
 	uint8_t ucIdx = 0;
+	uint8_t aucFlavor[2] = {0};
 	int ret = 0;
-	const char *aucFlavor = kalGetFwFlavor();
 
+	kalGetFwFlavorByGlue(prGlueInfo, &aucFlavor[0]);
 	for (ucIdx = 0; apucConnacFwName[ucIdx]; ucIdx++) {
 		if ((*pucNameIdx + 3) >= ucMaxNameIdx) {
 			/* the table is not large enough */
@@ -152,11 +110,10 @@ void connacConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 		/* Type 1. WIFI_RAM_CODE_soc1_0_1_1.bin */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
 				CFG_FW_NAME_MAX_LEN,
-				"%s_%u%s_%u.bin",
+				"%s_%u%s_1.bin",
 				apucConnacFwName[ucIdx],
 				CFG_WIFI_IP_SET,
-				aucFlavor,
-				1);
+				aucFlavor);
 		if (ret >= 0 && ret < CFG_FW_NAME_MAX_LEN)
 			(*pucNameIdx) += 1;
 		else
@@ -167,11 +124,10 @@ void connacConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 		/* Type 2. WIFI_RAM_CODE_soc1_0_1_1 */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
 				CFG_FW_NAME_MAX_LEN,
-				"%s_%u%s_%u",
+				"%s_%u%s_1",
 				apucConnacFwName[ucIdx],
 				CFG_WIFI_IP_SET,
-				aucFlavor,
-				1);
+				aucFlavor);
 		if (ret >= 0 && ret < CFG_FW_NAME_MAX_LEN)
 			(*pucNameIdx) += 1;
 		else
@@ -234,6 +190,11 @@ struct BUS_INFO connac_bus_info = {
 	.tx_ring_cmd_idx = 15,
 	.tx_ring0_data_idx = 0,
 	.tx_ring1_data_idx = 0, /* no used */
+	.rx_data_ring_num = 1,
+	.rx_evt_ring_num = 1,
+	.rx_data_ring_size = 256,
+	.rx_evt_ring_size = 16,
+	.rx_data_ring_prealloc_size = 256,
 	.fw_own_clear_addr = WPDMA_INT_STA,
 	.fw_own_clear_bit = WPDMA_FW_CLR_OWN_INT,
 	.max_static_map_addr = 0x00040000,
@@ -255,8 +216,11 @@ struct BUS_INFO connac_bus_info = {
 	.tx_ring_ext_ctrl = asicPdmaTxRingExtCtrl,
 	.rx_ring_ext_ctrl = asicPdmaRxRingExtCtrl,
 	.hifRst = NULL,
+#if defined(_HIF_PCIE)
 	.initPcieInt = NULL,
+#endif
 	.DmaShdlInit = asicPcieDmaShdlInit,
+	.DmaShdlReInit = NULL,
 	.setDmaIntMask = asicPdmaIntMaskConfig,
 #endif /* _HIF_PCIE || _HIF_AXI */
 #if defined(_HIF_USB)
@@ -274,6 +238,11 @@ struct BUS_INFO connac_bus_info = {
 	.asicUsbEventEpDetected = NULL,
 	.asicUsbRxByteCount = NULL,
 	.DmaShdlInit = asicUsbDmaShdlInit,
+	.DmaShdlReInit = NULL,
+	.asicUdmaRxFlush = NULL,
+#if CFG_CHIP_RESET_SUPPORT
+	.asicUsbEpctlRstOpt = NULL,
+#endif
 #endif /* _HIF_USB */
 };
 
@@ -288,6 +257,9 @@ struct FWDL_OPS_T connac_fw_dl_ops = {
 	.getFwInfo = wlanGetConnacFwInfo,
 	.getFwDlInfo = asicGetFwDlInfo,
 	.phyAction = NULL,
+	.downloadEMI = wlanDownloadEMISection,
+	.mcu_init = connac_McuInit,
+	.mcu_deinit = connac_McuDeInit,
 };
 
 struct TX_DESC_OPS_T connacTxDescOps = {
@@ -332,9 +304,10 @@ struct CHIP_DBG_OPS connac_debug_ops = {
 	.showHifInfo = NULL,
 	.printHifDbgInfo = halPrintHifDbgInfo,
 	.show_stat_info = halShowStatInfo,
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
 	.get_rx_rate_info = connac_get_rx_rate_info,
 #endif
+	.show_mcu_debug_info = NULL,
 };
 
 struct mt66xx_chip_info mt66xx_chip_info_connac = {
@@ -363,7 +336,7 @@ struct mt66xx_chip_info mt66xx_chip_info_connac = {
 	.eco_info = connac_eco_table,
 	.isNicCapV1 = FALSE,
 	.is_support_efuse = FALSE,
-
+	.sw_sync_emi_info = NULL,
 	/* IP info, should be overwrite by getNicCapabalityV2 */
 	.u4ChipIpVersion = CONNAC_CHIP_IP_VERSION,
 	.u4ChipIpConfig = CONNAC_CHIP_IP_CONFIG,
@@ -382,10 +355,26 @@ struct mt66xx_chip_info mt66xx_chip_info_connac = {
 	.top_fvr = TOP_FVR,
 	.custom_oid_interface_version = MTK_CUSTOM_OID_INTERFACE_VERSION,
 	.em_interface_version = MTK_EM_INTERFACE_VERSION,
+#if CFG_MTK_ANDROID_WMT
+	.rEmiInfo = {
+		.type = EMI_ALLOC_TYPE_WMT,
+	},
+#endif
 };
 
 struct mt66xx_hif_driver_data mt66xx_driver_data_connac = {
 	.chip_info = &mt66xx_chip_info_connac,
 };
+
+static uint32_t connac_McuInit(struct ADAPTER *prAdapter)
+{
+	mtk_wcn_consys_hw_wifi_paldo_ctrl(1);
+	return WLAN_STATUS_SUCCESS;
+}
+
+static void connac_McuDeInit(struct ADAPTER *prAdapter)
+{
+	mtk_wcn_consys_hw_wifi_paldo_ctrl(0);
+}
 
 #endif /* CONNAC */

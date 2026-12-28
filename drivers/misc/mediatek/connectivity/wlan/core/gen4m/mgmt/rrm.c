@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*******************************************************************************
@@ -19,6 +19,9 @@
  *******************************************************************************
  */
 
+#define RM_MAX_MEASUREMENT_DURATION (160)
+#define RM_SCAN_RESULT_TIMEOUT      (120)
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
@@ -34,13 +37,27 @@
  *******************************************************************************
  */
 
-struct TIMER rBeaconReqTimer;
+struct TIMER rRrmReqTimer;
+struct TIMER rStaStatsTimer;
 
 struct REF_TSF {
 	uint32_t au4Tsf[2];
 	OS_SYSTIME rTime;
 };
 static struct REF_TSF rTsf;
+
+#if (CFG_SUPPORT_LLS == 1)
+static const uint8_t Tid2LinkStatsAc[] = {
+	STATS_LLS_WIFI_AC_BE,
+	STATS_LLS_WIFI_AC_BK,
+	STATS_LLS_WIFI_AC_BK,
+	STATS_LLS_WIFI_AC_BE,
+	STATS_LLS_WIFI_AC_VI,
+	STATS_LLS_WIFI_AC_VI,
+	STATS_LLS_WIFI_AC_VO,
+	STATS_LLS_WIFI_AC_VO,
+};
+#endif /* CFG_SUPPORT_LLS == 1 */
 
 /*******************************************************************************
  *                                 M A C R O S
@@ -59,7 +76,13 @@ static void rrmCalibrateRepetions(
 	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq);
 
 static void rrmHandleBeaconReqSubelem(
-	IN struct ADAPTER *prAdapter, IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+
+static void rrmHandleChannelLoadReqSubelem(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+
+static void rrmHandleStaStatsReqSubelem(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
 /*******************************************************************************
  *                              F U N C T I O N S
@@ -85,6 +108,8 @@ void rrmParamInit(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 	kalMemZero(prRmRepParam, sizeof(*prRmRepParam));
 	kalMemZero(prRmReqParam, sizeof(*prRmReqParam));
 	prRmReqParam->rBcnRmParam.eState = RM_NO_REQUEST;
+	prRmReqParam->rChnlLoadRmParam.eState = RM_NO_REQUEST;
+	prRmReqParam->rStaStatsRmParam.eState = RM_NO_REQUEST;
 	prRmReqParam->fgRmIsOngoing = FALSE;
 	LINK_INITIALIZE(&prRmRepParam->rReportLink);
 }
@@ -116,7 +141,7 @@ void rrmProcessNeighborReportResonse(struct ADAPTER *prAdapter,
 	ASSERT(prSwRfb);
 	ASSERT(prNeighborResponse);
 
-	DBGLOG(RRM, INFO,
+	DBGLOG(RRM, DEBUG,
 		"[%d] Neighbor Resp From " MACSTR ", DialogToken %d\n",
 		ucBssIndex,
 		MAC2STR(prNeighborResponse->aucSrcAddr),
@@ -129,7 +154,28 @@ void rrmProcessNeighborReportResonse(struct ADAPTER *prAdapter,
 			aucInfoElem),
 		0,
 		ucBssIndex);
+#if (CFG_SUPPORT_REPORT_LOG == 1)
+	rrmRespNeighborReportLog(prAdapter,
+		ucBssIndex,
+		prNeighborResponse->ucDialogToken);
 #endif
+#endif
+}
+
+uint32_t rrmTxNeighborReportRequestTxdone(struct ADAPTER *prAdapter,
+				struct MSDU_INFO *prMsduInfo,
+				enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+{
+
+	DBGLOG(WNM, DEBUG, "NR TX DONE:Status[%u] PktType[%u] SeqNo[%d]\n",
+		rTxDoneStatus,
+		prMsduInfo->ucPktType,
+		prMsduInfo->ucTxSeqNum);
+
+#if (CFG_SUPPORT_REPORT_LOG && CFG_SUPPORT_CONN_LOG)
+	connLogMgmtPkt(prAdapter, prMsduInfo, rTxDoneStatus);
+#endif
+	return WLAN_STATUS_SUCCESS;
 }
 
 void rrmTxNeighborReportRequest(struct ADAPTER *prAdapter,
@@ -155,7 +201,7 @@ void rrmTxNeighborReportRequest(struct ADAPTER *prAdapter,
 	if (!prMsduInfo)
 		return;
 	prTxFrame = (struct ACTION_NEIGHBOR_REPORT_FRAME
-			     *)((unsigned long)(prMsduInfo->prPacket) +
+			     *)((uintptr_t)(prMsduInfo->prPacket) +
 				MAC_TX_RESERVED_FIELD);
 
 	/* 2 Compose The Mac Header. */
@@ -169,7 +215,7 @@ void rrmTxNeighborReportRequest(struct ADAPTER *prAdapter,
 		OFFSET_OF(struct ACTION_NEIGHBOR_REPORT_FRAME, aucInfoElem);
 	/* 3 Compose the frame body's frame. */
 	prTxFrame->ucDialogToken = ucDialogToken++;
-	u2TxFrameLen -= sizeof(*prTxFrame) - 1;
+	u2TxFrameLen -= sizeof(*prTxFrame);
 	pucPayload = &prTxFrame->aucInfoElem[0];
 	while (prSubIEs && u2TxFrameLen >= (prSubIEs->rSubIE.ucLength + 2)) {
 		kalMemCopy(pucPayload, &prSubIEs->rSubIE,
@@ -178,9 +224,20 @@ void rrmTxNeighborReportRequest(struct ADAPTER *prAdapter,
 		u2FrameLen += prSubIEs->rSubIE.ucLength + 2;
 		prSubIEs = prSubIEs->prNext;
 	}
+
 	nicTxSetMngPacket(prAdapter, prMsduInfo, prStaRec->ucBssIndex,
 			  prStaRec->ucIndex, WLAN_MAC_MGMT_HEADER_LEN,
-			  u2FrameLen, NULL, MSDU_RATE_MODE_AUTO);
+			  u2FrameLen, rrmTxNeighborReportRequestTxdone,
+			  MSDU_RATE_MODE_AUTO);
+
+#if (CFG_SUPPORT_REPORT_LOG == 1)
+	rrmReqNeighborReportLog(prAdapter,
+		prStaRec->ucBssIndex,
+		prTxFrame->ucDialogToken,
+		prBssInfo->aucSSID,
+		prBssInfo->ucSSIDLen,
+		prMsduInfo->ucTxSeqNum);
+#endif
 
 	/* 5 Enqueue the frame to send this action frame. */
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
@@ -195,28 +252,47 @@ void rrmFreeMeasurementResources(struct ADAPTER *prAdapter,
 		aisGetRmReportParam(prAdapter, ucBssIndex);
 	struct RM_MEASURE_REPORT_ENTRY *prReportEntry = NULL;
 	struct LINK *prReportLink = &prRmRep->rReportLink;
-	u_int8_t fgHasBcnReqTimer = timerPendingTimer(&rBeaconReqTimer);
+	u_int8_t fgHasRrmReqTimer = timerPendingTimer(&rRrmReqTimer);
 
-	DBGLOG(RRM, TRACE, "Free measurement, Beacon Req timer is %d\n",
-		fgHasBcnReqTimer);
-	if (fgHasBcnReqTimer)
-		cnmTimerStopTimer(prAdapter, &rBeaconReqTimer);
+	DBGLOG(RRM, TRACE, "Free measurement, RRM Req timer is %d\n",
+		fgHasRrmReqTimer);
+	if (fgHasRrmReqTimer)
+		cnmTimerStopTimer(prAdapter, &rRrmReqTimer);
 
-	kalMemFree(prRmReq->pucReqIeBuf, VIR_MEM_TYPE, prRmReq->u2ReqIeBufLen);
-	kalMemFree(prRmRep->pucReportFrameBuff, VIR_MEM_TYPE,
-		   RM_REPORT_FRAME_MAX_LENGTH);
+	if (prRmReq->pucReqIeBuf)
+		kalMemFree(prRmReq->pucReqIeBuf, VIR_MEM_TYPE,
+			prRmReq->u2ReqIeBufLen);
+
+	if (prRmRep->pucReportFrameBuff)
+		kalMemFree(prRmRep->pucReportFrameBuff, VIR_MEM_TYPE,
+			RM_REPORT_FRAME_MAX_LENGTH);
+
 	while (!LINK_IS_EMPTY(prReportLink)) {
 		LINK_REMOVE_HEAD(prReportLink, prReportEntry,
 				 struct RM_MEASURE_REPORT_ENTRY *);
-		kalMemFree(prReportEntry->pucMeasReport,
-			VIR_MEM_TYPE, prReportEntry->u2MeasReportLen);
-		kalMemFree(prReportEntry, VIR_MEM_TYPE, sizeof(*prReportEntry));
+
+		if (!prReportEntry) {
+			DBGLOG(RRM, ERROR, "prReportEntry is NULL!!\n");
+			break;
+		}
+
+		if (prReportEntry->pucMeasReport)
+			kalMemFree(prReportEntry->pucMeasReport,
+				VIR_MEM_TYPE,
+				prReportEntry->u2MeasReportLen);
+		kalMemFree(prReportEntry,
+			VIR_MEM_TYPE,
+			sizeof(*prReportEntry));
 	}
 	kalMemZero(prRmReq, sizeof(*prRmReq));
 	kalMemZero(prRmRep, sizeof(*prRmRep));
 	prRmReq->rBcnRmParam.eState = RM_NO_REQUEST;
+	prRmReq->rChnlLoadRmParam.eState = RM_NO_REQUEST;
+	prRmReq->rStaStatsRmParam.eState = RM_NO_REQUEST;
 	prRmReq->fgRmIsOngoing = FALSE;
 	LINK_INITIALIZE(&prRmRep->rReportLink);
+
+	aisFsmClearRequestForRrm(prAdapter, ucBssIndex);
 }
 
 /* purpose: check if Radio Measurement is done */
@@ -227,8 +303,14 @@ static u_int8_t rrmAllMeasurementIssued(
 								      : TRUE;
 }
 
-void rrmComposeIncapableRmRep(struct RADIO_MEASUREMENT_REPORT_PARAMS *prRep,
-			      uint8_t ucToken, uint8_t ucMeasType)
+#if (CFG_SUPPORT_ASSURANCE == 0)
+void rrmComposeRmRejectRep(
+	struct ADAPTER *prAdapter,
+	struct RADIO_MEASUREMENT_REPORT_PARAMS *prRep,
+	uint8_t ucToken,
+	uint8_t ucMeasType,
+	uint8_t ucRejectMode,
+	uint8_t ucBssIndex)
 {
 	struct IE_MEASUREMENT_REPORT *prRepIE =
 		(struct IE_MEASUREMENT_REPORT *)(prRep->pucReportFrameBuff +
@@ -238,9 +320,10 @@ void rrmComposeIncapableRmRep(struct RADIO_MEASUREMENT_REPORT_PARAMS *prRep,
 	prRepIE->ucToken = ucToken;
 	prRepIE->ucMeasurementType = ucMeasType;
 	prRepIE->ucLength = 3;
-	prRepIE->ucReportMode = RM_REP_MODE_INCAPABLE;
+	prRepIE->ucReportMode = ucRejectMode;
 	prRep->u2ReportFrameLen += 5;
 }
+#endif
 
 int rrmBeaconRepUpdateLastFrame(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex)
@@ -256,7 +339,7 @@ int rrmBeaconRepUpdateLastFrame(struct ADAPTER *prAdapter,
 		OFFSET_OF(struct ACTION_RM_REPORT_FRAME, aucInfoElem);
 	struct IE_MEASUREMENT_REPORT *msr_rep;
 	uint8_t *end = pos + len;
-	uint8_t *msr_rep_end;
+	uint8_t *msr_rep_end = NULL;
 	struct RM_BCN_REPORT *rep = NULL;
 	uint8_t *subelem;
 
@@ -298,7 +381,7 @@ int rrmBeaconRepUpdateLastFrame(struct ADAPTER *prAdapter,
 	    subelem[1] == 1 &&
 	    subelem + BEACON_REPORT_LAST_INDICATION_SUBELEM_LEN <= end) {
 		subelem[2] = 1;
-		DBGLOG(RRM, INFO, "update last indication subelem\n");
+		DBGLOG(RRM, DEBUG, "update last indication subelem\n");
 	}
 
 	return 0;
@@ -323,17 +406,21 @@ void rrmStartNextMeasurement(struct ADAPTER *prAdapter, u_int8_t fgNewStarted,
 
 schedule_next:
 	if (!prRmReq->fgRmIsOngoing) {
-		DBGLOG(RRM, INFO, "Rm has been stopped\n");
+		DBGLOG(RRM, DEBUG, "Rm has been stopped\n");
 		return;
 	}
+
 	/* we don't support parallel measurement now */
 	if (prCurrReq->ucRequestMode & RM_REQ_MODE_PARALLEL_BIT) {
 		DBGLOG(RRM, WARN,
 		       "Parallel request, compose incapable report\n");
 		if (prRmRep->u2ReportFrameLen + 5 > RM_REPORT_FRAME_MAX_LENGTH)
 			rrmTxRadioMeasurementReport(prAdapter, ucBssIndex);
-		rrmComposeIncapableRmRep(prRmRep, prCurrReq->ucToken,
-					 prCurrReq->ucMeasurementType);
+
+		rrmComposeRmRejectRep(prAdapter, prRmRep, prCurrReq->ucToken,
+					 prCurrReq->ucMeasurementType,
+					 RM_REP_MODE_INCAPABLE,
+					 ucBssIndex);
 		if (rrmAllMeasurementIssued(prRmReq)) {
 			rrmTxRadioMeasurementReport(prAdapter, ucBssIndex);
 
@@ -343,7 +430,6 @@ schedule_next:
 			 * do that.
 			 */
 			if (prRmReq->u2Repetitions > 0) {
-				prRmReq->fgInitialLoop = FALSE;
 				prRmReq->u2Repetitions--;
 				prCurrReq = prRmReq->prCurrMeasElem =
 					(struct IE_MEASUREMENT_REQ *)
@@ -355,7 +441,7 @@ schedule_next:
 			} else {
 				rrmFreeMeasurementResources(prAdapter,
 					ucBssIndex);
-				DBGLOG(RRM, INFO,
+				DBGLOG(RRM, DEBUG,
 				       "Radio Measurement done\n");
 				return;
 			}
@@ -373,6 +459,7 @@ schedule_next:
 		fgNewStarted = FALSE;
 		goto schedule_next;
 	}
+
 	/* copy collected measurement report for specific measurement type */
 	if (!fgNewStarted) {
 		struct RM_MEASURE_REPORT_ENTRY *prReportEntry = NULL;
@@ -382,46 +469,58 @@ schedule_next:
 		uint16_t u2IeSize = 0;
 		u_int8_t fgNewLoop = FALSE;
 
-		DBGLOG(RRM, INFO,
+		DBGLOG(RRM, DEBUG,
 		       "total %u report element for current request\n",
 		       prReportLink->u4NumElem);
-		/* copy collected report into the Measurement Report Frame
-		 ** Buffer.
-		 */
-		while (1) {
-			LINK_REMOVE_HEAD(prReportLink, prReportEntry,
-					 struct RM_MEASURE_REPORT_ENTRY *);
-			if (!prReportEntry)
-				break;
-			u2IeSize = prReportEntry->u2MeasReportLen;
-			/* if reach the max length of a MMPDU size, send a Rm
-			 ** report first
+		if (prReportLink->u4NumElem > 0) {
+			/* copy collected report into the Measurement Report
+			 * Frame Buffer.
 			 */
-			if (u2IeSize + prRmRep->u2ReportFrameLen >
-			    RM_REPORT_FRAME_MAX_LENGTH) {
-				rrmTxRadioMeasurementReport(prAdapter,
-					ucBssIndex);
-				pucReportFrame = prRmRep->pucReportFrameBuff +
-						 prRmRep->u2ReportFrameLen;
-			}
-			kalMemCopy(pucReportFrame, prReportEntry->pucMeasReport,
-				   u2IeSize);
-			pucReportFrame += u2IeSize;
-			prRmRep->u2ReportFrameLen += u2IeSize;
+			while (1) {
+				LINK_REMOVE_HEAD(prReportLink, prReportEntry,
+					      struct RM_MEASURE_REPORT_ENTRY *);
+				if (!prReportEntry)
+					break;
+				u2IeSize = prReportEntry->u2MeasReportLen;
+				/* if reach the max length of a MMPDU size,
+				 * send a Rm report first
+				 */
+				if (u2IeSize + prRmRep->u2ReportFrameLen >
+				    RM_REPORT_FRAME_MAX_LENGTH) {
+					rrmTxRadioMeasurementReport(prAdapter,
+						ucBssIndex);
+					pucReportFrame =
+						prRmRep->pucReportFrameBuff +
+						prRmRep->u2ReportFrameLen;
+				}
+				kalMemCopy(pucReportFrame,
+					prReportEntry->pucMeasReport,
+					u2IeSize);
+				pucReportFrame += u2IeSize;
+				prRmRep->u2ReportFrameLen += u2IeSize;
 
-			kalMemFree(prReportEntry->pucMeasReport,
-				VIR_MEM_TYPE, u2IeSize);
-			kalMemFree(prReportEntry,
-				VIR_MEM_TYPE, sizeof(*prReportEntry));
+				kalMemFree(prReportEntry->pucMeasReport,
+					VIR_MEM_TYPE, u2IeSize);
+				kalMemFree(prReportEntry,
+					VIR_MEM_TYPE, sizeof(*prReportEntry));
+			}
+			rrmBeaconRepUpdateLastFrame(prAdapter, ucBssIndex);
+		} else {
+			if (prRmRep->u2ReportFrameLen + 5 >
+					RM_REPORT_FRAME_MAX_LENGTH)
+				rrmTxRadioMeasurementReport(
+					prAdapter, ucBssIndex);
+			rrmComposeRmRejectRep(prAdapter, prRmRep,
+				prCurrReq->ucToken,
+				prCurrReq->ucMeasurementType,
+				RM_REP_MODE_REFUSED, ucBssIndex);
 		}
-		rrmBeaconRepUpdateLastFrame(prAdapter, ucBssIndex);
 		/* if Measurement is done, free report element memory */
 		if (rrmAllMeasurementIssued(prRmReq)) {
 			rrmTxRadioMeasurementReport(prAdapter, ucBssIndex);
 			/* repeat measurement if repetitions is required */
 			if (prRmReq->u2Repetitions > 0) {
 				fgNewLoop = TRUE;
-				prRmReq->fgInitialLoop = FALSE;
 				prRmReq->u2Repetitions--;
 				prRmReq->prCurrMeasElem =
 					(struct IE_MEASUREMENT_REQ *)
@@ -437,7 +536,7 @@ schedule_next:
 				if (!wmmTsmIsOngoing(prAdapter, ucBssIndex)) {
 					rrmFreeMeasurementResources(prAdapter,
 						ucBssIndex);
-					DBGLOG(RRM, INFO,
+					DBGLOG(RRM, DEBUG,
 					       "Radio Measurement done\n");
 				}
 				return;
@@ -451,35 +550,74 @@ schedule_next:
 					    u2IeSize);
 			prRmReq->u2RemainReqLen -= u2IeSize;
 			rrmHandleBeaconReqSubelem(prAdapter, ucBssIndex);
+			rrmHandleChannelLoadReqSubelem(prAdapter, ucBssIndex);
+			rrmHandleStaStatsReqSubelem(prAdapter, ucBssIndex);
 		}
 	}
 
 	/* do specific measurement */
 	switch (prCurrReq->ucMeasurementType) {
+	case ELEM_RM_TYPE_CHNL_LOAD_REQ: {
+		struct RM_CHNL_LOAD_REQ *prChannelLoadReq =
+		    (struct RM_CHNL_LOAD_REQ *)&prCurrReq->aucRequestFields[0];
+
+		if (prChannelLoadReq->u2RandomInterval == 0)
+			rrmDoChnlLoadMeasurement(prAdapter, ucBssIndex);
+		else {
+			u2RandomTime = (uint16_t) (kalRandomNumber() & 0xFFFF);
+			u2RandomTime = (u2RandomTime *
+				prChannelLoadReq->u2RandomInterval) / 65535;
+			u2RandomTime = TU_TO_MSEC(u2RandomTime);
+			if (u2RandomTime > 0) {
+				cnmTimerStopTimer(prAdapter, &rRrmReqTimer);
+				cnmTimerInitTimer(prAdapter, &rRrmReqTimer,
+					rrmDoChnlLoadMeasurement, ucBssIndex);
+				cnmTimerStartTimer(prAdapter, &rRrmReqTimer,
+						   u2RandomTime);
+			} else
+				rrmDoChnlLoadMeasurement(prAdapter, ucBssIndex);
+		}
+		break;
+	}
+	case ELEM_RM_TYPE_STA_STATISTICS_REQ: {
+		struct RM_STA_STATS_REQ *prStaStatsReq =
+		    (struct RM_STA_STATS_REQ *)&prCurrReq->aucRequestFields[0];
+
+		if (prStaStatsReq->u2RandomInterval == 0)
+			rrmDoStaStatsMeasurement(prAdapter, ucBssIndex);
+		else {
+			u2RandomTime = (uint16_t) (kalRandomNumber() & 0xFFFF);
+			u2RandomTime = (u2RandomTime *
+				prStaStatsReq->u2RandomInterval) / 65535;
+			u2RandomTime = TU_TO_MSEC(u2RandomTime);
+			if (u2RandomTime > 0) {
+				cnmTimerStopTimer(prAdapter, &rRrmReqTimer);
+				cnmTimerInitTimer(prAdapter, &rRrmReqTimer,
+					rrmDoStaStatsMeasurement, ucBssIndex);
+				cnmTimerStartTimer(prAdapter, &rRrmReqTimer,
+						   u2RandomTime);
+			} else
+				rrmDoStaStatsMeasurement(prAdapter, ucBssIndex);
+		}
+		break;
+	}
 	case ELEM_RM_TYPE_BEACON_REQ: {
 		struct RM_BCN_REQ *prBeaconReq =
 			(struct RM_BCN_REQ *)&prCurrReq->aucRequestFields[0];
 
-		if (!prRmReq->fgInitialLoop) {
-			/* If this is the repeating measurement, then wait next
-			 ** scan done
-			 */
-			prRmReq->rBcnRmParam.eState = RM_WAITING;
-			break;
-		}
 		if (prBeaconReq->u2RandomInterval == 0)
 			rrmDoBeaconMeasurement(prAdapter, ucBssIndex);
 		else {
-			get_random_bytes(&u2RandomTime, 2);
+			u2RandomTime = (uint16_t) (kalRandomNumber() & 0xFFFF);
 			u2RandomTime =
 				(u2RandomTime * prBeaconReq->u2RandomInterval) /
 				65535;
 			u2RandomTime = TU_TO_MSEC(u2RandomTime);
 			if (u2RandomTime > 0) {
-				cnmTimerStopTimer(prAdapter, &rBeaconReqTimer);
-				cnmTimerInitTimer(prAdapter, &rBeaconReqTimer,
+				cnmTimerStopTimer(prAdapter, &rRrmReqTimer);
+				cnmTimerInitTimer(prAdapter, &rRrmReqTimer,
 					rrmDoBeaconMeasurement, ucBssIndex);
-				cnmTimerStartTimer(prAdapter, &rBeaconReqTimer,
+				cnmTimerStartTimer(prAdapter, &rRrmReqTimer,
 						   u2RandomTime);
 			} else
 				rrmDoBeaconMeasurement(prAdapter, ucBssIndex);
@@ -543,7 +681,7 @@ schedule_next:
 		}
 		if (!prTsmReqIE->u2RandomInterval) {
 			wmmStartTsmMeasurement(prAdapter,
-				(unsigned long)prTsmReq);
+				(uintptr_t)prTsmReq);
 			break;
 		}
 		get_random_bytes(&u2RandomTime, 2);
@@ -552,19 +690,21 @@ schedule_next:
 		u2RandomTime = TU_TO_MSEC(u2RandomTime);
 		cnmTimerStopTimer(prAdapter, &rTSMReqTimer);
 		cnmTimerInitTimer(prAdapter, &rTSMReqTimer,
-			wmmStartTsmMeasurement, (unsigned long)prTsmReq);
+			wmmStartTsmMeasurement, (uintptr_t)prTsmReq);
 		cnmTimerStartTimer(prAdapter, &rTSMReqTimer, u2RandomTime);
 		break;
 	}
 #endif
 	default: {
 		if (prRmRep->u2ReportFrameLen + 5 > RM_REPORT_FRAME_MAX_LENGTH)
-			rrmTxRadioMeasurementReport(prAdapter,
-				ucBssIndex);
-		rrmComposeIncapableRmRep(prRmRep, prCurrReq->ucToken,
-					 prCurrReq->ucMeasurementType);
+			rrmTxRadioMeasurementReport(prAdapter, ucBssIndex);
+
+		rrmComposeRmRejectRep(prAdapter, prRmRep, prCurrReq->ucToken,
+					prCurrReq->ucMeasurementType,
+					RM_REP_MODE_INCAPABLE,
+					ucBssIndex);
 		fgNewStarted = FALSE;
-		DBGLOG(RRM, INFO,
+		DBGLOG(RRM, DEBUG,
 		       "RM type %d is not supported on this chip\n",
 		       prCurrReq->ucMeasurementType);
 		goto schedule_next;
@@ -572,137 +712,146 @@ schedule_next:
 	}
 }
 
-u_int8_t rrmFillScanMsg(struct ADAPTER *prAdapter,
-			struct MSG_SCN_SCAN_REQ_V2 *prMsg)
+u_int8_t rrmFillScanParam(struct ADAPTER *prAdapter,
+		struct PARAM_SCAN_REQUEST_ADV *prParam, uint8_t ucBssIndex)
 {
 	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq = NULL;
 	struct IE_MEASUREMENT_REQ *prCurrReq = NULL;
 	struct RM_BCN_REQ *prBeaconReq = NULL;
 	uint16_t u2RemainLen = 0;
-	uint8_t *pucSubIE = NULL, i, ucOpClass;
+	uint8_t *pucSubIE = NULL, ucOpClass, i;
 
-	static struct PARAM_SSID rBcnReqSsid;
-
-	if (!prMsg)
+	if (!prParam)
 		return FALSE;
 
-	prRmReq = aisGetRmReqParam(prAdapter,
-		prMsg->ucBssIndex);
-
-	if (prRmReq->rBcnRmParam.eState != RM_ON_GOING)
-		return FALSE;
+	prRmReq = aisGetRmReqParam(prAdapter, ucBssIndex);
 
 	prCurrReq = prRmReq->prCurrMeasElem;
 	prBeaconReq = (struct RM_BCN_REQ *)&prCurrReq->aucRequestFields[0];
-	prMsg->ucSSIDType = SCAN_REQ_SSID_WILDCARD;
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	if (IS_FEATURE_ENABLED(prAdapter->rWifiVar.fgForceRrmMloScan))
+		prParam->fgNeedMloScan = TRUE;
+#endif
+	prParam->fgIsRrm = TRUE;
+	prParam->ucBssIndex = ucBssIndex;
+	prParam->u4SsidNum = 0;
 	switch (prBeaconReq->ucMeasurementMode) {
 	case RM_BCN_REQ_PASSIVE_MODE:
-		prMsg->eScanType = SCAN_TYPE_PASSIVE_SCAN;
+		prParam->ucScanType = SCAN_TYPE_PASSIVE_SCAN;
 		break;
 	case RM_BCN_REQ_ACTIVE_MODE:
-		prMsg->eScanType = SCAN_TYPE_ACTIVE_SCAN;
+		prParam->ucScanType = SCAN_TYPE_ACTIVE_SCAN;
 		break;
 	default:
 		DBGLOG(RRM, WARN,
 		       "Unexpect measure mode %d, use active mode as default\n",
 			   prBeaconReq->ucMeasurementMode);
-		prMsg->eScanType = SCAN_TYPE_ACTIVE_SCAN;
+		prParam->ucScanType = SCAN_TYPE_ACTIVE_SCAN;
 		break;
 	}
 
-	WLAN_GET_FIELD_16(&prBeaconReq->u2Duration, &prMsg->u2ChannelDwellTime);
+	COPY_MAC_ADDR(prParam->aucBSSID, prBeaconReq->aucBssid);
 
-	COPY_MAC_ADDR(prMsg->aucBSSID, prBeaconReq->aucBssid);
+	WLAN_GET_FIELD_16(&prBeaconReq->u2Duration,
+		&prParam->u2ChannelDwellTime);
+	/* not allow scan dwell time too long if */
+	if (prParam->u2ChannelDwellTime > 100)
+		prParam->u2ChannelDwellTime = 100;
 
-	prMsg->u2ProbeDelay = 0;
-	prMsg->u2TimeoutValue = 0;
-	prMsg->ucSSIDNum = 0;
-	prMsg->u2IELen = 0;
 	/* if mandatory bit is set, we should do */
 	if (prCurrReq->ucRequestMode & RM_REQ_MODE_DURATION_MANDATORY_BIT)
-		prMsg->u2ChannelMinDwellTime = prMsg->u2ChannelDwellTime;
+		prParam->u2ChannelMinDwellTime = prParam->u2ChannelDwellTime;
 	else
-		prMsg->u2ChannelMinDwellTime =
-			(prMsg->u2ChannelDwellTime * 2) / 3;
-	if (prBeaconReq->ucChannel == 0)
-		prMsg->eScanChannel = SCAN_CHANNEL_FULL;
-	else if (prBeaconReq->ucChannel == 255) { /* latest Ap Channel Report */
+		prParam->u2ChannelMinDwellTime =
+			(prParam->u2ChannelDwellTime * 2) / 3;
+
+	if (prBeaconReq->ucChannel == 0) {
+		rlmDomainGetChnlListFromOpClass(prAdapter,
+			prBeaconReq->ucRegulatoryClass,
+			prParam->arChannel,
+			(uint8_t *)&prParam->u4ChannelNum);
+	} else if (prBeaconReq->ucChannel == 255) { /* using latest report */
 		struct BSS_DESC *prBssDesc =
-			aisGetTargetBssDesc(prAdapter,
-			prMsg->ucBssIndex);
+			aisGetTargetBssDesc(prAdapter, ucBssIndex);
 		uint8_t *pucChnl = NULL;
 		uint8_t ucChnlNum = 0;
 		uint8_t ucIndex = 0;
-		struct RF_CHANNEL_INFO *prChnlInfo = prMsg->arChnlInfoList;
+		struct RF_CHANNEL_INFO *prChnlInfo;
+		uint8_t *pucIE = NULL;
+		uint16_t u2IELength = 0;
+		uint16_t u2Offset = 0;
 
-		prMsg->eScanChannel = SCAN_CHANNEL_SPECIFIED;
-		prMsg->ucChannelListNum = 0;
-		if (prBssDesc) {
-			uint8_t *pucIE = NULL;
-			uint16_t u2IELength = 0;
-			uint16_t u2Offset = 0;
+		if (!prBssDesc)
+			goto subelem;
 
-			pucIE = prBssDesc->aucIEBuf;
-			u2IELength = prBssDesc->u2IELength;
-			IE_FOR_EACH(pucIE, u2IELength, u2Offset)
-			{
+		prChnlInfo = prParam->arChannel;
+		pucIE = prBssDesc->pucIeBuf;
+		u2IELength = prBssDesc->u2IELength;
+		IE_FOR_EACH(pucIE, u2IELength, u2Offset) {
 			if (IE_ID(pucIE) != ELEM_ID_AP_CHANNEL_REPORT)
 				continue;
 			pucChnl = ((struct IE_AP_CHNL_REPORT *)pucIE)
 				->aucChnlList;
 			ucOpClass = ((struct IE_AP_CHNL_REPORT *)pucIE)
 				->ucOpClass;
+			if (pucIE[1] < 1) {
+				DBGLOG(RRM, WARN,
+				"IE length(%d) in AP channel report is illegal!\n",
+				pucIE[1]);
+				break;
+			}
 			ucChnlNum = pucIE[1] - 1;
-			DBGLOG(RRM, INFO,
+			DBGLOG(RRM, DEBUG,
 				"Channel number in latest AP channel report %d\n",
 				ucChnlNum);
 			while (ucIndex < ucChnlNum &&
-				prMsg->ucChannelListNum <
+				prParam->u4ChannelNum <
 				MAXIMUM_OPERATION_CHANNEL_LIST) {
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
 				if (rrmCheckIs6GOpClass(ucOpClass))
 					prChnlInfo
-					[prMsg->ucChannelListNum]
+					[prParam->u4ChannelNum]
 					.eBand = BAND_6G;
 				else
 #endif
 				{
 					if (pucChnl[ucIndex] <= 14)
 						prChnlInfo
-						[prMsg->ucChannelListNum]
+						[prParam->u4ChannelNum]
 						.eBand = BAND_2G4;
 					else
 						prChnlInfo
-						[prMsg->ucChannelListNum]
+						[prParam->u4ChannelNum]
 						.eBand = BAND_5G;
 				}
-				prChnlInfo[prMsg->ucChannelListNum]
-					.ucChannelNum =
-					pucChnl[ucIndex];
-				prMsg->ucChannelListNum++;
+				prChnlInfo[prParam->u4ChannelNum]
+					.ucChannelNum =	pucChnl[ucIndex];
+				prParam->u4ChannelNum++;
 				ucIndex++;
-			}
 			}
 		}
 	} else {
 		ucOpClass = prBeaconReq->ucRegulatoryClass;
-		prMsg->eScanChannel = SCAN_CHANNEL_SPECIFIED;
-		prMsg->ucChannelListNum = 1;
-		prMsg->arChnlInfoList[0].ucChannelNum = prBeaconReq->ucChannel;
+
+		prParam->u4ChannelNum = 1;
+		prParam->arChannel[0].ucChannelNum = prBeaconReq->ucChannel;
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
 		if (rrmCheckIs6GOpClass(ucOpClass))
-			prMsg->arChnlInfoList[0].eBand = BAND_6G;
+			prParam->arChannel[0].eBand = BAND_6G;
 		else
 #endif
 		{
 			if (prBeaconReq->ucChannel <= 14)
-				prMsg->arChnlInfoList[0].eBand = BAND_2G4;
+				prParam->arChannel[0].eBand = BAND_2G4;
 			else
-				prMsg->arChnlInfoList[0].eBand = BAND_5G;
+				prParam->arChannel[0].eBand = BAND_5G;
 		}
 	}
+
+subelem:
 	u2RemainLen = prCurrReq->ucLength - 3 -
 		      OFFSET_OF(struct RM_BCN_REQ, aucSubElements);
 	pucSubIE = &prBeaconReq->aucSubElements[0];
@@ -716,12 +865,12 @@ u_int8_t rrmFillScanMsg(struct ADAPTER *prAdapter,
 			 */
 			if (!IE_LEN(pucSubIE) || !pucSubIE[2])
 				break;
-			prMsg->ucSSIDNum = 1;
-			prMsg->prSsid = &rBcnReqSsid;
-			COPY_SSID(&rBcnReqSsid.aucSsid[0],
-				  rBcnReqSsid.u4SsidLen, &pucSubIE[2],
-				  pucSubIE[1]);
-			prMsg->ucSSIDType = SCAN_REQ_SSID_SPECIFIED_ONLY;
+
+			prParam->u4SsidNum = 1;
+			COPY_SSID(prParam->rSsid[0].aucSsid,
+				prParam->rSsid[0].u4SsidLen,
+				&pucSubIE[2], pucSubIE[1]);
+
 			break;
 		case BEACON_REQUEST_SUBELEM_AP_CHANNEL: /* AP channel report */
 		{
@@ -730,37 +879,42 @@ u_int8_t rrmFillScanMsg(struct ADAPTER *prAdapter,
 			uint8_t ucChannelCnt = prApChnl->ucLength - 1;
 			uint8_t ucIndex = 0;
 
-			if (prBeaconReq->ucChannel == 0)
+			if ((prBeaconReq->ucChannel == 0)
+				|| (prApChnl->ucLength < 1)) {
+				DBGLOG(RRM, WARN,
+				"IE len in AP channel report(%d),BeaconReq->ucChannel %d\n",
+				prApChnl->ucLength, prBeaconReq->ucChannel);
 				break;
-			prMsg->eScanChannel = SCAN_CHANNEL_SPECIFIED;
+			}
+
 			ucOpClass = prApChnl->ucOpClass;
-			DBGLOG(RRM, INFO,
+			DBGLOG(RRM, DEBUG,
 			       "Channel number in measurement AP channel report %d\n",
 			       ucChannelCnt);
 			while (ucIndex < ucChannelCnt &&
-			       prMsg->ucChannelListNum <
+			       prParam->u4ChannelNum <
 				       MAXIMUM_OPERATION_CHANNEL_LIST) {
 #if (CFG_SUPPORT_WIFI_6G == 1)
 				if (rrmCheckIs6GOpClass(ucOpClass))
-					prMsg->arChnlInfoList
-					[prMsg->ucChannelListNum]
+					prParam->arChannel
+					[prParam->u4ChannelNum]
 						.eBand = BAND_6G;
 				else
 #endif
 				{
 				    if (prApChnl->aucChnlList[ucIndex] <= 14)
-					prMsg->arChnlInfoList
-					[prMsg->ucChannelListNum]
+					prParam->arChannel
+					[prParam->u4ChannelNum]
 						.eBand = BAND_2G4;
 				    else
-					prMsg->arChnlInfoList
-					[prMsg->ucChannelListNum]
+					prParam->arChannel
+					[prParam->u4ChannelNum]
 						.eBand = BAND_5G;
 				}
-				prMsg->arChnlInfoList[prMsg->ucChannelListNum]
+				prParam->arChannel[prParam->u4ChannelNum]
 					.ucChannelNum =
 					prApChnl->aucChnlList[ucIndex];
-				prMsg->ucChannelListNum++;
+				prParam->u4ChannelNum++;
 				ucIndex++;
 			}
 			break;
@@ -772,65 +926,322 @@ u_int8_t rrmFillScanMsg(struct ADAPTER *prAdapter,
 		pucSubIE += IE_SIZE(pucSubIE);
 	}
 
-	for (i = 0; i < prMsg->ucChannelListNum; i++) {
-		if (!rlmIsValidChnl(prAdapter,
-				prMsg->arChnlInfoList[i].ucChannelNum,
-				prMsg->arChnlInfoList[i].eBand)) {
-			DBGLOG(RRM, WARN, "ch%d illegal! set to FULL scan\n",
-				prMsg->arChnlInfoList[i].ucChannelNum);
-			prMsg->eScanChannel = SCAN_CHANNEL_FULL;
-			prMsg->ucChannelListNum = 0;
+	for (i = 0; i < prParam->u4ChannelNum; i++) {
+		if (!kalIsValidChnl(prAdapter->prGlueInfo,
+				prParam->arChannel[i].ucChannelNum,
+				prParam->arChannel[i].eBand)) {
+			DBGLOG(RRM, WARN,
+				"ch%d band%d illegal! set to FULL scan\n",
+				prParam->arChannel[i].ucChannelNum,
+				prParam->arChannel[i].eBand);
+			prParam->u4ChannelNum = 0;
 			break;
 		}
 	}
 
-	GET_CURRENT_SYSTIME(&prRmReq->rScanStartTime);
-	DBGLOG(RRM, INFO,
-	       "SSIDtype %d, ScanType %d, Dwell %d, MinDwell %d, ChnlType %d, ChnlNum %d\n",
-		prMsg->ucSSIDType, prMsg->eScanType, prMsg->u2ChannelDwellTime,
-	       prMsg->u2ChannelMinDwellTime, prMsg->eScanChannel,
-	       prMsg->ucChannelListNum);
+#ifdef CFG_EXT_SCAN_FIXME /* CFG_EXT_SCAN */
+	if (prMsg->eScanChannel == SCAN_CHANNEL_SPECIFIED &&
+		prMsg->ucChannelListNum == 0) {
+		DBGLOG(RRM, WARN, "ch num is 0! set to FULL scan\n");
+		prMsg->eScanChannel = SCAN_CHANNEL_FULL;
+	}
+#endif
+
+	DBGLOG(RRM, DEBUG,
+	       "ScanType %d, SsidNum %d, Dwell %d, MinDwell %d, ChnlNum %d\n",
+	       prParam->ucScanType, prParam->u4SsidNum,
+	       prParam->u2ChannelDwellTime, prParam->u2ChannelMinDwellTime,
+	       prParam->u4ChannelNum);
 
 	return TRUE;
 }
 
-void rrmDoBeaconMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam)
+u_int8_t rrmFillScanParamForChnlLoad(struct ADAPTER *prAdapter,
+		struct PARAM_SCAN_REQUEST_ADV *prParam, uint8_t ucBssIndex)
+{
+	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq = NULL;
+	struct CHNL_LOAD_RM_PARAMS *prRmParam = NULL;
+	struct IE_MEASUREMENT_REQ *prCurrReq = NULL;
+	struct RM_CHNL_LOAD_REQ *prChnlLoadReq = NULL;
+	uint8_t ucOpClass, i;
+
+	if (!prParam)
+		return FALSE;
+
+	prRmReq = aisGetRmReqParam(prAdapter, ucBssIndex);
+
+	prRmParam = &prRmReq->rChnlLoadRmParam;
+	prCurrReq = prRmReq->prCurrMeasElem;
+	prChnlLoadReq =
+		(struct RM_CHNL_LOAD_REQ *)&prCurrReq->aucRequestFields[0];
+
+	prParam->fgIsRrm = TRUE;
+	prParam->ucBssIndex = ucBssIndex;
+	prParam->u4SsidNum = 0;
+	prParam->ucScanType = SCAN_TYPE_ACTIVE_SCAN;
+
+	WLAN_GET_FIELD_16(&prChnlLoadReq->u2Duration,
+		&prParam->u2ChannelDwellTime);
+	/* not allow scan dwell time too long if */
+	if (prParam->u2ChannelDwellTime > 100)
+		prParam->u2ChannelDwellTime = 100;
+
+	/* if mandatory bit is set, we should do */
+	if (prCurrReq->ucRequestMode & RM_REQ_MODE_DURATION_MANDATORY_BIT)
+		prParam->u2ChannelMinDwellTime = prParam->u2ChannelDwellTime;
+	else
+		prParam->u2ChannelMinDwellTime =
+			(prParam->u2ChannelDwellTime * 2) / 3;
+
+	prRmParam->minDwellTime = prParam->u2ChannelMinDwellTime;
+	ucOpClass = prChnlLoadReq->ucRegulatoryClass;
+
+	prParam->u4ChannelNum = 1;
+	prParam->arChannel[0].ucChannelNum = prChnlLoadReq->ucChannel;
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (rrmCheckIs6GOpClass(ucOpClass))
+		prParam->arChannel[0].eBand = BAND_6G;
+	else
+#endif
+	{
+		if (prChnlLoadReq->ucChannel <= 14)
+			prParam->arChannel[0].eBand = BAND_2G4;
+		else
+			prParam->arChannel[0].eBand = BAND_5G;
+	}
+
+	for (i = 0; i < prParam->u4ChannelNum; i++) {
+		if (!kalIsValidChnl(prAdapter->prGlueInfo,
+				prParam->arChannel[i].ucChannelNum,
+				prParam->arChannel[i].eBand)) {
+			DBGLOG(RRM, WARN,
+				"ch%d band%d illegal! set to FULL scan\n",
+				prParam->arChannel[i].ucChannelNum,
+				prParam->arChannel[i].eBand);
+			prParam->u4ChannelNum = 0;
+			break;
+		}
+	}
+
+	DBGLOG(RRM, DEBUG,
+	       "ScanType %d, SsidNum %d, Dwell %d, MinDwell %d, ChnlNum %d\n",
+	       prParam->ucScanType, prParam->u4SsidNum,
+	       prParam->u2ChannelDwellTime, prParam->u2ChannelMinDwellTime,
+	       prParam->u4ChannelNum);
+
+	return TRUE;
+}
+
+void rrmFillStaStats(struct ADAPTER *prAdapter, uint8_t ucBssIndex,
+	uint8_t ucGroupID, uint32_t *u4StatsGroupData)
+{
+#if (CFG_SUPPORT_LLS == 1)
+	struct PARAM_802_11_STATISTICS_STRUCT *prStat;
+	struct STATS_LLS_WIFI_IFACE_STAT *iface;
+	uint8_t up = 0, *dst;
+
+	prStat = &(prAdapter->rStat);
+	dst = (uint8_t *)&prAdapter->rLinkStatsDestBuffer;
+	kalMemZero(dst, sizeof(prAdapter->rLinkStatsDestBuffer));
+
+	if (prAdapter->ucLinkStatsBssNum == 1)
+		kalMemCopyFromIo(dst, &prAdapter->prLinkStatsIface[0],
+			sizeof(struct STATS_LLS_WIFI_IFACE_STAT));
+	else
+		kalMemCopyFromIo(dst, &prAdapter->prLinkStatsIface[ucBssIndex],
+			sizeof(struct STATS_LLS_WIFI_IFACE_STAT));
+	iface = (struct STATS_LLS_WIFI_IFACE_STAT *)dst;
+
+	if (ucGroupID == STA_STATS_REQUEST_GROUP_STA_COUNTERS_TABLE) {
+		u4StatsGroupData[0] =
+		    (uint32_t) prStat->rTransmittedFragmentCount.QuadPart;
+		u4StatsGroupData[1] =
+		    (uint32_t) prStat->rMulticastTransmittedFrameCount.QuadPart;
+		u4StatsGroupData[2] =
+		    (uint32_t) prStat->rFailedCount.QuadPart;
+		u4StatsGroupData[3] =
+		    (uint32_t) prStat->rReceivedFragmentCount.QuadPart;
+		u4StatsGroupData[4] =
+		    (uint32_t) prStat->rMulticastReceivedFrameCount.QuadPart;
+		u4StatsGroupData[5] =
+		    (uint32_t) prStat->rFCSErrorCount.QuadPart;
+		u4StatsGroupData[6] =
+		    (uint32_t) prStat->rMulticastTransmittedFrameCount.QuadPart;
+	} else if (ucGroupID == STA_STATS_REQUEST_GROUP_STA_COUNTERS_GROUP) {
+		u4StatsGroupData[0] =
+		    (uint32_t) prStat->rRetryCount.QuadPart;
+		u4StatsGroupData[1] =
+		    (uint32_t) prStat->rMultipleRetryCount.QuadPart;
+		u4StatsGroupData[2] =
+		    (uint32_t) prStat->rFrameDuplicateCount.QuadPart;
+		u4StatsGroupData[3] =
+		    (uint32_t) prStat->rRTSSuccessCount.QuadPart;
+		u4StatsGroupData[4] =
+		    (uint32_t) prStat->rRTSFailureCount.QuadPart;
+		u4StatsGroupData[5] =
+		    (uint32_t) prStat->rACKFailureCount.QuadPart;
+	} else if (ucGroupID >= STA_STATS_REQUEST_GROUP_STA_COUNTERS_UP0 &&
+		   ucGroupID < STA_STATS_REQUEST_GROUP_BSS_AVERAGE_DELAY) {
+		up = Tid2LinkStatsAc[ucGroupID - 2];
+
+		u4StatsGroupData[0] = iface->ac[up].tx_mpdu;
+		u4StatsGroupData[1] = iface->ac[up].mpdu_lost;
+		u4StatsGroupData[2] = iface->ac[up].retries;
+		u4StatsGroupData[3] =
+		    (uint32_t) prStat->rMultipleRetryCount.QuadPart;
+		u4StatsGroupData[4] =
+		    (uint32_t) prStat->rFrameDuplicateCount.QuadPart;
+		u4StatsGroupData[5] =
+		    (uint32_t) prStat->rRTSSuccessCount.QuadPart;
+		u4StatsGroupData[6] =
+		    (uint32_t) prStat->rRTSFailureCount.QuadPart;
+		u4StatsGroupData[7] =
+		    (uint32_t) prStat->rACKFailureCount.QuadPart;
+		u4StatsGroupData[8] = iface->ac[up].rx_mpdu;
+		u4StatsGroupData[9] = iface->ac[up].tx_mpdu;
+		u4StatsGroupData[10] = iface->ac[up].mpdu_lost;
+		u4StatsGroupData[11] = iface->ac[up].rx_mpdu;
+		u4StatsGroupData[12] = iface->ac[up].retries;
+	}
+#endif /* CFG_SUPPORT_LLS == 1 */
+
+	DBGLOG(RRM, TRACE,
+		"Group ID[%d], [%d] [%d] [%d] [%d] [%d] [%d] [%d] [%d] [%d] [%d] [%d] [%d] [%d]\n",
+		ucGroupID, u4StatsGroupData[0], u4StatsGroupData[1],
+		u4StatsGroupData[2], u4StatsGroupData[3],
+		u4StatsGroupData[4], u4StatsGroupData[5],
+		u4StatsGroupData[6], u4StatsGroupData[7],
+		u4StatsGroupData[8], u4StatsGroupData[9],
+		u4StatsGroupData[10], u4StatsGroupData[11],
+		u4StatsGroupData[12]);
+}
+
+void rrmDoBeaconMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam)
 {
 	uint8_t ucBssIndex = (uint8_t) ulParam;
-	struct CONNECTION_SETTINGS *prConnSettings =
-		aisGetConnSettings(prAdapter, ucBssIndex);
 	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq =
 		aisGetRmReqParam(prAdapter, ucBssIndex);
 	struct RM_BCN_REQ *prBcnReq =
 		(struct RM_BCN_REQ *)&prRmReq->prCurrMeasElem
 			->aucRequestFields[0];
+	uint8_t ucChannelListNum = 0;
+	uint8_t maxDurationSec = 5;
+	uint16_t dur;
 
 	if (prBcnReq->ucMeasurementMode == RM_BCN_REQ_TABLE_MODE) {
 		struct LINK *prBSSDescList =
 			&prAdapter->rWifiVar.rScanInfo.rBSSDescList;
 		struct BSS_DESC *prBssDesc = NULL;
+		OS_SYSTIME rCurrent;
 
 		prRmReq->rBcnRmParam.eState = RM_ON_GOING;
+#if (CFG_EXT_FEATURE == 0)
 		prBcnReq->ucChannel = 0;
-		DBGLOG(RRM, INFO,
+#endif /* CFG_EXT_FEATURE == 0 */
+		GET_CURRENT_SYSTIME(&rCurrent);
+
+		DBGLOG(RRM, DEBUG,
 		       "Beacon Table Mode, Beacon Table Num %u\n",
 		       prBSSDescList->u4NumElem);
 		LINK_FOR_EACH_ENTRY(prBssDesc, prBSSDescList, rLinkEntry,
 				    struct BSS_DESC)
 		{
+			if (CHECK_FOR_TIMEOUT(rCurrent, prBssDesc->rUpdateTime,
+			    SEC_TO_MSEC(RM_SCAN_RESULT_TIMEOUT)))
+				continue;
+
 			rrmCollectBeaconReport(prAdapter,
 				prBssDesc, ucBssIndex);
 		}
 		rrmStartNextMeasurement(prAdapter, FALSE, ucBssIndex);
 		return;
 	}
-	if (prConnSettings->fgIsScanReqIssued) {
-		prRmReq->rBcnRmParam.eState = RM_WAITING;
+
+	WLAN_GET_FIELD_16(&prBcnReq->u2Duration, &dur);
+	rlmDomainGetChnlListFromOpClass(prAdapter,
+		prBcnReq->ucRegulatoryClass,
+		NULL, &ucChannelListNum);
+
+	if (!!(prRmReq->prCurrMeasElem->ucRequestMode &
+			RM_REQ_MODE_DURATION_MANDATORY_BIT) &&
+		MSEC_TO_SEC(dur * ucChannelListNum) > maxDurationSec) {
+		DBGLOG(REQ, ERROR,
+			"over threshold MSEC_TO_SEC(%d * %d) > %d)\n",
+			dur, ucChannelListNum, maxDurationSec);
+		rrmStartNextMeasurement(prAdapter, FALSE, ucBssIndex);
 	} else {
-		prRmReq->rBcnRmParam.eState = RM_ON_GOING;
+		struct PARAM_SCAN_REQUEST_ADV *prScanRequest;
+
+		prScanRequest = kalMemZAlloc(
+			sizeof(struct PARAM_SCAN_REQUEST_ADV),
+			VIR_MEM_TYPE);
+		if (prScanRequest == NULL) {
+			DBGLOG(REQ, ERROR, "alloc scan request fail\n");
+			return;
+		}
+
+		prRmReq->rBcnRmParam.eState = RM_WAITING;
 		GET_CURRENT_SYSTIME(&prRmReq->rStartTime);
-		aisFsmScanRequest(prAdapter, NULL, NULL, 0,
-			ucBssIndex);
+
+		rrmFillScanParam(prAdapter, prScanRequest, ucBssIndex);
+		aisFsmScanRequestAdv(prAdapter, prScanRequest);
+
+		kalMemFree(prScanRequest, VIR_MEM_TYPE,
+			   sizeof(struct PARAM_SCAN_REQUEST_ADV));
+	}
+}
+
+void rrmDoChnlLoadMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam)
+{
+	uint8_t ucBssIndex = (uint8_t) ulParam;
+	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq =
+		aisGetRmReqParam(prAdapter, ucBssIndex);
+	struct PARAM_SCAN_REQUEST_ADV *prScanRequest;
+
+	prScanRequest = kalMemZAlloc(
+		sizeof(struct PARAM_SCAN_REQUEST_ADV),
+		VIR_MEM_TYPE);
+	if (prScanRequest == NULL) {
+		DBGLOG(REQ, ERROR, "alloc scan request fail\n");
+		return;
+	}
+
+	prRmReq->rChnlLoadRmParam.eState = RM_WAITING;
+	GET_CURRENT_SYSTIME(&prRmReq->rStartTime);
+
+	rrmFillScanParamForChnlLoad(prAdapter, prScanRequest, ucBssIndex);
+	aisFsmScanRequestAdv(prAdapter, prScanRequest);
+
+	kalMemFree(prScanRequest, VIR_MEM_TYPE,
+		   sizeof(struct PARAM_SCAN_REQUEST_ADV));
+}
+
+void rrmDoStaStatsMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam)
+{
+	uint8_t ucBssIndex = (uint8_t) ulParam;
+	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq =
+		aisGetRmReqParam(prAdapter, ucBssIndex);
+	struct IE_MEASUREMENT_REQ *prCurrReq = prRmReq->prCurrMeasElem;
+	struct RM_STA_STATS_REQ *prStaStatsReq =
+		(struct RM_STA_STATS_REQ *)&prCurrReq->aucRequestFields[0];
+	struct STA_STATS_RM_PARAMS *data = &prRmReq->rStaStatsRmParam;
+
+	if (prStaStatsReq->u2Duration == 0)
+		rrmCollectStaStatsReport(prAdapter, ucBssIndex);
+	else {
+		prRmReq->rStaStatsRmParam.eState = RM_WAITING;
+
+		cnmTimerStopTimer(prAdapter, &rStaStatsTimer);
+		cnmTimerInitTimer(prAdapter, &rStaStatsTimer,
+			rrmCollectStaStatsReport, ucBssIndex);
+
+		/* Record the statistics information */
+		rrmFillStaStats(prAdapter, ucBssIndex,
+			prStaStatsReq->ucGroupID, data->u4OriStatsData);
+
+		cnmTimerStartTimer(prAdapter, &rStaStatsTimer,
+			TU_TO_MSEC(prStaStatsReq->u2Duration));
 	}
 }
 
@@ -870,6 +1281,24 @@ static u_int8_t rrmRmFrameIsValid(struct SW_RFB *prSwRfb)
 		 */
 		prCurrMeasElem = (struct IE_MEASUREMENT_REQ *)pucIE;
 		switch (prCurrMeasElem->ucMeasurementType) {
+		case ELEM_RM_TYPE_CHNL_LOAD_REQ:
+			if (u2IELen < (3 + OFFSET_OF(struct RM_CHNL_LOAD_REQ,
+						     aucSubElements))) {
+				DBGLOG(RRM, ERROR,
+				       "Abnormal Channel Load Req IE length is %d\n",
+				       u2IELen);
+				return FALSE;
+			}
+			break;
+		case ELEM_RM_TYPE_STA_STATISTICS_REQ:
+			if (u2IELen < (3 + OFFSET_OF(struct RM_STA_STATS_REQ,
+						     aucSubElements))) {
+				DBGLOG(RRM, ERROR,
+				       "Abnormal STA Statistics Req IE length is %d\n",
+				       u2IELen);
+				return FALSE;
+			}
+			break;
 		case ELEM_RM_TYPE_BEACON_REQ:
 			if (u2IELen < (3 + OFFSET_OF(struct RM_BCN_REQ,
 						     aucSubElements))) {
@@ -905,6 +1334,63 @@ static u_int8_t rrmRmFrameIsValid(struct SW_RFB *prSwRfb)
 	return TRUE;
 }
 
+void rrmFillRmReportContent(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, struct ACTION_RM_REPORT_FRAME *prRmRsp,
+	struct ACTION_RM_REQ_FRAME *prRmReq)
+{
+	struct BSS_INFO *prBssInfo = NULL;
+
+	prBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
+	if (prBssInfo == NULL)
+		return;
+
+	prRmRsp->u2FrameCtrl = MAC_FRAME_ACTION;
+	COPY_MAC_ADDR(prRmRsp->aucDestAddr, prRmReq->aucSrcAddr);
+	COPY_MAC_ADDR(prRmRsp->aucSrcAddr, prBssInfo->aucOwnMacAddr);
+	COPY_MAC_ADDR(prRmRsp->aucBSSID, prRmReq->aucBSSID);
+	prRmRsp->ucCategory = CATEGORY_RM_ACTION;
+	prRmRsp->ucAction = RM_ACTION_RM_REPORT;
+	prRmRsp->ucDialogToken = prRmReq->ucDialogToken;
+}
+
+void rrmTxRmReportWithMeasreuemntRpt(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, struct ACTION_RM_REQ_FRAME *prRmReq,
+	struct STA_RECORD *prStaRec)
+{
+	struct ACTION_RM_REPORT_FRAME *prRmRsp = NULL;
+	struct IE_MEASUREMENT_REPORT *prMeasurementRpt = NULL;
+	struct IE_MEASUREMENT_REQ *prReq = NULL;
+	struct MSDU_INFO *prMsduInfo = NULL;
+	uint16_t u2EstimatedFrameLen;
+
+	u2EstimatedFrameLen = sizeof(struct ACTION_RM_REPORT_FRAME) +
+			      sizeof(struct IE_MEASUREMENT_REPORT);
+	prMsduInfo = (struct MSDU_INFO *)
+		cnmMgtPktAlloc(prAdapter, u2EstimatedFrameLen);
+	if (!prMsduInfo)
+		return;
+
+	kalMemZero(prMsduInfo->prPacket, u2EstimatedFrameLen);
+	prRmRsp = (struct ACTION_RM_REPORT_FRAME *)prMsduInfo->prPacket;
+
+	rrmFillRmReportContent(prAdapter, ucBssIndex, prRmRsp, prRmReq);
+	prMeasurementRpt = (struct IE_MEASUREMENT_REPORT *)
+			   &prRmRsp->aucInfoElem[0];
+	prMeasurementRpt->ucId = ELEM_ID_MEASUREMENT_REPORT;
+	prMeasurementRpt->ucLength = 3;
+	prMeasurementRpt->ucToken = prRmReq->ucDialogToken;
+	prMeasurementRpt->ucReportMode = RM_REP_MODE_REFUSED;
+	prReq = (struct IE_MEASUREMENT_REQ *)&prRmReq->aucInfoElem[0];
+	prMeasurementRpt->ucMeasurementType = prReq->ucMeasurementType;
+
+	TX_SET_MMPDU(prAdapter, prMsduInfo, ucBssIndex,
+		     prStaRec->ucIndex, WLAN_MAC_MGMT_HEADER_LEN,
+		     u2EstimatedFrameLen, NULL,
+		     MSDU_RATE_MODE_AUTO);
+
+	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
+}
+
 void rrmProcessRadioMeasurementRequest(struct ADAPTER *prAdapter,
 				       struct SW_RFB *prSwRfb)
 {
@@ -913,52 +1399,118 @@ void rrmProcessRadioMeasurementRequest(struct ADAPTER *prAdapter,
 	struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReqParam = NULL;
 	struct RADIO_MEASUREMENT_REPORT_PARAMS *prRmRepParam = NULL;
 	enum RM_REQ_PRIORITY eNewPriority;
-	struct BSS_INFO *prAisBssInfo = NULL;
+	struct BSS_INFO *prBssInfo = NULL, *prRspBssInfo;
 	struct STA_RECORD *prStaRec = NULL;
+	struct IE_MEASUREMENT_REQ *prReq = NULL;
 
 	ASSERT(prAdapter);
 	ASSERT(prSwRfb);
 
-	prAisBssInfo = aisGetAisBssInfo(prAdapter,
-		secGetBssIdxByRfb(prAdapter, prSwRfb));
-	if (prAisBssInfo == NULL) {
-		DBGLOG(RRM, INFO, "Ignored due to AIS isn't created\n");
+	prBssInfo = aisGetMainLinkBssInfo(aisGetAisFsmInfo(prAdapter,
+		secGetBssIdxByRfb(prAdapter, prSwRfb)));
+	if (prBssInfo == NULL) {
+		DBGLOG(RRM, DEBUG, "Ignored due to AIS isn't created\n");
 		return;
 	}
 
 	prRmReqFrame = (struct ACTION_RM_REQ_FRAME *)prSwRfb->pvHeader;
 	prRmReqParam = aisGetRmReqParam(prAdapter,
-		prAisBssInfo->ucBssIndex);
+		prBssInfo->ucBssIndex);
 	prRmRepParam = aisGetRmReportParam(prAdapter,
-		prAisBssInfo->ucBssIndex);
+		prBssInfo->ucBssIndex);
 
 	if (!rrmRmFrameIsValid(prSwRfb))
 		return;
-	prStaRec = prAisBssInfo->prStaRecOfAP;
+	prStaRec = prBssInfo->prStaRecOfAP;
 	if (!prStaRec) {
-		DBGLOG(RRM, INFO, "StaRec is NULL, ignore request\n");
+		DBGLOG(RRM, DEBUG, "StaRec is NULL, ignore request\n");
 		return;
 	}
-	DBGLOG(RRM, INFO, "RM Request From "MACSTR", DialogToken %d, rpt %d\n",
+
+	prRmRepParam->ucRspBssIndex = secGetBssIdxByRfb(prAdapter, prSwRfb);
+	prRspBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+		prRmRepParam->ucRspBssIndex);
+
+	if (!prRspBssInfo)
+		return;
+
+	DBGLOG(RRM, DEBUG, "RM Request From "MACSTR", DialogToken %d, rpt %d\n",
 			MAC2STR(prRmReqFrame->aucSrcAddr),
 			prRmReqFrame->ucDialogToken,
 			prRmReqFrame->u2Repetitions);
 	eNewPriority = rrmGetRmRequestPriority(prRmReqFrame->aucDestAddr);
 	if (prRmReqParam->ePriority > eNewPriority) {
-		DBGLOG(RRM, INFO, "ignore lower precedence rm request\n");
+		DBGLOG(RRM, DEBUG, "ignore lower precedence rm request\n");
 		return;
 	}
 	prRmReqParam->ePriority = eNewPriority;
-	/* */
-	if (prRmReqParam->fgRmIsOngoing) {
-		DBGLOG(RRM, INFO, "Old RM is on-going, cancel it first\n");
-		rrmTxRadioMeasurementReport(prAdapter,
-			prAisBssInfo->ucBssIndex);
-		wmmRemoveAllTsmMeasurement(prAdapter, FALSE,
-			prAisBssInfo->ucBssIndex);
-		rrmFreeMeasurementResources(prAdapter,
-			prAisBssInfo->ucBssIndex);
+
+	if (prAdapter->fgEnLowLatencyMode) {
+		DBGLOG(RRM, DEBUG, "In gaming mode, ignore RRM request\n");
+		return;
 	}
+
+	if (prRmReqParam->fgRmIsOngoing) {
+		DBGLOG(RRM, DEBUG, "Old RM is on-going, cancel it first\n");
+		rrmTxRadioMeasurementReport(prAdapter,
+			prBssInfo->ucBssIndex);
+		wmmRemoveAllTsmMeasurement(prAdapter, FALSE,
+			prBssInfo->ucBssIndex);
+		rrmFreeMeasurementResources(prAdapter,
+			prBssInfo->ucBssIndex);
+	}
+
+	/* Step0: reject invalid request */
+	prReq = (struct IE_MEASUREMENT_REQ *)&prRmReqFrame->aucInfoElem[0];
+
+	if (prReq->ucMeasurementType == ELEM_RM_TYPE_BEACON_REQ) {
+		struct RM_BCN_REQ *prBeaconReq = NULL;
+
+		prBeaconReq = (struct RM_BCN_REQ *)&prReq->aucRequestFields[0];
+		if ((prReq->ucRequestMode &
+				RM_REQ_MODE_DURATION_MANDATORY_BIT &&
+		     prBeaconReq->u2Duration > RM_MAX_MEASUREMENT_DURATION) ||
+		    (prBeaconReq->u2Duration == 0 &&
+		     prBeaconReq->ucMeasurementMode < RM_BCN_REQ_TABLE_MODE)) {
+			DBGLOG(RRM, DEBUG, "reject invalid request\n");
+			rrmTxRmReportWithMeasreuemntRpt(prAdapter,
+				prBssInfo->ucBssIndex, prRmReqFrame, prStaRec);
+			return;
+		}
+	} else if (prReq->ucMeasurementType == ELEM_RM_TYPE_CHNL_LOAD_REQ) {
+		struct RM_CHNL_LOAD_REQ *prChnlLoadReq = NULL;
+
+		prChnlLoadReq =
+			(struct RM_CHNL_LOAD_REQ *)&prReq->aucRequestFields[0];
+		if ((prReq->ucRequestMode &
+				RM_REQ_MODE_DURATION_MANDATORY_BIT &&
+		     prChnlLoadReq->u2Duration > RM_MAX_MEASUREMENT_DURATION) ||
+		    prChnlLoadReq->u2Duration == 0 ||
+		    prReq->ucRequestMode & RM_REQ_MODE_PARALLEL_BIT) {
+			DBGLOG(RRM, DEBUG, "reject invalid request\n");
+			rrmTxRmReportWithMeasreuemntRpt(prAdapter,
+				prBssInfo->ucBssIndex, prRmReqFrame, prStaRec);
+			return;
+		}
+	} else if (prReq->ucMeasurementType ==
+				ELEM_RM_TYPE_STA_STATISTICS_REQ) {
+		struct RM_STA_STATS_REQ *prStaStatsReq = NULL;
+
+		prStaStatsReq =
+			(struct RM_STA_STATS_REQ *)&prReq->aucRequestFields[0];
+		if ((prReq->ucRequestMode &
+				RM_REQ_MODE_DURATION_MANDATORY_BIT &&
+		     prStaStatsReq->u2Duration > RM_MAX_MEASUREMENT_DURATION) ||
+		    prStaStatsReq->ucGroupID >
+				STA_STATS_REQUEST_GROUP_BSS_AVERAGE_DELAY ||
+		    prReq->ucRequestMode & RM_REQ_MODE_PARALLEL_BIT) {
+			DBGLOG(RRM, DEBUG, "reject invalid request\n");
+			rrmTxRmReportWithMeasreuemntRpt(prAdapter,
+				prBssInfo->ucBssIndex, prRmReqFrame, prStaRec);
+			return;
+		}
+	}
+
 	prRmReqParam->fgRmIsOngoing = TRUE;
 	/* Step1: Save Measurement Request Params */
 	prRmReqParam->u2ReqIeBufLen = prRmReqParam->u2RemainReqLen =
@@ -988,8 +1540,9 @@ void rrmProcessRadioMeasurementRequest(struct ADAPTER *prAdapter,
 
 	prRmReqParam->prCurrMeasElem =
 		(struct IE_MEASUREMENT_REQ *)prRmReqParam->pucReqIeBuf;
-	prRmReqParam->fgInitialLoop = TRUE;
-	rrmHandleBeaconReqSubelem(prAdapter, prAisBssInfo->ucBssIndex);
+	rrmHandleBeaconReqSubelem(prAdapter, prBssInfo->ucBssIndex);
+	rrmHandleChannelLoadReqSubelem(prAdapter, prBssInfo->ucBssIndex);
+	rrmHandleStaStatsReqSubelem(prAdapter, prBssInfo->ucBssIndex);
 
 	/* Step2: Prepare Report Frame and fill in Frame Header */
 	prRmRepParam->pucReportFrameBuff =
@@ -1005,8 +1558,7 @@ void rrmProcessRadioMeasurementRequest(struct ADAPTER *prAdapter,
 				prRmRepParam->pucReportFrameBuff;
 	prReportFrame->u2FrameCtrl = MAC_FRAME_ACTION;
 	COPY_MAC_ADDR(prReportFrame->aucDestAddr, prRmReqFrame->aucSrcAddr);
-	COPY_MAC_ADDR(prReportFrame->aucSrcAddr,
-		      prAisBssInfo->aucOwnMacAddr);
+	COPY_MAC_ADDR(prReportFrame->aucSrcAddr, prRspBssInfo->aucOwnMacAddr);
 	COPY_MAC_ADDR(prReportFrame->aucBSSID, prRmReqFrame->aucBSSID);
 	prReportFrame->ucCategory = CATEGORY_RM_ACTION;
 	prReportFrame->ucAction = RM_ACTION_RM_REPORT;
@@ -1015,7 +1567,23 @@ void rrmProcessRadioMeasurementRequest(struct ADAPTER *prAdapter,
 		OFFSET_OF(struct ACTION_RM_REPORT_FRAME, aucInfoElem);
 	rrmCalibrateRepetions(prRmReqParam);
 	/* Step3: Start to process Measurement Request Element */
-	rrmStartNextMeasurement(prAdapter, TRUE, prAisBssInfo->ucBssIndex);
+	rrmStartNextMeasurement(prAdapter, TRUE, prBssInfo->ucBssIndex);
+}
+
+uint32_t rrmTxRadioMeasurementReportTxdone(struct ADAPTER *prAdapter,
+				struct MSDU_INFO *prMsduInfo,
+				enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+{
+
+	DBGLOG(RRM, DEBUG, "RM TX DONE:Status[%u] PktType[%u] SeqNo[%d]\n",
+		rTxDoneStatus,
+		prMsduInfo->ucPktType,
+		prMsduInfo->ucTxSeqNum);
+
+#if (CFG_SUPPORT_REPORT_LOG && CFG_SUPPORT_CONN_LOG)
+	connLogMgmtPkt(prAdapter, prMsduInfo, rTxDoneStatus);
+#endif
+	return WLAN_STATUS_SUCCESS;
 }
 
 void rrmTxRadioMeasurementReport(struct ADAPTER *prAdapter,
@@ -1029,29 +1597,29 @@ void rrmTxRadioMeasurementReport(struct ADAPTER *prAdapter,
 
 	if (prRmRepParam->u2ReportFrameLen <=
 	    OFFSET_OF(struct ACTION_RM_REPORT_FRAME, aucInfoElem)) {
-		DBGLOG(RRM, INFO, "report frame length is too short, %d\n",
+		DBGLOG(RRM, DEBUG, "report frame length is too short, %d\n",
 		       prRmRepParam->u2ReportFrameLen);
 		goto out;
 	}
-	prAisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
+	prAisBssInfo = aisGetAisBssInfo(prAdapter, prRmRepParam->ucRspBssIndex);
 	if (!prAisBssInfo) {
-		DBGLOG(RRM, INFO, "ais bss info is NULL\n");
+		DBGLOG(RRM, DEBUG, "ais bss info is NULL\n");
 		goto out;
 	}
 	prStaRec = prAisBssInfo->prStaRecOfAP;
 	if (!prStaRec) {
-		DBGLOG(RRM, INFO, "StaRec of Ais is NULL\n");
+		DBGLOG(RRM, DEBUG, "StaRec of Ais is NULL\n");
 		goto out;
 	}
 	prMsduInfo = (struct MSDU_INFO *)cnmMgtPktAlloc(
 		prAdapter, prRmRepParam->u2ReportFrameLen);
 	if (!prMsduInfo) {
-		DBGLOG(RRM, INFO,
+		DBGLOG(RRM, DEBUG,
 		       "Alloc MSDU Info failed, frame length %d\n",
 		       prRmRepParam->u2ReportFrameLen);
 		goto out;
 	}
-	DBGLOG(RRM, INFO, "frame length %d\n",
+	DBGLOG(RRM, DEBUG, "frame length %d\n",
 	       prRmRepParam->u2ReportFrameLen);
 	kalMemCopy(prMsduInfo->prPacket, prRmRepParam->pucReportFrameBuff,
 		   prRmRepParam->u2ReportFrameLen);
@@ -1059,7 +1627,21 @@ void rrmTxRadioMeasurementReport(struct ADAPTER *prAdapter,
 	/* 2 Update information of MSDU_INFO_T */
 	TX_SET_MMPDU(prAdapter, prMsduInfo, prStaRec->ucBssIndex,
 		     prStaRec->ucIndex, WLAN_MAC_MGMT_HEADER_LEN,
-		     prRmRepParam->u2ReportFrameLen, NULL, MSDU_RATE_MODE_AUTO);
+		     prRmRepParam->u2ReportFrameLen,
+		     rrmTxRadioMeasurementReportTxdone,
+		     MSDU_RATE_MODE_AUTO);
+
+	nicTxConfigPktControlFlag(prMsduInfo,
+			MSDU_CONTROL_FLAG_FORCE_LINK |
+			MSDU_CONTROL_FLAG_DIS_MAT,
+			TRUE);
+
+#if (CFG_SUPPORT_REPORT_LOG == 1)
+	rrmRespBeaconReportLog(prAdapter,
+		ucBssIndex,
+		prMsduInfo->ucTxSeqNum);
+#endif
+
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
 
 out:
@@ -1068,8 +1650,8 @@ out:
 		OFFSET_OF(struct ACTION_RM_REPORT_FRAME, aucInfoElem);
 }
 
-void rrmGenerateRRMEnabledCapIE(IN struct ADAPTER *prAdapter,
-				IN struct MSDU_INFO *prMsduInfo)
+void rrmGenerateRRMEnabledCapIE(struct ADAPTER *prAdapter,
+				struct MSDU_INFO *prMsduInfo)
 {
 	struct IE_RRM_ENABLED_CAP *prRrmEnabledCap = NULL;
 
@@ -1094,6 +1676,8 @@ void rrmFillRrmCapa(uint8_t *pucCapa)
 				    RRM_CAP_INFO_BEACON_PASSIVE_MEASURE_BIT,
 				    RRM_CAP_INFO_BEACON_ACTIVE_MEASURE_BIT,
 				    RRM_CAP_INFO_BEACON_TABLE_BIT,
+				    RRM_CAP_INFO_CHANNEL_LOAD_MEASURE_BIT,
+				    RRM_CAP_INFO_STATISTICS_MEASURE_BIT,
 				    RRM_CAP_INFO_RRM_BIT};
 
 	for (; ucIndex < sizeof(aucEnabledBits); ucIndex++)
@@ -1140,7 +1724,11 @@ static void rrmCalibrateRepetions(struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq)
 		if (!(prCurrReq->ucRequestMode &
 		      (RM_REQ_MODE_ENABLE_BIT | RM_REQ_MODE_PARALLEL_BIT))) {
 			if (prCurrReq->ucMeasurementType ==
-			    ELEM_RM_TYPE_BEACON_REQ)
+			    ELEM_RM_TYPE_BEACON_REQ ||
+			    prCurrReq->ucMeasurementType ==
+			    ELEM_RM_TYPE_CHNL_LOAD_REQ ||
+			    prCurrReq->ucMeasurementType ==
+			    ELEM_RM_TYPE_STA_STATISTICS_REQ)
 				return;
 		}
 		u2RemainReqLen -= u2IeSize;
@@ -1148,7 +1736,7 @@ static void rrmCalibrateRepetions(struct RADIO_MEASUREMENT_REQ_PARAMS *prRmReq)
 							  u2IeSize);
 		u2IeSize = IE_SIZE(prCurrReq);
 	}
-	DBGLOG(RRM, INFO,
+	DBGLOG(RRM, DEBUG,
 		"All Measurement has set enable bit, or all are parallel or not supported, don't repeat\n");
 	prRmReq->u2Repetitions = 0;
 }
@@ -1185,7 +1773,7 @@ void rrmScheduleNextRm(struct ADAPTER *prAdapter,
 }
 
 static void rrmHandleBeaconReqSubelem(
-	IN struct ADAPTER *prAdapter, IN uint8_t ucBssIndex)
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 {
 	struct RADIO_MEASUREMENT_REQ_PARAMS *rmReqParam = NULL;
 	struct IE_MEASUREMENT_REQ *request = NULL;
@@ -1210,7 +1798,9 @@ static void rrmHandleBeaconReqSubelem(
 	data->ssidLen = 0;
 	data->reportDetail = BEACON_REPORT_DETAIL_ALL_FIELDS_AND_ELEMENTS;
 	data->reportIeIdsLen = 0;
+	data->reportExtIeIdsLen = 0;
 	data->apChannelsLen = 0;
+	kalMemZero(data->apChannels, sizeof(data->apChannels));
 
 	elemsLen = request->ucLength - 3 -
 		OFFSET_OF(struct RM_BCN_REQ, aucSubElements);
@@ -1300,10 +1890,33 @@ static void rrmHandleBeaconReqSubelem(
 			data->reportIeIdsLen = slen;
 			break;
 		}
+		case BEACON_REQUEST_SUBELEM_EXT_REQUEST:
+		{
+
+			if (data->reportDetail !=
+			    BEACON_REPORT_DETAIL_REQUESTED_ONLY) {
+				DBGLOG(RRM, WARN,
+					"unexpected report detail is %u",
+					   data->reportDetail);
+				break;
+			}
+
+			if (!slen) {
+				DBGLOG(RRM, WARN, "subelem %u Wrong len %u",
+					subelems[0], slen);
+				break;
+			}
+
+			data->reportExtIeIds = &subelems[2];
+			data->reportExtIeIdsLen = slen;
+			break;
+		}
+
 		case BEACON_REQUEST_SUBELEM_AP_CHANNEL:
 		{
-			uint8_t *strbuf, *pos, *end;
-			uint8_t i;
+			uint8_t buf[256], i, len, bytelen = 0, byte;
+			uint8_t *pos = &buf[0];
+			uint8_t *end = pos + sizeof(buf);
 
 			if (slen < 2) {
 				DBGLOG(RRM, WARN, "subelem %u Wrong len %u",
@@ -1314,20 +1927,34 @@ static void rrmHandleBeaconReqSubelem(
 			/* AP Channel Report element
 			 * EleID 1, Length 1, Op class 1, channel List N
 			 */
-			data->apChannels = &subelems[3];
-			data->apChannelsLen = slen - 1;
+			len = slen - 1;
+			for (i = 0; i < len; i++) {
+				if (i + data->apChannelsLen <
+					sizeof(data->apChannels)) {
+					data->apChannels[i +
+						data->apChannelsLen] =
+						subelems[3 + i];
+				} else {
+					DBGLOG(RRM, WARN,
+						"apChannelsLen out of range %u",
+						i + data->apChannelsLen);
+					break;
+				}
+			}
+			data->apChannelsLen += i;
 
-			strbuf = kalMemAlloc(slen * 4, VIR_MEM_TYPE);
-			if (strbuf) {
-				pos = strbuf;
-				end = pos + slen * 4;
-				for (i = 0; i < data->apChannelsLen; i++) {
-					pos += kalSnprintf(pos, end - pos,
+			if (data->apChannelsLen) {
+				for (i = 0 ; (end - pos > 3) &&
+					i < data->apChannelsLen; i++) {
+					byte = kalSnprintf(pos, end - pos,
 						" %d", data->apChannels[i]);
+					bytelen += byte;
+					if (bytelen >= sizeof(buf))
+						break;
+					pos += byte;
 				}
 				*pos = '\0';
-				DBGLOG(RRM, INFO, "AP chnls %s", strbuf);
-				kalMemFree(strbuf, VIR_MEM_TYPE, slen * 4);
+				DBGLOG(RRM, DEBUG, "AP chnls %s", buf);
 			}
 			break;
 		}
@@ -1348,18 +1975,141 @@ static void rrmHandleBeaconReqSubelem(
 		elemsLen -= 2 + slen;
 		subelems += 2 + slen;
 	}
+
+#if (CFG_SUPPORT_REPORT_LOG == 1)
+	rrmReqBeaconReportLog(prAdapter,
+		ucBssIndex,
+		request->ucToken,
+		prBcnReq->ucMeasurementMode,
+		prBcnReq->ucRegulatoryClass,
+		prBcnReq->ucChannel,
+		prBcnReq->u2Duration,
+		request->ucRequestMode);
+#endif
 }
 
-uint8_t rrmCheckReportId(uint8_t id, uint8_t *ie, uint8_t len)
+static void rrmHandleChannelLoadReqSubelem(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 {
-	uint8_t i;
+	struct RADIO_MEASUREMENT_REQ_PARAMS *rmReqParam = NULL;
+	struct IE_MEASUREMENT_REQ *request = NULL;
+	struct RM_CHNL_LOAD_REQ *prChnlLoadReq = NULL;
+	struct CHNL_LOAD_RM_PARAMS *data = NULL;
+	uint16_t elemsLen = 0;
+	uint8_t *subelems = NULL;
+	uint8_t slen = 0;
 
-	if (ie && len > 0) {
-		for (i = 0; i < len; i++) {
-			if (id == ie[i])
+	rmReqParam = aisGetRmReqParam(prAdapter, ucBssIndex);
+	request = rmReqParam->prCurrMeasElem;
+	prChnlLoadReq =
+		(struct RM_CHNL_LOAD_REQ *)&request->aucRequestFields[0];
+	data = &rmReqParam->rChnlLoadRmParam;
+
+	if (request->ucMeasurementType != ELEM_RM_TYPE_CHNL_LOAD_REQ)
+		return;
+
+	/* reset data */
+	data->token = request->ucToken;
+	data->reportingCondition = 0;
+
+	elemsLen = request->ucLength - 3 -
+		OFFSET_OF(struct RM_CHNL_LOAD_REQ, aucSubElements);
+	subelems = &prChnlLoadReq->aucSubElements[0];
+	while (elemsLen >= 2) {
+		slen = subelems[1];
+		if (slen > elemsLen - 2) {
+			DBGLOG(RRM, WARN,
+				"Channel Load Request: Truncated subelement");
+			return;
+		}
+
+		switch (subelems[0]) {
+		case CHANNEL_LOAD_REQUEST_SUBELEM_REPORTING_INFO:
+		{
+			if (slen != 2) {
+				DBGLOG(RRM, WARN,
+				    "Invalid Reporting Info length: %u", slen);
+				break;
+			}
+
+			data->reportingCondition = subelems[2];
+			data->chnlLoadRefValue = subelems[3];
+
+			break;
+		}
+		default:
+			DBGLOG(RRM, WARN, "Unknown subelem id %u", subelems[0]);
+			break;
+		}
+		elemsLen -= 2 + slen;
+		subelems += 2 + slen;
+	}
+}
+
+static void rrmHandleStaStatsReqSubelem(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex)
+{
+	struct RADIO_MEASUREMENT_REQ_PARAMS *rmReqParam = NULL;
+	struct IE_MEASUREMENT_REQ *request = NULL;
+	struct RM_STA_STATS_REQ *prStaStatsReq = NULL;
+	struct STA_STATS_RM_PARAMS *data = NULL;
+	uint16_t elemsLen = 0;
+	uint8_t *subelems = NULL;
+	uint8_t slen = 0;
+
+	rmReqParam = aisGetRmReqParam(prAdapter, ucBssIndex);
+	request = rmReqParam->prCurrMeasElem;
+	prStaStatsReq =
+		(struct RM_STA_STATS_REQ *)&request->aucRequestFields[0];
+	data = &rmReqParam->rStaStatsRmParam;
+
+	if (request->ucMeasurementType != ELEM_RM_TYPE_STA_STATISTICS_REQ)
+		return;
+
+	/* reset data */
+	data->token = request->ucToken;
+
+	elemsLen = request->ucLength - 3 -
+		OFFSET_OF(struct RM_STA_STATS_REQ, aucSubElements);
+	subelems = &prStaStatsReq->aucSubElements[0];
+	while (elemsLen >= 2) {
+		slen = subelems[1];
+		if (slen > elemsLen - 2) {
+			DBGLOG(RRM, WARN,
+				"Channel Load Request: Truncated subelement");
+			return;
+		}
+
+		switch (subelems[0]) {
+		default:
+			DBGLOG(RRM, WARN, "Unknown subelem id %u", subelems[0]);
+			break;
+		}
+		elemsLen -= 2 + slen;
+		subelems += 2 + slen;
+	}
+}
+
+uint8_t rrmCheckReportId(uint8_t *ie, struct BCN_RM_PARAMS *data)
+{
+	uint16_t i;
+
+
+	if (data->reportIeIds) {
+		for (i = 0; i < data->reportIeIdsLen; i++) {
+			if (IE_ID(ie) == data->reportIeIds[i])
 				return TRUE;
 		}
 	}
+
+	if (data->reportExtIeIds) {
+		for (i = 0; i < data->reportExtIeIdsLen; i++) {
+			if (IE_ID(ie) == ELEM_ID_RESERVED &&
+			    IE_ID_EXT(ie) == data->reportExtIeIds[i])
+				return TRUE;
+		}
+	}
+
 	return FALSE;
 }
 
@@ -1419,8 +2169,7 @@ int rrmBeaconRepAddFrameBody(struct BCN_RM_PARAMS *data,
 	 */
 	while (ies_len > 2 && 2U + ies[1] <= ies_len && rem_len > 0) {
 		if (detail == BEACON_REPORT_DETAIL_ALL_FIELDS_AND_ELEMENTS ||
-		    rrmCheckReportId(ies[0], data->reportIeIds,
-				data->reportIeIdsLen)) {
+		    rrmCheckReportId(ies, data)) {
 			uint8_t elen = ies[1];
 
 			if (2 + elen > buf + buf_len - pos ||
@@ -1451,7 +2200,7 @@ int rrmReportElem(struct RM_MEASURE_REPORT_ENTRY *reportEntry,
 	const uint8_t *data, uint32_t data_len)
 {
 	uint8_t *report = reportEntry->pucMeasReport;
-	uint8_t len = reportEntry->u2MeasReportLen;
+	uint16_t len = reportEntry->u2MeasReportLen;
 	uint32_t size = len + 5 + data_len;
 	uint8_t *buf;
 
@@ -1483,7 +2232,7 @@ int rrmReportElem(struct RM_MEASURE_REPORT_ENTRY *reportEntry,
 	return 0;
 }
 
-int rrmAddBeaconRepElem(IN struct ADAPTER *prAdapter,
+int rrmAddBeaconRepElem(struct ADAPTER *prAdapter,
 			struct BCN_RM_PARAMS *data,
 			struct BSS_DESC *bss,
 			struct RM_MEASURE_REPORT_ENTRY *reportEntry,
@@ -1520,7 +2269,6 @@ int rrmAddBeaconRepElem(IN struct ADAPTER *prAdapter,
 		goto out;
 
 	pos = buf + ret + sizeof(*rep);
-
 
 	if (!ve) {
 		pos[0] = BEACON_REPORT_SUBELEM_FRAME_BODY_FRAGMENT_ID;
@@ -1561,8 +2309,8 @@ out:
 	return ret;
 }
 
-void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
-	IN struct BSS_DESC *prBssDesc, IN uint8_t ucBssIndex)
+void rrmCollectBeaconReport(struct ADAPTER *prAdapter,
+	struct BSS_DESC *prBssDesc, uint8_t ucBssIndex)
 {
 	struct RADIO_MEASUREMENT_REQ_PARAMS *rmReq =
 		aisGetRmReqParam(prAdapter, ucBssIndex);
@@ -1572,20 +2320,25 @@ void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
 	     (struct RM_BCN_REQ *)&rmReq->prCurrMeasElem->aucRequestFields[0];
 	struct BCN_RM_PARAMS *data = &rmReq->rBcnRmParam;
 	uint8_t *bssid = prBssDesc->aucBSSID;
-	uint8_t *pos = prBssDesc->aucIEBuf;
+	uint8_t *pos = prBssDesc->pucIeBuf;
 	uint32_t ies_len = prBssDesc->u2IELength;
-	struct RM_BCN_REPORT rep;
+	struct RM_BCN_REPORT rep = {0};
 	struct RM_MEASURE_REPORT_ENTRY *reportEntry = NULL;
 	struct RM_MEASURE_REPORT_ENTRY *tmp = NULL;
-	u_int8_t idx = 0;
+	u_int8_t idx = 0, i;
 	u_int8_t validChannel = FALSE;
 	OS_SYSTIME rCurrent;
 	uint64_t u8Tsf = 0;
 
+	if (!bcnReq) {
+		DBGLOG(RRM, DEBUG, "bcnReq is NULL!\n");
+		return;
+	}
+
 	/* sanity check 1: bssid */
 	if (!EQUAL_MAC_ADDR(bcnReq->aucBssid, "\xff\xff\xff\xff\xff\xff") &&
 		!EQUAL_MAC_ADDR(bcnReq->aucBssid, bssid)) {
-		DBGLOG(RRM, INFO,
+		DBGLOG(RRM, DEBUG,
 		       "bssid mismatch, req "MACSTR", actual "MACSTR"\n",
 		       MAC2STR(bcnReq->aucBssid), MAC2STR(bssid));
 		return;
@@ -1594,19 +2347,43 @@ void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
 	/* sanity check 2: channel */
 	if (prBssDesc->ucChannelNum == bcnReq->ucChannel)
 		validChannel = TRUE;
-	if (!validChannel) {
-		uint8_t i = 0;
 
+	if (bcnReq->ucChannel > 0 && bcnReq->ucChannel <= 255) {
 		for (i = 0; i < data->apChannelsLen; i++) {
 			if (prBssDesc->ucChannelNum == data->apChannels[i]) {
 				validChannel = TRUE;
 				break;
 			}
 		}
+	/* If channel number is 0, use op class to check */
+	} else if (bcnReq->ucChannel == 0) {
+		struct RF_CHANNEL_INFO
+			aucChannelList[MAX_PER_BAND_CHN_NUM] = {0};
+		u_int8_t ucChannelListNum = 0;
+
+		rlmDomainGetChnlListFromOpClass(prAdapter,
+			bcnReq->ucRegulatoryClass,
+			aucChannelList,
+			&ucChannelListNum);
+
+		/* If ucChannelListNum is 0, means op class is invalid.
+		 * That is, all channel is valid.
+		 */
+		if (ucChannelListNum == 0) {
+			validChannel = TRUE;
+		} else {
+			for (i = 0; i < ucChannelListNum; i++) {
+				if (prBssDesc->ucChannelNum ==
+					aucChannelList[i].ucChannelNum) {
+					validChannel = TRUE;
+					break;
+				}
+			}
+		}
 	}
-	if (!validChannel &&
-	    bcnReq->ucChannel > 0 && bcnReq->ucChannel < 255) {
-		DBGLOG(RRM, INFO, ""MACSTR" chnl %d invalid, req %d\n",
+
+	if (!validChannel) {
+		DBGLOG(RRM, DEBUG, ""MACSTR" chnl %d invalid, req %d\n",
 			MAC2STR(bssid), prBssDesc->ucChannelNum,
 			bcnReq->ucChannel);
 		return;
@@ -1620,11 +2397,12 @@ void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
 		uint8_t bcnSsid[ELEM_MAX_LEN_SSID + 1] = {0};
 
 		kalMemCopy(reqSsid, data->ssid,
-			min_t(uint8_t, data->ssidLen, ELEM_MAX_LEN_SSID));
+			kal_min_t(uint8_t, data->ssidLen, ELEM_MAX_LEN_SSID));
 		kalMemCopy(bcnSsid, prBssDesc->aucSSID,
-		       min_t(uint8_t, prBssDesc->ucSSIDLen, ELEM_MAX_LEN_SSID));
+			kal_min_t(uint8_t, prBssDesc->ucSSIDLen,
+				ELEM_MAX_LEN_SSID));
 		DBGLOG(RRM, TRACE,
-		       ""MACSTR" SSID mismatch, req(%d, %s), bcn(%d, %s)\n",
+		       ""MACSTR" SSID mismatch, req(%lu, %s), bcn(%d, %s)\n",
 		       MAC2STR(bssid), data->ssidLen, HIDE(reqSsid),
 		       prBssDesc->ucSSIDLen, HIDE(bcnSsid));
 		return;
@@ -1669,6 +2447,7 @@ void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
 
 	/* Fixed length field */
 	rep.ucRegulatoryClass = bcnReq->ucRegulatoryClass;
+
 	rep.ucChannel = prBssDesc->ucChannelNum;
 	rep.u2Duration = bcnReq->u2Duration;
 	/* ucReportInfo: Bit 0 is the type of frame, 0 means beacon/probe
@@ -1700,9 +2479,127 @@ void rrmCollectBeaconReport(IN struct ADAPTER *prAdapter,
 		 ies_len >= 2);
 
 	DBGLOG(RRM, TRACE,
-	       "Bss "MACSTR", ReportDeail %d, IncludeIE Num %d, chnl %d\n",
+	       "Bss "MACSTR",ReportDeail %d,IncludeIE Num %d,chnl %d,op %d\n",
 	       MAC2STR(bssid), data->reportDetail, data->reportIeIdsLen,
-	       prBssDesc->ucChannelNum);
+	       rep.ucChannel, rep.ucRegulatoryClass);
+}
+
+void rrmCollectChannelLoadReport(struct ADAPTER *prAdapter,
+	uint8_t ucChnlUtil, uint8_t ucBssIndex)
+{
+	struct RADIO_MEASUREMENT_REQ_PARAMS *rmReq =
+		aisGetRmReqParam(prAdapter, ucBssIndex);
+	struct RADIO_MEASUREMENT_REPORT_PARAMS *rmRep =
+		aisGetRmReportParam(prAdapter, ucBssIndex);
+	struct RM_CHNL_LOAD_REQ *chnlLoadReq =
+	     (struct RM_CHNL_LOAD_REQ *)&rmReq->prCurrMeasElem
+			->aucRequestFields[0];
+	struct CHNL_LOAD_RM_PARAMS *data = &rmReq->rChnlLoadRmParam;
+	struct RM_CHNL_LOAD_REPORT rep;
+	struct RM_MEASURE_REPORT_ENTRY *reportEntry = NULL;
+	uint64_t u8Tsf = 0;
+
+	reportEntry = kalMemAlloc(sizeof(*reportEntry),
+				    VIR_MEM_TYPE);
+	if (!reportEntry)/* no memory to allocate in OS */ {
+		DBGLOG(RRM, ERROR,
+		       "Alloc entry failed, No Memory\n");
+		return;
+	}
+	reportEntry->u2MeasReportLen = 0;
+	reportEntry->pucMeasReport = NULL;
+
+	LINK_INSERT_TAIL(&rmRep->rReportLink,
+			 &reportEntry->rLinkEntry);
+
+	/* Fixed length field */
+	rep.ucRegulatoryClass = chnlLoadReq->ucRegulatoryClass;
+	rep.ucChannel = chnlLoadReq->ucChannel;
+	rep.u2Duration = chnlLoadReq->u2Duration;
+	rep.ucChnlLoad = ucChnlUtil;
+
+	u8Tsf = *(uint64_t *)&rTsf.au4Tsf[0];
+	if (rmReq->rStartTime >= rTsf.rTime)
+		u8Tsf += rmReq->rStartTime - rTsf.rTime;
+	else
+		u8Tsf += rTsf.rTime - rmReq->rStartTime;
+	kalMemCopy(rep.aucStartTime, &u8Tsf, 8);
+
+	rrmReportElem(reportEntry, data->token,
+		      MEASUREMENT_REPORT_MODE_ACCEPT,
+		      ELEM_RM_TYPE_CHNL_LOAD_REPORT, (uint8_t *)&rep,
+		      sizeof(rep));
+
+	DBGLOG(RRM, TRACE,
+	       "RegulatoryClass %d, Channel %d, CU %d\n",
+	       rep.ucRegulatoryClass, rep.ucChannel, rep.ucChnlLoad);
+}
+
+void rrmCollectStaStatsReport(struct ADAPTER *prAdapter, uintptr_t ulParam)
+{
+	uint8_t ucBssIndex = (uint8_t) ulParam, i = 0;
+	struct RADIO_MEASUREMENT_REQ_PARAMS *rmReq =
+		aisGetRmReqParam(prAdapter, ucBssIndex);
+	struct RADIO_MEASUREMENT_REPORT_PARAMS *rmRep =
+		aisGetRmReportParam(prAdapter, ucBssIndex);
+	struct RM_STA_STATS_REQ *staStatsReq =
+	     (struct RM_STA_STATS_REQ *)&rmReq->prCurrMeasElem
+			->aucRequestFields[0];
+	struct STA_STATS_RM_PARAMS *data = &rmReq->rStaStatsRmParam;
+	struct RM_STA_STATS_REPORT rep = {0};
+	struct RM_MEASURE_REPORT_ENTRY *reportEntry = NULL;
+	uint32_t u4DataLen = 0;
+
+	rmReq->rStaStatsRmParam.eState = RM_ON_GOING;
+
+	reportEntry = kalMemAlloc(sizeof(*reportEntry), VIR_MEM_TYPE);
+	if (!reportEntry)/* no memory to allocate in OS */ {
+		DBGLOG(RRM, ERROR, "Alloc entry failed, No Memory\n");
+
+		rrmStartNextMeasurement(prAdapter, FALSE, ucBssIndex);
+		return;
+	}
+	reportEntry->u2MeasReportLen = 0;
+	reportEntry->pucMeasReport = NULL;
+
+	LINK_INSERT_TAIL(&rmRep->rReportLink,
+			 &reportEntry->rLinkEntry);
+
+	/* Fixed length field */
+	if (staStatsReq == NULL) {
+		DBGLOG(RRM, ERROR, "Invalid Measurement Req IE!\n");
+		return;
+	}
+	rep.u2Duration = staStatsReq->u2Duration;
+	rep.ucGroupID = staStatsReq->ucGroupID;
+
+	rrmFillStaStats(prAdapter, ucBssIndex,
+		rep.ucGroupID, rep.u4StatsGroupData);
+
+	/* calculate the diff */
+	if (rep.u2Duration != 0)
+		for (i = 0; i < 13 ; i++)
+			rep.u4StatsGroupData[i] -= data->u4OriStatsData[i];
+
+	if (rep.ucGroupID == STA_STATS_REQUEST_GROUP_STA_COUNTERS_TABLE)
+		u4DataLen = 3 + 28;
+	else if (rep.ucGroupID == STA_STATS_REQUEST_GROUP_STA_COUNTERS_GROUP)
+		u4DataLen = 3 + 24;
+	else if (rep.ucGroupID == STA_STATS_REQUEST_GROUP_BSS_AVERAGE_DELAY)
+		u4DataLen = 3 + 8;
+	else
+		u4DataLen = sizeof(rep);
+
+	rrmReportElem(reportEntry, data->token,
+		      MEASUREMENT_REPORT_MODE_ACCEPT,
+		      ELEM_RM_TYPE_STA_STATISTICS_REPORT, (uint8_t *)&rep,
+		      u4DataLen);
+
+	DBGLOG(RRM, TRACE,
+	       "Group ID %d, Measurement Duration %d\n",
+	       rep.ucGroupID, rep.u2Duration);
+
+	rrmStartNextMeasurement(prAdapter, FALSE, ucBssIndex);
 }
 
 void rrmUpdateBssTimeTsf(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc)
@@ -1717,8 +2614,8 @@ void rrmUpdateBssTimeTsf(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc)
 #if (CFG_SUPPORT_WIFI_6G == 1)
 uint8_t rrmCheckIs6GOpClass(uint8_t ucOpClass)
 {
-	/* 6G band global operating class will be 131 ~ 135*/
-	if (ucOpClass >= 131 && ucOpClass <= 135)
+	/* 6G band global operating class will be 131 ~ 137 */
+	if (ucOpClass >= 131 && ucOpClass <= 137)
 		return TRUE;
 	else
 		return FALSE;

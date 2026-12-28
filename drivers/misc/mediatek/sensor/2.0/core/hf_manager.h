@@ -24,19 +24,25 @@
 #define HF_DEVICE_IO_INTERRUPT 0
 #define HF_DEVICE_IO_POLLING   1
 
+#define HF_DEVICE_COMMON_WORKER 0
+#define HF_DEVICE_SINGLE_WORKER 1
+
 #define HF_CLIENT_FIFO_SIZE 128
 
 struct sensor_state {
-	bool enable;
-	bool bias;
-	bool cali;
-	bool temp;
-	bool test;
-	bool raw;
+	uint8_t enable : 1;
+	uint8_t bias : 1;
+	uint8_t cali : 1;
+	uint8_t temp : 1;
+	uint8_t test : 1;
+	uint8_t raw : 1;
+	uint8_t down_sample : 1;
+	uint8_t flush;
+	uint8_t down_sample_cnt;
+	uint8_t down_sample_div;
 	int64_t delay;
 	int64_t latency;
-	atomic_t flush;
-	atomic64_t start_time;
+	int64_t start_time;
 };
 
 struct hf_core {
@@ -50,7 +56,7 @@ struct hf_core {
 	struct mutex device_lock;
 	struct list_head device_list;
 
-	struct kthread_worker kworker;
+	struct kthread_worker *kworker;
 };
 
 struct hf_device {
@@ -65,12 +71,17 @@ struct hf_device {
 	int (*selftest)(struct hf_device *hfdev, int sensor_type);
 	int (*rawdata)(struct hf_device *hfdev, int sensor_type, int en);
 	int (*debug)(struct hf_device *hfdev, int sensor_type,
-		uint8_t *buffer, unsigned int len);
+		void *buffer, uint32_t len);
 	int (*custom_cmd)(struct hf_device *hfdev, int sensor_type,
 		struct custom_cmd *cust_cmd);
+	int (*custom_data)(struct hf_device *hfdev,
+		int sensor_type, uint8_t command,
+		void *tx_buf, uint32_t tx_len,
+		void *rx_buf, uint32_t rx_len);
 
 	unsigned char device_poll;
 	unsigned char device_bus;
+	unsigned char device_worker;
 	struct sensor_info *support_list;
 	unsigned int support_size;
 
@@ -99,6 +110,7 @@ struct hf_client_fifo {
 struct hf_manager {
 	struct list_head list;
 	struct tasklet_struct io_work_tasklet;
+	struct kthread_worker *kworker;
 	struct kthread_work io_kthread_work;
 	struct hrtimer io_poll_timer;
 	atomic64_t io_poll_interval;
@@ -126,6 +138,9 @@ struct hf_client {
 	pid_t leader_pid;              /* process pid */
 	pid_t pid;                     /* control thread pid */
 	pid_t ppid;                    /* poll thread pid */
+
+	/* Translate Aristotle HAL sensor IDs to the xaga SCP IDs. */
+	bool translate_types;
 };
 
 #define set_interrupt_timestamp(m, t) (atomic64_set(&m->timestamp, t))
@@ -165,5 +180,11 @@ int hf_client_poll_sensor_timeout(struct hf_client *client,
 		MAX_SCHEDULE_TIMEOUT)
 int hf_client_custom_cmd(struct hf_client *client,
 		uint8_t sensor_type, struct custom_cmd *cust_cmd);
+int hf_client_debug(struct hf_client *client, uint8_t sensor_type,
+		void *debug_buffer, uint32_t debug_len);
+int hf_client_custom_data(struct hf_client *client,
+		uint8_t sensor_type, uint8_t command,
+		void *tx_buf, uint32_t tx_len,
+		void *rx_buf, uint32_t rx_len);
 
 #endif

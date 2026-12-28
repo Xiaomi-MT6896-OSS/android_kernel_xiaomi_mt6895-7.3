@@ -4,6 +4,7 @@
 
 #include <linux/regulator/consumer.h>
 #include "../mediatek/mediatek_v2/mi_disp/mi_dsi_panel.h"
+#include "../mediatek/mediatek_v2/mtk_dsi.h"
 
 struct l16_panel {
 	struct lcm lcm;

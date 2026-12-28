@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */  
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2016,2017 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #ifndef _BTMTK_SDIO_H_
 #define _BTMTK_SDIO_H_
 /* It's for reset procedure */
@@ -17,7 +18,6 @@
 #include "btmtk_define.h"
 #include "btmtk_main.h"
 #include "btmtk_woble.h"
-#include "btmtk_buffer_mode.h"
 #include "btmtk_chip_reset.h"
 
 #ifndef BTMTK_SDIO_DEBUG
@@ -55,8 +55,12 @@
 #define PD2HRM0R	0x00DC
 #define SWPCDBGR	0x0154
 #define PH2DSM0R	0x00C4
+#define PH2DSM1R	0x00C8
+
 /* PH2DSM0R*/
 #define PH2DSM0R_DRIVER_OWN		0x00000001
+/* PH2DSM1R*/
+#define PH2DSM1R_SDIO_STATUS	0x00000001
 /* CHLPCR */
 #define C_FW_INT_EN_SET			0x00000001
 #define C_FW_INT_EN_CLEAR		0x00000002
@@ -69,6 +73,8 @@
 /* MCU notify host dirver for L0.5 reset */
 #define FIRMWARE_INT_BIT31		0x80000000
 /* MCU notify host driver for coredump */
+#define FIRMWARE_INT_BIT9		0x00000200
+#define FIRMWARE_INT_BIT10		0x00000400
 #define FIRMWARE_INT_BIT15		0x00008000
 #define TX_FIFO_OVERFLOW		0x00000100
 #define FW_INT_IND_INDICATOR	0x00000080
@@ -100,7 +106,7 @@ typedef int (*set_gpio_high)(u8 gpio);
  */
 #define HCI_EV_VENDOR			0xff
 #define SDIO_BLOCK_SIZE                 512
-#define SDIO_RW_RETRY_COUNT 500
+#define SDIO_RW_RETRY_COUNT 20
 #define MTK_SDIO_PACKET_HEADER_SIZE 4
 
 /* Driver & FW own related */
@@ -128,10 +134,6 @@ typedef int (*set_gpio_high)(u8 gpio);
 #define BTMTK_SDIO_THREAD_TX		(1 << 1)
 #define BTMTK_SDIO_THREAD_RX		(1 << 2)
 #define BTMTK_SDIO_THREAD_FW_OWN	(1 << 3)
-
-#define FW_OWN_TIMEOUT		30
-#define FW_OWN_TIMER_INIT	0
-#define FW_OWN_TIMER_RUNNING	1
 
 #define CHECK_THREAD_RETRY_TIMES 50
 
@@ -168,11 +170,14 @@ struct btmtk_sdio_dev {
 
 	struct sk_buff_head tx_queue;
 	struct btmtk_sdio_thread sdio_thread;
-	struct btmtk_woble bt_woble;
-	struct btmtk_buffer_mode_struct *buffer_mode;
+	struct st_woble bt_woble;
 
 	struct timer_list fw_own_timer;
 	atomic_t fw_own_timer_flag;
+
+	struct wakeup_source *main_ws;	//for main thread
+	struct wakeup_source *irq_ws;	//for irq handler
+	struct wakeup_source *device_ws;	//for probe and disconnect procedure
 };
 
 int btmtk_sdio_read_bt_mcu_pc(u32 *val);

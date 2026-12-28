@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: //Department/DaVinci/BRANCHES/
-				MT6620_WIFI_DRIVER_V2_3/include/nic/que_mgt.h#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "que_mgt.h"
@@ -111,7 +60,11 @@ extern const uint8_t *apucACI2Str[4];
 
 /* Parameters */
 /* p: Update queue lengths when p TX packets are enqueued */
+#if (CFG_TX_RSRC_WMM_ENHANCE == 1)
+#define QM_INIT_TIME_TO_UPDATE_QUE_LEN  128
+#else
 #define QM_INIT_TIME_TO_UPDATE_QUE_LEN  256
+#endif
 /* s: Adjust the TC resource every s updates of queue lengths  */
 #define QM_INIT_TIME_TO_ADJUST_TC_RSC   2
 /* Factor for Que Len averaging */
@@ -125,6 +78,17 @@ extern const uint8_t *apucACI2Str[4];
 #define QM_MIN_RESERVED_TC4_RESOURCE    2
 #define QM_MIN_RESERVED_TC5_RESOURCE    0
 
+#if (CFG_TX_RSRC_WMM_ENHANCE == 1)
+#define QM_MIN_RESERVED_TC6_RESOURCE    1
+#define QM_MIN_RESERVED_TC7_RESOURCE    0
+#define QM_MIN_RESERVED_TC8_RESOURCE    0
+#define QM_MIN_RESERVED_TC9_RESOURCE    0
+#define QM_MIN_RESERVED_TC10_RESOURCE   1
+#define QM_MIN_RESERVED_TC11_RESOURCE   0
+#define QM_MIN_RESERVED_TC12_RESOURCE   0
+#define QM_MIN_RESERVED_TC13_RESOURCE   0
+#endif
+
 #define QM_GUARANTEED_TC0_RESOURCE      4
 #define QM_GUARANTEED_TC1_RESOURCE      4
 #define QM_GUARANTEED_TC2_RESOURCE      9
@@ -133,6 +97,17 @@ extern const uint8_t *apucACI2Str[4];
 #define QM_GUARANTEED_TC4_RESOURCE      2
 #define QM_GUARANTEED_TC5_RESOURCE      4
 
+#if (CFG_TX_RSRC_WMM_ENHANCE == 1)
+#define QM_GUARANTEED_TC6_RESOURCE      4
+#define QM_GUARANTEED_TC7_RESOURCE      9
+#define QM_GUARANTEED_TC8_RESOURCE      11
+#define QM_GUARANTEED_TC9_RESOURCE      4
+#define QM_GUARANTEED_TC10_RESOURCE     4
+#define QM_GUARANTEED_TC11_RESOURCE     9
+#define QM_GUARANTEED_TC12_RESOURCE     11
+#define QM_GUARANTEED_TC13_RESOURCE     11
+#endif
+
 #define QM_EXTRA_RESERVED_RESOURCE_WHEN_BUSY    0
 
 #define QM_AVERAGE_TC_RESOURCE          6
@@ -140,7 +115,7 @@ extern const uint8_t *apucACI2Str[4];
 #define QM_ACTIVE_TC_NUM                    TC_NUM
 
 #define QM_MGMT_QUEUED_THRESHOLD            6
-#define QM_CMD_RESERVED_THRESHOLD           4
+
 #define QM_MGMT_QUEUED_TIMEOUT              1000	/* ms */
 
 #define QM_TEST_MODE                        0
@@ -154,7 +129,13 @@ extern const uint8_t *apucACI2Str[4];
 /* Per-STA Queues: [0] AC0, [1] AC1, [2] AC2, [3] AC3 */
 /* Per-Type Queues: [0] BMCAST */
 #define NUM_OF_PER_STA_TX_QUEUES    4
+#if (CFG_TX_RSRC_WMM_ENHANCE == 1)
+/* Each wmm set has its own BCM_IDX tx queue */
+#define NUM_OF_PER_TYPE_TX_QUEUES   MAX_BSSID_NUM
+#else
 #define NUM_OF_PER_TYPE_TX_QUEUES   1
+#endif
+
 
 /* TX Queue Index */
 /* Per-Type */
@@ -246,41 +227,13 @@ extern const uint8_t *apucACI2Str[4];
 #define TXM_DEFAULT_FLUSH_QUEUE_GUARD_TIME  0	/* Unit: 64 us */
 
 #define QM_RX_BA_ENTRY_MISS_TIMEOUT_MS		(200)
+#if CFG_SUPPORT_IOT_AP_BLOCKLIST
+#define QM_RX_BA_ENTRY_IOTAP_MISS_TIMEOUT_MS	(100)
+#endif /* CFG_SUPPORT_IOT_AP_BLOCKLIST */
 #if CFG_SUPPORT_LOWLATENCY_MODE
 #define QM_RX_BA_ENTRY_MISS_TIMEOUT_MS_SHORT	(50)
 #endif /* CFG_SUPPORT_LOWLATENCY_MODE */
 
-#if CFG_M0VE_BA_TO_DRIVER
-/* MQM internal control bitmap per-bit usage
- * (for operations on g_prMqm->u4FlagBitmap)
- */
-#define MQM_FLAG_TSPEC_NEGO_ADD_IN_PROGRESS 0
-#define MQM_FLAG_IDLE_TX_BA_TIMER_STARTED   1
-#define MQM_FLAG_IDLE_RX_BA_TIMER_STARTED   2
-
-#define MQM_IDLE_RX_BA_DETECTION			0
-#define MQM_IDLE_RX_BA_CHECK_INTERVAL       5000	/* in msec */
-#define MQM_DEL_IDLE_RXBA_THRESHOLD_BK      6
-#define MQM_DEL_IDLE_RXBA_THRESHOLD_BE      12
-#define MQM_DEL_IDLE_RXBA_THRESHOLD_VI      6
-#define MQM_DEL_IDLE_RXBA_THRESHOLD_VO      6
-
-/* For indicating whether the role when generating a DELBA message */
-#define DELBA_ROLE_INITIATOR			TRUE
-#define DELBA_ROLE_RECIPIENT			FALSE
-
-#define MQM_SET_FLAG(_Bitmap, _flag)	{ (_Bitmap) |= (BIT((_flag))); }
-#define MQM_CLEAR_FLAG(_Bitmap, _flag)	{ (_Bitmap) &= (~BIT((_flag))); }
-#define MQM_CHECK_FLAG(_Bitmap, _flag)	((_Bitmap) & (BIT((_flag))))
-
-enum ENUM_BA_RESET_SEL {
-	MAC_ADDR_TID_MATCH = 0,
-	MAC_ADDR_MATCH,
-	ALWAYS_MATCH,
-	MATCH_NUM
-};
-
-#endif
 /* BW80 NSS1 rate: MCS9 433 Mbps */
 #define QM_DEQUE_PERCENT_VHT80_NSS1	23
 /* BW40 NSS1 Max rate: 200 Mbps */
@@ -293,10 +246,26 @@ enum ENUM_BA_RESET_SEL {
 /* BW20 NSS1 Max rate: 72.2Mbps (MCS8 86.7Mbps)*/
 #define QM_DEQUE_PERCENT_HT20_NSS1	5
 
+#if (CFG_TC10_FEATURE == 1)
+#define QM_ABS_PRES_LOG_BUF_SIZE	512
+#define QA_ABS_PRES_LOG_MAX_COUNT	25
+#endif
+
+#define QM_ABSENCE_DETECT_INTERVAL      1000 /* Unit: ms */
+#define QM_ABSENCE_DETECT_TIMEOUT      10000 /* Unit: ms */
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
+
+enum RX_REORDER_TIMEOUT_TYPE {
+	RX_REORDER_TIMEOUT_TYPE_LOW_LATENCY = 0, /* highest priority */
+	RX_REORDER_TIMEOUT_TYPE_APIOT,
+	RX_REORDER_TIMEOUT_TYPE_FW,
+	RX_REORDER_TIMEOUT_TYPE_DEFAULT,
+	RX_REORDER_TIMEOUT_TYPE_MAX
+};
 
 enum {
 	QM_DBG_CNT_00 = 0,
@@ -348,11 +317,24 @@ enum ENUM_MAC_TX_QUEUE_INDEX {
 	MAC_TX_QUEUE_NUM
 };
 
-#define SEQ_SMALLER(_SEQ1, _SEQ2) (((_SEQ1-_SEQ2) & ((MAX_SEQ_NO_COUNT) >> 1)))
-#define BAR_SSN_IS_VALID   BIT(15)
-#define IS_BAR_SSN_VALID(_prBaSsnEntry)  ((_prBaSsnEntry) & BAR_SSN_IS_VALID)
-#define CLR_BAR_SSN_VALID(_prBaSsnEntry) ((_prBaSsnEntry) &= ~BAR_SSN_IS_VALID)
-#define SET_BAR_SSN_VALID(_prBaSsnEntry) ((_prBaSsnEntry) |= BAR_SSN_IS_VALID)
+#define SEQ_ADD(_SEQ, _INC) (((_SEQ) + (_INC)) & MAX_SEQ_NO)
+#define SEQ_DIFF(_SEQ1, _SEQ2) (((_SEQ2) - (_SEQ1)) & MAX_SEQ_NO)
+#define SEQ_INC(_SEQ) ((_SEQ) = ((_SEQ) + 1) & MAX_SEQ_NO)
+#define SEQ_DEC(_SEQ) ((_SEQ) = ((_SEQ) - 1) & MAX_SEQ_NO)
+#define SEQ_SMALLER(_SN1, _SN2) \
+		(((_SN1) - (_SN2) & (MAX_SEQ_NO)) > HALF_SEQ_NO_COUNT)
+#define IS_BAR_SSN_VALID(_prBaSsnEntry)  ((_prBaSsnEntry)->u2BarSSNIsValid)
+#define CLR_BAR_SSN_VALID(_prBaSsnEntry) ((_prBaSsnEntry)->u2BarSSNIsValid = 0)
+#define SET_BAR_SSN_VALID(_prBaSsnEntry) ((_prBaSsnEntry)->u2BarSSNIsValid = 1)
+
+#define IS_FLUSHED_SSN_VALID(_prBaSsnEntry)  \
+		((_prBaSsnEntry)->u2FlushedSSNIsValid)
+#define CLR_FLUSHED_SSN_VALID(_prBaSsnEntry) \
+		((_prBaSsnEntry)->u2FlushedSSNIsValid = 0)
+#define SET_FLUSHED_SSN_VALID(_prBaSsnEntry) \
+		((_prBaSsnEntry)->u2FlushedSSNIsValid = 1)
+
+#define CFG_RX_PARTIAL_AMSDU 1
 
 struct RX_BA_ENTRY {
 	u_int8_t fgIsValid;
@@ -360,8 +342,18 @@ struct RX_BA_ENTRY {
 	uint16_t u2WinStart;
 	uint16_t u2WinEnd;
 	uint16_t u2WinSize;
-	uint16_t u2BarSSN;
+
+	uint16_t u2BarSSN:12;
+	uint16_t u2BarSSNIsValid:1;
+	uint16_t u2BarSSNReserved:3;
+
 	uint16_t u2LastRcvdSN;
+#if CFG_RX_PARTIAL_AMSDU
+	uint16_t u2LastPopOutSN;
+	uint16_t u2LastPopOutMsduCount;
+	uint16_t u2LastDropSN;
+	uint16_t u2LastDropMsduCount;
+#endif /* CFG_RX_PARTIAL_AMSDU */
 	uint16_t u2LastFallBehindDropSN;
 
 	/* For identifying the RX BA agreement */
@@ -374,30 +366,50 @@ struct RX_BA_ENTRY {
 	uint16_t u2FirstBubbleSn;
 	u_int8_t fgHasBubble;
 
-#if CFG_M0VE_BA_TO_DRIVER
-	uint8_t ucStatus;
-	uint8_t ucIdleCount;
-	uint16_t u2SnapShotSN;
-#endif
-	/* UINT_8                  ucTxBufferSize; */
-	/* BOOL                    fgIsAcConstrain; */
-	/* BOOL                    fgIsBaEnabled; */
 #if CFG_SUPPORT_RX_AMSDU
 	/* RX reorder for one MSDU in AMSDU issue */
-	/* P_SW_RFB_T prMpduSwRfb; */
-	uint32_t u4SeqNo; /* for statistic */
+	uint16_t u2SeqNo; /* for statistic */
 	u_int8_t fgAmsduNeedLastFrame; /* for statistic */
-	uint8_t u8LastAmsduSubIdx;
+	uint8_t ucLastAmsduSubIdx;
 	u_int8_t fgIsAmsduDuplicated;
 	u_int8_t fgNoDrop;
 	uint32_t u4SNOverlapCount;
 #endif
+#if CFG_WOW_SUPPORT
+	u_int8_t fgFirstSnToWinStart;
+#endif
+
+#if CFG_SUPPORT_RX_CACHE_INDEX
+	struct SW_RFB *prCacheIndex[HALF_SEQ_NO_COUNT];
+	uint16_t u2CacheIndexCount; /* monitor to flush when over threshold */
+#endif
+	uint16_t u2FlushedSSN:12; /* WinStart before flush */
+	uint16_t u2FlushedSSNIsValid:1;
+	uint16_t u2FlushedSSNReserved:3;
+
+	u_int8_t fgFlushToHost; /* flush to host (1) or drop (0) */
+
+#if (CFG_SUPPORT_CONNAC3X == 1)
+	/* Detecting Peer TX retry over threshold to trigger TX reset */
+	uint32_t u4RxRetryCount;
+	uint16_t u2LoggedDropHeadSN;
+#endif
+	uint32_t u4ScrambleReset;
+	struct {
+		uint32_t u4Count;
+		uint16_t u2SSN;
+	} rDupDrop;
 };
 
-typedef uint32_t(*PFN_DEQUEUE_FUNCTION) (IN struct ADAPTER *prAdapter,
-	OUT struct QUE *prQue, IN uint8_t ucTC,
-	IN uint32_t u4CurrentQuota,
-	IN uint32_t *prPleCurrentQuota, IN uint32_t u4TotalQuota);
+struct RX_BA_QUE_ENTRY {
+	struct QUE_ENTRY rQueEntry;
+	struct RX_BA_ENTRY *prReorderQueParm;
+};
+
+typedef uint32_t(*PFN_DEQUEUE_FUNCTION) (struct ADAPTER *prAdapter,
+	struct QUE *prQue, uint8_t ucTC,
+	uint32_t u4CurrentQuota,
+	uint32_t *prPleCurrentQuota, uint32_t u4TotalQuota);
 
 /* The mailbox message
  * (could be used for Host-To-Device or Device-To-Host Mailbox)
@@ -446,10 +458,18 @@ struct QUE_MGT {	/* Queue Management Control Info */
 	/* The current resource used count
 	 * for a STA with respect to a TC index
 	 */
+#if (CFG_TX_RSRC_WMM_ENHANCE == 1)
+	uint32_t au4ResourceUsedCount[TC_NUM];
+#else
 	uint32_t au4ResourceUsedCount[NUM_OF_PER_STA_TX_QUEUES];
+#endif
 
 	/* The current serving STA with respect to a TC index */
+#if (CFG_TX_RSRC_WMM_ENHANCE == 1)
+	uint32_t au4HeadStaRecIndex[TC_NUM];
+#else
 	uint32_t au4HeadStaRecIndex[NUM_OF_PER_STA_TX_QUEUES];
+#endif
 
 	/* The current serving BssInfo */
 	uint32_t u4HeadBssInfoIndex;
@@ -588,12 +608,24 @@ struct EVENT_STA_UPDATE_FREE_QUOTA {
 	uint8_t aucReserved[1];
 };
 
+struct EVENT_STA_SAP_DSCB_IE {
+	/* Event Body */
+	uint8_t  ucBssIndex;
+	uint8_t  fgIsDscbEnable;
+	uint16_t u2DscbBitmap;
+	uint8_t  aucReserved[4];
+};
+
 struct EVENT_CHECK_REORDER_BUBBLE {
 	/* Event Body */
 	uint8_t ucStaRecIdx;
 	uint8_t ucTid;
 };
 
+/* Wi-Fi Multimedia Technical Specification
+ * with WMM-Power Save and WMM-Admission Control
+ * Version 1.2.0
+ */
 /* WMM-2.2.1 WMM Information Element */
 struct IE_WMM_INFO {
 	uint8_t ucId;		/* Element ID */
@@ -606,13 +638,31 @@ struct IE_WMM_INFO {
 	uint8_t ucDummy[3];	/* Dummy for pack */
 };
 
+/* WMM-2.2.2 Figure 9 AC Parameters Record Format
+ * 802.11 2020 Figure 9-295 - AC_BE, AC_BK, AC_VI, and AC_VO Parameter Record
+ * field format
+ */
+__KAL_ATTRIB_PACKED_FRONT__
 struct WMM_AC_PARAM {
+	/* WMM-2.2.2 Figure 10 ACI/AIFSN Field
+	 * 802.11 2020 Figure 9-296 - ACI/AIFSN field format
+	 * BITS(0, 3): AIFSN
+	 * BITS(4): ACM
+	 * BITS(5, 6): ACI
+	 * BITS(7): Reserved
+	 */
 	uint8_t ucAciAifsn;
+	/* WMM-2.2.2 Figure 11 ECWmin/ECWmax field
+	 * 802.11 2020 Figure 9-297 - ECWmin/ECWmax field format
+	 * BITS(0, 3): ECWmin
+	 * BITS(4, 7): ECWmax
+	 */
 	uint8_t ucEcw;
 	uint16_t u2TxopLimit;
-};
+} __KAL_ATTRIB_PACKED__;
 
-/* WMM-2.2.2 WMM Parameter Element */
+/* WMM-2.2.2 Figure 8 WMM Parameter Element */
+__KAL_ATTRIB_PACKED_FRONT__
 struct IE_WMM_PARAM {
 	uint8_t ucId;		/* Element ID */
 	uint8_t ucLength;	/* Length */
@@ -628,26 +678,8 @@ struct IE_WMM_PARAM {
 	uint8_t ucReserved;
 
 	/* AC Parameters */
-#if 1
 	struct WMM_AC_PARAM arAcParam[4];
-#else
-	uint8_t ucAciAifsn_BE;
-	uint8_t ucEcw_BE;
-	uint8_t aucTxopLimit_BE[2];
-
-	uint8_t ucAciAifsn_BG;
-	uint8_t ucEcw_BG;
-	uint8_t aucTxopLimit_BG[2];
-
-	uint8_t ucAciAifsn_VI;
-	uint8_t ucEcw_VI;
-	uint8_t aucTxopLimit_VI[2];
-
-	uint8_t ucAciAifsn_VO;
-	uint8_t ucEcw_VO;
-	uint8_t aucTxopLimit_VO[2];
-#endif
-};
+} __KAL_ATTRIB_PACKED__;
 
 struct IE_WMM_TSPEC {
 	uint8_t ucId;		/* Element ID */
@@ -659,7 +691,7 @@ struct IE_WMM_TSPEC {
 	/* WMM TSPEC body */
 	uint8_t aucTsInfo[3];	/* TS Info */
 	/* Note: Utilize PARAM_QOS_TSPEC to fill (memory copy) */
-	uint8_t aucTspecBodyPart[1];
+	uint8_t aucTspecBodyPart[];
 };
 
 struct IE_WMM_HDR {
@@ -669,9 +701,10 @@ struct IE_WMM_HDR {
 	uint8_t ucOuiType;	/* OUI Type */
 	uint8_t ucOuiSubtype;	/* OUI Subtype */
 	uint8_t ucVersion;	/* Version */
-	uint8_t aucBody[1];	/* IE body */
+	uint8_t aucBody[];	/* IE body */
 };
 
+__KAL_ATTRIB_PACKED_FRONT__
 struct AC_QUE_PARMS {
 	uint16_t u2CWmin;	/*!< CWmin */
 	uint16_t u2CWmax;	/*!< CWmax */
@@ -679,7 +712,33 @@ struct AC_QUE_PARMS {
 	uint16_t u2Aifsn;	/*!< AIFSN */
 	uint8_t ucGuradTime;	/*!< GuardTime for STOP/FLUSH. */
 	uint8_t ucIsACMSet;
-};
+} __KAL_ATTRIB_PACKED__;
+
+/* 802.11 2020 9.4.2.28 EDCA Parameter Set element
+ * Figure 9-293 - EDCA Parameter Set element format
+ */
+__KAL_ATTRIB_PACKED_FRONT__
+struct IE_EDCA_PARAM_SET {
+	uint8_t ucId;
+	uint8_t ucLength;
+	/* 802.11 2020 Figure 9-100 - QoS Info field format when sent by an AP
+	 * BITS(0, 3): EDCA Parameter Set Update Count
+	 * BITS(4): Q-Ack
+	 * BITS(5): Queue Request
+	 * BITS(6): TXOP Request
+	 * BITS(7): Reserved
+	 */
+	uint8_t ucQosInfo;
+	/* 802.11 2020 Figure 9-294 - Update EDCA Info field format
+	 * BITS(0): Override
+	 * BITS(1, 2): PS-Poll ACI
+	 * BITS(3, 4): RAW ACI
+	 * BITS(5, 6): STA Type
+	 * BITS(7): Reserved
+	 */
+	uint8_t ucUpdateEdcaInfo;
+	struct WMM_AC_PARAM arAcParam[4];
+} __KAL_ATTRIB_PACKED__;
 
 #if (CFG_SUPPORT_802_11AX == 1)
 /* MU EDCA parameters for each AC */
@@ -724,7 +783,7 @@ enum ENUM_FREE_QUOTA_MODET {
 };
 
 struct CMD_UPDATE_WMM_PARMS {
-	struct AC_QUE_PARMS arACQueParms[AC_NUM];
+	struct AC_QUE_PARMS arACQueParms[WMM_AC_INDEX_NUM];
 	uint8_t ucBssIndex;
 	uint8_t fgIsQBSS;
 	uint8_t ucWmmSet;
@@ -744,7 +803,7 @@ struct _CMD_MQM_UPDATE_MU_EDCA_PARMS_T {
 	uint8_t ucWmmSet;
 	uint8_t aucPadding1[1];
 
-	struct _CMD_MU_EDCA_PARAMS_T arMUEdcaParams[AC_NUM];
+	struct _CMD_MU_EDCA_PARAMS_T arMUEdcaParams[WMM_AC_INDEX_NUM];
 	uint8_t aucPadding[32];
 };
 #endif
@@ -761,18 +820,6 @@ struct CMD_ADDBA_REJECT {
 	uint8_t aucReserved[2];
 };
 
-#if CFG_M0VE_BA_TO_DRIVER
-/* The status of an TX/RX BA entry in FW
- * (NEGO means the negotiation process is in progress)
- */
-enum ENUM_BA_ENTRY_STATUS {
-	BA_ENTRY_STATUS_INVALID = 0,
-	BA_ENTRY_STATUS_NEGO,
-	BA_ENTRY_STATUS_ACTIVE,
-	BA_ENTRY_STATUS_DELETING
-};
-#endif
-
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -787,14 +834,6 @@ enum ENUM_BA_ENTRY_STATUS {
  *                                 M A C R O S
  *******************************************************************************
  */
-
-#define QM_TX_SET_NEXT_MSDU_INFO(_prMsduInfoPreceding, _prMsduInfoNext) \
-	((((_prMsduInfoPreceding)->rQueEntry).prNext) = \
-	(struct QUE_ENTRY *)(_prMsduInfoNext))
-
-#define QM_TX_SET_NEXT_SW_RFB(_prSwRfbPreceding, _prSwRfbNext) \
-	((((_prSwRfbPreceding)->rQueEntry).prNext) = \
-		(struct QUE_ENTRY *)(_prSwRfbNext))
 
 #define QM_TX_GET_NEXT_MSDU_INFO(_prMsduInfo) \
 	((struct MSDU_INFO *)(((_prMsduInfo)->rQueEntry).prNext))
@@ -857,6 +896,7 @@ enum ENUM_BA_ENTRY_STATUS {
 #endif
 
 #define QM_INIT_STA_REC( \
+		prAdapter, \
 		_prStaRec, \
 		_fgIsValid, \
 		_fgIsQoS, \
@@ -866,7 +906,7 @@ enum ENUM_BA_ENTRY_STATUS {
 		ASSERT(_prStaRec); \
 		(_prStaRec)->fgIsValid = (_fgIsValid); \
 		(_prStaRec)->fgIsQoS = (_fgIsQoS); \
-		(_prStaRec)->fgIsInPS = FALSE; \
+		qmSetStaPS(prAdapter, prStaRec, FALSE); \
 		(_prStaRec)->ucPsSessionID = 0xFF; \
 		COPY_MAC_ADDR((_prStaRec)->aucMacAddr, (_pucMacAddr)); \
 	}
@@ -896,236 +936,246 @@ enum ENUM_BA_ENTRY_STATUS {
 /* Queue Management and STA_REC Initialization                                */
 /*----------------------------------------------------------------------------*/
 
-void qmInit(IN struct ADAPTER *prAdapter,
-	    IN u_int8_t isTxResrouceControlEn);
+void qmInit(struct ADAPTER *prAdapter,
+	    u_int8_t isTxResrouceControlEn);
 
 #if QM_TEST_MODE
-void qmTestCases(IN struct ADAPTER *prAdapter);
+void qmTestCases(struct ADAPTER *prAdapter);
 #endif
 
-void qmActivateStaRec(IN struct ADAPTER *prAdapter,
-		      IN struct STA_RECORD *prStaRec);
+void qmActivateStaRec(struct ADAPTER *prAdapter,
+		      struct STA_RECORD *prStaRec);
 
-void qmDeactivateStaRec(IN struct ADAPTER *prAdapter,
-			IN struct STA_RECORD *prStaRec);
+void qmDeactivateStaRec(struct ADAPTER *prAdapter,
+			struct STA_RECORD *prStaRec);
 
-void qmUpdateStaRec(IN struct ADAPTER *prAdapter,
-		    IN struct STA_RECORD *prStaRec);
+void qmUpdateStaRec(struct ADAPTER *prAdapter,
+		    struct STA_RECORD *prStaRec);
 
 /*----------------------------------------------------------------------------*/
 /* TX-Related Queue Management                                                */
 /*----------------------------------------------------------------------------*/
 
-struct MSDU_INFO *qmFlushTxQueues(IN struct ADAPTER
+struct MSDU_INFO *qmFlushTxQueues(struct ADAPTER
 	*prAdapter);
 
-struct MSDU_INFO *qmFlushStaTxQueues(IN struct ADAPTER
-	*prAdapter, IN uint32_t u4StaRecIdx);
+struct MSDU_INFO *qmFlushStaTxQueues(struct ADAPTER
+	*prAdapter, uint32_t u4StaRecIdx);
 
-struct MSDU_INFO *qmEnqueueTxPackets(IN struct ADAPTER
-	*prAdapter, IN struct MSDU_INFO *prMsduInfoListHead);
+void qmDetermineTxPacketRate(struct ADAPTER *prAdapter,
+			struct MSDU_INFO *prMsduInfo);
 
-struct MSDU_INFO *qmDequeueTxPackets(IN struct ADAPTER
-	*prAdapter, IN struct TX_TCQ_STATUS *prTcqStatus);
+struct MSDU_INFO *qmEnqueueTxPackets(struct ADAPTER
+	*prAdapter, struct MSDU_INFO *prMsduInfoListHead);
+
+struct MSDU_INFO *qmDequeueTxPackets(struct ADAPTER
+	*prAdapter, struct TX_TCQ_STATUS *prTcqStatus);
 
 #if CFG_SUPPORT_MULTITHREAD
 struct MSDU_INFO *qmDequeueTxPacketsMthread(
-	IN struct ADAPTER *prAdapter,
-	IN struct TX_TCQ_STATUS *prTcqStatus);
+	struct ADAPTER *prAdapter,
+	struct TX_TCQ_STATUS *prTcqStatus);
 
 u_int8_t
-qmAdjustTcQuotasMthread(IN struct ADAPTER *prAdapter,
-			OUT struct TX_TCQ_ADJUST *prTcqAdjust,
-			IN struct TX_TCQ_STATUS *prTcqStatus);
+qmAdjustTcQuotasMthread(struct ADAPTER *prAdapter,
+			struct TX_TCQ_ADJUST *prTcqAdjust,
+			struct TX_TCQ_STATUS *prTcqStatus);
 #endif
 
-u_int8_t qmAdjustTcQuotas(IN struct ADAPTER *prAdapter,
-			  OUT struct TX_TCQ_ADJUST *prTcqAdjust,
-			  IN struct TX_TCQ_STATUS *prTcqStatus);
+u_int8_t qmAdjustTcQuotas(struct ADAPTER *prAdapter,
+			  struct TX_TCQ_ADJUST *prTcqAdjust,
+			  struct TX_TCQ_STATUS *prTcqStatus);
 
 #if QM_ADAPTIVE_TC_RESOURCE_CTRL
-void qmReassignTcResource(IN struct ADAPTER *prAdapter);
+void qmReassignTcResource(struct ADAPTER *prAdapter);
 
-void qmUpdateAverageTxQueLen(IN struct ADAPTER *prAdapter);
+void qmUpdateAverageTxQueLen(struct ADAPTER *prAdapter);
 
-void qmDoAdaptiveTcResourceCtrl(IN struct ADAPTER
+void qmDoAdaptiveTcResourceCtrl(struct ADAPTER
 				*prAdapter);
 
-void qmCheckForFastTcResourceCtrl(IN struct ADAPTER
-				  *prAdapter, IN uint8_t ucTc);
+void qmCheckForFastTcResourceCtrl(struct ADAPTER
+				  *prAdapter, uint8_t ucTc);
 
 #endif
 
-void qmDetermineStaRecIndex(IN struct ADAPTER *prAdapter,
-			    IN struct MSDU_INFO *prMsduInfo);
+void qmDetermineStaRecIndex(struct ADAPTER *prAdapter,
+			    struct MSDU_INFO *prMsduInfo);
 
-uint32_t qmDequeueTxPacketsFromPerStaQueues(IN struct ADAPTER
-	*prAdapter, OUT struct QUE *prQue, IN uint8_t ucTC,
-	IN uint32_t
+uint32_t qmDequeueTxPacketsFromPerStaQueues(struct ADAPTER
+	*prAdapter, struct QUE *prQue, uint8_t ucTC,
+	uint32_t
 	u4CurrentQuota,
-	IN uint32_t
-	*prPleCurrentQuota, IN uint32_t u4TotalQuota);
+	uint32_t
+	*prPleCurrentQuota, uint32_t u4TotalQuota);
 
-void qmDequeueTxPacketsFromPerTypeQueues(IN struct ADAPTER
-	*prAdapter, OUT struct QUE *prQue, IN uint8_t ucTC,
-	IN uint32_t
+void qmDequeueTxPacketsFromPerTypeQueues(struct ADAPTER
+	*prAdapter, struct QUE *prQue, uint8_t ucTC,
+	uint32_t
 	u4CurrentQuota,
-	IN uint32_t
-	*prPleCurrentQuota, IN uint32_t u4TotalQuota);
+	uint32_t
+	*prPleCurrentQuota, uint32_t u4TotalQuota);
 
-uint32_t qmDequeueTxPacketsFromGlobalQueue(IN struct ADAPTER
-	*prAdapter, OUT struct QUE *prQue, IN uint8_t ucTC,
-	IN uint32_t
+uint32_t qmDequeueTxPacketsFromGlobalQueue(struct ADAPTER
+	*prAdapter, struct QUE *prQue, uint8_t ucTC,
+	uint32_t
 	u4CurrentQuota,
-	IN uint32_t
-	*prPleCurrentQuota, IN uint32_t u4TotalQuota);
+	uint32_t
+	*prPleCurrentQuota, uint32_t u4TotalQuota);
 
 #if CFG_SUPPORT_NAN
-void qmUpdateFreeNANQouta(IN struct ADAPTER *prAdapter,
+void qmUpdateFreeNANQouta(struct ADAPTER *prAdapter,
 			  struct EVENT_UPDATE_NAN_TX_STATUS *prTxStatus);
 #endif
 
-void qmSetStaRecTxAllowed(IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec, IN u_int8_t fgIsTxAllowed);
+#if CFG_QUEUE_RX_IF_CONN_NOT_READY
+void qmSetStaRecRxAllowed(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec, u_int8_t fgIsRxAllowed);
+#endif /* CFG_QUEUE_RX_IF_CONN_NOT_READY */
+
+void qmSetStaRecTxAllowed(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec, u_int8_t fgIsTxAllowed);
 
 uint32_t gmGetDequeueQuota(
-	IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec,
-	IN struct BSS_INFO *prBssInfo,
-	IN uint32_t u4TotalQuota
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	struct BSS_INFO *prBssInfo,
+	uint32_t u4TotalQuota
 );
 
 /*----------------------------------------------------------------------------*/
 /* RX-Related Queue Management                                                */
 /*----------------------------------------------------------------------------*/
 
-void qmInitRxQueues(IN struct ADAPTER *prAdapter);
+void qmInitRxQueues(struct ADAPTER *prAdapter);
 
-struct SW_RFB *qmFlushRxQueues(IN struct ADAPTER
+struct SW_RFB *qmFlushRxQueues(struct ADAPTER
 			       *prAdapter);
 
-struct QUE *qmDetermineStaTxQueue(IN struct ADAPTER
-				  *prAdapter, IN struct MSDU_INFO *prMsduInfo,
-				  IN uint8_t ucActiveTs, OUT uint8_t *pucTC);
+struct QUE *qmDetermineStaTxQueue(struct ADAPTER
+				  *prAdapter, struct MSDU_INFO *prMsduInfo,
+				  uint8_t ucActiveTs, uint8_t *pucTC);
 
-void qmSetTxPacketDescTemplate(IN struct ADAPTER *prAdapter,
-			       IN struct MSDU_INFO *prMsduInfo);
+void qmSetTxPacketDescTemplate(struct ADAPTER *prAdapter,
+			       struct MSDU_INFO *prMsduInfo);
 
-struct SW_RFB *qmHandleRxPackets(IN struct ADAPTER
-				 *prAdapter, IN struct SW_RFB *prSwRfbListHead);
+struct SW_RFB *qmHandleRxPackets(struct ADAPTER
+				 *prAdapter, struct SW_RFB *prSwRfbListHead);
 
-void qmProcessPktWithReordering(IN struct ADAPTER
-				*prAdapter, IN struct SW_RFB *prSwRfb,
-				OUT struct QUE *prReturnedQue);
+void qmProcessPktWithReordering(struct ADAPTER
+				*prAdapter, struct SW_RFB *prSwRfb,
+				struct QUE *prReturnedQue);
 
-void qmProcessBarFrame(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb, OUT struct QUE *prReturnedQue);
+void qmProcessBarFrame(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb, struct QUE *prReturnedQue);
 
-void qmHandleRxReorderWinShift(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucStaRecIdx, uint8_t ucTid, uint32_t u4SSN,
-	OUT struct QUE *prReturnedQue);
+void qmHandleRxReorderWinShift(struct ADAPTER *prAdapter,
+	uint8_t ucStaRecIdx, uint8_t ucTid, uint16_t u2SSN,
+	struct QUE *prReturnedQue);
 
-void qmInsertReorderPkt(IN struct ADAPTER *prAdapter,
-			IN struct SW_RFB *prSwRfb,
-			IN struct RX_BA_ENTRY *prReorderQueParm,
-			OUT struct QUE *prReturnedQue);
+void qmInsertReorderPkt(struct ADAPTER *prAdapter,
+			struct SW_RFB *prSwRfb,
+			struct RX_BA_ENTRY *prReorderQueParm,
+			struct QUE *prReturnedQue);
 
-void qmInsertFallWithinReorderPkt(IN struct ADAPTER
-				  *prAdapter, IN struct SW_RFB *prSwRfb,
-				  IN struct RX_BA_ENTRY *prReorderQueParm,
-				  OUT struct QUE *prReturnedQue);
+void qmInsertFallWithinReorderPkt(struct ADAPTER
+				  *prAdapter, struct SW_RFB *prSwRfb,
+				  struct RX_BA_ENTRY *prReorderQueParm,
+				  struct QUE *prReturnedQue);
 
-void qmInsertFallAheadReorderPkt(IN struct ADAPTER
-				 *prAdapter, IN struct SW_RFB *prSwRfb,
-				 IN struct RX_BA_ENTRY *prReorderQueParm,
-				 OUT struct QUE *prReturnedQue);
+void qmInsertFallAheadReorderPkt(struct ADAPTER
+				 *prAdapter, struct SW_RFB *prSwRfb,
+				 struct RX_BA_ENTRY *prReorderQueParm,
+				 struct QUE *prReturnedQue);
 
-void qmPopOutReorderPkt(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb, OUT struct QUE *prReturnedQue,
-	IN enum ENUM_RX_STATISTIC_COUNTER eRxCounter);
+void qmPopOutReorderPkt(struct ADAPTER *prAdapter,
+	struct RX_BA_ENTRY *prReorderQueParm,
+	struct SW_RFB *prSwRfb, struct QUE *prReturnedQue,
+	enum ENUM_RX_STATISTIC_COUNTER eRxCounter);
 
-void qmPopOutDueToFallWithin(IN struct ADAPTER *prAdapter,
-			     IN struct RX_BA_ENTRY *prReorderQueParm,
-			     OUT struct QUE *prReturnedQue);
+void qmPopOutDueToFallWithin(struct ADAPTER *prAdapter,
+			     struct RX_BA_ENTRY *prReorderQueParm,
+			     struct QUE *prReturnedQue);
 
-void qmPopOutDueToFallAhead(IN struct ADAPTER *prAdapter,
-			    IN struct RX_BA_ENTRY *prReorderQueParm,
-			    OUT struct QUE *prReturnedQue);
+void qmPopOutDueToFallAhead(struct ADAPTER *prAdapter,
+			    struct RX_BA_ENTRY *prReorderQueParm,
+			    struct QUE *prReturnedQue);
 
-void qmHandleReorderBubbleTimeout(IN struct ADAPTER
-				  *prAdapter, IN unsigned long ulParamPtr);
+void qmHandleReorderBubbleTimeout(struct ADAPTER *prAdapter,
+			uintptr_t ulParamPtr);
 
-void qmHandleEventCheckReorderBubble(IN struct ADAPTER *prAdapter,
+void qmHandleEventCheckReorderBubble(struct ADAPTER *prAdapter,
 				     struct RX_BA_ENTRY *prReorderQueParm);
 
-void qmHandleMailboxRxMessage(IN struct MAILBOX_MSG
-			      prMailboxRxMsg);
+void qmHandleMailboxRxMessage(struct MAILBOX_MSG prMailboxRxMsg);
 
-u_int8_t qmCompareSnIsLessThan(IN uint32_t u4SnLess,
-			       IN uint32_t u4SnGreater);
+void qmHandleEventTxAddBa(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
 
-void qmHandleEventTxAddBa(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
+void qmHandleEventRxAddBa(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
 
-void qmHandleEventRxAddBa(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
+void qmHandleEventRxDelBa(struct ADAPTER *prAdapter,
+			  struct WIFI_EVENT *prEvent);
 
-void qmHandleEventRxDelBa(IN struct ADAPTER *prAdapter,
-			  IN struct WIFI_EVENT *prEvent);
-
-struct RX_BA_ENTRY *qmLookupRxBaEntry(IN struct ADAPTER
-	*prAdapter, IN uint8_t ucStaRecIdx, IN uint8_t ucTid);
+struct RX_BA_ENTRY *qmLookupRxBaEntry(struct ADAPTER
+	*prAdapter, uint8_t ucStaRecIdx, uint8_t ucTid);
 
 u_int8_t
-qmAddRxBaEntry(IN struct ADAPTER *prAdapter,
-	       IN uint8_t ucStaRecIdx, IN uint8_t ucTid,
-	       IN uint16_t u2WinStart, IN uint16_t
+qmAddRxBaEntry(struct ADAPTER *prAdapter,
+	       uint8_t ucStaRecIdx, uint8_t ucTid,
+	       uint16_t u2WinStart, uint16_t
 	       u2WinSize);
 
-void qmDelRxBaEntry(IN struct ADAPTER *prAdapter,
-		    IN uint8_t ucStaRecIdx, IN uint8_t ucTid,
-		    IN u_int8_t fgFlushToHost);
+void qmDelRxBaEntry(struct ADAPTER *prAdapter,
+		    uint8_t ucStaRecIdx, uint8_t ucTid,
+		    u_int8_t fgFlushToHost);
 
-u_int8_t qmIsIndependentPkt(IN struct SW_RFB *prSwRfb);
+u_int8_t qmIsIndependentPkt(struct SW_RFB *prSwRfb);
 
-void mqmProcessAssocRsp(IN struct ADAPTER *prAdapter,
-			IN struct SW_RFB *prSwRfb, IN uint8_t *pucIE,
-			IN uint16_t u2IELength);
+void mqmProcessAssocRsp(struct ADAPTER *prAdapter,
+			struct SW_RFB *prSwRfb, const uint8_t *pucIE,
+			uint16_t u2IELength);
 
-void mqmProcessBcn(IN struct ADAPTER *prAdapter,
-		   IN struct SW_RFB *prSwRfb, IN uint8_t *pucIE,
-		   IN uint16_t u2IELength);
+void mqmProcessBcn(struct ADAPTER *prAdapter,
+		   struct SW_RFB *prSwRfb, const uint8_t *pucIE,
+		   uint16_t u2IELength);
 
 #if (CFG_SUPPORT_802_11AX == 1)
-u_int8_t mqmCompareMUEdcaParameters(
-	struct _IE_MU_EDCA_PARAM_T *prIeMUEdcaParam,
-	struct BSS_INFO *prBssInfo);
+u_int8_t mqmCompareMUEdcaParameters(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+		struct _IE_MU_EDCA_PARAM_T *prIeMUEdcaParam);
 
-u_int8_t
-mqmParseMUEdcaParams(
-	struct ADAPTER *prAdapter,
-	struct SW_RFB *prSwRfb,
-	u_int8_t *pucIE,
-	u_int16_t u2IELength,
-	u_int8_t fgForceOverride);
+u_int8_t mqmParseMUEdcaParams(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb,
+	const uint8_t *pucIE, uint16_t u2IELength, u_int8_t fgForceOverride);
 #endif
 
-u_int8_t
-mqmParseEdcaParameters(IN struct ADAPTER *prAdapter,
-		       IN struct SW_RFB *prSwRfb, IN uint8_t *pucIE,
-		       IN uint16_t u2IELength, IN
-		       u_int8_t fgForceOverride);
+u_int8_t mqmIsBssEdcaParamsUpdated(struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb, const uint8_t *pucIE,
+		uint16_t u2IELength, u_int8_t fgForceOverride);
 
-u_int8_t mqmCompareEdcaParameters(IN struct IE_WMM_PARAM
-				  *prIeWmmParam, IN struct BSS_INFO *prBssInfo);
+u_int8_t mqmHandleWMMEdcaParams(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+		const uint8_t *pucIE, u_int8_t fgForceOverwrite);
 
-void mqmFillAcQueParam(IN struct IE_WMM_PARAM *prIeWmmParam,
-		       IN uint32_t u4AcOffset,
-		       OUT struct AC_QUE_PARMS *prAcQueParams);
+u_int8_t mqmHandle80211EdcaParamSet(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+		const uint8_t *pucIE, u_int8_t fgForceOverwrite);
 
-void mqmProcessScanResult(IN struct ADAPTER *prAdapter,
-			  IN struct BSS_DESC *prScanResult,
-			  OUT struct STA_RECORD *prStaRec);
+u_int8_t mqmIsEdcaParamsChanged(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+		uint8_t ucQosInfo, struct WMM_AC_PARAM *arAcParam);
+
+void mqmUpdateEdcaParams(struct ADAPTER *prAdapter, struct BSS_INFO *prBssInfo,
+		struct STA_RECORD *prStaRec, uint8_t ucQosInfo,
+		struct WMM_AC_PARAM *arAcParam);
+
+void mqmFillAcQueParam(struct WMM_AC_PARAM *prAcParam,
+		struct AC_QUE_PARMS *prAcQueParams);
+
+void mqmProcessScanResult(struct ADAPTER *prAdapter,
+			  struct BSS_DESC *prScanResult,
+			  struct STA_RECORD *prStaRec);
 
 uint32_t mqmFillWmmInfoIE(uint8_t *pucOutBuf,
 	u_int8_t fgSupportUAPSD, uint8_t ucBmpDeliveryAC,
@@ -1136,11 +1186,11 @@ uint32_t mqmGenerateWmmInfoIEByStaRec(struct ADAPTER *prAdapter,
 	uint8_t *
 	pucOutBuf);
 
-void mqmGenerateWmmInfoIE(IN struct ADAPTER *prAdapter,
-			  IN struct MSDU_INFO *prMsduInfo);
+void mqmGenerateWmmInfoIE(struct ADAPTER *prAdapter,
+			  struct MSDU_INFO *prMsduInfo);
 
-void mqmGenerateWmmParamIE(IN struct ADAPTER *prAdapter,
-			   IN struct MSDU_INFO *prMsduInfo);
+void mqmGenerateWmmParamIE(struct ADAPTER *prAdapter,
+			   struct MSDU_INFO *prMsduInfo);
 
 #if CFG_SUPPORT_TDLS
 
@@ -1148,84 +1198,79 @@ uint32_t mqmGenerateWmmParamIEByParam(struct ADAPTER
 	*prAdapter, struct BSS_INFO *prBssInfo, uint8_t *pOutBuf);
 #endif
 
-enum ENUM_FRAME_ACTION qmGetFrameAction(IN struct ADAPTER
+enum ENUM_FRAME_ACTION qmGetFrameAction(struct ADAPTER
 	*prAdapter,
-	IN uint8_t ucBssIndex, IN uint8_t ucStaRecIdx,
-	IN struct MSDU_INFO *prMsduInfo,
-	IN enum ENUM_FRAME_TYPE_IN_CMD_Q eFrameType,
-	IN uint16_t u2FrameLength);
+	uint8_t ucBssIndex, uint8_t ucStaRecIdx,
+	struct MSDU_INFO *prMsduInfo,
+	enum ENUM_FRAME_TYPE_IN_CMD_Q eFrameType,
+	uint16_t u2FrameLength);
 
-void qmHandleEventBssAbsencePresence(IN struct ADAPTER
-				     *prAdapter, IN struct WIFI_EVENT *prEvent);
+void qmHandleEventBssAbsencePresence(struct ADAPTER
+				     *prAdapter, struct WIFI_EVENT *prEvent);
 
-void qmHandleEventStaChangePsMode(IN struct ADAPTER
-				  *prAdapter, IN struct WIFI_EVENT *prEvent);
+#if (CFG_ABSENCE_TIMEOUT_DETECTION == 1)
+void qmDetectAbnormalBssAbsence(struct ADAPTER *ad);
+#endif /* CFG_ABSENCE_TIMEOUT_DETECTION */
 
-void mqmProcessAssocReq(IN struct ADAPTER *prAdapter,
-			IN struct SW_RFB *prSwRfb, IN uint8_t *pucIE,
-			IN uint16_t u2IELength);
+#if CFG_ENABLE_WIFI_DIRECT
+void qmHandleEventStaChangePsMode(struct ADAPTER
+				  *prAdapter, struct WIFI_EVENT *prEvent);
 
-void qmHandleEventStaUpdateFreeQuota(IN struct ADAPTER
-				     *prAdapter, IN struct WIFI_EVENT *prEvent);
+void mqmProcessAssocReq(struct ADAPTER *prAdapter,
+			struct SW_RFB *prSwRfb, uint8_t *pucIE,
+			uint16_t u2IELength);
+
+void qmHandleEventStaUpdateFreeQuota(struct ADAPTER
+				     *prAdapter, struct WIFI_EVENT *prEvent);
 
 void
-qmUpdateFreeQuota(IN struct ADAPTER *prAdapter,
-		  IN struct STA_RECORD *prStaRec, IN uint8_t ucUpdateMode,
-		  IN uint8_t ucFreeQuota);
+qmUpdateDeliveryQuota(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec, uint8_t ucFreeQuotaForDelivery,
+	uint8_t ucFreeQuotaForNonDelivery);
 
-void qmFreeAllByBssIdx(IN struct ADAPTER *prAdapter,
-		       IN uint8_t ucBssIndex);
+void
+qmGetDeliveryQuota(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec, uint8_t *ucFreeQuotaForDelivery,
+	uint8_t *ucFreeQuotaForNonDelivery);
 
-uint32_t qmGetRxReorderQueuedBufferCount(IN struct ADAPTER
+void
+qmUpdateFreeQuota(struct ADAPTER *prAdapter,
+		  struct STA_RECORD *prStaRec, uint8_t ucUpdateMode,
+		  uint8_t ucFreeQuota);
+#endif
+void qmFreeAllByBssIdx(struct ADAPTER *prAdapter,
+		       uint8_t ucBssIndex);
+
+uint32_t qmGetRxReorderQueuedBufferCount(struct ADAPTER
 		*prAdapter);
 
-uint32_t qmDumpQueueStatus(IN struct ADAPTER *prAdapter,
-			   IN uint8_t *pucBuf, IN uint32_t u4MaxLen);
+uint32_t qmDumpQueueStatus(struct ADAPTER *prAdapter,
+			   uint8_t *pucBuf, uint32_t u4MaxLen);
 
-#if CFG_M0VE_BA_TO_DRIVER
-void
-mqmSendDelBaFrame(IN struct ADAPTER *prAdapter,
-		  IN u_int8_t fgIsInitiator, IN struct STA_RECORD *prStaRec,
-		  IN uint32_t u4Tid, IN
-		  uint32_t u4ReasonCode);
+void addReorderQueParm(struct QUE *prRxBaEntry,
+		struct RX_BA_ENTRY *prReorderQueParm,
+		struct ADAPTER *prAdapter,
+		enum ENUM_SPIN_LOCK_CATEGORY_E lock);
 
-uint32_t
-mqmCallbackAddBaRspSent(IN struct ADAPTER *prAdapter,
-			IN struct MSDU_INFO *prMsduInfo,
-			IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+struct RX_BA_ENTRY *getReorderQueParm(struct QUE *prRxBaEntry,
+		struct ADAPTER *prAdapter,
+		enum ENUM_SPIN_LOCK_CATEGORY_E lock);
 
-void mqmTimeoutCheckIdleRxBa(IN struct ADAPTER *prAdapter,
-			     IN unsigned long ulParamPtr);
+void qmFlushTimeoutReorderBubble(struct ADAPTER *prAdapter,
+		struct RX_BA_ENTRY *prReorderQueParm);
 
-void
-mqmRxModifyBaEntryStatus(IN struct ADAPTER *prAdapter,
-			 IN struct RX_BA_ENTRY *prRxBaEntry,
-			 IN enum ENUM_BA_ENTRY_STATUS eStatus);
+void qmFlushDeletedBaReorder(struct ADAPTER *prAdapter,
+		struct RX_BA_ENTRY *prReorderQueParm);
 
-void mqmHandleAddBaReq(IN struct ADAPTER *prAdapter,
-		       IN struct SW_RFB *prSwRfb);
-
-void mqmHandleBaActionFrame(struct ADAPTER *prAdapter,
-			    struct SW_RFB *prSwRfb);
-#endif
-
-void qmResetTcControlResource(IN struct ADAPTER *prAdapter);
-void qmAdjustTcQuotaPle(IN struct ADAPTER *prAdapter,
-			OUT struct TX_TCQ_ADJUST *prTcqAdjust,
-			IN struct TX_TCQ_STATUS *prTcqStatus);
-
-#if ARP_MONITER_ENABLE
-void qmDetectArpNoResponse(struct ADAPTER *prAdapter,
-			   struct MSDU_INFO *prMsduInfo);
-void qmResetArpDetect(void);
-void qmHandleRxArpPackets(struct ADAPTER *prAdapter,
-			  struct SW_RFB *prSwRfb);
-void qmHandleRxDhcpPackets(struct ADAPTER *prAdapter,
-			   struct SW_RFB *prSwRfb);
-#endif
+void qmResetTcControlResource(struct ADAPTER *prAdapter);
+void qmAdjustTcQuotaPle(struct ADAPTER *prAdapter,
+			struct TX_TCQ_ADJUST *prTcqAdjust,
+			struct TX_TCQ_STATUS *prTcqStatus);
+struct DHCP_PROTOCOL *qmGetDhcpPkt(uint8_t *pucData, uint16_t u2PacketLen,
+	u_int8_t fgFromServer, uint16_t *pDhcpLen);
 
 #if defined(CFG_SUPPORT_REPLAY_DETECTION) || \
-	defined(CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION)
+	defined(CFG_SUPPORT_FRAG_AGG_VALIDATION)
 #define CCMPTSCPNNUM	6
 u_int8_t qmRxPNtoU64(uint8_t *pucPN, uint8_t uPNNum,
 	uint64_t *pu64Rets);
@@ -1236,27 +1281,27 @@ u_int8_t qmHandleRxReplay(struct ADAPTER *prAdapter,
 			  struct SW_RFB *prSwRfb);
 #endif
 
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
-u_int8_t qmDetectRxInvalidEAPOL(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb);
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
+u_int8_t qmDetectRxInvalidEAPOL(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
-u_int8_t qmAmsduAttackDetection(IN struct ADAPTER *prAdapter,
-	IN struct SW_RFB *prSwRfb);
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
+u_int8_t qmAmsduValidation(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 
 u_int8_t
-qmIsNoDropPacket(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb);
+qmIsNoDropPacket(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb);
 
-void qmMoveStaTxQueue(struct STA_RECORD *prSrcStaRec,
-		      struct STA_RECORD *prDstStaRec);
+void qmMoveStaTxQueue(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prSrcStaRec, struct STA_RECORD *prDstStaRec);
 void qmHandleDelTspec(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
 		      enum ENUM_ACI eAci);
 void qmReleaseCHAtFinishedDhcp(struct ADAPTER *prAdapter,
 			       uint8_t ucBssIndex);
-void qmCheckRxEAPOLM3(IN struct ADAPTER *prAdapter,
-			IN struct SW_RFB *prSwRfb, uint8_t ucBssIndex);
+void qmCheckRxEAPOLM3(struct ADAPTER *prAdapter,
+			struct SW_RFB *prSwRfb, uint8_t ucBssIndex);
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************
@@ -1267,7 +1312,17 @@ extern struct QUE_MGT g_rQM;
 #endif
 extern const uint8_t aucTid2ACI[TX_DESC_TID_NUM];
 extern const uint8_t aucACI2TxQIdx[WMM_AC_INDEX_NUM];
-extern const uint8_t arNetwork2TcResource[MAX_BSSID_NUM +
+extern const uint8_t arNetwork2TcResource[WMM_AC_INDEX_NUM +
 		1][NET_TC_NUM];
 
 #endif /* _QUE_MGT_H */
+
+u_int8_t qmIsStaInPS(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec);
+void qmSetStaPS(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+	u_int8_t fgIsInPS);
+
+uint32_t qmGetRxReorderTimeout(struct STA_RECORD *prStaRec);
+void qmSetRxReorderTimeoutByStaRec(struct STA_RECORD *prStaRec,
+	enum RX_REORDER_TIMEOUT_TYPE eType, uint32_t u4Timeout);
+void qmSetRxReorderTimeoutByBssIdx(struct ADAPTER *ad, uint8_t ucBssIndex,
+	enum RX_REORDER_TIMEOUT_TYPE eType, uint32_t u4Timeout);

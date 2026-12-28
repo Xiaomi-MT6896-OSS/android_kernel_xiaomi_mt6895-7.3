@@ -158,6 +158,13 @@ static VOID wmt_lib_assert_work_cb(struct work_struct *work);
 *                              F U N C T I O N S
 ********************************************************************************
 */
+INT32 __weak mtk_wcn_consys_stp_btif_dpidle_ctrl(UINT32 en_flag)
+{
+	WMT_ERR_FUNC("mtk_wcn_consys_stp_btif_dpidle_ctrl is not define!!!\n");
+
+	return 0;
+}
+
 INT32 wmt_lib_wlan_lock_aquire(VOID)
 {
 	return osal_lock_sleepable_lock(&gDevWmt.wlan_lock);
@@ -752,7 +759,6 @@ static MTK_WCN_BOOL wmt_lib_ps_action(MTKSTP_PSM_ACTION_T action)
 {
 	P_OSAL_OP lxop;
 	MTK_WCN_BOOL bRet;
-	UINT32 u4Wait;
 	P_OSAL_SIGNAL pSignal;
 
 	lxop = wmt_lib_get_free_op();
@@ -766,7 +772,6 @@ static MTK_WCN_BOOL wmt_lib_ps_action(MTKSTP_PSM_ACTION_T action)
 	lxop->op.opId = WMT_OPID_PWR_SV;
 	lxop->op.au4OpData[0] = action;
 	lxop->op.au4OpData[1] = (SIZE_T) mtk_wcn_stp_psm_notify_stp;
-	u4Wait = 0;
 	bRet = wmt_lib_put_act_op(lxop);
 	return bRet;
 }
@@ -1419,7 +1424,6 @@ static VOID wmt_lib_wmtd_worker_thread_timeout_handler(timer_handler_arg arg)
 static VOID wmt_lib_wmtd_worker_thread_work_handler(struct work_struct *work)
 {
 	PUINT8 pbuf = NULL;
-	INT32 len = 0;
 	P_OSAL_OP pOp;
 
 	pOp = wmt_lib_get_worker_op(&gDevWmt);
@@ -1427,15 +1431,12 @@ static VOID wmt_lib_wmtd_worker_thread_work_handler(struct work_struct *work)
 		switch (pOp->op.opId) {
 		case WMT_OPID_WLAN_PROBE:
 			pbuf = "DrvWMT turn on wifi fail, just collect SYS_FTRACE to DB";
-			len = osal_strlen(pbuf);
 		break;
 		case WMT_OPID_WLAN_REMOVE:
 			pbuf = "DrvWMT turn off wifi fail, just collect SYS_FTRACE to DB";
-			len = osal_strlen(pbuf);
 		break;
 		default:
 			pbuf = "DrvWMT unknown op fail, just collect SYS_FTRACE to DB";
-			len = osal_strlen(pbuf);
 		break;
 		}
 		wmt_lib_trigger_assert_keyword(WMTDRV_TYPE_WIFI, 0, pbuf);
@@ -2731,6 +2732,11 @@ INT32 wmt_lib_register_trigger_assert_cb(trigger_assert_cb trigger_assert)
 	return 0;
 }
 
+INT32 wmt_lib_get_host_assert_info(PUINT32 type, PUINT32 reason, PUINT32 en)
+{
+	return stp_dbg_get_host_assert_info(type, reason, en);
+}
+
 UINT32 wmt_lib_set_host_assert_info(UINT32 type, UINT32 reason, UINT32 en)
 {
 	return stp_dbg_set_host_assert_info(type, reason, en);
@@ -2907,13 +2913,6 @@ UINT32 wmt_lib_get_gps_lna_pin_num(VOID)
 	return mtk_consys_get_gps_lna_pin_num();
 }
 
-/* begin ,prize-lifenfen-20181211, add FM_LNA_EN */
-UINT32 wmt_lib_get_fm_lna_pin_num(VOID)
-{
-	return mtk_consys_get_fm_lna_pin_num();
-}
-
-/* end ,prize-lifenfen-20181211, add FM_LNA_EN */
 INT32 wmt_lib_met_ctrl(INT32 met_ctrl, INT32 log_ctrl)
 {
 	P_DEV_WMT p_devwmt;
@@ -3472,7 +3471,16 @@ INT32 wmt_lib_cmd_rx_timeout_dump(VOID)
 	wmt_lib_power_lock_release();
 
 	return ret;
+}
 
+INT32 wmt_lib_cmd_pre_rx_timeout_dump(VOID)
+{
+	int ret;
+
+	WMT_INFO_FUNC("======================== ");
+	ret = mtk_wcn_consys_cmd_pre_rx_timeout_dump();
+
+	return ret;
 }
 
 INT32 wmt_lib_coredump_timeout_dump(VOID)
@@ -3536,3 +3544,40 @@ INT32 wmt_lib_before_chip_reset_dump(VOID)
 
 	return ret;
 }
+
+INT32 wmt_lib_get_firmware_version(char *buffer, UINT32 buffer_len)
+{
+	P_CONSYS_EMI_ADDR_INFO info;
+	void __iomem *virt_addr;
+
+	if (buffer == NULL || buffer_len == 0) {
+		WMT_INFO_FUNC("invalid parameter buffer(%p) len(%u).\n", buffer, buffer_len);
+		return -1;
+	}
+
+	info = mtk_wcn_consys_soc_get_emi_phy_add();
+	if (!info) {
+		WMT_INFO_FUNC("get EMI info failed.\n");
+		return -2;
+	}
+
+	WMT_INFO_FUNC("emi_ap_phy_addr (%x) emi_fw_version_offset(%u)",
+		info->emi_ap_phy_addr, info->emi_fw_ver_offset);
+
+	if (info->emi_ap_phy_addr == 0 || info->emi_fw_ver_offset == 0) {
+		WMT_INFO_FUNC("invalid EMI info setting.\n");
+		return -3;
+	}
+
+	virt_addr = ioremap(info->emi_ap_phy_addr + info->emi_fw_ver_offset, buffer_len);
+	if (virt_addr == NULL) {
+		WMT_INFO_FUNC("ioremap failed.\n");
+		return -4;
+	}
+	memcpy_fromio(buffer, virt_addr, buffer_len);
+	iounmap(virt_addr);
+	buffer[buffer_len - 1] = '\0';
+
+	return 0;
+}
+

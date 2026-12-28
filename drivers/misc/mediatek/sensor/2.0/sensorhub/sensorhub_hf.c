@@ -36,8 +36,17 @@ static int shub_hf_enable(struct hf_device *hfdev, int sensor_type, int en)
 	if (!sensorhub_find_sensor(sensor_type))
 		return -EINVAL;
 
-	if (en)
+	if (en) {
+		/*
+		 * hf_manager calls batch() before enable() on activation.
+		 * sensorhub_sensor_enable() there has already sent ENABLE
+		 * with the requested delay/latency, so don't retune the
+		 * streaming sensor to the 0/0 defaults here.
+		 */
+		if (sensorhub_sensor_is_enabled(sensor_type))
+			return 0;
 		return sensorhub_sensor_enable(sensor_type, 0, 0);
+	}
 
 	return sensorhub_sensor_disable(sensor_type);
 }
@@ -54,7 +63,10 @@ static int shub_hf_batch(struct hf_device *hfdev, int sensor_type,
 
 static int shub_hf_flush(struct hf_device *hfdev, int sensor_type)
 {
-	return 0;
+	if (!sensorhub_find_sensor(sensor_type))
+		return -EINVAL;
+
+	return sensorhub_sensor_flush(sensor_type);
 }
 
 void sensorhub_hf_report(const struct sensorhub_sample *s)
@@ -69,7 +81,8 @@ void sensorhub_hf_report(const struct sensorhub_sample *s)
 	memset(&event, 0, sizeof(event));
 	event.timestamp = s->timestamp;
 	event.sensor_type = s->sensor_type;
-	event.action = DATA_ACTION;
+	event.accurancy = s->accuracy;
+	event.action = s->action;
 
 	for (i = 0; i < ARRAY_SIZE(s->value) && i < ARRAY_SIZE(event.word); i++)
 		event.word[i] = s->value[i];

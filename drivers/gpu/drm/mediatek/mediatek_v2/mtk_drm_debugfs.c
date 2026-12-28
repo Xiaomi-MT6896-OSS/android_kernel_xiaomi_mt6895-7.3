@@ -141,7 +141,7 @@ static void process_dbg_opt(char *opt)
 			if (addr >= gdrm_disp1_reg_range[i].reg_base &&
 			    addr < gdrm_disp1_reg_range[i].reg_base +
 					    0x1000UL) {
-				pr_info("%8s Read register 0x%08lX: 0x%08X\n",
+				DRM_INFO("%8s Read register 0x%08lX: 0x%08X\n",
 					 gdrm_disp1_reg_range[i].name, addr,
 					 readl(gdrm_disp1_base[i] + addr -
 					       gdrm_disp1_reg_range[i]
@@ -154,7 +154,7 @@ static void process_dbg_opt(char *opt)
 			if (addr >= gdrm_disp2_reg_range[i].reg_base &&
 			    addr < gdrm_disp2_reg_range[i].reg_base +
 					    0x1000UL) {
-				pr_info("%8s Read register 0x%08lX: 0x%08X\n",
+				DRM_INFO("%8s Read register 0x%08lX: 0x%08X\n",
 					 gdrm_disp2_reg_range[i].name, addr,
 					 readl(gdrm_disp2_base[i] + addr -
 					       gdrm_disp2_reg_range[i]
@@ -164,7 +164,7 @@ static void process_dbg_opt(char *opt)
 		}
 
 	} else if (strncmp(opt, "autoregr:", 9) == 0) {
-		pr_info("Set the register addr for Auto-test\n");
+		DRM_INFO("Set the register addr for Auto-test\n");
 	} else if (strncmp(opt, "dump:", 5) == 0) {
 		u64 i;
 		u32 j;
@@ -176,7 +176,7 @@ static void process_dbg_opt(char *opt)
 			     j < gdrm_disp1_reg_range[i].offset[0] +
 					 gdrm_disp1_reg_range[i].length[0];
 			     j += 16UL)
-				pr_info("%8s 0x%08lX: %08X %08X %08X %08X\n",
+				DRM_INFO("%8s 0x%08lX: %08X %08X %08X %08X\n",
 					 gdrm_disp1_reg_range[i].name,
 					 gdrm_disp1_reg_range[i].reg_base + j,
 					 readl(gdrm_disp1_base[i] + j),
@@ -188,7 +188,7 @@ static void process_dbg_opt(char *opt)
 			     j < gdrm_disp1_reg_range[i].offset[1] +
 					 gdrm_disp1_reg_range[i].length[1];
 			     j += 16UL)
-				pr_info("%8s 0x%08lX: %08X %08X %08X %08X\n",
+				DRM_INFO("%8s 0x%08lX: %08X %08X %08X %08X\n",
 					 gdrm_disp1_reg_range[i].name,
 					 gdrm_disp1_reg_range[i].reg_base + j,
 					 readl(gdrm_disp1_base[i] + j),
@@ -203,7 +203,7 @@ static void process_dbg_opt(char *opt)
 			     j < gdrm_disp2_reg_range[i].offset[0] +
 					 gdrm_disp2_reg_range[i].length[0];
 			     j += 16)
-				pr_info("%8s 0x%08lX: %08X %08X %08X %08X\n",
+				DRM_INFO("%8s 0x%08lX: %08X %08X %08X %08X\n",
 					 gdrm_disp2_reg_range[i].name,
 					 gdrm_disp2_reg_range[i].reg_base + j,
 					 readl(gdrm_disp2_base[i] + j),
@@ -215,7 +215,7 @@ static void process_dbg_opt(char *opt)
 			     j < gdrm_disp2_reg_range[i].offset[1] +
 					 gdrm_disp2_reg_range[i].length[1];
 			     j += 16)
-				pr_info("%8s 0x%08lX: %08X %08X %08X %08X\n",
+				DRM_INFO("%8s 0x%08lX: %08X %08X %08X %08X\n",
 					 gdrm_disp2_reg_range[i].name,
 					 gdrm_disp2_reg_range[i].reg_base + j,
 					 readl(gdrm_disp2_base[i] + j),
@@ -227,10 +227,10 @@ static void process_dbg_opt(char *opt)
 	} else if (strncmp(opt, "hdmi:", 5) == 0) {
 	} else if (strncmp(opt, "alpha", 5) == 0) {
 		if (dbgfs_alpha) {
-			pr_info("set src alpha to src alpha\n");
+			DRM_INFO("set src alpha to src alpha\n");
 			dbgfs_alpha = false;
 		} else {
-			pr_info("set src alpha to ONE\n");
+			DRM_INFO("set src alpha to ONE\n");
 			dbgfs_alpha = true;
 		}
 	} else if (strncmp(opt, "r:", 2) == 0) {
@@ -264,7 +264,7 @@ static void process_dbg_opt(char *opt)
 
 	return;
 error:
-	pr_err("Parse command error!\n\n%s", STR_HELP);
+	DRM_ERROR("Parse command error!\n\n%s", STR_HELP);
 }
 
 static void process_dbg_cmd(char *cmd)
@@ -310,7 +310,7 @@ static ssize_t debug_read(struct file *file, char __user *ubuf, size_t count,
 					      gdrm_disp1_reg_range[i]
 						      .reg_base));
 				if (ret <= 0L)
-					pr_info("autoregr fail\n");
+					DRM_INFO("autoregr fail\n");
 				break;
 			}
 		}
@@ -327,7 +327,7 @@ static ssize_t debug_read(struct file *file, char __user *ubuf, size_t count,
 					      gdrm_disp2_reg_range[i]
 						      .reg_base));
 				if (ret <= 0L)
-					pr_info("autoregr fail\n");
+					DRM_INFO("autoregr fail\n");
 				break;
 			}
 		}
@@ -358,7 +358,7 @@ static ssize_t debug_read(struct file *file, char __user *ubuf, size_t count,
 					      gdrm_disp1_reg_range[i]
 						      .reg_base));
 				if (ret <= 0L)
-					pr_info("autoregr fail\n");
+					DRM_INFO("autoregr fail\n");
 				break;
 			}
 		}
@@ -375,14 +375,14 @@ static ssize_t debug_read(struct file *file, char __user *ubuf, size_t count,
 					      gdrm_disp2_reg_range[i]
 						      .reg_base));
 				if (ret <= 0L)
-					pr_info("autoregr fail\n");
+					DRM_INFO("autoregr fail\n");
 				break;
 			}
 		}
 		p = strncat(read_buf, read_buf2,
 				(sizeof(read_buf) - strlen(read_buf) - 1));
 		if (p == NULL)
-			pr_info("autoregr strcat fail\n");
+			DRM_INFO("autoregr strcat fail\n");
 		return simple_read_from_buffer(ubuf, count, ppos, read_buf,
 					       strlen(read_buf));
 	} else {
@@ -415,10 +415,6 @@ static ssize_t debug_write(struct file *file, const char __user *ubuf,
 static struct dentry *mtkdrm_dbgfs;
 #endif
 
-#if 0
-static struct proc_dir_entry *mtkdrm_dbgfs;
-#endif
-
 static const struct file_operations debug_fops = {
 	.read = debug_read, .write = debug_write, .open = debug_open,
 };
@@ -440,20 +436,12 @@ void mtk_drm_debugfs_init(struct drm_device *dev, struct mtk_drm_private *priv)
 	const struct mtk_crtc_path_data *ext_path_data;
 	int ret;
 
-	pr_debug("%s\n", __func__);
+	DRM_DEBUG_DRIVER("%s\n", __func__);
 #if IS_ENABLED(CONFIG_DEBUG_FS)
 	mtkdrm_dbgfs = debugfs_create_file("mtkdrm", 0644, NULL, (void *)0,
 					   &debug_fops);
 #endif
-#if 0
-	mtkdrm_dbgfs = proc_create("mtkdrm", S_IFREG | 0644, NULL,
-					   &debug_fops);
-	if (!mtkdrm_dbgfs) {
-		DDPPR_ERR("[%s %d]failed to create mtkdrm in /proc\n",
-			__func__, __LINE__);
-		goto out;
-	}
-#endif
+
 	/* TODO: The debugfs_init would be different in latest kernel version,
 	 * so we will refine the debugfs with multiple path in latest verion.
 	 */
@@ -468,7 +456,7 @@ void mtk_drm_debugfs_init(struct drm_device *dev, struct mtk_drm_private *priv)
 
 		ret = of_address_to_resource(np, 0, &res);
 		if (ret < 0)
-			pr_info("comp_node[%d] map address fail\n", i);
+			DRM_INFO("comp_node[%d] map address fail\n", i);
 		gdrm_disp1_reg_range[i].reg_base = res.start;
 	}
 
@@ -477,7 +465,7 @@ void mtk_drm_debugfs_init(struct drm_device *dev, struct mtk_drm_private *priv)
 	mutex_regs = of_iomap(priv->mutex_node, 0);
 	ret = of_address_to_resource(priv->mutex_node, 0, &res);
 	if (ret < 0)
-		pr_info("mutex_node map address fail\n");
+		DRM_INFO("mutex_node map address fail\n");
 
 	mutex_phys = res.start;
 	gdrm_disp1_base[i] = mutex_regs;
@@ -497,7 +485,7 @@ void mtk_drm_debugfs_init(struct drm_device *dev, struct mtk_drm_private *priv)
 			gdrm_disp2_base[i] = of_iomap(np, 0);
 			ret = of_address_to_resource(np, 0, &res);
 			if (ret < 0)
-				pr_info("comp_node[%d] map address fail\n", i);
+				DRM_INFO("comp_node[%d] map address fail\n", i);
 			gdrm_disp2_reg_range[i].reg_base = res.start;
 		}
 		gdrm_disp2_base[i] = priv->config_regs;
@@ -506,18 +494,12 @@ void mtk_drm_debugfs_init(struct drm_device *dev, struct mtk_drm_private *priv)
 		gdrm_disp2_reg_range[i].reg_base = mutex_phys;
 	}
 out:
-	pr_debug("%s..done\n", __func__);
+	DRM_DEBUG_DRIVER("%s..done\n", __func__);
 }
 
 void mtk_drm_debugfs_deinit(void)
 {
 #if IS_ENABLED(CONFIG_DEBUG_FS)
 	debugfs_remove(mtkdrm_dbgfs);
-#endif
-#if 0
-	if (mtkdrm_dbgfs) {
-		proc_remove(mtkdrm_dbgfs);
-		mtkdrm_dbgfs = NULL;
-	}
 #endif
 }

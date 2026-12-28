@@ -176,11 +176,15 @@ void cmdq_util_prebuilt_enable(const u16 hwid);
 void cmdq_util_prebuilt_disable(const u16 hwid);
 void cmdq_util_prebuilt_dump(const u16 hwid, const u16 event);
 void cmdq_util_mminfra_cmd(const u8 type);
+void cmdq_util_set_mml_aid_selmode(void);
 void cmdq_util_track(struct cmdq_pkt *pkt);
 void cmdq_util_dump_smi(void);
 u8 cmdq_util_track_ctrl(void *cmdq, phys_addr_t base, bool sec);
 void cmdq_util_set_first_err_mod(void *chan, const char *mod);
 const char *cmdq_util_get_first_err_mod(void *chan);
+
+static inline void cmdq_util_disp_smc_cmd(u32 crtc_idx, u32 cmd) { }
+static inline void cmdq_util_hw_trace_dump(const u16 hwid, const bool dram) { }
 
 /* function support in platform */
 const char *cmdq_thread_module_dispatch(phys_addr_t gce_pa, s32 thread);

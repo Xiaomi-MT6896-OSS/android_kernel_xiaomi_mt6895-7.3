@@ -224,18 +224,15 @@ static void sensorhub_deliver(struct sensorhub_dev *dev,
 		return;
 	}
 
-	/* Only real samples go to consumers; FLUSH/BIAS/CALI/TEMP/RAW are not
-	 * IIO samples. They are still visible in the debug log above if the
-	 * sensor type is out of range.
-	 */
 	if (src->action != DATA_ACTION) {
 		atomic_inc(&dbg_deliver_nonaction);
 		atomic_set(&dbg_deliver_action_val, src->action);
-		return;
 	}
 
 	s.sensor_type = src->sensor_type;
 	s.timestamp = src->timestamp + timesync_filter_get(&dev->filter);
+	s.action = src->action;
+	s.accuracy = src->accurancy;
 	memcpy(s.value, src->value, sizeof(s.value));
 
 	mutex_lock(&dev->cb_lock);
@@ -431,6 +428,27 @@ int sensorhub_sensor_disable(int sensor_type)
 	scp_deregister_sensor(SENS_FEATURE_ID, sensor_type);
 	mutex_unlock(&shub.lock);
 	return ret;
+}
+
+int sensorhub_sensor_flush(int sensor_type)
+{
+	if (sensor_type <= SENSOR_TYPE_INVALID ||
+			sensor_type >= SENSOR_TYPE_SENSOR_MAX)
+		return -EINVAL;
+	if (!atomic_read(&shub.ready))
+		return -ENODEV;
+
+	return sensorhub_comm_with(sensor_type, SENS_COMM_CTRL_FLUSH_CMD,
+		NULL, 0);
+}
+
+bool sensorhub_sensor_is_enabled(int sensor_type)
+{
+	if (sensor_type <= SENSOR_TYPE_INVALID ||
+			sensor_type >= SENSOR_TYPE_SENSOR_MAX)
+		return false;
+
+	return READ_ONCE(shub.enabled[sensor_type]);
 }
 
 int sensorhub_register_sample_cb(sensorhub_sample_cb_t cb)
@@ -793,4 +811,3 @@ module_platform_driver(sensorhub_driver);
 MODULE_DESCRIPTION("MT6895 SCP sensor-hub transport and IIO frontend");
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("MediaTek Inc.");
-

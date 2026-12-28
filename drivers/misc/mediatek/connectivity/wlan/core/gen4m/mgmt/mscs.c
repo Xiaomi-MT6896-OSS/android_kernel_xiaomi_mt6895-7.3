@@ -1,9 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
- */
-/*
- * Id: @(#) mscs.c@@
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   mscs.c
@@ -24,7 +21,7 @@
  */
 #include "precomp.h"
 
-#if CFG_MSCS_SUPPORT
+#if CFG_FAST_PATH_SUPPORT
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -51,8 +48,8 @@
  *******************************************************************************
  */
 
-struct MSCS_FIVE_TUPLE_T *mscsSearchFiveTuple(IN struct ADAPTER *prAdapter,
-	IN uint8_t *prTargetTuple)
+struct MSCS_FIVE_TUPLE_T *mscsSearchFiveTuple(struct ADAPTER *prAdapter,
+	uint8_t *prTargetTuple)
 {
 	struct STA_RECORD *prStaRec = NULL;
 	struct LINK *prMonitorList;
@@ -83,8 +80,8 @@ struct MSCS_FIVE_TUPLE_T *mscsSearchFiveTuple(IN struct ADAPTER *prAdapter,
 	return NULL;
 }
 
-void mscsAddFiveTuple(IN struct ADAPTER *prAdapter,
-	IN uint8_t *prTargetTuple)
+void mscsAddFiveTuple(struct ADAPTER *prAdapter,
+	uint8_t *prTargetTuple)
 {
 	struct STA_RECORD *prStaRec = NULL;
 	struct LINK *prMonitorList;
@@ -133,8 +130,8 @@ void mscsAddFiveTuple(IN struct ADAPTER *prAdapter,
 	LINK_INSERT_TAIL(prMonitorList, &prEntry->rLinkEntry);
 }
 
-void mscsDelFiveTuple(IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prSwRfb, IN uint8_t *prTargetTuple)
+void mscsDelFiveTuple(struct ADAPTER *prAdapter,
+		struct SW_RFB *prSwRfb, uint8_t *prTargetTuple)
 {
 	struct STA_RECORD *prStaRec;
 	struct LINK *prMonitorList;
@@ -169,13 +166,13 @@ void mscsDelFiveTuple(IN struct ADAPTER *prAdapter,
 	DBGLOG_MEM8(TX, TRACE, prTargetTuple, 12);
 }
 
-void mscsFlushFiveTuple(IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec)
+void mscsFlushFiveTuple(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec)
 {
 	struct LINK *prMonitorList = &prStaRec->rMscsMonitorList;
 	struct MSCS_FIVE_TUPLE_T *prEntry;
 
-	DBGLOG(TX, INFO, "Flush all five tuples(%d)\n",
+	DBGLOG(TX, DEBUG, "Flush all five tuples(%d)\n",
 		prMonitorList->u4NumElem);
 
 	while (!LINK_IS_EMPTY(prMonitorList)) {
@@ -186,8 +183,8 @@ void mscsFlushFiveTuple(IN struct ADAPTER *prAdapter,
 	}
 }
 
-struct MSCS_TCP_INFO_T *mscsSearchTcpEntry(IN struct ADAPTER *prAdapter,
-	IN uint8_t *prTargetTcp)
+static struct MSCS_TCP_INFO_T *mscsSearchTcpEntry(struct ADAPTER *prAdapter,
+	uint8_t *prTargetTcp)
 {
 	struct STA_RECORD *prStaRec = NULL;
 	struct LINK *prMonitorList;
@@ -218,8 +215,8 @@ struct MSCS_TCP_INFO_T *mscsSearchTcpEntry(IN struct ADAPTER *prAdapter,
 }
 
 
-void mscsAddTcpForMonitor(IN struct ADAPTER *prAdapter,
-	IN uint8_t *prTargetTuple)
+void mscsAddTcpForMonitor(struct ADAPTER *prAdapter,
+	uint8_t *prTargetTuple)
 {
 	struct STA_RECORD *prStaRec = NULL;
 	struct LINK *prMonitorList;
@@ -267,8 +264,8 @@ void mscsAddTcpForMonitor(IN struct ADAPTER *prAdapter,
 	LINK_INSERT_TAIL(prMonitorList, &prEntry->rLinkEntry);
 }
 
-void mscsFlushMonitorTcp(IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec)
+void mscsFlushMonitorTcp(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec)
 {
 	struct LINK *prMonitorList = &prStaRec->rMscsTcpMonitorList;
 	struct MSCS_TCP_INFO_T *prEntry;
@@ -284,8 +281,8 @@ void mscsFlushMonitorTcp(IN struct ADAPTER *prAdapter,
 	}
 }
 
-void mscsDeactivate(IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec)
+void mscsDeactivate(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec)
 {
 	if (!prStaRec)
 		return;
@@ -295,18 +292,18 @@ void mscsDeactivate(IN struct ADAPTER *prAdapter,
 }
 
 uint32_t
-mscsTxDoneCb(IN struct ADAPTER *prAdapter,
-	      IN struct MSDU_INFO *prMsduInfo,
-	      IN enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+mscsTxDoneCb(struct ADAPTER *prAdapter,
+	      struct MSDU_INFO *prMsduInfo,
+	      enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
-	DBGLOG(TX, INFO,
+	DBGLOG(TX, DEBUG,
 		"MSCS TX DONE, WIDX:PID[%u:%u] Status[%u], SeqNo: %d\n",
 		prMsduInfo->ucWlanIndex, prMsduInfo->ucPID, rTxDoneStatus,
 		prMsduInfo->ucTxSeqNum);
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint8_t fpIsPortAuthorized(IN struct ADAPTER *prAdapter)
+uint8_t fpIsPortAuthorized(struct ADAPTER *prAdapter)
 {
 	struct BSS_INFO *prAisBssInfo = NULL;
 
@@ -331,9 +328,12 @@ uint8_t fpIsPortAuthorized(IN struct ADAPTER *prAdapter)
 	return TRUE;
 }
 
-uint8_t mscsIsFpSupport(IN struct ADAPTER *prAdapter)
+u_int8_t mscsIsFpSupport(struct ADAPTER *prAdapter)
 {
 	struct MSCS_CAP_FAST_PATH *prFastPathCap = &prAdapter->rFastPathCap;
+
+	if (prAdapter->rWifiVar.ucEnableFastPath != FEATURE_ENABLED)
+		return FALSE;
 
 	DBGLOG(TX, TRACE,
 		"Fast path version(%d) support(%d) vendor key(0x%x) group key(0x%x)\n",
@@ -349,7 +349,7 @@ uint8_t mscsIsFpSupport(IN struct ADAPTER *prAdapter)
 	return FALSE;
 }
 
-uint8_t mscsIsTcpNeedMonitor(IN struct ADAPTER *prAdapter, IN uint8_t *pucPkt)
+uint8_t mscsIsTcpNeedMonitor(struct ADAPTER *prAdapter, uint8_t *pucPkt)
 {
 	uint8_t *pucEthBody = &pucPkt[ETH_HLEN];
 	uint8_t *pucTcpBody = &pucEthBody[IP_HEADER_LEN];
@@ -362,7 +362,7 @@ uint8_t mscsIsTcpNeedMonitor(IN struct ADAPTER *prAdapter, IN uint8_t *pucPkt)
 	 * 1) For the same source/desntination IP and port,
 	 * request to monitor after three-way handshake.
 	 */
-	ucTcpFlag = (pucTcpBody[TCP_HDR_FLAG_OFFSET]) & 0x3F;
+	ucTcpFlag = (pucTcpBody[TCP_HDR_FLAG_OFFSET]) & TCP_HDR_FLAGS;
 	u4Ack = GET_TCP_ACK_FROM_TCP_BODY(pucTcpBody);
 	DBGLOG(TX, LOUD, "[F] TCP flag:%d ack=%d\n", ucTcpFlag, u4Ack);
 
@@ -375,58 +375,63 @@ uint8_t mscsIsTcpNeedMonitor(IN struct ADAPTER *prAdapter, IN uint8_t *pucPkt)
 	rTcpInfo.ucFlag = ucTcpFlag;
 	DBGLOG_MEM8(TX, LOUD, &rTcpInfo.u4SrcIp, LEN_OF_TCP_INFO);
 
-	if (ucTcpFlag == TCP_FLAG_SYN) {
+	if (ucTcpFlag == TCP_HDR_FLAG_SYN_BIT) {
 		mscsAddTcpForMonitor(prAdapter, (uint8_t *) &rTcpInfo.u4SrcIp);
 		return FALSE;
-	} else if (ucTcpFlag == TCP_FLAG_ACK) {
+	} else if (ucTcpFlag == TCP_HDR_FLAG_ACK_BIT) {
 		prTcpEntry = mscsSearchTcpEntry(prAdapter,
 			(uint8_t *) &rTcpInfo.u4SrcIp);
-		if (prTcpEntry && prTcpEntry->ucFlag == TCP_FLAG_SYN_ACK &&
-			(u4Ack == prTcpEntry->u4Seq + 1))
+		if (prTcpEntry && prTcpEntry->ucFlag == TCP_HDR_FLAG_SYN_ACK &&
+		    u4Ack == prTcpEntry->u4Seq + 1)
 			return TRUE;
 	}
 	return FALSE;
 }
 
-uint8_t mscsIsNeedRequest(IN struct ADAPTER *prAdapter, IN void *prPacket)
+uint8_t mscsIsNeedRequest(struct ADAPTER *prAdapter, void *prPacket)
 {
-	struct sk_buff *prSkb = (struct sk_buff *)prPacket;
 	struct STA_RECORD *prStaRec = NULL;
 	struct MSCS_FIVE_TUPLE_T rTargetFiveTuple;
 	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
 	uint16_t u2EtherType;
+	uint8_t ucProtocol;
 	uint8_t *pPkt, *pucEthBody, *pucUdpBody;
 	uint8_t ucMonitorProto = prWifiVar->ucSupportProtocol;
+	uint32_t u4Mark;
 
 	/* check feature enable */
 	if (prWifiVar->ucEnableFastPath != FEATURE_ENABLED)
 		return FALSE;
 
-	/* 0. check port auth status */
-	if (!fpIsPortAuthorized(prAdapter))
-		return FALSE;
-
-	/* 1. Check if packets come from monitor applications */
+	/* 0. Check if packets come from monitor applications */
 	if (prWifiVar->ucFastPathAllPacket != FEATURE_ENABLED) {
-		if (prSkb->mark != NIC_TX_SKB_PRIORITY_MARK1 &&
-		    !(prSkb->mark & BIT(NIC_TX_SKB_PRIORITY_MARK_BIT)))
+		u4Mark = kalGetPacketMark(prPacket);
+		if (!(u4Mark & BIT(NIC_TX_SKB_PRIORITY_MARK_BIT)))
 			return FALSE;
 	}
 
+	/* 1. check port auth status */
+	if (!fpIsPortAuthorized(prAdapter))
+		return FALSE;
+
 	/* 2. Check packets protocol */
-	pPkt = prSkb->data;
+	kalGetPacketBuf(prPacket, &pPkt);
+	if (pPkt == NULL)
+		return FALSE;
+
 	u2EtherType = (pPkt[ETH_TYPE_LEN_OFFSET] << 8)
 		| (pPkt[ETH_TYPE_LEN_OFFSET + 1]);
 	pucEthBody = &pPkt[ETH_HLEN];
+	ucProtocol = pucEthBody[IPV4_HDR_IP_PROTOCOL_OFFSET];
 	pucUdpBody = &pucEthBody[IP_HEADER_LEN];
-	DBGLOG(TX, LOUD, "[F] IP protocol:%d\n", pucEthBody[9]);
+	DBGLOG(TX, LOUD, "[F] IP protocol:%d\n", ucProtocol);
 
-	if (u2EtherType != ETH_P_IPV4 || (pucEthBody[9] != IP_PRO_UDP
-		&& pucEthBody[9] != IP_PRO_TCP))
+	if (u2EtherType != ETH_P_IPV4 ||
+	    (ucProtocol != IP_PRO_UDP && ucProtocol != IP_PRO_TCP))
 		return FALSE;
 
-	if ((ucMonitorProto == MONITOR_UDP && pucEthBody[9] != IP_PRO_UDP) ||
-		(ucMonitorProto == MONITOR_TCP && pucEthBody[9] != IP_PRO_TCP))
+	if (ucMonitorProto == MONITOR_UDP && ucProtocol != IP_PRO_UDP ||
+	    ucMonitorProto == MONITOR_TCP && ucProtocol != IP_PRO_TCP)
 		return FALSE;
 
 	/* 3. Check if connected AP support MSCS */
@@ -439,7 +444,7 @@ uint8_t mscsIsNeedRequest(IN struct ADAPTER *prAdapter, IN void *prPacket)
 	SET_DST_IP_FROM_ETH_BODY_STC_IP(&rTargetFiveTuple, pucEthBody);
 	SET_SRC_PORT_FROM_PRO_BODY_DST_PORT(&rTargetFiveTuple, pucUdpBody);
 	SET_DST_PORT_FROM_PRO_BODY_SRC_PORT(&rTargetFiveTuple, pucUdpBody);
-	rTargetFiveTuple.ucProtocol = pucEthBody[9];
+	rTargetFiveTuple.ucProtocol = ucProtocol;
 
 	DBGLOG(TX, LOUD, "[F] original IP content:\n");
 	DBGLOG_MEM8(TX, LOUD, &pucEthBody[IPV4_HDR_IP_SRC_ADDR_OFFSET], 12);
@@ -448,14 +453,13 @@ uint8_t mscsIsNeedRequest(IN struct ADAPTER *prAdapter, IN void *prPacket)
 		return FALSE;
 
 	/* Handle TCP case */
-	if (pucEthBody[9] == IP_PRO_TCP &&
-		!mscsIsTcpNeedMonitor(prAdapter, pPkt))
+	if (ucProtocol == IP_PRO_TCP && !mscsIsTcpNeedMonitor(prAdapter, pPkt))
 		return FALSE;
 
 	return TRUE;
 }
 
-uint8_t mscsIsMtkOui(IN uint8_t *pucAddress)
+uint8_t mscsIsMtkOui(uint8_t *pucAddress)
 {
 	uint8_t aucMTKOui[] = VENDOR_OUI_MTK;
 
@@ -465,10 +469,10 @@ uint8_t mscsIsMtkOui(IN uint8_t *pucAddress)
 	return FALSE;
 }
 
-uint32_t mscsSend(IN struct ADAPTER *prAdapter,
-	IN enum ENUM_MSCS_REQUEST_ACTION eAction, IN uint8_t fgRequestType,
-	IN uint8_t ucUPBitmap, IN uint8_t ucUPLimit,
-	IN struct IE_TCLAS_MASK *prTclas)
+uint32_t mscsSend(struct ADAPTER *prAdapter,
+	enum ENUM_MSCS_REQUEST_ACTION eAction, uint8_t fgRequestType,
+	uint8_t ucUPBitmap, uint8_t ucUPLimit,
+	struct IE_TCLAS_MASK *prTclas)
 {
 	static uint8_t ucDialogToken = 1;
 	struct MSDU_INFO *prMsduInfo;
@@ -593,20 +597,23 @@ uint32_t mscsSend(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t mscsGenerateTCLASType4(IN struct ADAPTER *prAdapter,
-	IN void *prPacket, OUT uint8_t *pucContent, IN uint32_t pu4Size)
+uint32_t mscsGenerateTCLASType4(struct ADAPTER *prAdapter,
+	void *prPacket, uint8_t *pucContent, uint32_t pu4Size)
 {
 	struct IE_TCLAS_MASK *prTclas;
 	struct IE_TCLAS_CLASS_TYPE_4 *prContent;
-	struct sk_buff *prSkb = (struct sk_buff *)prPacket;
-	uint8_t *pucEthBody, *pucUdpBody;
+	uint8_t *pPkt, *pucEthBody, *pucUdpBody;
 
 	/* Fill content */
 	prTclas = (struct IE_TCLAS_MASK *) pucContent;
 	prContent = (struct IE_TCLAS_CLASS_TYPE_4 *)
 		&prTclas->aucFrameClassifier[0];
 
-	pucEthBody = &prSkb->data[ETH_HLEN];
+	kalGetPacketBuf(prPacket, &pPkt);
+	if (pPkt == NULL)
+		return WLAN_STATUS_FAILURE;
+
+	pucEthBody = &pPkt[ETH_HLEN];
 	pucUdpBody = &pucEthBody[IP_HEADER_LEN];
 
 	prTclas->ucId = ELEM_ID_RESERVED;
@@ -627,9 +634,9 @@ uint32_t mscsGenerateTCLASType4(IN struct ADAPTER *prAdapter,
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t mscsRequest(IN struct ADAPTER *prAdapter,
-	IN void *prPacket, IN enum ENUM_MSCS_REQUEST_ACTION eAction,
-	IN enum ENUM_MSCS_TCLAS_TYPE eTCLASType)
+uint32_t mscsRequest(struct ADAPTER *prAdapter,
+	void *prPacket, enum ENUM_MSCS_REQUEST_ACTION eAction,
+	enum ENUM_MSCS_TCLAS_TYPE eTCLASType)
 {
 	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 	uint32_t u4TCLASLen = 0;
@@ -653,10 +660,9 @@ uint32_t mscsRequest(IN struct ADAPTER *prAdapter,
 	default:
 		DBGLOG(TX, WARN, "NOT support TCLAS type:%d\n", eTCLASType);
 		return WLAN_STATUS_SUCCESS;
-		break;
 	}
 	if (u4Status != WLAN_STATUS_SUCCESS)
-		return u4Status;
+		goto err;
 
 	/* 2. Request to send a MSCS action frame */
 	u4Status = mscsSend(prAdapter, eAction, TRUE, MSCS_USER_PRIORITY_BITMAP,
@@ -676,14 +682,15 @@ uint32_t mscsRequest(IN struct ADAPTER *prAdapter,
 			&rTargetFiveTuple.u4SrcIp);
 	}
 
+err:
 	if (pucTCLAS)
 		kalMemFree(pucTCLAS, VIR_MEM_TYPE, u4TCLASLen);
 
 	return u4Status;
 }
 
-void mscsProcessRobustAVStreaming(IN struct ADAPTER *prAdapter,
-			   IN struct SW_RFB *prSwRfb)
+void mscsProcessRobustAVStreaming(struct ADAPTER *prAdapter,
+			   struct SW_RFB *prSwRfb)
 {
 	struct ACTION_MSCS_RSP_FRAME *prRxFrame;
 	struct STA_RECORD *prStaRec;
@@ -703,12 +710,12 @@ void mscsProcessRobustAVStreaming(IN struct ADAPTER *prAdapter,
 	if (!prStaRec)
 		return;
 
-	DBGLOG(RX, INFO,
+	DBGLOG(RX, DEBUG,
 		"Received RAVS action:%d\n", prRxFrame->ucAction);
 
 	switch (prRxFrame->ucAction) {
 	case ACTION_MSCS_RSP:
-		DBGLOG(RX, INFO,
+		DBGLOG(RX, DEBUG,
 			"Received MSCS response with status:%d\n",
 			prRxFrame->u2StatusCode);
 		/* Remove 5-tuple matched with any in monitor list */
@@ -743,12 +750,14 @@ void mscsProcessRobustAVStreaming(IN struct ADAPTER *prAdapter,
 	}
 }
 
-void mscsHandleRxPacket(IN struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
+void mscsHandleRxPacket(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
 {
 	uint8_t *pucPkt = NULL;
 	uint8_t *pucEthBody;
 	uint16_t u2EtherType;
 	uint8_t *pucTcpBody;
+	uint16_t u2TcpFlags;
+	uint8_t ucProtocol;
 	uint32_t u4Ack;
 	struct MSCS_TCP_INFO_T *prTcpEntry = NULL;
 
@@ -763,10 +772,12 @@ void mscsHandleRxPacket(IN struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
 	pucTcpBody = &pucEthBody[IP_HEADER_LEN];
 	u2EtherType = (pucPkt[ETH_TYPE_LEN_OFFSET] << 8) |
 			(pucPkt[ETH_TYPE_LEN_OFFSET + 1]);
-	DBGLOG(NIC, TRACE, "TCP type:%d protocol:%d raw flag:%d\n", u2EtherType,
-		pucEthBody[9], (pucTcpBody[TCP_HDR_FLAG_OFFSET] & 0x3F));
-	if (u2EtherType != ETH_P_IPV4 || pucEthBody[9] != IP_PRO_TCP
-	    || ((pucTcpBody[TCP_HDR_FLAG_OFFSET] & 0x3F) != TCP_FLAG_SYN_ACK))
+	u2TcpFlags = pucTcpBody[TCP_HDR_FLAG_OFFSET] & TCP_HDR_FLAGS;
+	ucProtocol = pucEthBody[IPV4_HDR_IP_PROTOCOL_OFFSET];
+	DBGLOG(NIC, TRACE, "TCP type:%d protocol:%d raw flag:0x%02x\n",
+			u2EtherType, ucProtocol, u2TcpFlags);
+	if (u2EtherType != ETH_P_IPV4 || ucProtocol != IP_PRO_TCP ||
+	    u2TcpFlags != TCP_HDR_FLAG_SYN_ACK)
 		return;
 
 	prTcpEntry = mscsSearchTcpEntry(prAdapter,
@@ -779,23 +790,23 @@ void mscsHandleRxPacket(IN struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb)
 		prTcpEntry->u4Seq);
 	if (prTcpEntry->u4Seq + 1 == u4Ack) {
 		prTcpEntry->u4Seq = GET_TCP_SEQ_FROM_TCP_BODY(pucTcpBody);
-		prTcpEntry->ucFlag = TCP_FLAG_SYN_ACK;
+		prTcpEntry->ucFlag = TCP_HDR_FLAG_SYN_ACK;
 	}
 }
 
 uint32_t
-fpTxDoneCb(IN struct ADAPTER *prAdapter,
-	      IN struct MSDU_INFO *prMsduInfo,
-	      IN enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+fpTxDoneCb(struct ADAPTER *prAdapter,
+	      struct MSDU_INFO *prMsduInfo,
+	      enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
-	DBGLOG(TX, INFO,
+	DBGLOG(TX, DEBUG,
 		"Fast path request TX DONE, WIDX:PID[%u:%u] Status[%u], SeqNo: %d\n",
 		prMsduInfo->ucWlanIndex, prMsduInfo->ucPID, rTxDoneStatus,
 		prMsduInfo->ucTxSeqNum);
 	return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t fpRequestPortAuth(IN struct ADAPTER *prAdapter,
+uint32_t fpRequestPortAuth(struct ADAPTER *prAdapter,
 	enum ENUM_FAST_PATH_TYPE eAuthType, enum ENUM_FAST_PATH_STATUS eStatus,
 	uint8_t ucTransactionId, uint16_t u2Mic)
 {
@@ -813,7 +824,7 @@ uint32_t fpRequestPortAuth(IN struct ADAPTER *prAdapter,
 		DBGLOG(OID, ERROR, "prAisBssInfo or prStaRec equal to NULL\n");
 		return WLAN_STATUS_FAILURE;
 	}
-	DBGLOG(OID, INFO, "Sending fast path response\n");
+	DBGLOG(OID, DEBUG, "Sending fast path response\n");
 
 	/* Calculate MSDU buffer length */
 	u2FrameLen = MAC_TX_RESERVED_FIELD +
@@ -938,13 +949,13 @@ uint8_t fpExamKeyBitmap(uint32_t *pu4KeyBitmapA, uint32_t *pu4KeyBitmapB,
 	return fgIsKeyBitmapHitted;
 }
 
-void fpEventHandler(IN struct ADAPTER *prAdapter,
-		      IN struct WIFI_EVENT *prEvent)
+void fpEventHandler(struct ADAPTER *prAdapter,
+		      struct WIFI_EVENT *prEvent)
 {
 	struct EVENT_FAST_PATH *prFastPathInfo;
 	struct BSS_INFO *prAisBssInfo = NULL;
 
-	DBGLOG(INIT, INFO, "Process fast path event\n");
+	DBGLOG(INIT, DEBUG, "Process fast path event\n");
 	prFastPathInfo = (struct EVENT_FAST_PATH *) (prEvent->aucBuffer);
 	prAisBssInfo = aisGetAisBssInfo(prAdapter, AIS_DEFAULT_INDEX);
 	if (!prAisBssInfo) {
@@ -952,7 +963,7 @@ void fpEventHandler(IN struct ADAPTER *prAdapter,
 		return;
 	}
 
-	DBGLOG(INIT, INFO, "Port auth:%d, Key bitmap match:%d, KeyNum:%d\n",
+	DBGLOG(INIT, DEBUG, "Port auth:%d, Key bitmap match:%d, KeyNum:%d\n",
 		prAisBssInfo->rFastPathInfo.eAuthStatus,
 		prFastPathInfo->ucKeyBitmapMatchStatus,
 		prFastPathInfo->ucKeynum);
@@ -966,7 +977,7 @@ void fpEventHandler(IN struct ADAPTER *prAdapter,
 		PORT_AUTHORIZING_VERIFY_AP) {
 		prAisBssInfo->rFastPathInfo.ucKeyNumHitted =
 			prFastPathInfo->ucKeynum;
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"Fast path info from FW: KeyNum->%d Mic->%d\n",
 			prFastPathInfo->ucKeynum,
 			prFastPathInfo->u2Mic);
@@ -985,7 +996,7 @@ void fpEventHandler(IN struct ADAPTER *prAdapter,
 			prFastPathInfo->u2Mic);
 	} else if (prAisBssInfo->rFastPathInfo.eAuthStatus ==
 		PORT_AUTHORIZING_RETRIEVE_STA) {
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"Fast path info from FW: KeyNum->%d Mic->%d\n",
 			prFastPathInfo->ucKeynum,
 			prFastPathInfo->u2Mic);
@@ -995,8 +1006,8 @@ void fpEventHandler(IN struct ADAPTER *prAdapter,
 	}
 }
 
-void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
-					 IN struct SW_RFB *prSwRfb)
+void fpProcessVendorSpecProtectedFrame(struct ADAPTER *prAdapter,
+					 struct SW_RFB *prSwRfb)
 {
 	struct ACTION_VENDOR_SPEC_PROTECTED_FRAME *prRxFrame;
 	struct BSS_INFO *prAisBssInfo = NULL;
@@ -1008,14 +1019,14 @@ void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
 		(struct ACTION_VENDOR_SPEC_PROTECTED_FRAME *)prSwRfb->pvHeader;
 
 	if (!mscsIsMtkOui(prRxFrame->aucOui)) {
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"Ignore non-MTK vendor specific protected IE");
 		return;
 	}
 
 	if (prSwRfb->u2PacketLen <
 		sizeof(struct ACTION_VENDOR_SPEC_PROTECTED_FRAME)) {
-		DBGLOG(INIT, INFO, "Received frame len is unexpected:%d\n",
+		DBGLOG(INIT, DEBUG, "Received frame len is unexpected:%d\n",
 			prSwRfb->u2PacketLen);
 		return;
 	}
@@ -1032,7 +1043,7 @@ void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
 	{
 		if (prAdapter->rFastPathCap.ucVersion !=
 			prRxFrame->ucFastPathVersion) {
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 				"Version mismatch between AP & STA\n");
 			fpReset(prAdapter);
 			return;
@@ -1040,13 +1051,13 @@ void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
 		if (!fpExamKeyBitmap(prAdapter->rFastPathCap.u4KeyBitmap,
 			prRxFrame->u4KeyBitmap,
 			prAisBssInfo->rFastPathInfo.au4KeyBitmapHitted)) {
-			DBGLOG(INIT, INFO, "Key mismatch between AP & STA\n");
+			DBGLOG(INIT, DEBUG, "Key mismatch between AP & STA\n");
 			fpReset(prAdapter);
 			return;
 		}
 		prAisBssInfo->rFastPathInfo.ucTransactionId =
 			prRxFrame->ucTransactionId;
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"Fast path ANNOUNCE\n");
 		fpQueryInfo(prAdapter, prRxFrame->aucSrcAddr,
 			prRxFrame->u2RandomNum,
@@ -1059,7 +1070,7 @@ void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
 	{
 		enum ENUM_FAST_PATH_STATUS eStatus = STATUS_FAIL;
 
-		DBGLOG(INIT, INFO, "Fast path negotiate result:%s\n",
+		DBGLOG(INIT, DEBUG, "Fast path negotiate result:%s\n",
 			(prRxFrame->ucFastPathStatus == STATUS_OK) ?
 			"OK" : "Failed");
 		prAisBssInfo->rFastPathInfo.ucTransactionId =
@@ -1068,7 +1079,7 @@ void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
 			/* Verify MIC which is calculated by AP */
 			if (prAisBssInfo->rFastPathInfo.u2MicReqSta !=
 				prRxFrame->u2Mic) {
-				DBGLOG(INIT, INFO, "Fast path Mic mismatch\n");
+				DBGLOG(INIT, DEBUG, "Fast path Mic mismatch\n");
 				fpReset(prAdapter);
 				eStatus = STATUS_FAIL;
 			} else {
@@ -1084,7 +1095,7 @@ void fpProcessVendorSpecProtectedFrame(IN struct ADAPTER *prAdapter,
 		break;
 	}
 	default:
-		DBGLOG(INIT, INFO, "Unsupported fast path type:%d\n",
+		DBGLOG(INIT, DEBUG, "Unsupported fast path type:%d\n",
 			prRxFrame->ucFastPathType);
 		break;
 	}

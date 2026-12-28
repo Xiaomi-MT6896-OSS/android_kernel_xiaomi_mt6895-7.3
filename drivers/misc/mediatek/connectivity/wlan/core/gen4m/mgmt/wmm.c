@@ -1,20 +1,6 @@
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (C) 2016 MediaTek Inc.
- *
- * This program is free software: you can redistribute it and/or modify it under
- * the terms of the
- * GNU General Public License version 2 as published by the Free Software
- * Foundation.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT
- * ANY WARRANTY;
- * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
- * PARTICULAR PURPOSE.
- * See the GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License along with
- * this program.
- * If not, see <http://www.gnu.org/licenses/>.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #include "precomp.h"
@@ -27,9 +13,9 @@ static void wmmSyncAcParamWithFw(struct ADAPTER *prAdapter, uint8_t ucAc,
 	uint16_t u2MediumTime, uint32_t u4PhyRate, uint8_t ucBssIndex);
 
 static void wmmGetTsmRptTimeout(struct ADAPTER *prAdapter,
-				unsigned long ulParam);
+				uintptr_t ulParam);
 
-static void wmmQueryTsmResult(struct ADAPTER *prAdapter, unsigned long ulParam);
+static void wmmQueryTsmResult(struct ADAPTER *prAdapter, uintptr_t ulParam);
 static void wmmRemoveTSM(struct ADAPTER *prAdapter,
 			 struct ACTIVE_RM_TSM_REQ *prActiveTsm,
 			 u_int8_t fgNeedStop,
@@ -57,8 +43,8 @@ static uint16_t wmmAcmTxTimeCal(uint16_t u2SecExtra, uint16_t u2EthBodyLen,
 static uint16_t wmmAcmTxTimeHtCal(uint16_t u2SecExtra, uint16_t u2EthBodyLen,
 				  uint8_t ucMcsId, uint8_t ucFlags);
 
-static void wmmAcmDequeueTimeOut(IN struct ADAPTER *prAdapter,
-				 unsigned long ulParamPtr);
+static void wmmAcmDequeueTimeOut(struct ADAPTER *prAdapter,
+				 uintptr_t ulParamPtr);
 
 #define FLAG_S_PREAMBLE BIT(0)
 #define FLAG_CTS_SELF BIT(1)
@@ -82,71 +68,65 @@ static void wmmAcmDequeueTimeOut(IN struct ADAPTER *prAdapter,
 #define FRM_LENGTH_AGG_AMSDU_HDR 17
 #define FRM_LENGTH_AGG_RAILNK_HDR 14
 
-#define LMR_PREAMBL_TIME(__fgIsGmode, __fgIsSpreamble)                         \
-	({                                                                     \
-		uint8_t ucTime;                                                \
-		if (__fgIsGmode)                                               \
-			ucTime = 20;                                           \
-		else                                                           \
-			ucTime = __fgIsSpreamble ? TIME_SHORT_PREAMBLE         \
-						 : TIME_LONG_PREAMBLE;         \
-		ucTime;                                                        \
-	})
+static inline uint8_t LMR_PREAMBL_TIME(uint8_t __fgIsGmode,
+	uint8_t __fgIsSpreamble)
+{
+	uint8_t ucTime = 0;
+
+	if (__fgIsGmode)
+		ucTime = 20;
+	else
+		ucTime = __fgIsSpreamble ? TIME_SHORT_PREAMBLE
+		: TIME_LONG_PREAMBLE;
+
+	return ucTime;
+}
 #endif
 
 uint8_t const aucUp2ACIMap[8] = {ACI_BE, ACI_BK, ACI_BK, ACI_BE,
 				 ACI_VI, ACI_VI, ACI_VO, ACI_VO};
 
-void wmmInit(IN struct ADAPTER *prAdapter)
+void wmmInit(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 {
-	uint8_t i;
+	struct WMM_INFO *prWmmInfo = aisGetWMMInfo(prAdapter, ucBssIndex);
+	struct TSPEC_INFO *prTspecInfo = &prWmmInfo->arTsInfo[0];
+	uint8_t ucTid = 0;
 
-	for (i = 0; i < KAL_AIS_NUM; i++) {
-		struct WMM_INFO *prWmmInfo =
-			aisGetWMMInfo(prAdapter, i);
-		struct TSPEC_INFO *prTspecInfo = &prWmmInfo->arTsInfo[0];
-		uint8_t ucTid = 0;
-
-		for (ucTid = 0; ucTid < WMM_TSPEC_ID_NUM;
-			ucTid++, prTspecInfo++) {
-			prTspecInfo->ucTid = ucTid;
-			cnmTimerInitTimer(prAdapter,
-			&prTspecInfo->rAddTsTimer,
-			(PFN_MGMT_TIMEOUT_FUNC)
-			wmmSetupTspecTimeOut,
-			(unsigned long)prTspecInfo);
-		}
-#if CFG_SUPPORT_SOFT_ACM
-		cnmTimerInitTimer(prAdapter, &prWmmInfo->rAcmDeqTimer,
-				wmmAcmDequeueTimeOut, i);
-		kalMemZero(&prWmmInfo->arAcmCtrl[0],
-				sizeof(prWmmInfo->arAcmCtrl));
-#endif
-		LINK_INITIALIZE(&prWmmInfo->rActiveTsmReq);
-		prWmmInfo->rTriggeredTsmRptTime = 0;
+	for (ucTid = 0; ucTid < WMM_TSPEC_ID_NUM;
+		ucTid++, prTspecInfo++) {
+		prTspecInfo->ucTid = ucTid;
+		cnmTimerInitTimer(prAdapter,
+		&prTspecInfo->rAddTsTimer,
+		wmmSetupTspecTimeOut,
+		(uintptr_t)prTspecInfo);
 	}
+#if CFG_SUPPORT_SOFT_ACM
+	cnmTimerInitTimer(prAdapter, &prWmmInfo->rAcmDeqTimer,
+			wmmAcmDequeueTimeOut, ucBssIndex);
+	kalMemZero(&prWmmInfo->arAcmCtrl[0],
+			sizeof(prWmmInfo->arAcmCtrl));
+#endif
+	LINK_INITIALIZE(&prWmmInfo->rActiveTsmReq);
+	prWmmInfo->rTriggeredTsmRptTime = 0;
+
 	DBGLOG(WMM, TRACE, "wmm init done\n");
 }
 
-void wmmUnInit(IN struct ADAPTER *prAdapter)
+void wmmUnInit(struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 {
-	uint8_t i;
+	struct WMM_INFO *prWmmInfo = aisGetWMMInfo(prAdapter, ucBssIndex);
+	struct TSPEC_INFO *prTspecInfo = &prWmmInfo->arTsInfo[0];
+	uint8_t ucTid = 0;
 
-	for (i = 0; i < KAL_AIS_NUM; i++) {
-		struct WMM_INFO *prWmmInfo =
-			aisGetWMMInfo(prAdapter, i);
-		struct TSPEC_INFO *prTspecInfo = &prWmmInfo->arTsInfo[0];
-		uint8_t ucTid = 0;
-
-		for (ucTid = 0; ucTid < WMM_TSPEC_ID_NUM;
-			ucTid++, prTspecInfo++)
-			cnmTimerStopTimer(prAdapter,
-				&prTspecInfo->rAddTsTimer);
+	for (ucTid = 0; ucTid < WMM_TSPEC_ID_NUM;
+		ucTid++, prTspecInfo++)
+		cnmTimerStopTimer(prAdapter,
+			&prTspecInfo->rAddTsTimer);
 #if CFG_SUPPORT_SOFT_ACM
-		cnmTimerStopTimer(prAdapter, &prWmmInfo->rAcmDeqTimer);
+	cnmTimerStopTimer(prAdapter, &prWmmInfo->rAcmDeqTimer);
 #endif
-		wmmRemoveAllTsmMeasurement(prAdapter, FALSE, i);
-	}
+	wmmRemoveAllTsmMeasurement(prAdapter, FALSE, ucBssIndex);
+
 	DBGLOG(WMM, TRACE, "wmm uninit done\n");
 }
 
@@ -172,8 +152,8 @@ void wmmFillTsinfo(struct PARAM_QOS_TSINFO *prTsInfo, uint8_t *pucTsInfo)
 	pucTsInfo[2] = (u4TsInfoValue >> 16) & 0xff;
 }
 
-void wmmComposeTspecIE(IN struct ADAPTER *prAdapter,
-		       IN struct MSDU_INFO *prMsduInfo,
+void wmmComposeTspecIE(struct ADAPTER *prAdapter,
+		       struct MSDU_INFO *prMsduInfo,
 		       struct PARAM_QOS_TSPEC *prParamQosTspec)
 {
 	struct IE_WMM_TSPEC *prIeWmmTspec = NULL;
@@ -240,6 +220,38 @@ static uint8_t wmmNewDlgToken(void)
 	return sWmmDlgToken++;
 }
 
+static void wmmComposeTspecTxFrame(void *prPacket, enum TSPEC_OP_CODE eOpCode,
+				   struct PARAM_QOS_TSPEC *prTsParam,
+				   uint16_t u2FrameCtrl,
+				   struct BSS_INFO *prBssInfo,
+				   struct STA_RECORD *prStaRec)
+{
+	struct WMM_ACTION_TSPEC_FRAME *prActionFrame = NULL;
+
+	prActionFrame = prPacket;
+
+	WLAN_SET_FIELD_16(&prActionFrame->u2FrameCtrl, u2FrameCtrl);
+	COPY_MAC_ADDR(prActionFrame->aucDestAddr, prStaRec->aucMacAddr);
+	COPY_MAC_ADDR(prActionFrame->aucSrcAddr, prBssInfo->aucOwnMacAddr);
+	COPY_MAC_ADDR(prActionFrame->aucBSSID, prStaRec->aucMacAddr);
+	prActionFrame->u2SeqCtrl = 0;
+
+	prActionFrame->ucCategory = CATEGORY_WME_MGT_NOTIFICATION;
+	if (eOpCode == TX_ADDTS_REQ) {
+		prActionFrame->ucAction = ACTION_ADDTS_REQ;
+		prActionFrame->ucDlgToken = (prTsParam->ucDialogToken == 0)
+						    ? wmmNewDlgToken()
+						    : prTsParam->ucDialogToken;
+	} else if (eOpCode == TX_DELTS_REQ) {
+		prActionFrame->ucAction = ACTION_DELTS;
+		/* dialog token should be always 0 in delts frame */
+		prActionFrame->ucDlgToken = 0;
+	}
+
+	/* this field only meanful in ADD TS response, otherwise set to 0 */
+	prActionFrame->ucStatusCode = 0;
+}
+
 /* follow WMM spec, send add/del tspec request frame */
 static void wmmTxTspecFrame(struct ADAPTER *prAdapter, uint8_t ucTid,
 	enum TSPEC_OP_CODE eOpCode,
@@ -252,8 +264,6 @@ static void wmmTxTspecFrame(struct ADAPTER *prAdapter, uint8_t ucTid,
 	struct STA_RECORD *prStaRec =
 		aisGetTargetStaRec(prAdapter, ucBssIndex);
 	struct MSDU_INFO *prMsduInfo = NULL;
-	struct WMM_ACTION_TSPEC_FRAME *prActionFrame = NULL;
-	uint16_t u2FrameCtrl = MAC_FRAME_ACTION;
 
 	if (!prStaRec || !prTsParam || !prBssInfo) {
 		DBGLOG(WMM, ERROR, "prStaRec NULL %d, prTsParam NULL %d\n",
@@ -262,7 +272,7 @@ static void wmmTxTspecFrame(struct ADAPTER *prAdapter, uint8_t ucTid,
 	}
 	/*build ADDTS for TID*/
 	/*1 compose Action frame Fix field*/
-	DBGLOG(WMM, INFO, "Tspec Action to AP=" MACSTR "\n",
+	DBGLOG(WMM, DEBUG, "Tspec Action to AP=" MACSTR "\n",
 	       MAC2STR(prStaRec->aucMacAddr));
 
 	prMsduInfo = cnmMgtPktAlloc(prAdapter, ACTION_ADDTS_REQ_FRAME_LEN);
@@ -276,31 +286,8 @@ static void wmmTxTspecFrame(struct ADAPTER *prAdapter, uint8_t ucTid,
 
 	kalMemZero(prMsduInfo->prPacket, ACTION_ADDTS_REQ_FRAME_LEN);
 
-	prActionFrame = (struct WMM_ACTION_TSPEC_FRAME *)prMsduInfo->prPacket;
-
-	/*********frame header**********************/
-	WLAN_SET_FIELD_16(&prActionFrame->u2FrameCtrl, u2FrameCtrl);
-	COPY_MAC_ADDR(prActionFrame->aucDestAddr, prStaRec->aucMacAddr);
-	COPY_MAC_ADDR(prActionFrame->aucSrcAddr, prBssInfo->aucOwnMacAddr);
-	COPY_MAC_ADDR(prActionFrame->aucBSSID, prStaRec->aucMacAddr);
-	prActionFrame->u2SeqCtrl = 0;
-
-	/********Frame body*************/
-	prActionFrame->ucCategory =
-		CATEGORY_WME_MGT_NOTIFICATION; /*CATEGORY_QOS_ACTION;*/
-	if (eOpCode == TX_ADDTS_REQ) {
-		prActionFrame->ucAction = ACTION_ADDTS_REQ;
-		prActionFrame->ucDlgToken = (prTsParam->ucDialogToken == 0)
-						    ? wmmNewDlgToken()
-						    : prTsParam->ucDialogToken;
-	} else if (eOpCode == TX_DELTS_REQ) {
-		prActionFrame->ucAction = ACTION_DELTS;
-		prActionFrame->ucDlgToken =
-			0; /* dialog token should be always 0 in delts frame */
-	}
-
-	/* this field only meanful in ADD TS response, otherwise set to 0 */
-	prActionFrame->ucStatusCode = 0;
+	wmmComposeTspecTxFrame(prMsduInfo->prPacket, eOpCode, prTsParam,
+			       MAC_FRAME_ACTION, prBssInfo, prStaRec);
 
 	/*DumpData((PUINT_8)prMsduInfo->prPacket,u2PayLoadLen, "ADDTS-FF");*/
 
@@ -309,33 +296,29 @@ static void wmmTxTspecFrame(struct ADAPTER *prAdapter, uint8_t ucTid,
 
 	/******** Insert into Msdu Queue *************/
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
-#if 0
-	DumpData(((uint8_t *)prMsduInfo->prPacket) + u2PayLoadLen,
-		prMsduInfo->u2FrameLength - u2PayLoadLen, "TSPEC-IE");
-#endif
 }
 
-void wmmSetupTspecTimeOut(struct ADAPTER *prAdapter, unsigned long ulParam)
+void wmmSetupTspecTimeOut(struct ADAPTER *prAdapter, uintptr_t ulParam)
 {
 	struct TSPEC_INFO *prTsInfo = (struct TSPEC_INFO *)ulParam;
 
 	if (!prTsInfo) {
-		DBGLOG(WMM, INFO, "Wrong TS info\n");
+		DBGLOG(WMM, DEBUG, "Wrong TS info\n");
 		return;
 	}
 
 	switch (prTsInfo->eState) {
 	case QOS_TS_ACTIVE:
-		DBGLOG(WMM, INFO, "Update TS TIMEOUT for TID %d\n",
+		DBGLOG(WMM, DEBUG, "Update TS TIMEOUT for TID %d\n",
 			prTsInfo->ucTid);
 		break;
 	case QOS_TS_SETUPING:
-		DBGLOG(WMM, INFO, "ADD TS TIMEOUT for TID %d\n",
+		DBGLOG(WMM, DEBUG, "ADD TS TIMEOUT for TID %d\n",
 			prTsInfo->ucTid);
 		prTsInfo->eState = QOS_TS_INACTIVE;
 		break;
 	default:
-		DBGLOG(WMM, INFO,
+		DBGLOG(WMM, DEBUG,
 		       "Shouldn't start this timer when Ts %d in state %d\n",
 		       prTsInfo->ucTid, prTsInfo->eState);
 		break;
@@ -358,7 +341,7 @@ uint8_t wmmCalculateUapsdSetting(struct ADAPTER *prAdapter,
 		ucBssIndex);
 
 	if (!prAisBssInfo || !prWmmInfo) {
-		DBGLOG(WMM, INFO, "prWmmInfo is null %d\n", ucBssIndex);
+		DBGLOG(WMM, DEBUG, "prWmmInfo is null %d\n", ucBssIndex);
 		return 0;
 	}
 
@@ -409,7 +392,7 @@ void wmmSyncPsParamWithFw(struct ADAPTER *prAdapter, uint8_t ucAc,
 			    sizeof(struct CMD_SET_WMM_PS_TEST_STRUCT),
 			    (uint8_t *)&rSetWmmPsTestParam, NULL, 0);
 
-	DBGLOG(WMM, INFO, "Ac=%d, Uapsd 0x%02x\n",
+	DBGLOG(WMM, DEBUG, "Ac=%d, Uapsd 0x%02x\n",
 	       ucAc, rSetWmmPsTestParam.bmfgApsdEnAc);
 }
 
@@ -450,8 +433,8 @@ void wmmSyncAcParamWithFw(struct ADAPTER *prAdapter, uint8_t ucAc,
 	if (u2MediumTime)
 		u2MediumTime = 153;
 #endif
-	prAcmCtrl->u4AdmittedTime = u2MediumTime * 32;
-	prAcmCtrl->u4IntervalEndSec = 0;
+	prAcmCtrl->u8AdmittedTime = u2MediumTime * 32;
+	prAcmCtrl->u8IntervalEndSec = 0;
 #endif
 	kalMemZero(&rCmdUpdateAcParam, sizeof(rCmdUpdateAcParam));
 	rCmdUpdateAcParam.ucAcIndex = ucAc;
@@ -462,7 +445,7 @@ void wmmSyncAcParamWithFw(struct ADAPTER *prAdapter, uint8_t ucAc,
 		FALSE, NULL, NULL, sizeof(struct CMD_UPDATE_AC_PARAMS),
 		(uint8_t *)&rCmdUpdateAcParam, NULL, 0);
 
-	DBGLOG(WMM, INFO, "Ac=%d, MediumTime=%d PhyRate=%u\n",
+	DBGLOG(WMM, DEBUG, "Ac=%d, MediumTime=%d PhyRate=%u\n",
 	       ucAc, u2MediumTime, u4PhyRate);
 
 	wmmSyncPsParamWithFw(prAdapter, ucAc, ucBssIndex);
@@ -475,7 +458,7 @@ uint8_t wmmHasActiveTspec(struct WMM_INFO *prWmmInfo)
 	uint8_t ucACList = 0;
 
 	if (!prWmmInfo) {
-		DBGLOG(WMM, INFO, "prWmmInfo is null\n");
+		DBGLOG(WMM, DEBUG, "prWmmInfo is null\n");
 		return 0;
 	}
 
@@ -486,8 +469,8 @@ uint8_t wmmHasActiveTspec(struct WMM_INFO *prWmmInfo)
 	return ucACList;
 }
 
-void wmmRunEventTSOperate(IN struct ADAPTER *prAdapter,
-			  IN struct MSG_HDR *prMsgHdr)
+void wmmRunEventTSOperate(struct ADAPTER *prAdapter,
+			  struct MSG_HDR *prMsgHdr)
 {
 	struct MSG_TS_OPERATE *prMsgTsOperate =
 		(struct MSG_TS_OPERATE *)prMsgHdr;
@@ -515,13 +498,13 @@ void wmmTspecSteps(struct ADAPTER *prAdapter, uint8_t ucTid,
 	if (prAisBssInfo->eConnectionState !=
 		    MEDIA_STATE_CONNECTED ||
 	    prAisFsmInfo->eCurrentState == AIS_STATE_DISCONNECTING) {
-		DBGLOG(WMM, INFO,
+		DBGLOG(WMM, DEBUG,
 		       "ignore OP code %d when medium disconnected\n", eOpCode);
 		return;
 	}
 
 	if (ucTid >= WMM_TSPEC_ID_NUM) {
-		DBGLOG(WMM, INFO, "Invalid TID %d\n", ucTid);
+		DBGLOG(WMM, DEBUG, "Invalid TID %d\n", ucTid);
 		return;
 	}
 
@@ -537,7 +520,7 @@ void wmmTspecSteps(struct ADAPTER *prAdapter, uint8_t ucTid,
 		if (eOpCode != TX_ADDTS_REQ)
 			break;
 		if (!prQosTspec) {
-			DBGLOG(WMM, INFO, "Lack of Tspec Param\n");
+			DBGLOG(WMM, DEBUG, "Lack of Tspec Param\n");
 			break;
 		}
 		/*Send ADDTS req Frame*/
@@ -559,7 +542,7 @@ void wmmTspecSteps(struct ADAPTER *prAdapter, uint8_t ucTid,
 		    eOpCode == DISC_DELTS_REQ) {
 			cnmTimerStopTimer(prAdapter, &prCurTs->rAddTsTimer);
 			prCurTs->eState = QOS_TS_INACTIVE;
-			DBGLOG(WMM, INFO, "Del Ts %d in setuping state\n",
+			DBGLOG(WMM, DEBUG, "Del Ts %d in setuping state\n",
 			       ucTid);
 			break;
 		} else if (eOpCode != RX_ADDTS_RSP ||
@@ -587,14 +570,14 @@ void wmmTspecSteps(struct ADAPTER *prAdapter, uint8_t ucTid,
 				TRUE, FALSE, ucBssIndex);
 			if (prActiveTsmReq)
 				wmmStartTsmMeasurement(
-					prAdapter, (unsigned long)prActiveTsmReq
+					prAdapter, (uintptr_t)prActiveTsmReq
 							   ->prTsmReq,
 				ucBssIndex);
 			prActiveTsmReq = wmmGetActiveTsmReq(prAdapter, ucTid,
 				FALSE, FALSE, ucBssIndex);
 			if (prActiveTsmReq)
 				wmmStartTsmMeasurement(
-					prAdapter, (unsigned long)prActiveTsmReq
+					prAdapter, (uintptr_t)prActiveTsmReq
 							   ->prTsmReq,
 				ucBssIndex);
 
@@ -630,8 +613,8 @@ void wmmTspecSteps(struct ADAPTER *prAdapter, uint8_t ucTid,
 #if CFG_SUPPORT_SOFT_ACM
 			/* Need to change tx queue, due to we do soft ACM */
 			qmHandleDelTspec(prAdapter,
-					 prAisFsmInfo->prTargetStaRec,
-					 prCurTs->eAC);
+				aisGetTargetStaRec(prAdapter, ucBssIndex),
+				prCurTs->eAC);
 #endif
 			wmmSyncAcParamWithFw(prAdapter, prCurTs->eAC, 0, 0,
 				ucBssIndex);
@@ -668,7 +651,7 @@ void wmmTspecSteps(struct ADAPTER *prAdapter, uint8_t ucTid,
 
 			if (prParam->ucStatusCode !=
 			    WMM_TS_STATUS_ADMISSION_ACCEPTED) {
-				DBGLOG(WMM, INFO,
+				DBGLOG(WMM, DEBUG,
 				       "Update TS %d request was rejected by BSS\n",
 				       ucTid);
 				break;
@@ -698,7 +681,7 @@ static uint32_t wmmRunEventActionTxDone(struct ADAPTER *prAdapter,
 					struct MSDU_INFO *prMsduInfo,
 					enum ENUM_TX_RESULT_CODE rTxDoneStatus)
 {
-	DBGLOG(WMM, INFO, "Status %d\n", rTxDoneStatus);
+	DBGLOG(WMM, DEBUG, "Status %d\n", rTxDoneStatus);
 	return WLAN_STATUS_SUCCESS;
 }
 
@@ -715,10 +698,10 @@ void DumpData(uint8_t *prAddr, uint8_t uLen, char *tag)
 	uLen = (uLen > 128) ? 128 : uLen;
 	loop = uLen / 16;
 	if (tag)
-		DBGLOG(WMM, INFO, "++++++++ dump data \"%s\" p=%p len=%d\n",
+		DBGLOG(WMM, DEBUG, "++++++++ dump data \"%s\" p=%p len=%d\n",
 		       tag, prAddr, uLen);
 	else
-		DBGLOG(WMM, INFO, "++++++ dump data p=%p, len=%d\n", prAddr,
+		DBGLOG(WMM, DEBUG, "++++++ dump data p=%p, len=%d\n", prAddr,
 		       uLen);
 
 	while (loop) {
@@ -728,7 +711,7 @@ void DumpData(uint8_t *prAddr, uint8_t uLen, char *tag)
 			buf[k * 3 + 2] = ' ';
 		}
 		buf[16 * 3] = 0;
-		DBGLOG(WMM, INFO, "%s\n", buf);
+		DBGLOG(WMM, DEBUG, "%s\n", buf);
 		loop--;
 		p += 16;
 	}
@@ -742,13 +725,13 @@ void DumpData(uint8_t *prAddr, uint8_t uLen, char *tag)
 		uLen--;
 	}
 	buf[k * 3] = 0;
-	DBGLOG(WMM, INFO, "%s\n", buf);
-	DBGLOG(WMM, INFO, "====== end dump data\n");
+	DBGLOG(WMM, DEBUG, "%s\n", buf);
+	DBGLOG(WMM, DEBUG, "====== end dump data\n");
 }
 
 /* TSM related */
 static void wmmQueryTsmResult(struct ADAPTER *prAdapter,
-	unsigned long ulParam)
+	uintptr_t ulParam)
 {
 	uint8_t ucBssIndex =
 		((struct ACTIVE_RM_TSM_REQ *)ulParam)->ucBssIdx;
@@ -758,10 +741,10 @@ static void wmmQueryTsmResult(struct ADAPTER *prAdapter,
 		aisGetWMMInfo(prAdapter, ucBssIndex);
 	struct CMD_GET_TSM_STATISTICS rGetTsmStatistics = {0};
 
-	DBGLOG(WMM, INFO, "[%d] Query TSM statistics, tid = %d\n",
+	DBGLOG(WMM, DEBUG, "[%d] Query TSM statistics, tid = %d\n",
 		ucBssIndex,
 		prTsmReq->ucTID);
-	DBGLOG(WMM, INFO, "%p , aci %d, duration %d\n", prTsmReq,
+	DBGLOG(WMM, DEBUG, "%p , aci %d, duration %d\n", prTsmReq,
 		prTsmReq->ucACI, prTsmReq->u2Duration);
 
 	rGetTsmStatistics.ucBssIdx = ucBssIndex;
@@ -855,7 +838,7 @@ static void wmmRemoveTSM(struct ADAPTER *prAdapter,
 	cnmMemFree(prAdapter, prActiveTsm);
 }
 
-void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam,
+void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, uintptr_t ulParam,
 	uint8_t ucBssIndex)
 {
 	struct WMM_INFO *prWMMInfo =
@@ -884,7 +867,7 @@ void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam,
 	}
 	prStaRec = prAisBssInfo->prStaRecOfAP;
 	if (!prStaRec) {
-		DBGLOG(WMM, INFO, "No station record found for "MACSTR"\n",
+		DBGLOG(WMM, DEBUG, "No station record found for "MACSTR"\n",
 			MAC2STR(prTsmReq->aucPeerAddr));
 		cnmMemFree(prAdapter, prTsmReq);
 		rrmScheduleNextRm(prAdapter,
@@ -904,7 +887,7 @@ void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam,
 		 */
 		if (prStaRec->afgAcmRequired[prTsmReq->ucACI] &&
 		    !(ucTsAcs & BIT(prTsmReq->ucACI))) {
-			DBGLOG(WMM, INFO,
+			DBGLOG(WMM, DEBUG,
 			       "ACM is set for UP %d, but No tspec is setup\n",
 			       ucTid);
 			rrmScheduleNextRm(prAdapter,
@@ -956,13 +939,13 @@ void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam,
 			/* if exist normal tsm on the same ts, replace it */
 			if (prActiveTsmReq->prTsmReq)
 				cnmMemFree(prAdapter, prActiveTsmReq->prTsmReq);
-			DBGLOG(WMM, INFO, "%p tid %d, aci %d, duration %d\n",
+			DBGLOG(WMM, DEBUG, "%p tid %d, aci %d, duration %d\n",
 				prTsmReq, prTsmReq->ucTID, prTsmReq->ucACI,
 				prTsmReq->u2Duration);
 			prActiveTsmReq->ucBssIdx = ucBssIndex;
 			cnmTimerInitTimer(prAdapter, &prWMMInfo->rTsmTimer,
 				wmmQueryTsmResult,
-				(unsigned long)prActiveTsmReq);
+				(uintptr_t)prActiveTsmReq);
 			cnmTimerStartTimer(prAdapter, &prWMMInfo->rTsmTimer,
 					   TU_TO_MSEC(prTsmReq->u2Duration));
 		}
@@ -1000,7 +983,7 @@ void wmmStartTsmMeasurement(struct ADAPTER *prAdapter, unsigned long ulParam,
 	rTsmStatistics.ucTid = prTsmReq->ucTID;
 	rTsmStatistics.ucEnabled = TRUE;
 	COPY_MAC_ADDR(rTsmStatistics.aucPeerAddr, prTsmReq->aucPeerAddr);
-	DBGLOG(WMM, INFO, "enabled=%d, tid=%d\n", rTsmStatistics.ucEnabled,
+	DBGLOG(WMM, DEBUG, "enabled=%d, tid=%d\n", rTsmStatistics.ucEnabled,
 	       ucTid);
 	wlanSendSetQueryCmd(prAdapter, CMD_ID_SET_TSM_STATISTICS_REQUEST, TRUE,
 			    FALSE, FALSE, NULL, NULL,
@@ -1037,12 +1020,12 @@ void wmmRemoveAllTsmMeasurement(struct ADAPTER *prAdapter,
 	prWmmInfo->rTriggeredTsmRptTime = 0;
 }
 
-u_int8_t wmmParseQosAction(IN struct ADAPTER *prAdapter,
-			   IN struct SW_RFB *prSwRfb)
+u_int8_t wmmParseQosAction(struct ADAPTER *prAdapter,
+			   struct SW_RFB *prSwRfb)
 {
 	struct WLAN_ACTION_FRAME *prWlanActionFrame = NULL;
 	uint8_t *pucIE = NULL;
-	struct PARAM_QOS_TSPEC rTspec;
+	struct PARAM_QOS_TSPEC rTspec = {0};
 	uint16_t u2Offset = 0;
 	uint16_t u2IEsBufLen = 0;
 	uint8_t ucTid = WMM_TSPEC_ID_NUM;
@@ -1052,7 +1035,8 @@ u_int8_t wmmParseQosAction(IN struct ADAPTER *prAdapter,
 		prSwRfb);
 
 	prWlanActionFrame = (struct WLAN_ACTION_FRAME *)prSwRfb->pvHeader;
-	DBGLOG(WMM, INFO, "[%d] Action=%d\n",
+
+	DBGLOG(WMM, DEBUG, "[%d] Action=%d\n",
 		ucBssIndex,
 		prWlanActionFrame->ucAction);
 	switch (prWlanActionFrame->ucAction) {
@@ -1077,19 +1061,24 @@ u_int8_t wmmParseQosAction(IN struct ADAPTER *prAdapter,
 			rStepParam.ucStatusCode = prAddTsRsp->ucStatusCode;
 			pucIE = (uint8_t *)prAddTsRsp->aucInfoElem;
 		} else {
-			DBGLOG(WMM, INFO,
+			DBGLOG(WMM, DEBUG,
 			       "Not supported category %d for action %d\n",
 			       prWlanActionFrame->ucCategory,
 			       prWlanActionFrame->ucAction);
 			break;
 		}
 
-		/*for each IE*/
-		u2IEsBufLen =
-			prSwRfb->u2PacketLen - prSwRfb->u2HeaderLen -
+		/* underflow check */
+		if (prSwRfb->u2PacketLen <
 			(uint16_t)(OFFSET_OF(struct ACTION_ADDTS_RSP_FRAME,
-					     aucInfoElem) -
-				   WLAN_MAC_HEADER_LEN);
+					     aucInfoElem)))
+			break;
+
+
+		/*for each IE*/
+		u2IEsBufLen = prSwRfb->u2PacketLen -
+			(uint16_t)(OFFSET_OF(struct ACTION_ADDTS_RSP_FRAME,
+					     aucInfoElem));
 
 		IE_FOR_EACH(pucIE, u2IEsBufLen, u2Offset)
 		{
@@ -1108,7 +1097,7 @@ u_int8_t wmmParseQosAction(IN struct ADAPTER *prAdapter,
 					rStepParam.ucApsd =
 						rTspec.rTsInfo.ucApsd;
 				} else {
-					DBGLOG(WMM, INFO,
+					DBGLOG(WMM, DEBUG,
 					       "can't parse Tspec IE?!\n");
 				}
 				break;
@@ -1169,7 +1158,7 @@ u_int8_t wmmParseTspecIE(struct ADAPTER *prAdapter, uint8_t *pucIE,
 	uint8_t *pucTemp = NULL;
 
 	if (IE_ID(pucIE) == ELEM_ID_TSPEC) {
-		DBGLOG(WMM, INFO, "found 802.11 Tspec Information Element\n");
+		DBGLOG(WMM, DEBUG, "found 802.11 Tspec Information Element\n");
 		/* todo: implement 802.11 Tspec here, assign value to
 		 ** u4TsInfoValue and pucTemp
 		 */
@@ -1184,7 +1173,7 @@ u_int8_t wmmParseTspecIE(struct ADAPTER *prAdapter, uint8_t *pucIE,
 
 		/* WMM TSPEC length */
 		if (prIeWmmTspec->ucLength < ELEM_MAX_LEN_WMM_TSPEC) {
-			DBGLOG(WMM, INFO, "Abnormal IE length\n");
+			DBGLOG(WMM, DEBUG, "Abnormal IE length\n");
 			return FALSE;
 		}
 
@@ -1241,14 +1230,14 @@ u_int8_t wmmParseTspecIE(struct ADAPTER *prAdapter, uint8_t *pucIE,
 	WLAN_GET_FIELD_16(pucTemp, &prTspec->u2MediumTime);
 	pucTemp += 2;
 	ASSERT((pucTemp == (IE_SIZE(pucIE) + pucIE)));
-	DBGLOG(WMM, INFO, "TsId=%d, TrafficType=%d, PSB=%d, MediumTime=%d\n",
+	DBGLOG(WMM, DEBUG, "TsId=%d, TrafficType=%d, PSB=%d, MediumTime=%d\n",
 	       prTspec->rTsInfo.ucTid, prTspec->rTsInfo.ucTrafficType,
 	       prTspec->rTsInfo.ucApsd, prTspec->u2MediumTime);
 	return TRUE;
 }
 
 static void wmmGetTsmRptTimeout(struct ADAPTER *prAdapter,
-	unsigned long ulParam)
+	uintptr_t ulParam)
 {
 	uint8_t ucBssIndex =
 		((struct ACTIVE_RM_TSM_REQ *)ulParam)->ucBssIdx;
@@ -1306,7 +1295,7 @@ void wmmComposeTsmRpt(struct ADAPTER *prAdapter, struct CMD_INFO *prCmdInfo,
 	if (u2IeSize + prRmRep->u2ReportFrameLen > RM_REPORT_FRAME_MAX_LENGTH)
 		rrmTxRadioMeasurementReport(prAdapter, ucBssIndex);
 
-	DBGLOG(WMM, INFO, "tid %d, aci %d\n", prCurrentTsmReq->prTsmReq->ucTID,
+	DBGLOG(WMM, DEBUG, "tid %d, aci %d\n", prCurrentTsmReq->prTsmReq->ucTID,
 	       prCurrentTsmReq->prTsmReq->ucACI);
 	prTsmRpt =
 		(struct IE_MEASUREMENT_REPORT *)(prRmRep->pucReportFrameBuff +
@@ -1483,7 +1472,7 @@ uint32_t wmmDumpActiveTspecs(struct ADAPTER *prAdapter, uint8_t *pucBuffer,
 				break;
 			u2BufferLen -= (uint16_t)i4BytesWritten;
 		} else
-			DBGLOG(WMM, INFO,
+			DBGLOG(WMM, DEBUG,
 			       "Tid %d, AC %d, Dir %d, Uapsd %d, MediumTime %d, PhyRate %u\n",
 			       ucTid, prTspec->eAC, prTspec->eDir,
 			       prTspec->fgUapsd, prTspec->u2MediumTime,
@@ -1551,7 +1540,7 @@ uint32_t wmmCalculatePktUsedTime(struct BSS_INFO *prBssInfo,
 
 		u4TxTime = wmmAcmTxTimeHtCal(ucSecurityPadding, u2PktLen, 7,
 					     ucFlags);
-		DBGLOG(WMM, INFO,
+		DBGLOG(WMM, DEBUG,
 		       "MCS 7, Tx %d bytes, SecExtra %d bytes, Flags %02x, Time %u us\n",
 		       u2PktLen, ucSecurityPadding, ucFlags, u4TxTime);
 	} else {
@@ -1580,7 +1569,7 @@ uint32_t wmmCalculatePktUsedTime(struct BSS_INFO *prBssInfo,
 				ucFlags |= FLAG_S_PREAMBLE;
 			u4TxTime = wmmAcmTxTimeCal(ucSecurityPadding, u2PktLen,
 					u2DataRate, aucDataRate[i], ucFlags);
-			DBGLOG(WMM, INFO,
+			DBGLOG(WMM, DEBUG,
 			       "DataRate %d, BasicRate %d, Tx %d bytes, SecExtra %d bytes, Flags %02x, Time %u us\n",
 			       u2DataRate, aucDataRate[i], u2PktLen,
 			       ucSecurityPadding, ucFlags, u4TxTime);
@@ -1608,36 +1597,29 @@ u_int8_t wmmAcmCanDequeue(struct ADAPTER *prAdapter, uint8_t ucAc,
 	struct SOFT_ACM_CTRL *prAcmCtrl = NULL;
 	struct WMM_INFO *prWmmInfo =
 		aisGetWMMInfo(prAdapter, ucBssIndex);
-	uint32_t u4CurTime = 0;
-#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
-	struct timespec64 ts;
-#else
-	struct timespec ts;
-#endif
+	uint64_t u8CurTime = 0;
+
 	if (!prWmmInfo) {
-		DBGLOG(WMM, INFO, "prWmmInfo is null %d\n", ucBssIndex);
+		DBGLOG(WMM, DEBUG, "prWmmInfo is null %d\n", ucBssIndex);
 		return FALSE;
 	}
 
 	prAcmCtrl = &prWmmInfo->arAcmCtrl[ucAc];
-	if (!prAcmCtrl->u4AdmittedTime)
+	if (!prAcmCtrl->u8AdmittedTime)
 		return FALSE;
-#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
-	ktime_get_boottime_ts64(&ts);
-#else
-	get_monotonic_boottime(&ts);
-#endif
-	u4CurTime = ts.tv_sec;
-	if (!TIME_BEFORE(u4CurTime, prAcmCtrl->u4IntervalEndSec)) {
-		u4CurTime++;
-		DBGLOG(WMM, INFO,
-		       "AC %d, Admitted %u, LastEnd %u, NextEnd %u, LastUsed %u, LastDeq %d\n",
-		       ucAc, prAcmCtrl->u4AdmittedTime,
-		       prAcmCtrl->u4IntervalEndSec, u4CurTime,
-		       prAcmCtrl->u4AdmittedTime - prAcmCtrl->u4RemainTime,
+
+	u8CurTime = kal_div64_u64(kalGetBootTime(), USEC_PER_SEC);
+
+	if (!TIME_BEFORE(u8CurTime, prAcmCtrl->u8IntervalEndSec)) {
+		u8CurTime++;
+		DBGLOG(WMM, DEBUG,
+		       "AC %d, Admitted %lu, LastEnd %lu, NextEnd %lu, LastUsed %lu, LastDeq %d\n",
+		       ucAc, prAcmCtrl->u8AdmittedTime,
+		       prAcmCtrl->u8IntervalEndSec, u8CurTime,
+		       prAcmCtrl->u8AdmittedTime - prAcmCtrl->u8RemainTime,
 		       prAcmCtrl->u2DeqNum);
-		prAcmCtrl->u4IntervalEndSec = u4CurTime;
-		prAcmCtrl->u4RemainTime = prAcmCtrl->u4AdmittedTime;
+		prAcmCtrl->u8IntervalEndSec = u8CurTime;
+		prAcmCtrl->u8RemainTime = prAcmCtrl->u8AdmittedTime;
 		prAcmCtrl->u2DeqNum = 0;
 		/* Stop the next dequeue timer due to we will dequeue right now.
 		 */
@@ -1646,54 +1628,90 @@ u_int8_t wmmAcmCanDequeue(struct ADAPTER *prAdapter, uint8_t ucAc,
 	}
 	if (!u4PktTxTime) {
 		DBGLOG(WMM, TRACE, "AC %d, can dq %d\n", ucAc,
-		       (prAcmCtrl->u4RemainTime > 0));
-		return (prAcmCtrl->u4RemainTime > 0);
+		       (prAcmCtrl->u8RemainTime > 0));
+		return (prAcmCtrl->u8RemainTime > 0);
 	}
 	/* If QM request to dequeue, and have enough medium time,  then dequeue
 	 */
-	if (prAcmCtrl->u4RemainTime >= u4PktTxTime) {
+	if (prAcmCtrl->u8RemainTime >= u4PktTxTime) {
 		prAcmCtrl->u2DeqNum++;
-		prAcmCtrl->u4RemainTime -= u4PktTxTime;
-		DBGLOG(WMM, INFO, "AC %d, Remain %u, DeqNum %d\n", ucAc,
-		       prAcmCtrl->u4RemainTime, prAcmCtrl->u2DeqNum);
-		if (prAcmCtrl->u4RemainTime > 0)
+		prAcmCtrl->u8RemainTime -= u4PktTxTime;
+		DBGLOG(WMM, DEBUG, "AC %d, Remain %lu, DeqNum %d\n", ucAc,
+		       prAcmCtrl->u8RemainTime, prAcmCtrl->u2DeqNum);
+		if (prAcmCtrl->u8RemainTime > 0)
 			return TRUE;
 	}
 	/* If not enough medium time to dequeue next packet, should start a
 	 * timer to schedue next dequeue
-	 * We didn't consider the case u4RemainTime is enough to dequeue
+	 * We didn't consider the case u8RemainTime is enough to dequeue
 	 * packets except the head of the
 	 * station tx queue, because it is too complex to implement dequeue
 	 * routine.
-	 * We should reset u4RemainTime to 0, used to skip next dequeue request
+	 * We should reset u8RemainTime to 0, used to skip next dequeue request
 	 * if still in this deq interval.
 	 * the dequeue interval is 1 second according to WMM-AC specification.
 	 */
-	prAcmCtrl->u4RemainTime = 0;
+	prAcmCtrl->u8RemainTime = 0;
 	/* Start a timer to schedule next dequeue interval, since application
 	 * may stop sending data to driver,
 	 * but driver still pending some data to dequeue
 	 */
 	if (!timerPendingTimer(&prWmmInfo->rAcmDeqTimer)) {
-		uint32_t u4EndMsec = prAcmCtrl->u4IntervalEndSec * 1000;
-#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
-		ktime_get_boottime_ts64(&ts);
-#else
-		get_monotonic_boottime(&ts);
-#endif
-		u4CurTime = ts.tv_sec * MSEC_PER_SEC;
-		u4CurTime += ts.tv_nsec / NSEC_PER_MSEC;
-		/* It is impossible that u4EndMsec is less than u4CurTime */
-		u4EndMsec = u4EndMsec - u4CurTime +
+		uint64_t u8EndMsec = prAcmCtrl->u8IntervalEndSec * 1000;
+
+		u8CurTime = kal_div64_u64(kalGetBootTime(),
+					USEC_PER_MSEC);
+
+		/* It is impossible that u4EndMsec is less than u8CurTime */
+		u8EndMsec = u8EndMsec - u8CurTime +
 			    20; /* the timeout duration at least 2 jiffies */
 		cnmTimerStartTimer(prAdapter, &prWmmInfo->rAcmDeqTimer,
-				   u4EndMsec);
-		DBGLOG(WMM, INFO,
-		       "AC %d, will start next deq interval after %u ms\n",
-		       ucAc, u4EndMsec);
+				   (uint32_t)u8EndMsec);
+		DBGLOG(WMM, DEBUG,
+		       "AC %d, will start next deq interval after %lu ms\n",
+		       ucAc, u8EndMsec);
 	}
 	return FALSE;
 }
+
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief For TX direct, check whether can TX now, or pending until timeout
+ *
+ * \param[in] prAdapter
+ * \param[in] prBssInfo
+ * \param[in] prStaRec
+ * \param[in] ucAc: AC category
+ * \param[in] u2PktLen: packet length
+ *
+ * \return TRUE for TX, FALSE for pending
+ */
+/*----------------------------------------------------------------------------*/
+u_int8_t wmmAcmCanTx(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo, struct STA_RECORD *prStaRec,
+		uint8_t ucAc, uint16_t u2PktLen)
+{
+	if (!prAdapter || !prBssInfo || !prStaRec)
+		return TRUE;
+
+	if (unlikely(prStaRec->afgAcmRequired[ucAc])) {
+		uint32_t u4PktTxTime = 0;
+
+		DBGLOG(WMM, TRACE, "AC %d Pending Pkts %u\n",
+				ucAc, u2PktLen);
+
+		u4PktTxTime = wmmCalculatePktUsedTime(
+				prBssInfo, prStaRec,
+				u2PktLen - ETH_HLEN);
+		return wmmAcmCanDequeue(prAdapter, ucAc,
+					u4PktTxTime,
+					prBssInfo->ucBssIndex);
+	} else {
+		return TRUE;
+	}
+}
+
 
 static uint16_t wmmAcmTxTimePLCPCal(uint16_t u2Length, uint16_t u2Rate,
 				    uint8_t FlgIsGmode)
@@ -1912,10 +1930,14 @@ static uint16_t wmmAcmTxTimeHtCal(uint16_t u2SecExtra, uint16_t u2EthBodyLen,
 	return u2TxTime;
 } /* End of ACM_TX_TimeCalHT */
 
-static void wmmAcmDequeueTimeOut(IN struct ADAPTER *prAdapter,
-				 unsigned long ulParamPtr)
+static void wmmAcmDequeueTimeOut(struct ADAPTER *prAdapter,
+				 uintptr_t ulParamPtr)
 {
-	DBGLOG(WMM, INFO, "Timeout, trigger to do ACM dequeue\n");
+	DBGLOG(WMM, DEBUG, "Timeout, trigger to do ACM dequeue\n");
 	kalSetEvent(prAdapter->prGlueInfo);
+
+	/* for TX direct, continue TX */
+	if (HAL_IS_TX_DIRECT(prAdapter))
+		nicTxDirectStartCheckQTimer(prAdapter);
 }
 #endif

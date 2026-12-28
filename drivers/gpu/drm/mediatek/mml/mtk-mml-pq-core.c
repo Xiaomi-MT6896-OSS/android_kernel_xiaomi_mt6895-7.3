@@ -514,6 +514,7 @@ static int set_sub_task(struct mml_task *task,
 			bool is_dup_check)
 {
 	struct mml_pq_task *pq_task = task->pq_task;
+	u32 i;
 
 	mml_pq_msg("%s called queued[%d] result_ref[%d] job_id[%d, %d] first_job[%d]",
 		__func__, atomic_read(&sub_task->queued),
@@ -544,6 +545,20 @@ static int set_sub_task(struct mml_task *task,
 			sizeof(struct mml_frame_info));
 		memcpy(&sub_task->frame_data.frame_out, &task->config->frame_out,
 			MML_MAX_OUTPUTS * sizeof(struct mml_frame_size));
+		for (i = 0; i < MML_MAX_OUTPUTS; i++)
+			sub_task->frame_data.size_info.out_rotate[i] =
+				task->config->out_rotate[i];
+		memcpy(&sub_task->frame_data.size_info.frame_in_crop_s[0],
+			&task->config->frame_in_crop[0],
+			MML_MAX_OUTPUTS * sizeof(struct mml_crop));
+		sub_task->frame_data.size_info.crop_size_s.width =
+			task->config->frame_tile_sz.width;
+		sub_task->frame_data.size_info.crop_size_s.height =
+			task->config->frame_tile_sz.height;
+		sub_task->frame_data.size_info.frame_size_s.width =
+			task->config->frame_in.width;
+		sub_task->frame_data.size_info.frame_size_s.height =
+			task->config->frame_in.height;
 		sub_task->readback_data.is_dual = task->config->dual;
 		mutex_unlock(&sub_task->lock);
 
@@ -1072,6 +1087,14 @@ static int mml_pq_tile_init_ioctl(unsigned long data)
 		goto wake_up_tile_init_task;
 	}
 
+	ret = copy_to_user(&user_job->size_info,
+		&new_sub_task->frame_data.size_info,
+		sizeof(struct mml_pq_frame_info));
+	if (unlikely(ret)) {
+		mml_pq_err("err: fail to copy to user frame size_info: %d", ret);
+		goto wake_up_tile_init_task;
+	}
+
 	ret = copy_to_user(user_job->param, new_sub_task->frame_data.pq_param,
 		MML_MAX_OUTPUTS * sizeof(struct mml_pq_param));
 	if (unlikely(ret)) {
@@ -1409,6 +1432,14 @@ static int mml_pq_comp_config_ioctl(unsigned long data)
 		goto wake_up_comp_config_task;
 	}
 
+	ret = copy_to_user(&user_job->size_info,
+		&new_sub_task->frame_data.size_info,
+		sizeof(struct mml_pq_frame_info));
+	if (unlikely(ret)) {
+		mml_pq_err("err: fail to copy to user frame size_info: %d", ret);
+		goto wake_up_comp_config_task;
+	}
+
 	ret = copy_to_user(user_job->param, new_sub_task->frame_data.pq_param,
 		MML_MAX_OUTPUTS * sizeof(struct mml_pq_param));
 	if (unlikely(ret)) {
@@ -1484,6 +1515,14 @@ static int mml_pq_aal_readback_ioctl(unsigned long data)
 		sizeof(struct mml_frame_info));
 	if (unlikely(ret)) {
 		mml_pq_err("err: fail to copy to user frame info: %d\n", ret);
+		goto wake_up_aal_readback_task;
+	}
+
+	ret = copy_to_user(&user_job->size_info,
+		&new_sub_task->frame_data.size_info,
+		sizeof(struct mml_pq_frame_info));
+	if (unlikely(ret)) {
+		mml_pq_err("err: fail to copy to user frame size_info: %d\n", ret);
 		goto wake_up_aal_readback_task;
 	}
 
@@ -1621,6 +1660,14 @@ static int mml_pq_hdr_readback_ioctl(unsigned long data)
 		goto wake_up_hdr_readback_task;
 	}
 
+	ret = copy_to_user(&user_job->size_info,
+		&new_sub_task->frame_data.size_info,
+		sizeof(struct mml_pq_frame_info));
+	if (unlikely(ret)) {
+		mml_pq_err("err: fail to copy to user frame size_info: %d\n", ret);
+		goto wake_up_hdr_readback_task;
+	}
+
 	ret = copy_to_user(user_job->param, new_sub_task->frame_data.pq_param,
 		MML_MAX_OUTPUTS * sizeof(struct mml_pq_param));
 	if (unlikely(ret)) {
@@ -1693,13 +1740,13 @@ static int mml_pq_rsz_callback_ioctl(unsigned long data)
 	struct mml_pq_chan *chan = &pq_mbox->rsz_callback_chan;
 	struct mml_pq_sub_task *new_sub_task = NULL;
 	struct mml_pq_task *new_pq_task = NULL;
-	struct mml_pq_rsz_callback_job *job;
-	struct mml_pq_rsz_callback_job *user_job;
+	struct mml_pq_wrot_callback_job *job;
+	struct mml_pq_wrot_callback_job *user_job;
 	u32 new_job_id;
 	s32 ret = 0;
 
 	mml_pq_msg("%s called\n", __func__);
-	user_job = (struct mml_pq_rsz_callback_job *)data;
+	user_job = (struct mml_pq_wrot_callback_job *)data;
 	if (unlikely(!user_job))
 		return -EINVAL;
 
@@ -1731,6 +1778,14 @@ static int mml_pq_rsz_callback_ioctl(unsigned long data)
 		sizeof(struct mml_frame_info));
 	if (unlikely(ret)) {
 		mml_pq_err("err: fail to copy to user frame info: %d\n", ret);
+		goto wake_up_rsz_callback_task;
+	}
+
+	ret = copy_to_user(&user_job->size_info,
+		&new_sub_task->frame_data.size_info,
+		sizeof(struct mml_pq_frame_info));
+	if (unlikely(ret)) {
+		mml_pq_err("err: fail to copy to user frame size_info: %d\n", ret);
 		goto wake_up_rsz_callback_task;
 	}
 
@@ -1772,7 +1827,7 @@ static long mml_pq_ioctl(struct file *file, unsigned int cmd,
 		return mml_pq_aal_readback_ioctl(arg);
 	case MML_PQ_IOC_HDR_READBACK:
 		return mml_pq_hdr_readback_ioctl(arg);
-	case MML_PQ_IOC_RSZ_CALLBACK:
+	case MML_PQ_IOC_WROT_CALLBACK:
 		return mml_pq_rsz_callback_ioctl(arg);
 	default:
 		return -ENOTTY;

@@ -7,7 +7,6 @@
 
 #include "gps_dl_osal.h"
 #include "gps_dl_log.h"
-#include <linux/string.h>
 
 
 char *gps_dl_osal_strncpy(char *dst, const char *src, unsigned int len)
@@ -57,7 +56,7 @@ int gps_dl_osal_thread_run(struct gps_dl_osal_thread *pThread)
 
 int gps_dl_osal_thread_stop(struct gps_dl_osal_thread *pThread)
 {
-	int iRet;
+	int iRet = 0;
 
 	if ((pThread) && (pThread->pThread)) {
 		iRet = kthread_stop(pThread->pThread);
@@ -316,6 +315,53 @@ int gps_dl_osal_lock_unsleepable_lock(struct gps_dl_osal_unsleepable_lock *pUSL)
 int gps_dl_osal_unlock_unsleepable_lock(struct gps_dl_osal_unsleepable_lock *pUSL)
 {
 	spin_unlock_irqrestore(&(pUSL->lock), pUSL->flag);
+	return 0;
+}
+
+int gps_dl_osal_timer_create(struct gps_dl_osal_timer *pTimer)
+{
+	struct timer_list *timer = &pTimer->timer;
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
+	timer_setup(timer, pTimer->timeoutHandler, 0);
+#else
+	init_timer(timer);
+	timer->function = pTimer->timeoutHandler;
+	timer->data = (unsigned long)pTimer->timeroutHandlerData;
+#endif
+	return 0;
+}
+
+int gps_dl_osal_timer_start(struct gps_dl_osal_timer *pTimer, unsigned int ms)
+{
+
+	struct timer_list *timer = &pTimer->timer;
+
+	timer->expires = jiffies + (ms / (1000 / HZ));
+	add_timer(timer);
+	return 0;
+}
+
+int gps_dl_osal_timer_stop(struct gps_dl_osal_timer *pTimer)
+{
+	struct timer_list *timer = &pTimer->timer;
+
+	timer_delete(timer);
+	return 0;
+}
+
+int gps_dl_osal_timer_stop_sync(struct gps_dl_osal_timer *pTimer)
+{
+	struct timer_list *timer = &pTimer->timer;
+
+	timer_delete_sync(timer);
+	return 0;
+}
+
+int gps_dl_osal_timer_modify(struct gps_dl_osal_timer *pTimer, unsigned int ms)
+{
+
+	mod_timer(&pTimer->timer, jiffies + (ms) / (1000 / HZ));
 	return 0;
 }
 

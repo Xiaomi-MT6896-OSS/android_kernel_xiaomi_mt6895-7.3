@@ -50,6 +50,7 @@ void cmdq_helper_set_fp(struct cmdq_util_helper_fp *cust_cmdq_util);
 #define CMDQ_HANDSHAKE_REG		59
 #define CMDQ_GPR_CNT_ID			32
 #define CMDQ_EVENT_MAX			0x3FF
+#define CMDQ_EVENT_SPR_TIMER		992
 #define SUBSYS_NO_SUPPORT		99
 
 #define GCE_CPR_COUNT			1312
@@ -62,6 +63,12 @@ void cmdq_helper_set_fp(struct cmdq_util_helper_fp *cust_cmdq_util);
 #define CMDQ_CPR_MML_PQ0_ADDRH		0x8129
 #define CMDQ_CPR_MML_PQ1_ADDR		0x812a
 #define CMDQ_CPR_MML_PQ1_ADDRH		0x812b
+/* Register numbering used by the Android 6.12 MML/display stack. */
+#define CMDQ_CPR_MML0_PQ0_ADDR		0x800C
+#define CMDQ_CPR_MML0_PQ0_ADDRH		0x800D
+#define CMDQ_CPR_MML0_PQ1_ADDR		0x800E
+#define CMDQ_CPR_MML0_PQ1_ADDRH		0x800F
+#define CMDQ_CPR_MML_DISP_FENCE		0x8010
 #define CMDQ_CPR64			0x4e0
 
 #define CMDQ_CPR_TO_CPR64(cpr)		(((cpr - CMDQ_CPR_STRAT_ID) >> 1) + \
@@ -78,11 +85,18 @@ enum {CMDQ_PREBUILT_MDP, CMDQ_PREBUILT_MML, CMDQ_PREBUILT_VFMT,
 	(mod) * (CMDQ_CPR_PREBUILT_PIPE_CNT) * (CMDQ_CPR_PREBUILT_REG_CNT) + \
 	(pipe) * (CMDQ_CPR_PREBUILT_REG_CNT) + (index))
 
+#define CMDQ_CPR_PREBUILT_EXT_REG_CNT	30
+#define CMDQ_CPR_PREBUILT_EXT(mod, pipe, index) \
+	(0x80b0 + \
+	(mod & 0x1) * CMDQ_CPR_PREBUILT_PIPE_CNT * CMDQ_CPR_PREBUILT_EXT_REG_CNT + \
+	(pipe) * CMDQ_CPR_PREBUILT_EXT_REG_CNT + (index))
+
 /* GCE provide 26M timer, thus each tick 1/26M second,
  * which is, 1 microsecond = 26 ticks
  */
 #define CMDQ_US_TO_TICK(_t)		(_t * 26)
 #define CMDQ_TICK_TO_US(_t)		(do_div(_t, 26))
+#define CMDQ_TICK_DIFF(_b, _e)		(_e > _b ? _e - _b : ~_b + 1 + _e)
 
 extern int gce_shift_bit;
 extern int gce_mminfra;
@@ -189,6 +203,10 @@ struct cmdq_client {
 	void *cl_priv;
 	struct mutex chan_mutex;
 	bool use_iommu;
+	struct device *share_dev;
+	u32 *backup_va;
+	dma_addr_t backup_pa;
+	u16 backup_idx;
 };
 
 struct cmdq_operand {
@@ -256,6 +274,14 @@ struct cmdq_reuse {
 struct cmdq_poll_reuse {
 	struct cmdq_reuse jump_to_begin;
 	struct cmdq_reuse jump_to_end;
+	struct cmdq_reuse sleep_jump_to_end;
+};
+
+#define CMDQ_BACKUP_CNT 1024
+
+struct cmdq_backup {
+	u32 inst_offset;
+	u32 val_idx;
 };
 
 u32 cmdq_subsys_id_to_base(struct cmdq_base *cmdq_base, int id);
@@ -331,12 +357,16 @@ struct cmdq_pkt *cmdq_pkt_create(struct cmdq_client *client);
  * @pkt:	the CMDQ packet
  */
 void cmdq_pkt_destroy(struct cmdq_pkt *pkt);
+void cmdq_pkt_destroy_no_wq(struct cmdq_pkt *pkt);
+s32 cmdq_pkt_reset(struct cmdq_pkt *pkt);
 
 u64 *cmdq_pkt_get_va_by_offset(struct cmdq_pkt *pkt, size_t offset);
 
 dma_addr_t cmdq_pkt_get_pa_by_offset(struct cmdq_pkt *pkt, u32 offset);
 
 dma_addr_t cmdq_pkt_get_curr_buf_pa(struct cmdq_pkt *pkt);
+
+size_t cmdq_pkt_get_curr_offset(struct cmdq_pkt *pkt);
 
 void *cmdq_pkt_get_curr_buf_va(struct cmdq_pkt *pkt);
 
@@ -374,6 +404,16 @@ s32 cmdq_pkt_write_reg_addr_reuse(struct cmdq_pkt *pkt, dma_addr_t addr,
 
 s32 cmdq_pkt_write_value_addr_reuse(struct cmdq_pkt *pkt, dma_addr_t addr,
 	u32 value, u32 mask, struct cmdq_reuse *reuse);
+
+void cmdq_pkt_reuse_value(struct cmdq_pkt *pkt, struct cmdq_reuse *reuse);
+
+s32 cmdq_pkt_backup(struct cmdq_pkt *pkt, dma_addr_t addr,
+		    struct cmdq_backup *backup);
+s32 cmdq_pkt_backup_cpr(struct cmdq_pkt *pkt, struct cmdq_backup *backup,
+			u16 cpr_idx);
+s32 cmdq_pkt_backup_stamp(struct cmdq_pkt *pkt, struct cmdq_backup *backup);
+s32 cmdq_pkt_backup_update(struct cmdq_pkt *pkt, struct cmdq_backup *backup);
+s32 cmdq_pkt_backup_get(struct cmdq_pkt *pkt, struct cmdq_backup *backup);
 
 void cmdq_pkt_reuse_buf_va(struct cmdq_pkt *pkt, struct cmdq_reuse *reuse,
 	const u32 count);
@@ -442,6 +482,8 @@ s32 cmdq_pkt_cond_jump_abs(struct cmdq_pkt *pkt,
 
 s32 cmdq_pkt_poll_addr(struct cmdq_pkt *pkt, u32 value, u32 addr, u32 mask,
 	u8 reg_gpr);
+
+s32 cmdq_pkt_poll_sleep(struct cmdq_pkt *pkt, u32 value, u32 addr, u32 mask);
 
 s32 cmdq_pkt_poll_reg(struct cmdq_pkt *pkt, u32 value, u8 subsys,
 	u16 offset, u32 mask);

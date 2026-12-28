@@ -1,57 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/
- *						include/mgmt/ais_fsm.h#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   ais_fsm.h
@@ -78,12 +27,13 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
-#define AIS_BG_SCAN_INTERVAL_MIN_SEC        2	/* 30 // exponential to 960 */
-#define AIS_BG_SCAN_INTERVAL_MAX_SEC        2	/* 960 // 16min */
+
+#define AIS_DEFAULT_INDEX (0)
+#define AIS_SECONDARY_INDEX (1)
+
+#define AIS_BG_SCAN_INTERVAL_MSEC           1000  /* MSEC */
 
 #define AIS_DELAY_TIME_OF_DISCONNECT_SEC    5	/* 10 */
-
-#define AIS_IBSS_ALONE_TIMEOUT_SEC          20	/* seconds */
 
 #define AIS_BEACON_TIMEOUT_COUNT_ADHOC      30
 #define AIS_BEACON_TIMEOUT_COUNT_INFRA      10
@@ -100,15 +50,93 @@
 #define AIS_BMC_MIN_TIMEOUT_VALID           TRUE
 
 #define AIS_JOIN_CH_GRANT_THRESHOLD         10
-#define AIS_JOIN_CH_REQUEST_INTERVAL        4000
+#if CFG_MTK_FPGA_PLATFORM
+#define AIS_SCN_DONE_TIMEOUT_SEC            30 /* 30 for 2.4G + 5G */	/* 5 */
+#define AIS_JOIN_CH_REQUEST_INTERVAL        40000
+#define AIS_ACTION_FRAME_TX_LIFE_TIME_MS    0 /* 0 for no limit */
+#else
 #define AIS_SCN_DONE_TIMEOUT_SEC            15 /* 15 for 2.4G + 5G */	/* 5 */
-#define AIS_SCN_REPORT_SEQ_NOT_SET          (0xFFFF)
+#define AIS_JOIN_CH_REQUEST_INTERVAL        4000
+#define AIS_ACTION_FRAME_TX_LIFE_TIME_MS    100
+#endif
+#define AIS_CSA_CH_REQUEST_INTERVAL         100
 
 /* Support AP Selection*/
-#define AIS_BLACKLIST_TIMEOUT               15 /* seconds */
-#define AIS_AUTORN_MIN_INTERVAL		    20
+#define AIS_BLOCKLIST_TIMEOUT               15 /* seconds */
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+#define AIS_MLD_BLOCKLIST_TIMEOUT	    15 /* seconds */
+#endif
 
+#define AP_HASH_SIZE	256	/* Size of hash tab must be power of 2. */
 
+#define AIS_CONNECTION_TRIAL_LIMIT	    10
+#define AIS_BSS_TRIAL_LIMIT		    2
+#define AIS_MLD_TRIAL_LIMIT		    1
+#define AIS_TEMPORARY_REJECT_LIMIT	    1
+
+#define AIS_MAIN_BSS_INDEX(_adapter, _ais_idx) \
+	aisGetMainLinkBssIndex(_adapter, aisFsmGetInstance(_adapter, _ais_idx))
+
+#define AIS_MAIN_BSS_INFO(_adapter, _ais_idx) \
+	aisGetMainLinkBssInfo(aisFsmGetInstance(_adapter, _ais_idx))
+
+#define AIS_MAIN_STA_REC(_adapter, _ais_idx) \
+	aisGetMainLinkStaRec(aisFsmGetInstance(_adapter, _ais_idx))
+
+#define AIS_LINK_NUM(_adapter, _ais_idx) \
+	aisGetLinkNum(aisFsmGetInstance(_adapter, _ais_idx))
+
+#define AIS_INDEX(_adapter, _bss_idx) \
+	aisGetAisFsmInfo(_adapter, _bss_idx)->ucAisIndex
+
+#define IS_AIS_CONN_BSSDESC(_ais_info, _bssdesc) \
+	(!!(_bssdesc->fgIsConnected & aisGetBssIndexBmap(_ais_info)))
+
+#if CFG_SUPPORT_ROAMING
+#define IS_AIS_ROAMING(_adapter, _bss_idx) \
+	(IS_BSS_INDEX_AIS(_adapter, _bss_idx) && \
+	aisGetAisFsmInfo(_adapter, _bss_idx)->ucIsStaRoaming)
+#else
+#define IS_AIS_ROAMING(_adapter, _bss_idx) (FALSE)
+#endif
+
+#if CFG_SUPPORT_DFS
+#define IS_AIS_CH_SWITCH(_bss_info) \
+	(IS_BSS_AIS(_bss_info) && \
+	(_bss_info->fgIsAisCsaPending || _bss_info->fgIsAisSwitchingChnl))
+#else
+#define IS_AIS_CH_SWITCH(_bss_info) (FALSE)
+#endif
+
+#define IS_AIS_OFF_CHNL(_adapter, _bss_idx) \
+	((IS_BSS_INDEX_AIS(_adapter, _bss_idx)) && \
+	((aisGetAisFsmInfo(_adapter, _bss_idx)->eCurrentState == \
+	AIS_STATE_REQ_REMAIN_ON_CHANNEL) || \
+	(aisGetAisFsmInfo(_adapter, _bss_idx)->eCurrentState == \
+	AIS_STATE_REMAIN_ON_CHANNEL) || \
+	(aisGetAisFsmInfo(_adapter, _bss_idx)->eCurrentState == \
+	AIS_STATE_OFF_CHNL_TX)))
+
+#if (CFG_EXT_ROAMING == 1)
+#define RCPI_FOR_DONT_ROAM		    54 /*-83dbm*/
+#else
+#define RCPI_FOR_DONT_ROAM		    60 /*-80dbm*/
+#endif
+
+#define RCPI_FOR_DONT_BTO                   68 /*-76dbm*/
+
+#define AIS_BTM_DIS_IMMI_THRESHOLD	    60000 /* MSEC */
+#define AIS_BTM_DIS_IMMI_STATE_0	    0
+#define AIS_BTM_DIS_IMMI_STATE_1	    1
+#define AIS_BTM_DIS_IMMI_STATE_2	    2
+#define AIS_BTM_DIS_IMMI_STATE_3	    3
+
+#define AIS_FT_R0		0
+#define AIS_FT_R1		1
+
+#define AIS_MAX_QUERIED_BSSID_NUM	    5
+
+#define AIS_DEFAULT_AGING_PERIOD	30 /* second */
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
@@ -123,38 +151,57 @@ enum ENUM_AIS_STATE {
 	AIS_STATE_REQ_CHANNEL_JOIN,
 	AIS_STATE_JOIN,
 	AIS_STATE_JOIN_FAILURE,
-	AIS_STATE_IBSS_ALONE,
-	AIS_STATE_IBSS_MERGE,
 	AIS_STATE_NORMAL_TR,
 	AIS_STATE_DISCONNECTING,
 	AIS_STATE_REQ_REMAIN_ON_CHANNEL,
 	AIS_STATE_REMAIN_ON_CHANNEL,
 	AIS_STATE_OFF_CHNL_TX,
+	AIS_STATE_ROAMING,
+	AIS_STATE_LINK_RECONFIG,
 	AIS_STATE_NUM
 };
 
-/* reconnect level for determining if we should reconnect */
-enum ENUM_RECONNECT_LEVEL_T {
-	RECONNECT_LEVEL_MIN = 0,
-	RECONNECT_LEVEL_ROAMING_FAIL,	/* roaming failed */
-	RECONNECT_LEVEL_BEACON_TIMEOUT,	/* driver beacon timeout */
-	RECONNECT_LEVEL_USER_SET,	/* user set connect	 */
-					/*	 or disassociate */
-	RECONNECT_LEVEL_MAX
+/* disconnect reason */
+enum ENUM_DISCONNECT_REASON_CODE {
+	DISCONNECT_REASON_CODE_RESERVED,
+	DISCONNECT_REASON_CODE_RADIO_LOST,
+	DISCONNECT_REASON_CODE_DEAUTHENTICATED,
+	DISCONNECT_REASON_CODE_DISASSOCIATED,
+	DISCONNECT_REASON_CODE_NEW_CONNECTION,
+	DISCONNECT_REASON_CODE_REASSOCIATION,
+	DISCONNECT_REASON_CODE_ROAMING,
+	DISCONNECT_REASON_CODE_CHIPRESET,
+	DISCONNECT_REASON_CODE_LOCALLY,
+	DISCONNECT_REASON_CODE_RECONFIG_IFACE,
+	DISCONNECT_REASON_CODE_TEST_MODE,
+	DISCONNECT_REASON_CODE_NUM,
+};
+
+static const char * const apucDiscReasonStr[DISCONNECT_REASON_CODE_NUM + 1] = {
+	"RESERVED",
+	"RADIO_LOST",
+	"DEAUTHENTICATED",
+	"DISASSOCIATED",
+	"NEW_CONNECTION",
+	"REASSOCIATION",
+	"ROAMING",
+	"CHIPRESET",
+	"LOCALLY",
+	"DEL_IFACE",
+	"TEST_MODE",
+	"NULL"
 };
 
 struct MSG_AIS_ABORT {
 	struct MSG_HDR rMsgHdr;	/* Must be the first member */
 	uint8_t ucReasonOfDisconnect;
-	u_int8_t fgDelayIndication;
+	uint8_t fgDelayIndication;
 	uint8_t ucBssIndex;
-};
-
-struct MSG_AIS_IBSS_PEER_FOUND {
-	struct MSG_HDR rMsgHdr;	/* Must be the first member */
-	uint8_t ucBssIndex;
-	u_int8_t fgIsMergeIn;	/* TRUE: Merge In, FALSE: Merge Out */
-	struct STA_RECORD *prStaRec;
+	/* Reason that been Deauth/Disassoc, valid when ucReasonOfDisconnect is
+	 * DISCONNECT_REASON_CODE_DEAUTHENTICATED or
+	 * DISCONNECT_REASON_CODE_DISASSOCIATED
+	 */
+	uint16_t u2DeauthReason;
 };
 
 enum ENUM_AIS_REQUEST_TYPE {
@@ -163,12 +210,26 @@ enum ENUM_AIS_REQUEST_TYPE {
 	AIS_REQUEST_ROAMING_SEARCH,
 	AIS_REQUEST_ROAMING_CONNECT,
 	AIS_REQUEST_REMAIN_ON_CHANNEL,
+	AIS_REQUEST_BTO,
+	AIS_REQUEST_CSA,
+	AIS_REQUEST_LOOKING_FOR,
+	AIS_REQUEST_LINK_RECONFIG,
 	AIS_REQUEST_NUM
 };
 
 struct AIS_REQ_HDR {
 	struct LINK_ENTRY rLinkEntry;
 	enum ENUM_AIS_REQUEST_TYPE eReqType;
+};
+
+struct AIS_SCAN_REQ {
+	struct AIS_REQ_HDR rReqHdr;
+	struct PARAM_SCAN_REQUEST_ADV rScanRequest;
+};
+
+struct AIS_CSA_REQ {
+	struct AIS_REQ_HDR rReqHdr;
+	u_int8_t ucBssIndex;
 };
 
 struct AIS_REQ_CHNL_INFO {
@@ -187,52 +248,357 @@ struct AIS_MGMT_TX_REQ_INFO {
 	uint64_t u8Cookie;
 };
 
+struct ESS_CHNL_INFO {
+	uint8_t ucChannel;
+	uint8_t ucUtilization;
+	uint8_t ucApNum;
+	enum ENUM_BAND eBand;
+};
+
+struct AIS_SPECIFIC_BSS_INFO {
+	/* This value indicate the roaming type used in AIS_JOIN */
+	uint8_t ucRoamingAuthTypes;
+
+	/* current ap field for reassociation */
+	uint8_t aucCurrentApAddr[MAC_ADDR_LEN];
+
+	/*! \brief Global flag to let arbiter stay at standby
+	 *  and not connect to any network
+	 */
+	u_int8_t fgCounterMeasure;
+
+#if 0
+	u_int8_t fgWepWapiBcKeyExist;	/* WEP WAPI BC key exist flag */
+	uint8_t ucWepWapiBcWlanIndex;	/* WEP WAPI BC wlan index */
+
+	/* RSN BC key exist flag, map to key id 0, 1, 2, 3 */
+	u_int8_t fgRsnBcKeyExist[4];
+	/* RSN BC wlan index, map to key id 0, 1, 2, 3 */
+	uint8_t ucRsnBcWlanIndex[4];
+#endif
+
+	/* While Do CounterMeasure procedure,
+	 * check the EAPoL Error report have send out
+	 */
+	u_int8_t fgCheckEAPoLTxDone;
+
+	uint32_t u4RsnaLastMICFailTime;
+
+	/* By the flow chart of 802.11i,
+	 *  wait 60 sec before associating to same AP
+	 *  or roaming to a new AP
+	 *  or sending data in IBSS,
+	 *  keep a timer for handle the 60 sec counterMeasure
+	 */
+	struct TIMER rRsnaBlockTrafficTimer;
+	struct TIMER rRsnaEAPoLReportTimeoutTimer;
+
+	/* For Keep the Tx/Rx Mic key for TKIP SW Calculate Mic */
+	/* This is only one for AIS/AP */
+	uint8_t aucTxMicKey[8];
+	uint8_t aucRxMicKey[8];
+
+	/* Buffer for WPA2 PMKID */
+	/* The PMKID cache lifetime is expire by media_disconnect_indication */
+	struct LINK rPmkidCache;
+#if CFG_SUPPORT_802_11W
+	u_int8_t fgMgmtProtection;
+	uint32_t u4SaQueryStart;
+	uint32_t u4SaQueryCount;
+	uint8_t ucSaQueryTimedOut;
+	uint8_t aucSaQueryBSSID[MAC_ADDR_LEN];
+	uint8_t *pucSaQueryTransId;
+	struct TIMER rSaQueryTimer;
+	u_int8_t fgBipKeyInstalled;
+	struct BSS_DESC *aprTargetComebackBssDesc[MLD_LINK_MAX];
+	uint8_t aucIPN[6];
+	uint8_t aucIGTK[32];
+	u_int8_t fgBipGmacKeyInstalled;
+#endif
+	uint8_t ucKeyAlgorithmId;
+
+#if (CFG_SUPPORT_RSNO == 1)
+	enum ENUM_RSN_OVERRIDE eRsnSelectedRSNOverride;
+#endif /* CFG_SUPPORT_RSNO */
+
+	/* Support AP Selection */
+#if CFG_SUPPORT_ROAMING_SKIP_ONE_AP
+	uint8_t ucRoamSkipTimes;
+	u_int8_t fgGoodRcpiArea;
+	u_int8_t fgPoorRcpiArea;
+#endif
+	struct ESS_CHNL_INFO arCurEssChnlInfo[CFG_MAX_NUM_OF_CHNL_INFO];
+	uint8_t ucCurEssChnlInfoNum;
+	uint8_t aucCurEssChnlBitMap[64];
+
+	struct LINK rCurEssLink;
+	struct AP_COLLECTION *arApHash[AP_HASH_SIZE];
+
+	/* end Support AP Selection */
+
+	struct BSS_TRANSITION_MGT_PARAM rBTMParam;
+	struct LINK_MGMT rNeighborApList;
+	OS_SYSTIME rNeiApRcvTime;
+	uint32_t u4NeiApValidInterval;
+	uint8_t aucQueriedBssid[AIS_MAX_QUERIED_BSSID_NUM][MAC_ADDR_LEN];
+	uint8_t ucQueriedBssidIdx;
+
+#if CFG_SUPPORT_ASSURANCE
+	uint8_t fgRoamingReasonEnable;
+	uint8_t fgBcnReptErrReasonEnable;
+#endif
+};
+
+/* Session for CONNECTION SETTINGS */
+struct CONNECTION_SETTINGS {
+
+	uint8_t aucMacAddress[MAC_ADDR_LEN];
+
+	uint8_t ucDelayTimeOfDisconnectEvent;
+
+	uint8_t aucBSSID[MAC_ADDR_LEN];
+	uint8_t aucBSSIDHint[MAC_ADDR_LEN];
+
+	uint8_t ucSSIDLen;
+	uint8_t aucSSID[ELEM_MAX_LEN_SSID];
+
+	enum ENUM_PARAM_OP_MODE eOPMode;
+
+	enum ENUM_PARAM_CONNECTION_POLICY eConnectionPolicy;
+
+	enum ENUM_PARAM_AD_HOC_MODE eAdHocMode;
+
+	enum ENUM_PARAM_AUTH_MODE eAuthMode;
+
+	enum ENUM_WEP_STATUS eEncStatus;
+
+	/* MIB attributes */
+	uint16_t u2BeaconPeriod;
+
+	uint16_t u2RTSThreshold;	/* User desired setting */
+
+	uint16_t u2DesiredNonHTRateSet;	/* User desired setting */
+
+	uint8_t ucAdHocChannelNum;	/* For AdHoc */
+
+	enum ENUM_BAND eAdHocBand;	/* For AdHoc */
+
+	uint32_t u4FreqInMHz;	/* Center frequency */
+
+	/* ATIM windows using for IBSS power saving function */
+	uint16_t u2AtimWindow;
+
+	enum ENUM_PARAM_PHY_CONFIG eDesiredPhyConfig;
+
+#if CFG_SUPPORT_802_11D
+	u_int8_t fgMultiDomainCapabilityEnabled;
+#endif				/* CFG_SUPPORT_802_11D */
+
+#if 1				/* CFG_SUPPORT_WAPI */
+	u_int8_t fgWapiMode;
+	uint32_t u4WapiSelectedGroupCipher;
+	uint32_t u4WapiSelectedPairwiseCipher;
+	uint32_t u4WapiSelectedAKMSuite;
+#endif
+
+	/* for cfg80211 connected indication */
+	uint32_t u4RspIeLength;
+	uint8_t *aucRspIe;
+
+	uint32_t u4ReqIeLength;
+	uint8_t *aucReqIe;
+
+	u_int8_t fgWpsActive;
+	uint8_t aucWSCIE[GLUE_INFO_WSCIE_LENGTH];	/*for probe req */
+	uint16_t u2WSCIELen;
+
+	uint8_t aucJoinBSSID[MAC_ADDR_LEN];
+	uint16_t u2JoinStatus;
+	uint32_t u4ConnFlags;
+
+	/*
+	 * Buffer to hold non-wfa vendor specific IEs set
+	 * from wpa_supplicant. This is used in sending
+	 * Association Request in AIS mode.
+	 */
+	uint16_t non_wfa_vendor_ie_len;
+	uint8_t non_wfa_vendor_ie_buf[NON_WFA_VENDOR_IE_MAX_LEN];
+
+	/* 11R */
+	struct FT_IES rFtIeR0;
+	struct FT_IES rFtIeR1;
+	struct FT_EVENT_PARAMS rFtEventParam;
+
+	/* CR1486, CR1640 */
+	/* for WPS, disable the privacy check for AP selection policy */
+	u_int8_t fgPrivacyCheckDisable;
+
+	/* b0~3: trigger-en AC0~3. b4~7: delivery-en AC0~3 */
+	uint8_t bmfgApsdEnAc;
+
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+	struct EAP_ERP_KEY rErpKey;
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
+
+#if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
+	u_int8_t fgSecModeChangeStartTimer;
+#endif
+
+	uint8_t *pucAssocIEs;
+	size_t assocIeLen;
+	u_int8_t fgAuthOsenWithRSN;
+	uint16_t u2LinkIdBitmap;
+	u_int8_t fgDisableBTM;
+};
+
+struct AIS_LINK_INFO {
+	struct BSS_INFO *prBssInfo;
+	struct BSS_DESC *prTargetBssDesc;
+	struct STA_RECORD *prTargetStaRec;
+};
+
 /* Support AP Selection */
-struct AIS_BLACKLIST_ITEM {
+struct AIS_BLOCKLIST_ITEM {
 	struct LINK_ENTRY rLinkEntry;
 
 	uint8_t aucBSSID[MAC_ADDR_LEN];
 	uint16_t u2DeauthReason;
 	uint16_t u2AuthStatus;
 	uint8_t ucCount;
+	uint8_t ucDeauthCount;
 	uint8_t ucSSIDLen;
 	uint8_t aucSSID[32];
 	OS_SYSTIME rAddTime;
 	u_int8_t fgDeauthLastTime;
-	u_int8_t fgIsInFWKBlacklist;
+	u_int8_t fgIsInFWKBlocklist;
 #if CFG_SUPPORT_MBO
 	uint8_t fgDisallowed;
 	uint16_t u2DisallowSec;
 	int32_t i4RssiThreshold;
 #endif
 };
-/* end Support AP Selection */
 
-struct AX_BLACKLIST_ITEM {
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct MLD_BLOCKLIST_ITEM {
+	struct LINK_ENTRY rLinkEntry;
+	uint8_t aucMldAddr[MAC_ADDR_LEN];
+	uint8_t aucCount[MLO_LINK_PLAN_NUM];
+	uint32_t u4BlockBmap; /* bmap for blocked link plan */
+	OS_SYSTIME rAddTime;
+};
+
+#if (CFG_SUPPORT_ML_RECONFIG == 1)
+enum ENUM_MLRC_ACTION {
+	MLRC_ACTION_EMPTY,		/* no bssdesc */
+	MLRC_ACTION_NONE,		/* has bssdesc but none to do */
+	MLRC_ACTION_ADD_DEPAUSE,	/* add by depause */
+	MLRC_ACTION_DELETE_PAUSE,	/* delete by pause */
+	MLRC_ACTION_NUM,
+};
+
+extern const uint8_t *apucMlrcActionStr[MLRC_ACTION_NUM + 1];
+
+enum ENUM_MLRC_STATE {
+	MLRC_STATE_IDLE,
+	MLRC_STATE_NEGO,
+	MLRC_STATE_NEGO_FAIL,
+	MLRC_STATE_RECONFIG,
+	MLRC_STATE_NUM,
+};
+
+extern const uint8_t *apucMlrcStateStr[MLRC_STATE_NUM + 1];
+
+enum ENUM_MLRC_MODE {
+	MLRC_MODE_DEL_AND_ADD,
+	MLRC_MODE_ADD_ONLY,
+	MLRC_MODE_DEL_ONLY,
+	MLRC_MODE_ADD_THEN_DEL,
+	MLRC_MODE_DEL_THEN_ADD,
+	MLRC_MODE_NUM,
+};
+
+#define MLRC_OP_PENDING_DELAY		5000
+
+struct MLRC_INFO {
+	struct TIMER rApRemovalTimer;
+	struct TIMER rPendingMlrcOpTimer;
+	enum ENUM_MLRC_STATE eMlrcState;
+	enum ENUM_MLRC_ACTION aeMlrcAction[MLD_LINK_MAX];
+	struct BSS_DESC *aprBssDesc[MLD_LINK_MAX];
+	struct SW_RFB *prLRResponseSwRfb;
+	uint8_t ucDialogToken;
+	uint8_t fgHasPendingAction;
+};
+
+#endif /* CFG_SUPPORT_ML_RECONFIG */
+#endif /* CFG_SUPPORT_802_11BE_MLO */
+
+struct AX_BLOCKLIST_ITEM {
 	struct LINK_ENTRY rLinkEntry;
 	uint8_t aucBSSID[MAC_ADDR_LEN];
+};
+
+struct CUS_BLOCKLIST_ITEM {
+	struct LINK_ENTRY rLinkEntry;
+
+	uint8_t ucType;
+
+	struct PARAM_SSID rSSID;
+	uint8_t aucBSSID[MAC_ADDR_LEN];
+	uint32_t u4Frequency;
+	enum ENUM_BAND eBand;
+
+	uint8_t ucLimitReason;
+	uint8_t ucLimitType;
+	uint32_t u4LimitTimeout;
+	OS_SYSTIME rAddTime;
+};
+
+struct AIS_BTO_INFO {
+	struct BSS_DESC *prBtoBssDesc;
+	uint8_t ucBcnTimeoutReason;
+	uint8_t ucDisconnectReason;
+	uint8_t fgTryRecover;
 };
 
 struct AIS_FSM_INFO {
 	enum ENUM_AIS_STATE ePreviousState;
 	enum ENUM_AIS_STATE eCurrentState;
 
+	u_int8_t ucAisIndex;
+
 	u_int8_t fgIsScanning;
+	OS_SYSTIME rScanDoneTime;
 
 	u_int8_t fgIsChannelRequested;
 	u_int8_t fgIsChannelGranted;
 
-	uint8_t ucAvailableAuthTypes;	/* Used for AUTH_MODE_AUTO_SWITCH */
+	u_int8_t fgIsReconfigIface;
+	u_int8_t fgIsDisassocPend;
 
-	struct BSS_DESC *prTargetBssDesc;	/* For destination */
+	uint8_t ucChReqNum;
+	enum ENUM_MBMC_BN eChReqDbdcBand;
 
-	struct STA_RECORD *prTargetStaRec;	/* For JOIN Abort */
+	uint8_t ucAvailableAuthTypes; /* Used for AUTH_MODE_AUTO_SWITCH */
+
+	uint8_t ucLinkNum;
+	uint8_t arBssId2LinkMap[MAX_BSSID_NUM + 1];
+	uint32_t u4BssIdxBmap;
+	struct AIS_LINK_INFO aprLinkInfo[MLD_LINK_MAX];
+
+	struct CONNECTION_SETTINGS rConnSettings;
+
+#if CFG_SUPPORT_ROAMING
+	struct ROAMING_INFO rRoamingInfo;
+#endif	/* CFG_SUPPORT_ROAMING */
+
+	struct APS_INFO rApsInfo;
+
+	struct AIS_SPECIFIC_BSS_INFO rAisSpecificBssInfo;
 
 	uint32_t u4SleepInterval;
 
 	struct TIMER rBGScanTimer;
-
-	struct TIMER rIbssAloneTimer;
 
 	uint32_t u4PostponeIndStartTime;
 
@@ -247,26 +613,19 @@ struct AIS_FSM_INFO {
 #if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
 	struct TIMER rSecModeChangeTimer;
 #endif
-	struct TIMER rBtmRespTxDoneTimer;
 
 	uint8_t ucSeqNumOfReqMsg;
 	uint8_t ucSeqNumOfChReq;
+	uint8_t ucBssIndexOfChReq;
 	uint8_t ucSeqNumOfScanReq;
-
-	/* Save SeqNum for reporting scan done.
-	 * In order to distinguish seq num and default value, make sure that
-	 * sizeof(u2SeqNumOfScanReport) > sizeof(ucSeqNumOfScanReq).
-	 * Set AIS_SCN_REPORT_SEQ_NOT_SET as default value
-	 */
-	uint16_t u2SeqNumOfScanReport;
 
 	uint32_t u4ChGrantedInterval;
 
+	uint8_t ucScanTrialCount;
 	uint8_t ucConnTrialCount;
-	uint8_t ucConnTrialCountLimit;
 
 	struct PARAM_SCAN_REQUEST_ADV rScanRequest;
-	uint8_t aucScanIEBuf[MAX_IE_LENGTH];
+	struct BSS_DESC_SET rSearchResult;
 
 	u_int8_t fgIsScanOidAborted;
 
@@ -285,18 +644,72 @@ struct AIS_FSM_INFO {
 	/* Packet filter for AIS module. */
 	uint32_t u4AisPacketFilter;
 
-	/* for roaming target */
-	struct PARAM_SSID rRoamingSSID;
+	/* 11K */
+	struct RADIO_MEASUREMENT_REQ_PARAMS rRmReqParams;
+	struct RADIO_MEASUREMENT_REPORT_PARAMS rRmRepParams;
 
-	/* Support AP Selection */
-	uint8_t ucJoinFailCntAfterScan;
-	/* end Support AP Selection */
+	/* WMMAC */
+	struct WMM_INFO rWmmInfo;
+
+#if CFG_SUPPORT_PASSPOINT
+	struct HS20_INFO rHS20Info;
+#endif	/* CFG_SUPPORT_PASSPOINT */
+
+#if CFG_SUPPORT_802_11W
+	/* STA PMF: for encrypted deauth frame */
+	kal_completion rDeauthComp;
+	u_int8_t encryptedDeauthIsInProcess;
+#endif
+
+	/* MTK WLAN NIC driver IEEE 802.11 MIB */
+	struct IEEE_802_11_MIB rMib;
+
+	struct PARAM_BSSID_EX rCurrBssId;
+
+	/*! \brief wext wpa related information */
+	struct GL_WPA_INFO rWpaInfo;
+
+	/* Indicated media state */
+	enum ENUM_PARAM_MEDIA_STATE eParamMediaStateIndicated;
+
+	uint8_t ucReasonOfDisconnect;	/* Used by media state indication */
 
 	/* Scan target channel when device roaming */
 	uint8_t fgTargetChnlScanIssued;
+#if CFG_SUPPORT_ROAMING
+	uint8_t ucIsStaRoaming;
+#endif
+#if CFG_SUPPORT_LLW_SCAN
+	/* scan parameters */
+	uint16_t u2OpChStayTimeMs;
+	uint8_t ucNonDfsChDwellTimeMs;
+	uint8_t ucDfsChDwellTimeMs;
+	uint8_t ucPerScanChannelCnt;
+	uint8_t ucLatencyMode;
+#endif
+	struct LINK rAxBlocklist;
+	struct LINK rHeHtcBlocklist;
 
-	struct LINK rAxBlacklist;
-	struct LINK rHeHtcBlacklist;
+	struct LINK rCusBlocklist;
+
+	/* rssi monitor */
+	struct PARAM_RSSI_MONITOR_T rRSSIMonitor;
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	struct MLD_BSS_INFO *prMldBssInfo;
+	uint8_t ucMlProbeSendCount;
+	uint8_t ucMlProbeEnable;
+	struct BSS_DESC *prMlProbeBssDesc;
+#if (CFG_SUPPORT_ML_RECONFIG == 1)
+	struct MLRC_INFO rMlrcInfo;
+#endif /* CFG_SUPPORT_ML_RECONFIG */
+#endif
+
+	struct AIS_BTO_INFO rBtoInfo;
+
+#if (CFG_EXT_FEATURE == 1)
+	struct AIS_EXT_INFO rAisExtInfo;
+#endif
+	uint8_t ucIsSapCsaPending;
 };
 
 struct AIS_OFF_CHNL_TX_REQ_INFO {
@@ -321,6 +734,7 @@ struct MSG_AIS_BSS_TRANSITION {
 	struct MSG_HDR rMsgHdr;	/* Must be the first member */
 	uint8_t ucBssIndex;
 };
+
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -342,456 +756,636 @@ struct MSG_AIS_BSS_TRANSITION {
  *                  F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
-void aisInitializeConnectionSettings(IN struct ADAPTER
-		*prAdapter, IN struct REG_INFO *prRegInfo,
-		IN uint8_t ucBssIndex);
 
-void aisInitializeConnectionRsnInfo(IN struct ADAPTER
-		*prAdapter, IN uint8_t ucBssIndex);
+void aisInitializeConnectionSettings(struct ADAPTER
+		*prAdapter, struct REG_INFO *prRegInfo,
+		uint8_t ucBssIndex);
 
-void aisFsmInit(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+void aisInitializeConnectionRsnInfo(struct ADAPTER
+		*prAdapter, uint8_t ucBssIndex);
 
-void aisFsmUninit(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+void aisFsmInit(struct ADAPTER *prAdapter,
+		struct REG_INFO *prRegInfo,
+		uint8_t ucAisIndex);
 
-bool aisFsmIsInProcessPostpone(IN struct ADAPTER *prAdapter,
+void aisFsmUninit(struct ADAPTER *prAdapter, uint8_t ucAisIndex);
+
+bool aisFsmIsInProcessPostpone(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex);
 
-bool aisFsmIsInBeaconTimeout(IN struct ADAPTER *prAdapter,
+bool aisFsmIsInBeaconTimeout(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex);
 
-void aisFsmStateInit_JOIN(IN struct ADAPTER *prAdapter,
-		struct BSS_DESC *prBssDesc, uint8_t ucBssIndex);
+uint32_t aisFsmStateInit_JOIN(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *prAisFsmInfo, struct STA_RECORD **prMainStaRec,
+	uint8_t ucLinkIndex);
 
-u_int8_t aisFsmStateInit_RetryJOIN(IN struct ADAPTER
-				   *prAdapter, IN struct STA_RECORD *prStaRec,
+u_int8_t aisFsmStateInit_RetryJOIN(struct ADAPTER
+				   *prAdapter, struct STA_RECORD *prStaRec,
 				   uint8_t ucBssIndex);
 
-void aisFsmStateInit_IBSS_ALONE(IN struct ADAPTER
-				*prAdapter, uint8_t ucBssIndex);
-
-void aisFsmStateInit_IBSS_MERGE(IN struct ADAPTER
-	*prAdapter, struct BSS_DESC *prBssDesc, uint8_t ucBssIndex);
-
-void aisFsmStateAbort(IN struct ADAPTER *prAdapter,
+void aisFsmStateAbort(struct ADAPTER *prAdapter,
 		      uint8_t ucReasonOfDisconnect, u_int8_t fgDelayIndication,
 		      uint8_t ucBssIndex);
 
-void aisFsmStateAbort_JOIN(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+void aisFsmStateAbort_JOIN(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
-void aisFsmStateAbort_SCAN(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+void aisFsmStateAbort_SCAN_All(struct ADAPTER *prAdapter);
 
-void aisFsmStateAbort_NORMAL_TR(IN struct ADAPTER
+void aisFsmStateAbort_SCAN(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+
+void aisFsmStateAbort_NORMAL_TR(struct ADAPTER
 				*prAdapter, uint8_t ucBssIndex);
 
-void aisFsmStateAbort_IBSS(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
-
-void aisFsmSteps(IN struct ADAPTER *prAdapter,
+void aisFsmSteps(struct ADAPTER *prAdapter,
 		 enum ENUM_AIS_STATE eNextState, uint8_t ucBssIndex);
+
+void aisFsmGetCurrentEssChnlList(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+void aisFsmIndicateToResetFT(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 /*----------------------------------------------------------------------------*/
 /* Mailbox Message Handling                                                   */
 /*----------------------------------------------------------------------------*/
-void aisFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
-			    IN struct MSG_HDR *prMsgHdr);
+void aisFsmRunEventScanDone(struct ADAPTER *prAdapter,
+			    struct MSG_HDR *prMsgHdr);
 
-void aisFsmRunEventAbort(IN struct ADAPTER *prAdapter,
-			 IN struct MSG_HDR *prMsgHdr);
+enum ENUM_AIS_STATE aisFsmScanResultsUpdate(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
-void aisFsmRunEventJoinComplete(IN struct ADAPTER
-				*prAdapter, IN struct MSG_HDR *prMsgHdr);
+void aisFsmRunEventAbort(struct ADAPTER *prAdapter,
+			 struct MSG_HDR *prMsgHdr);
+
+void aisFsmRunEventJoinComplete(struct ADAPTER
+				*prAdapter, struct MSG_HDR *prMsgHdr);
 
 enum ENUM_AIS_STATE aisFsmJoinCompleteAction(
-	IN struct ADAPTER *prAdapter, IN struct MSG_HDR *prMsgHdr);
+	struct ADAPTER *prAdapter, struct MSG_HDR *prMsgHdr);
 
-void aisFsmRunEventFoundIBSSPeer(IN struct ADAPTER
-				 *prAdapter, IN struct MSG_HDR *prMsgHdr);
+void aisFsmAuthorizedAction(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
-void aisFsmRunEventRemainOnChannel(IN struct ADAPTER
-				   *prAdapter, IN struct MSG_HDR *prMsgHdr);
+void aisFsmRunEventRemainOnChannel(struct ADAPTER
+				   *prAdapter, struct MSG_HDR *prMsgHdr);
 
-void aisFsmRunEventCancelRemainOnChannel(IN struct ADAPTER
-		*prAdapter, IN struct MSG_HDR *prMsgHdr);
-
-/*----------------------------------------------------------------------------*/
-/* Handling for Ad-Hoc Network                                                */
-/*----------------------------------------------------------------------------*/
-void aisFsmCreateIBSS(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
-
-void aisFsmMergeIBSS(IN struct ADAPTER *prAdapter,
-		     IN struct STA_RECORD *prStaRec);
+void aisFsmRunEventCancelRemainOnChannel(struct ADAPTER
+		*prAdapter, struct MSG_HDR *prMsgHdr);
 
 /*----------------------------------------------------------------------------*/
 /* Handling of Incoming Mailbox Message from CNM                              */
 /*----------------------------------------------------------------------------*/
-void aisFsmRunEventChGrant(IN struct ADAPTER *prAdapter,
-			   IN struct MSG_HDR *prMsgHdr);
+void aisFsmRunEventChGrant(struct ADAPTER *prAdapter,
+			   struct MSG_HDR *prMsgHdr);
 
 /*----------------------------------------------------------------------------*/
 /* Generating Outgoing Mailbox Message to CNM                                 */
 /*----------------------------------------------------------------------------*/
-void aisFsmReleaseCh(IN struct ADAPTER *prAdapter, IN uint8_t ucBssIndex);
+void aisFsmReleaseCh(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
 /*----------------------------------------------------------------------------*/
 /* Event Indication                                                           */
 /*----------------------------------------------------------------------------*/
 void
-aisIndicationOfMediaStateToHost(IN struct ADAPTER
+aisIndicationOfMediaStateToHost(struct ADAPTER
 				*prAdapter,
 				enum ENUM_PARAM_MEDIA_STATE eConnectionState,
 				u_int8_t fgDelayIndication,
 				uint8_t ucBssIndex);
 
-void aisPostponedEventOfDisconnTimeout(IN struct ADAPTER *prAdapter,
-				IN uint8_t ucBssIndex);
+void aisPostponedEventOfDisconnTimeout(struct ADAPTER *prAdapter,
+				uint8_t ucBssIndex);
 
-void aisUpdateBssInfoForJOIN(IN struct ADAPTER *prAdapter,
+void aisUpdateAllBssInfoForJOIN(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *prAisFsmInfo,
+	struct SW_RFB *prAssocRspSwRfb,
+	struct STA_RECORD *prSetupStaRec);
+
+void aisUpdateBssInfoForJOIN(struct ADAPTER *prAdapter,
 			     struct STA_RECORD *prStaRec,
 			     struct SW_RFB *prAssocRspSwRfb);
 
-void aisUpdateBssInfoForCreateIBSS(IN struct ADAPTER *prAdapter,
-	uint8_t ucBssIndex);
-
-void aisUpdateBssInfoForMergeIBSS(IN struct ADAPTER *prAdapter,
-				IN struct STA_RECORD *prStaRec);
-
-u_int8_t aisValidateProbeReq(IN struct ADAPTER *prAdapter,
-				IN struct SW_RFB *prSwRfb,
-				IN uint8_t ucBssIndex,
-				OUT uint32_t *pu4ControlFlags);
+enum ENUM_AIS_STATE aisSearchHandleBssDesc(struct ADAPTER *prAdapter,
+	struct BSS_DESC_SET *prBssDescSet, uint8_t ucBssIndex);
 
 uint32_t
-aisFsmRunEventMgmtFrameTxDone(IN struct ADAPTER *prAdapter,
-			      IN struct MSDU_INFO *prMsduInfo,
-			      IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+aisFsmRunEventMgmtFrameTxDone(struct ADAPTER *prAdapter,
+			      struct MSDU_INFO *prMsduInfo,
+			      enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
 /*----------------------------------------------------------------------------*/
 /* Disconnection Handling                                                     */
 /*----------------------------------------------------------------------------*/
-void aisFsmDisconnect(IN struct ADAPTER *prAdapter,
-		      IN u_int8_t fgDelayIndication,
-		      IN uint8_t ucBssIndex);
+void aisFsmDisconnect(struct ADAPTER *prAdapter,
+		      u_int8_t fgDelayIndication,
+		      uint8_t ucBssIndex);
 
 /*----------------------------------------------------------------------------*/
 /* Event Handling                                                             */
 /*----------------------------------------------------------------------------*/
-void aisBssBeaconTimeout(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void aisBssBeaconTimeout(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-void aisBssBeaconTimeout_impl(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBcnTimeoutReason, IN uint8_t ucDisconnectReason,
-	IN uint8_t ucBssIndex);
+void aisBssBeaconTimeout_impl(struct ADAPTER *prAdapter,
+	uint8_t ucBcnTimeoutReason, uint8_t fgTryRecover, uint8_t ucBssIndex);
 
-void aisBssLinkDown(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+uint8_t aisBeaconTimeoutFilterPolicy(struct ADAPTER *prAdapter,
+	uint8_t ucLinkDtThreshold, uint8_t ucBssIndex);
+
+void aisBssLinkDown(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+void aisHandleBeaconTimeout(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 #if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
-void aisBssSecurityChanged(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+void aisBssSecurityChanged(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 #endif
 
 uint32_t
-aisDeauthXmitComplete(IN struct ADAPTER *prAdapter,
-		      IN struct MSDU_INFO *prMsduInfo,
-		      IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+aisDeauthXmitComplete(struct ADAPTER *prAdapter,
+		      struct MSDU_INFO *prMsduInfo,
+		      enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 uint32_t
-aisDeauthXmitCompleteBss(IN struct ADAPTER *prAdapter,
-		      IN uint8_t ucBssIndex,
-		      IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+aisDeauthXmitCompleteBss(struct ADAPTER *prAdapter,
+		      uint8_t ucBssIndex,
+		      enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
 #if CFG_SUPPORT_ROAMING
 void aisFsmRunEventRoamingDiscovery(
-	IN struct ADAPTER *prAdapter,
+	struct ADAPTER *prAdapter,
 	uint32_t u4ReqScan,
 	uint8_t ucBssIndex);
 
-enum ENUM_AIS_STATE aisFsmRoamingScanResultsUpdate(
-				   IN struct ADAPTER *prAdapter,
-				   IN uint8_t ucBssIndex);
+void aisFsmRunEventRoamingRoam(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
-void aisFsmRoamingDisconnectPrevAP(IN struct ADAPTER
-				   *prAdapter,
-				   IN struct STA_RECORD *prTargetStaRec);
+void aisFsmRoamingDisconnectPrevAP(struct ADAPTER *prAdapter,
+				   struct BSS_INFO *prAisBssInfo,
+				   struct STA_RECORD *prTargetStaRec);
 
-void aisUpdateBssInfoForRoamingAP(IN struct ADAPTER
-				  *prAdapter, IN struct STA_RECORD *prStaRec,
-				  IN struct SW_RFB *prAssocRspSwRfb);
+void aisUpdateBssInfoForRoamingAP(struct ADAPTER
+				  *prAdapter, struct STA_RECORD *prStaRec,
+				  struct SW_RFB *prAssocRspSwRfb);
 #endif /*CFG_SUPPORT_ROAMING */
 
 /*----------------------------------------------------------------------------*/
 /* Timeout Handling                                                           */
 /*----------------------------------------------------------------------------*/
-void aisFsmRunEventBGSleepTimeOut(IN struct ADAPTER
-				  *prAdapter, unsigned long ulParamPtr);
+void aisFsmRunEventBGSleepTimeOut(struct ADAPTER
+				  *prAdapter, uintptr_t ulParamPtr);
 
-void aisFsmRunEventIbssAloneTimeOut(IN struct ADAPTER
-				    *prAdapter, unsigned long ulParamPtr);
+void aisFsmRunEventJoinTimeout(struct ADAPTER *prAdapter,
+			       uintptr_t ulParamPtr);
 
-void aisFsmRunEventJoinTimeout(IN struct ADAPTER *prAdapter,
-			       unsigned long ulParamPtr);
+void aisFsmRunEventChannelTimeout(struct ADAPTER
+				  *prAdapter, uintptr_t ulParamPtr);
 
-void aisFsmRunEventChannelTimeout(IN struct ADAPTER
-				  *prAdapter, unsigned long ulParamPtr);
-
-void aisFsmRunEventDeauthTimeout(IN struct ADAPTER
-				 *prAdapter, unsigned long ulParamPtr);
+void aisFsmRunEventDeauthTimeout(struct ADAPTER
+				 *prAdapter, uintptr_t ulParamPtr);
 
 #if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
-void aisFsmRunEventSecModeChangeTimeout(IN struct ADAPTER
-					*prAdapter, unsigned long ulParamPtr);
+void aisFsmRunEventSecModeChangeTimeout(struct ADAPTER
+					*prAdapter, uintptr_t ulParamPtr);
 #endif
 
 /*----------------------------------------------------------------------------*/
 /* OID/IOCTL Handling                                                         */
 /*----------------------------------------------------------------------------*/
-void aisFsmScanRequest(IN struct ADAPTER *prAdapter,
-		       IN struct PARAM_SSID *prSsid, IN uint8_t *pucIe,
-		       IN uint32_t u4IeLength,
-		       IN uint8_t ucBssIndex);
 
 void
-aisFsmScanRequestAdv(IN struct ADAPTER *prAdapter,
-		IN struct PARAM_SCAN_REQUEST_ADV *prRequestIn);
+aisFsmScanRequestAdv(struct ADAPTER *prAdapter,
+		struct PARAM_SCAN_REQUEST_ADV *prRequestIn);
 
 /*----------------------------------------------------------------------------*/
 /* Internal State Checking                                                    */
 /*----------------------------------------------------------------------------*/
-u_int8_t aisFsmIsRequestPending(IN struct ADAPTER *prAdapter,
-				IN enum ENUM_AIS_REQUEST_TYPE eReqType,
-				IN u_int8_t bRemove,
-				IN uint8_t ucBssIndex);
+u_int8_t aisFsmIsRequestPending(struct ADAPTER *prAdapter,
+				enum ENUM_AIS_REQUEST_TYPE eReqType,
+				u_int8_t bRemove, struct AIS_REQ_HDR **prReqHdr,
+				uint8_t ucBssIndex);
 
 void aisFsmRemoveRoamingRequest(
-	IN struct ADAPTER *prAdapter, IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
 
-struct AIS_REQ_HDR *aisFsmGetNextRequest(IN struct ADAPTER *prAdapter,
-				IN uint8_t ucBssIndex);
+struct AIS_REQ_HDR *aisFsmGetNextRequest(struct ADAPTER *prAdapter,
+				uint8_t ucBssIndex);
 
-u_int8_t aisFsmInsertRequest(IN struct ADAPTER *prAdapter,
-			     IN enum ENUM_AIS_REQUEST_TYPE eReqType,
-			     IN uint8_t ucBssIndex);
+u_int8_t aisFsmInsertRequest(struct ADAPTER *prAdapter,
+			     enum ENUM_AIS_REQUEST_TYPE eReqType,
+			     uint8_t ucBssIndex);
 
-u_int8_t aisFsmInsertRequestToHead(IN struct ADAPTER *prAdapter,
-			     IN enum ENUM_AIS_REQUEST_TYPE eReqType,
-			     IN uint8_t ucBssIndex);
+u_int8_t aisFsmInsertRequestImpl(struct ADAPTER *prAdapter,
+			     struct AIS_REQ_HDR *prAisReq,
+			     uint8_t fgToHead,
+			     uint8_t ucBssIndex);
 
-u_int8_t aisFsmClearRequest(IN struct ADAPTER *prAdapter,
-			     IN enum ENUM_AIS_REQUEST_TYPE eReqType,
-			     IN uint8_t ucBssIndex);
+u_int8_t aisFsmInsertRequestToHead(struct ADAPTER *prAdapter,
+			     enum ENUM_AIS_REQUEST_TYPE eReqType,
+			     uint8_t ucBssIndex);
 
-void aisFsmFlushRequest(IN struct ADAPTER *prAdapter,
-				IN uint8_t ucBssIndex);
+u_int8_t aisFsmClearRequest(struct ADAPTER *prAdapter,
+			     enum ENUM_AIS_REQUEST_TYPE eReqType,
+			     uint8_t ucBssIndex);
+void aisFsmClearRequestForRrm(struct ADAPTER *prAdapter,
+			     uint8_t ucBssIndex);
+
+void aisFsmFlushRequest(struct ADAPTER *prAdapter,
+				uint8_t ucBssIndex);
 
 uint32_t
-aisFuncTxMgmtFrame(IN struct ADAPTER *prAdapter,
-		   IN struct AIS_MGMT_TX_REQ_INFO *prMgmtTxReqInfo,
-		   IN struct MSDU_INFO *prMgmtTxMsdu, IN uint64_t u8Cookie,
-		   IN uint8_t ucBssIndex);
+aisFuncTxMgmtFrame(struct ADAPTER *prAdapter,
+		   struct AIS_MGMT_TX_REQ_INFO *prMgmtTxReqInfo,
+		   struct MSDU_INFO *prMgmtTxMsdu, uint64_t u8Cookie,
+		   uint8_t ucBssIndex);
 
-void aisFsmRunEventMgmtFrameTx(IN struct ADAPTER *prAdapter,
-				IN struct MSG_HDR *prMsgHdr);
+void aisFsmRunEventMgmtFrameTx(struct ADAPTER *prAdapter,
+				struct MSG_HDR *prMsgHdr);
 
-#if CFG_SUPPORT_NCHO
-void aisFsmRunEventNchoActionFrameTx(IN struct ADAPTER *prAdapter,
-				IN struct MSG_HDR *prMsgHdr);
-#endif
+void aisFuncValidateRxActionFrame(struct ADAPTER *prAdapter,
+				struct SW_RFB *prSwRfb);
 
-void aisFuncValidateRxActionFrame(IN struct ADAPTER *prAdapter,
-				IN struct SW_RFB *prSwRfb);
+void aisFsmRunEventBssTransition(struct ADAPTER *prAdapter,
+				struct MSG_HDR *prMsgHdr);
 
-void aisFsmRunEventBssTransition(IN struct ADAPTER *prAdapter,
-				IN struct MSG_HDR *prMsgHdr);
-
-void aisFsmBtmRespTxDoneTimeout(
-	IN struct ADAPTER *prAdapter, unsigned long ulParam);
-
-void aisFsmRunEventCancelTxWait(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void aisFsmRunEventCancelTxWait(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
 enum ENUM_AIS_STATE aisFsmStateSearchAction(
-	IN struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex,
+	struct BSS_DESC_SET *prBssDescSet);
 #if defined(CFG_TEST_MGMT_FSM) && (CFG_TEST_MGMT_FSM != 0)
 void aisTest(void);
 #endif /* CFG_TEST_MGMT_FSM */
 
 /* Support AP Selection */
-void aisRefreshFWKBlacklist(struct ADAPTER *prAdapter);
-struct AIS_BLACKLIST_ITEM *aisAddBlacklist(struct ADAPTER *prAdapter,
+void aisRefreshFWKBlocklist(struct ADAPTER *prAdapter);
+struct AIS_BLOCKLIST_ITEM *aisAddBlocklist(struct ADAPTER *prAdapter,
 	struct BSS_DESC *prBssDesc);
-void aisRemoveBlackList(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc);
-void aisRemoveTimeoutBlacklist(struct ADAPTER *prAdapter);
-struct AIS_BLACKLIST_ITEM *aisQueryBlackList(struct ADAPTER *prAdapter,
+void aisRemoveBlockList(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc);
+void aisRemoveTimeoutBlocklist(struct ADAPTER *prAdapter, uint16_t u2Sec);
+void aisRemoveDeauthBlocklist(struct ADAPTER *prAdapter,
+	u_int8_t fgRemoveAll, uint16_t u2Sec);
+struct AIS_BLOCKLIST_ITEM *aisQueryBlockList(struct ADAPTER *prAdapter,
 	struct BSS_DESC *prBssDesc);
 void aisBssTmpDisallow(struct ADAPTER *prAdapter, struct BSS_DESC *prBssDesc,
-	uint32_t sec, int32_t rssiThreshold, uint8_t ucBssIndex);
+	uint32_t sec, int32_t rssiThreshold);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct MLD_BLOCKLIST_ITEM *aisAddMldBlocklist(struct ADAPTER *prAdapter,
+	struct BSS_DESC_SET *prBssDescSet);
+void aisRemoveMldBlockList(struct ADAPTER *prAdapter,
+	struct BSS_DESC *prBssDesc);
+void aisRemoveTimeoutMldBlocklist(struct ADAPTER *prAdapter, uint16_t u2Sec);
+struct MLD_BLOCKLIST_ITEM *aisQueryMldBlockList(struct ADAPTER *prAdapter,
+	struct BSS_DESC *prBssDesc);
+uint16_t aisGetNeighborMldAPPrefLinks(
+	struct ADAPTER *prAdapter, struct BSS_DESC *bss, uint8_t ucBssIndex);
+#endif
 
 /* Support 11K */
 #if CFG_SUPPORT_802_11K
+struct NEIGHBOR_AP *aisGetNeighborAPEntry(
+	struct ADAPTER *prAdapter, struct BSS_DESC *bss, uint8_t ucBssIndex);
 uint32_t aisCollectNeighborAP(struct ADAPTER *prAdapter, uint8_t *pucApBuf,
 			  uint16_t u2ApBufLen, uint8_t ucValidInterval,
 			  uint8_t ucBssIndex);
 void aisResetNeighborApList(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex);
-void aisCheckNeighborApValidity(IN struct ADAPTER *prAdapter,
+uint8_t aisCheckNeighborApValidity(struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex);
 #endif
-void aisSendNeighborRequest(struct ADAPTER *prAdapter,
-	uint8_t ucBssIndex);
 /* end Support 11K */
+
+void aisCheckPmkidCache(struct ADAPTER *prAdapter,
+			struct BSS_DESC *prBss,
+			uint8_t ucAisIndex);
+
+struct PMKID_ENTRY *aisSearchPmkidEntry(struct ADAPTER *prAdapter,
+			struct STA_RECORD *prStaRec, uint8_t ucBssIndex);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+void aisCheckApRemoval(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec, uint16_t u2ApRemovalTimer);
+#endif /* CFG_SUPPORT_802_11BE_MLO */
+
+/*----------------------------------------------------------------------------*/
+/* CSA Handler                                                                */
+/*----------------------------------------------------------------------------*/
+void aisFunFlushTxQueue(struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec);
+void aisFunSwitchChannel(struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo);
+void aisFunSwitchChannelImpl(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+void aisFunSwitchChannelAbort(struct ADAPTER *ad,
+	struct AIS_FSM_INFO *ais, uint8_t fgResetAll);
+void aisReqJoinChPrivilegeForCSA(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *prAisFsmInfo,
+	struct BSS_INFO *prBss,
+	uint8_t *ucChTokenId);
+u_int8_t aisFsmIsSwitchChannel(struct ADAPTER *ad,
+	struct AIS_FSM_INFO *ais);
 
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************
  */
 
-#define AIS_DEFAULT_INDEX (0)
-#define AIS_SECONDARY_INDEX (1)
-
 struct AIS_FSM_INFO *aisGetAisFsmInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+struct PARAM_SCAN_REQUEST_ADV *aisGetScanReq(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+struct BSS_DESC_SET *aisGetSearchResult(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct AIS_SPECIFIC_BSS_INFO *aisGetAisSpecBssInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-struct BSS_TRANSITION_MGT_PARAM *
-	aisGetBTMParam(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+struct BSS_TRANSITION_MGT_PARAM *aisGetBTMParam(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+#if (CFG_SUPPORT_ML_RECONFIG == 1)
+void aisResetMlrcInfo(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+struct MLRC_INFO *aisGetMlrcInfo(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+enum ENUM_MLRC_STATE aisGetMlrcState(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+void aisSetMlrcState(
+	struct ADAPTER *prAdapter,
+	enum ENUM_MLRC_STATE eMlrcState,
+	uint8_t ucBssIndex);
+
+void aisFsmMlReconfigUpdateState(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+#endif
 
 struct BSS_INFO *aisGetConnectedBssInfo(
-	IN struct ADAPTER *prAdapter);
+	struct ADAPTER *prAdapter);
 
 struct BSS_INFO *aisGetAisBssInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct STA_RECORD *aisGetStaRecOfAP(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct BSS_DESC *aisGetTargetBssDesc(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct STA_RECORD *aisGetTargetStaRec(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-uint8_t aisGetTargetBssDescChannel(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+int8_t aisGetTargetRssi(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+struct AIS_FSM_INFO *aisFsmGetInstance(
+	struct ADAPTER *prAdapter, uint8_t ucAisIndex);
+struct AIS_FSM_INFO *aisGetDefaultAisInfo(struct ADAPTER *prAdapter);
+struct AIS_LINK_INFO *aisGetDefaultLink(struct ADAPTER *prAdapter);
+struct BSS_INFO *aisGetDefaultLinkBssInfo(struct ADAPTER *prAdapter);
+uint8_t aisGetLinkIndex(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+uint8_t aisGetDefaultLinkBssIndex(struct ADAPTER *prAdapter);
+struct STA_RECORD *aisGetDefaultStaRecOfAP(struct ADAPTER *prAdapter);
+struct AIS_LINK_INFO *aisGetLink(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+void aisSetLinkBssInfo(struct AIS_FSM_INFO *prAisFsmInfo,
+	struct BSS_INFO *prBssInfo, uint8_t ucLinkIdx);
+struct BSS_INFO *aisGetLinkBssInfo(struct AIS_FSM_INFO *prAisFsmInfo,
+	uint8_t ucLinkIdx);
+uint32_t aisGetBssIndexBmap(struct AIS_FSM_INFO *prAisFsmInfo);
+struct BSS_INFO *aisGetMainLinkBssInfo(struct AIS_FSM_INFO *prAisFsmInfo);
+uint8_t aisGetMainLinkBssIndex(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *prAisFsmInfo);
+void aisSetLinkBssDesc(struct AIS_FSM_INFO *prAisFsmInfo,
+	struct BSS_DESC *prBssDesc, uint8_t ucLinkIdx);
+struct BSS_DESC *aisGetLinkBssDesc(struct AIS_FSM_INFO *prAisFsmInfo,
+	uint8_t ucLinkIdx);
+uint8_t aisGetLinkNum(struct AIS_FSM_INFO *prAisFsmInfo);
+struct BSS_DESC *aisGetMainLinkBssDesc(struct AIS_FSM_INFO *prAisFsmInfo);
+struct BSS_DESC *aisGetHighBandLinkBssDesc(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *prAisFsmInfo);
+void aisSetLinkStaRec(struct AIS_FSM_INFO *prAisFsmInfo,
+	 struct STA_RECORD *prStaRec, uint8_t ucLinkIdx);
+struct STA_RECORD *aisGetLinkStaRec(struct AIS_FSM_INFO *prAisFsmInfo,
+	uint8_t ucLinkIdx);
+struct STA_RECORD *aisGetMainLinkStaRec(struct AIS_FSM_INFO *prAisFsmInfo);
+void aisClearAllLink(struct AIS_FSM_INFO *prAisFsmInfo);
+void aisDeactivateAllLink(struct ADAPTER *prAdapter,
+			struct AIS_FSM_INFO *prAisFsmInfo);
+
+void aisConfigPowerSaveProfileAllLink(struct ADAPTER *prAdapter,
+	enum PARAM_POWER_MODE ePwrMode, enum POWER_SAVE_CALLER ucCaller,
+	uint8_t ucBssIndex);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+uint8_t aisSecondLinkAvailable(struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+
+struct MLD_BSS_INFO *aisGetMldBssInfo(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+
+struct MLD_STA_RECORD *aisGetMldStaRec(
+	struct ADAPTER *prAdapter, uint8_t ucBssIndex);
+#endif
+
+void aisTargetBssSetConnected(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *ais);
+
+void aisTargetBssSetConnecting(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *ais);
+
+void aisTargetBssResetConnected(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *ais);
+
+void aisTargetBssResetConnecting(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *ais);
 
 #if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
 struct TIMER *aisGetSecModeChangeTimer(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 #endif
 
 struct TIMER *aisGetScanDoneTimer(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 enum ENUM_AIS_STATE aisGetCurrState(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct CONNECTION_SETTINGS *
 	aisGetConnSettings(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct GL_WPA_INFO *aisGetWpaInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 u_int8_t aisGetWapiMode(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 enum ENUM_PARAM_AUTH_MODE aisGetAuthMode(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 enum ENUM_PARAM_OP_MODE aisGetOPMode(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 enum ENUM_WEP_STATUS aisGetEncStatus(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct IEEE_802_11_MIB *aisGetMib(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
+#if CFG_SUPPORT_ROAMING
 struct ROAMING_INFO *aisGetRoamingInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+struct ROAMING_REPORT_INFO *aisGetRoamingReport(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+#endif
+
+struct APS_INFO *aisGetApsInfo(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct PARAM_BSSID_EX *aisGetCurrBssId(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+uint8_t *aisGetCurrentApAddr(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 #if CFG_SUPPORT_PASSPOINT
 struct HS20_INFO *aisGetHS20Info(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 #endif
 
 struct RADIO_MEASUREMENT_REQ_PARAMS *aisGetRmReqParam(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct RADIO_MEASUREMENT_REPORT_PARAMS *
 	aisGetRmReportParam(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 struct WMM_INFO *
 	aisGetWMMInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
 #ifdef CFG_SUPPORT_REPLAY_DETECTION
 struct GL_DETECT_REPLAY_INFO *
 	aisGetDetRplyInfo(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 #endif
 
-uint8_t *
-	aisGetFsmState(
-	IN enum ENUM_AIS_STATE);
+const char *aisGetFsmState(enum ENUM_AIS_STATE);
+
+const char *aisGetFsmReqType(enum ENUM_AIS_REQUEST_TYPE);
+
+const char *aisGetDiscReason(enum ENUM_DISCONNECT_REASON_CODE);
 
 struct FT_IES *
 	aisGetFtIe(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex,
+	uint8_t ucR0R1);
 
-struct cfg80211_ft_event_params *
+struct FT_EVENT_PARAMS *
 	aisGetFtEventParam(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex);
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
 
-u_int8_t addAxBlacklist(IN struct ADAPTER *prAdapter,
-	IN uint8_t aucBSSID[],
-	IN uint8_t ucBssIndex,
-	IN uint8_t ucType);
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+struct EAP_ERP_KEY *aisGetErpKey(
+	struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
 
-u_int8_t queryAxBlacklist(IN struct ADAPTER *prAdapter,
-	IN uint8_t aucBSSID[],
-	IN uint8_t ucBssIndex,
-	IN uint8_t ucType);
+u_int8_t addAxBlocklist(struct ADAPTER *prAdapter,
+	uint8_t aucBSSID[],
+	uint8_t ucBssIndex,
+	uint8_t ucType);
 
-u_int8_t clearAxBlacklist(IN struct ADAPTER *prAdapter,
-	IN uint8_t ucBssIndex,
-	IN uint8_t ucType);
+u_int8_t queryAxBlocklist(struct ADAPTER *prAdapter,
+	uint8_t aucBSSID[],
+	uint8_t ucBssIndex,
+	uint8_t ucType);
+
+u_int8_t clearAxBlocklist(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex,
+	uint8_t ucType);
+
+u_int8_t aisAddCusBlocklist(struct ADAPTER *prAdapter,
+	struct PARAM_CUS_BLOCKLIST *prCusBlocklist,
+	uint8_t ucBssIndex);
+
+u_int8_t aisQueryCusBlocklist(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, struct BSS_DESC *prBssDesc);
+
+u_int8_t aisClearCusBlocklist(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, u_int8_t fgRemoveAll);
+
+void aisPreSuspendFlow(
+	struct ADAPTER *prAdapter);
 
 #if (CFG_SUPPORT_ANDROID_DUAL_STA == 1)
 void aisMultiStaSetQuoteTime(
 	struct ADAPTER *prAdapter,
 	uint8_t fgSetQuoteTime);
 #endif
+
+uint8_t aisNeedTargetScan(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+u_int8_t aisUpdateInterfaceAddr(struct ADAPTER *prAdapter,
+	struct AIS_FSM_INFO *prAisFsmInfo,
+	uint8_t aucMacAddr[]);
+
+void aisFsmStartJoinTimer(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex, uint32_t u4TimeoutMs);
+
+void aisFsmStopJoinTimer(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+
+#if (CFG_SUPPORT_ICS_STA == 1)
+void aisFsmIcsLogControl(struct ADAPTER *prAdapter,
+	uint8_t ucBssIndex);
+#endif /* CFG_SUPPORT_ICS_STA */
+
+uint32_t aisSendChipConfigCmd(struct ADAPTER *prAdapter,
+	uint8_t *aucCmd, uint8_t fgIsOid);
 
 #endif /* _AIS_FSM_H */

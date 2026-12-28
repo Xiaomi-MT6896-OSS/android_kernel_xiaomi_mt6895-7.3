@@ -1,6 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifdef SOC2_1X1
@@ -22,6 +22,9 @@
  *                              C O N S T A N T S
  *******************************************************************************
  */
+static uint32_t soc2_1x1_McuInit(struct ADAPTER *prAdapter);
+static void soc2_1x1_McuDeInit(struct ADAPTER *prAdapter);
+
 uint8_t *apucSoc2_1x1FwName[] = {
 	(uint8_t *) CFG_FW_FILENAME "_soc2_2",
 	NULL
@@ -78,50 +81,39 @@ struct PCIE_CHIP_CR_MAPPING soc2_1x1_bus2chip_cr_mapping[] = {
 };
 #endif /* _HIF_PCIE || _HIF_AXI */
 
-void soc2_1x1ShowHifInfo(IN struct ADAPTER *prAdapter)
+void soc2_1x1ShowHifInfo(struct ADAPTER *prAdapter)
 {
 	uint32_t u4Value = 0;
 
-	wf_ioremap_write(SOC2_1X1_CONN_HIF_ON_BASE,
-		SOC2_1X1_CONSYS_CLOCK_CHECK_VALUE);
-	udelay(200);
-	wf_ioremap_read(SOC2_1X1_CONN_HIF_ON_BASE, &u4Value);
-	if (!((u4Value & SOC2_1X1_CONSYS_HCLK_CHECK_BIT) &&
-		(u4Value & SOC2_1X1_CONSYS_OSCCLK_CHECK_BIT))) {
-		DBGLOG(HAL, INFO,
-			"consys_check_reg_readable: fail 0x%08x\n", u4Value);
-		return;
-	}
-
 	/* conn2ap axi master sleep info */
 	HAL_MCR_RD(prAdapter, 0xBC010, &u4Value);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"Conn2ap axi master sleep prot info: 0x%08x\n", u4Value);
 
 	/* conn_mcu2ap axi master sleep info */
 	HAL_MCR_RD(prAdapter, 0xBC014, &u4Value);
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"Conn_mcu2ap axi master sleep info: 0x%08x\n", u4Value);
 
 	/* conn2ap axi gals bus info */
 	HAL_MCR_RD(prAdapter, 0xBC018, &u4Value);
-	DBGLOG(HAL, INFO, "Conn2ap axi gals bus info: 0x%08x\n", u4Value);
+	DBGLOG(HAL, DEBUG, "Conn2ap axi gals bus info: 0x%08x\n", u4Value);
 
 	/* conn2ap mux4to1 debug info */
 	HAL_MCR_RD(prAdapter, 0xBC01C, &u4Value);
-	DBGLOG(HAL, INFO, "Conn2ap mux4to1 debug info: 0x%08x\n", u4Value);
+	DBGLOG(HAL, DEBUG, "Conn2ap mux4to1 debug info: 0x%08x\n", u4Value);
 
 	/* conn_hif_off bus busy info */
 	HAL_MCR_RD(prAdapter, 0xBC020, &u4Value);
-	DBGLOG(HAL, INFO, "Conn_hif_off bus busy info: 0x%08x\n", u4Value);
+	DBGLOG(HAL, DEBUG, "Conn_hif_off bus busy info: 0x%08x\n", u4Value);
 
 	/* conn_hif_on misc info */
 	HAL_MCR_RD(prAdapter, 0x0713C, &u4Value);
-	DBGLOG(HAL, INFO, "Conn_hif_on misc info: 0x%08x\n", u4Value);
+	DBGLOG(HAL, DEBUG, "Conn_hif_on misc info: 0x%08x\n", u4Value);
 
 	/* conn_on_host debug flag */
 	HAL_MCR_RD(prAdapter, 0xC1144, &u4Value);
-	DBGLOG(HAL, INFO, "Conn_on_host debug flag: 0x%08x\n", u4Value);
+	DBGLOG(HAL, DEBUG, "Conn_on_host debug flag: 0x%08x\n", u4Value);
 }
 
 void soc2_1x1ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
@@ -129,9 +121,10 @@ void soc2_1x1ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 	uint8_t *pucNameIdx, uint8_t ucMaxNameIdx)
 {
 	uint8_t ucIdx = 0;
+	uint8_t aucFlavor[CFG_FW_FLAVOR_MAX_LEN] = {0};
 	int ret = 0;
-	const char *aucFlavor = kalGetFwFlavor();
 
+	kalGetFwFlavorByGlue(prGlueInfo, &aucFlavor[0]);
 	for (ucIdx = 0; apucSoc2_1x1FwName[ucIdx]; ucIdx++) {
 		if ((*pucNameIdx + 3) >= ucMaxNameIdx) {
 			/* the table is not large enough */
@@ -141,14 +134,14 @@ void soc2_1x1ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 			continue;
 		}
 
-		/* Type 1. WIFI_RAM_CODE_soc1_0_1_1.bin */
+		/* Type 0. WIFI_RAM_CODE_soc2_2_flavor_1.bin */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
 				CFG_FW_NAME_MAX_LEN,
-				"%s_%u%s_%u.bin",
+				"%s_%s_%u.bin",
 				apucSoc2_1x1FwName[ucIdx],
-				CFG_WIFI_IP_SET,
 				aucFlavor,
-				1);
+				wlanGetEcoVersion(
+					prGlueInfo->prAdapter));
 		if (ret >= 0 && ret < CFG_FW_NAME_MAX_LEN)
 			(*pucNameIdx) += 1;
 		else
@@ -156,14 +149,13 @@ void soc2_1x1ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 					"[%u] kalSnprintf failed, ret: %d\n",
 					__LINE__, ret);
 
-		/* Type 2. WIFI_RAM_CODE_soc1_0_1_1 */
+		/* Type 1. WIFI_RAM_CODE_soc2_2_1_1.bin */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
 				CFG_FW_NAME_MAX_LEN,
-				"%s_%u%s_%u",
+				"%s_%u%s_1.bin",
 				apucSoc2_1x1FwName[ucIdx],
 				CFG_WIFI_IP_SET,
-				aucFlavor,
-				1);
+				aucFlavor);
 		if (ret >= 0 && ret < CFG_FW_NAME_MAX_LEN)
 			(*pucNameIdx) += 1;
 		else
@@ -171,7 +163,21 @@ void soc2_1x1ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 					"[%u] kalSnprintf failed, ret: %d\n",
 					__LINE__, ret);
 
-		/* Type 3. WIFI_RAM_CODE_soc1_0 */
+		/* Type 2. WIFI_RAM_CODE_soc2_2_1_1 */
+		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
+				CFG_FW_NAME_MAX_LEN,
+				"%s_%u%s_1",
+				apucSoc2_1x1FwName[ucIdx],
+				CFG_WIFI_IP_SET,
+				aucFlavor);
+		if (ret >= 0 && ret < CFG_FW_NAME_MAX_LEN)
+			(*pucNameIdx) += 1;
+		else
+			DBGLOG(INIT, ERROR,
+					"[%u] kalSnprintf failed, ret: %d\n",
+					__LINE__, ret);
+
+		/* Type 3. WIFI_RAM_CODE_soc2_2 */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
 				CFG_FW_NAME_MAX_LEN, "%s",
 				apucSoc2_1x1FwName[ucIdx]);
@@ -182,7 +188,7 @@ void soc2_1x1ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 					"[%u] kalSnprintf failed, ret: %d\n",
 					__LINE__, ret);
 
-		/* Type 4. WIFI_RAM_CODE_soc1_0.bin */
+		/* Type 4. WIFI_RAM_CODE_soc2_2.bin */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
 				CFG_FW_NAME_MAX_LEN, "%s.bin",
 				apucSoc2_1x1FwName[ucIdx]);
@@ -209,10 +215,10 @@ void soc2_1x1ConstructPatchName(struct GLUE_INFO *prGlueInfo,
 
 void soc2_1x1wlanCalDebugCmd(uint32_t cmd, uint32_t para)
 {
-	DBGLOG(RFTEST, INFO, "Cal CMD: (%d, %d) -> WMT reset\n", cmd, para);
+	DBGLOG(RFTEST, DEBUG, "Cal CMD: (%d, %d) -> WMT reset\n", cmd, para);
 	mtk_wcn_wmt_do_reset_only(WMTDRV_TYPE_WIFI);
 	/* wait for reset done */
-	fgIsResetting = TRUE;
+	glResetUpdateFlag(TRUE);
 	do {
 		kalMsleep(500);
 	} while (kalIsResetting());
@@ -236,6 +242,11 @@ struct BUS_INFO soc2_1x1_bus_info = {
 	.tx_ring_fwdl_idx = 3,
 	.tx_ring_cmd_idx = 15,
 	.tx_ring0_data_idx = 0,
+	.rx_data_ring_num = 1,
+	.rx_evt_ring_num = 1,
+	.rx_data_ring_size = 512,
+	.rx_evt_ring_size = 16,
+	.rx_data_ring_prealloc_size = 512,
 	/* Make sure your HIF_TX_MSDU_TOKEN_NUM is larger enough
 	 * to support max HW(or SW) AMSDU number.
 	 */
@@ -261,7 +272,9 @@ struct BUS_INFO soc2_1x1_bus_info = {
 	.tx_ring_ext_ctrl = asicPdmaTxRingExtCtrl,
 	.rx_ring_ext_ctrl = asicPdmaRxRingExtCtrl,
 	.hifRst = NULL,
+#if defined(_HIF_PCIE)
 	.initPcieInt = NULL,
+#endif
 	.DmaShdlInit = asicPcieDmaShdlInit,
 	.setDmaIntMask = asicPdmaIntMaskConfig,
 #endif /* _HIF_PCIE || _HIF_AXI */
@@ -289,11 +302,18 @@ struct FWDL_OPS_T soc2_1x1_fw_dl_ops = {
 #if !CFG_MTK_ANDROID_WMT
 	.downloadPatch = wlanDownloadPatch,
 #endif
+#if CFG_WLAN_LK_FWDL_SUPPORT
+	.downloadFirmware = wlanFwImageDownload,
+#else
 	.downloadFirmware = wlanConnacFormatDownload,
+#endif
 	.downloadByDynMemMap = NULL,
 	.getFwInfo = wlanGetConnacFwInfo,
 	.getFwDlInfo = asicGetFwDlInfo,
 	.phyAction = NULL,
+	.downloadEMI = wlanDownloadEMISection,
+	.mcu_init = soc2_1x1_McuInit,
+	.mcu_deinit = soc2_1x1_McuDeInit,
 };
 
 struct TX_DESC_OPS_T soc2_1x1TxDescOps = {
@@ -327,7 +347,11 @@ struct CHIP_DBG_OPS soc2_1x1_debug_ops = {
 	.dumpTxdInfo = halDumpTxdInfo,
 	.getFwDebug = NULL,
 	.setFwDebug = NULL,
+#if (CFG_MTK_SKIP_SOC2_1X1SHOWHIFINFO == 1)
+	.showHifInfo = NULL,
+#else
 	.showHifInfo = soc2_1x1ShowHifInfo,
+#endif
 #else
 	.showPdmaInfo = NULL,
 	.showPseInfo = NULL,
@@ -364,6 +388,7 @@ struct mt66xx_chip_info mt66xx_chip_info_soc2_1x1 = {
 	.sw_ready_bit_offset = SOC2_1X1_SW_SYNC0_RDY_OFFSET,
 	.patch_addr = SOC2_1X1_PATCH_START_ADDR,
 	.is_support_cr4 = FALSE,
+	.sw_sync_emi_info = NULL,
 	.txd_append_size = SOC2_1X1_TX_DESC_APPEND_LENGTH,
 	.rxd_size = SOC2_1X1_RX_DESC_LENGTH,
 	.init_evt_rxd_size = SOC2_1X1_RX_DESC_LENGTH,
@@ -399,12 +424,31 @@ struct mt66xx_chip_info mt66xx_chip_info_soc2_1x1 = {
 
 	.calDebugCmd = soc2_1x1wlanCalDebugCmd,
 #if CFG_SUPPORT_MDDP_AOR
-	.isSupportMddpAOR = true,
+	.isSupportMddpAOR = TRUE,
+#endif
+#if CFG_SUPPORT_MDDP_SHM
+	.isSupportMddpSHM = TRUE,
+#endif
+#if CFG_MTK_ANDROID_WMT
+	.rEmiInfo = {
+		.type = EMI_ALLOC_TYPE_WMT,
+	},
 #endif
 };
 
 struct mt66xx_hif_driver_data mt66xx_driver_data_soc2_1x1 = {
 	.chip_info = &mt66xx_chip_info_soc2_1x1,
 };
+
+static uint32_t soc2_1x1_McuInit(struct ADAPTER *prAdapter)
+{
+	mtk_wcn_consys_hw_wifi_paldo_ctrl(1);
+	return WLAN_STATUS_SUCCESS;
+}
+
+static void soc2_1x1_McuDeInit(struct ADAPTER *prAdapter)
+{
+	mtk_wcn_consys_hw_wifi_paldo_ctrl(0);
+}
 
 #endif /* SOC2_1X1 */

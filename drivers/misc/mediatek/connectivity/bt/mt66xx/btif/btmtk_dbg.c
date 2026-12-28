@@ -76,7 +76,7 @@ static int bt_dbg_fpga_test(int par1, int par2, int par3);
 static int bt_dbg_is_adie_work(int par1, int par2, int par3);
 static int bt_dbg_met_start_stop(int par1, int par2, int par3);
 static int bt_dbg_DynamicAdjustTxPower(int par1, int par2, int par3);
-#if (BUILD_QA_DBG == 1)
+#if (CFG_ENABLE_DEBUG_WRITE == 1)
 static void bt_dbg_user_trx_proc(char *cmd_raw);
 #endif
 static int bt_dbg_user_trx_cb(uint8_t *buf, int len);
@@ -84,7 +84,7 @@ static int bt_dbg_trace_pt(int par1, int par2, int par3);
 
 extern int32_t btmtk_set_wakeup(struct hci_dev *hdev, uint8_t need_wait);
 extern int32_t btmtk_set_sleep(struct hci_dev *hdev, u_int8_t need_wait);
-extern void bt_trigger_reset(void);
+extern void bt_trigger_reset(unsigned char *reason);
 extern int32_t btmtk_set_power_on(struct hci_dev*, u_int8_t for_precal);
 extern int32_t btmtk_set_power_off(struct hci_dev*, u_int8_t for_precal);
 
@@ -99,7 +99,7 @@ static struct mutex g_bt_lock;
 static char g_bt_dump_buf[BT_DBG_DUMP_BUF_SIZE];
 static char *g_bt_dump_buf_ptr;
 static int g_bt_dump_buf_len;
-#if (BUILD_QA_DBG == 1)
+#if (CFG_ENABLE_DEBUG_WRITE == 1)
 static bool g_bt_dbg_enable = FALSE;
 #endif
 
@@ -153,10 +153,11 @@ int bt_dbg_hwver_get(int par1, int par2, int par3)
 
 int bt_dbg_chip_rst(int par1, int par2, int par3)
 {
+	BTMTK_INFO("[BT_DRV assert] adb trigger");
 	if(par2 == 0)
-		bt_trigger_reset();
+		bt_trigger_reset("BT_DBG trigger subsys chip reset");
 	else
-		conninfra_trigger_whole_chip_rst(CONNDRV_TYPE_BT, "bt_dbg");
+		conninfra_trigger_whole_chip_rst(CONNDRV_TYPE_BT, "BT_DBG trigger whole chip reset");
 	return 0;
 }
 
@@ -240,9 +241,6 @@ int bt_dbg_reg_write(int par1, int par2, int par3)
 
 int bt_dbg_ap_reg_read(int par1, int par2, int par3)
 {
-#if (BUILD_QA_DBG == 0)
-	return -ENODEV;
-#else
 	uint32_t *remap_addr = NULL;
 	int ret_val = 0;
 
@@ -257,7 +255,6 @@ int bt_dbg_ap_reg_read(int par1, int par2, int par3)
 	BTMTK_INFO("%s: 0x%08x read value = [0x%08x]", __func__, par2, ret_val);
 	iounmap(remap_addr);
 	return ret_val;
-#endif
 }
 
 int bt_dbg_ap_reg_write(int par1, int par2, int par3)
@@ -582,7 +579,7 @@ int bt_dbg_rx_buf_control(int par1, int par2, int par3)
 
 ssize_t bt_dbg_read(struct file *filp, char __user *buf, size_t count, loff_t *f_pos)
 {
-#if (BUILD_QA_DBG == 0)
+#if (CFG_ENABLE_DEBUG_WRITE == 0)
 	return -ENODEV;
 #else
 	int ret = 0;
@@ -656,7 +653,7 @@ end:
 	return 0;
 }
 
-#if (BUILD_QA_DBG == 1)
+#if (CFG_ENABLE_DEBUG_WRITE == 1)
 void bt_dbg_user_trx_proc(char *cmd_raw)
 {
 #define LEN_64 64
@@ -688,7 +685,7 @@ void bt_dbg_user_trx_proc(char *cmd_raw)
 
 ssize_t bt_dbg_write(struct file *filp, const char __user *buffer, size_t count, loff_t *f_pos)
 {
-#if (BUILD_QA_DBG == 0)
+#if (CFG_ENABLE_DEBUG_WRITE == 0)
 	return -ENODEV;
 #else
 	bool is_passwd = FALSE, is_turn_on = FALSE;
@@ -919,7 +916,7 @@ void bthost_debug_save(uint32_t id, uint32_t value, char* desc)
 		// save to the new column
 		if (bthost_info_table[i].id == 0){
 			bthost_info_table[i].id = id;
-			strscpy(bthost_info_table[i].desc, desc, sizeof(bthost_info_table[i].desc));
+			strscpy(bthost_info_table[i].desc, desc, BTHOST_DESC_LEN - 1);
 			bthost_info_table[i].value = value;
 			return;
 		}

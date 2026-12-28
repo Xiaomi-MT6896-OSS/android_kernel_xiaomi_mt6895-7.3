@@ -1,11 +1,29 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
+#include "precomp.h"
 #include "agent.h"
+#include "nic_uni_cmd_event.h"
 
 u_char *agnt_rstrtok;
 int8_t g_hqa_frame_ctrl;
+
+struct test_ru_info_host {
+	u_int32 ru_category;
+	u_int32 ru_allocation;
+	u_int32 aid;
+	u_int32 allocation;
+	u_int32 ru_index;
+	u_int32 rate;
+	u_int32 ldpc;
+	u_int32 nss;
+	u_int32 start_sp_st;
+	u_int32 mpdu_length;
+	s_int32 alpha;
+	u_int32 ru_mu_nss;
+};
 
 u_char *agent_trtok(u_char *s, const u_char *ct)
 {
@@ -141,6 +159,7 @@ textresume:
 					x++;
 					continue;
 				}
+				break;
 			case '\n':
 				/* \ <lf> -> line continuation */
 				x++;
@@ -296,7 +315,7 @@ static s_int32 get_param_and_shift_buf(
 }
 
 static s_int32 update_hqa_frame(
-	struct hqa_frame *hqa_frame, s_int32 length, s_int32 status)
+	struct hqa_frame *hqa_frame, s_int32 length, s_int16 status)
 {
 	hqa_frame->length = SERV_OS_HTONS((length));
 	status = SERV_OS_HTONS((status));
@@ -320,7 +339,8 @@ static s_int32 todo_function(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
-	update_hqa_frame(hqa_frame, 2, SERV_STATUS_AGENT_NOT_SUPPORTED);
+	sys_ad_zero_mem(hqa_frame->data, SERV_IOCTLBUFF);
+	update_hqa_frame(hqa_frame, 6, SERV_STATUS_SUCCESS);
 	return SERV_STATUS_AGENT_NOT_SUPPORTED;
 }
 
@@ -357,7 +377,8 @@ static s_int32 hqa_close_adapter(
 static s_int32 hqa_set_tx_path(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS, value = 0;
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 value = 0;
 	u_char *data = hqa_frame->data;
 	u_char band_idx = SERV_GET_PARAM(serv_test, ctrl_band_idx);
 	u_int16 tx_ant = 0;
@@ -416,7 +437,8 @@ static s_int32 hqa_set_tx_path(
 static s_int32 hqa_set_rx_path(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS, value = 0;
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 value = 0;
 	u_char *data = hqa_frame->data;
 	u_char band_idx = SERV_GET_PARAM(serv_test, ctrl_band_idx);
 	u_int16 rx_ant = 0;
@@ -712,7 +734,7 @@ static s_int32 hqa_set_freq_offset(
 	CONFIG_SET_PARAM(serv_test, rf_freq_offset,
 			(u_int32)freq_offset, band_idx);
 
-	ret = mt_serv_set_freq_offset(serv_test);
+	ret = mt_serv_set_freq_offset(serv_test, SERV_FREQ_C1);
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: freq offset=%u\n", __func__, freq_offset));
@@ -722,6 +744,37 @@ static s_int32 hqa_set_freq_offset(
 
 	return ret;
 }
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+static s_int32 hqa_set_freq_offset_c2(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_char band_idx = SERV_GET_PARAM(serv_test, ctrl_band_idx);
+	u_int32 freq_offset = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	/* Request format type: freq offset (4 bytes) */
+	get_param_and_shift_buf(TRUE, sizeof(freq_offset),
+				&data, (u_char *)&freq_offset);
+
+	/* Set parameters */
+	CONFIG_SET_PARAM(serv_test, rf_freq_offset,
+			(u_int32)freq_offset, band_idx);
+
+	ret = mt_serv_set_freq_offset(serv_test, SERV_FREQ_C2);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+		("%s: freq offset=%u\n", __func__, freq_offset));
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, ret);
+
+	return ret;
+}
+#endif
 
 static s_int32 hqa_low_power(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
@@ -753,8 +806,20 @@ static s_int32 hqa_low_power(
 static s_int32 hqa_get_antswap_capability(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_int32 antswap_support = 0;
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	u_char *data = hqa_frame->data;
+	u_int32 band_idx = 0;
+
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+
+	/* Set parameters */
+	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
+
+#endif /* (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1) */
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR, ("%s\n", __func__));
 
@@ -806,7 +871,10 @@ static struct hqa_cmd_entry CMD_SET1[] = {
 	{0x9,	legacy_function},
 	{0xb,	hqa_low_power},
 	{0xd,	hqa_get_antswap_capability},
-	{0xe,	hqa_set_antswap}
+	{0xe,	hqa_set_antswap},
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	{0x10,	hqa_set_freq_offset_c2}
+#endif
 };
 
 static s_int32 hqa_reset_txrx_counter(
@@ -1024,7 +1092,7 @@ static s_int32 hqa_mac_bbp_reg_bulk_read(
 	u_int16 cr_seq = 0;
 	struct test_register *test_regs = &serv_test->test_reg;
 	u_char *data = hqa_frame->data;
-	u_int32 cr_total_len, cr_value = 0;
+	u_int32 cr_total_len, cr_value;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1094,7 +1162,7 @@ static s_int32 hqa_rf_reg_bulk_read(
 	u_int16 cr_seq = 0;
 	struct test_register *test_regs = &serv_test->test_reg;
 	u_char *data = hqa_frame->data;
-	u_int32 cr_total_len, cr_value = 0;
+	u_int32 cr_total_len, cr_value;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1156,6 +1224,7 @@ static s_int32 hqa_rf_reg_bulk_write(
 				&data, (u_char *)&test_regs->cr_addr);
 	get_param_and_shift_buf(TRUE, sizeof(u_int32),
 				&data, (u_char *)&test_regs->cr_num);
+
 	if (test_regs->cr_num >= CR_NUM_MAX)
 		test_regs->cr_num = CR_NUM_MAX;
 
@@ -1206,94 +1275,6 @@ static s_int32 hqa_rf_reg_bulk_write(
 	return ret;
 }
 
-static s_int32 hqa_read_eeprom(
-	struct service_test *serv_test, struct hqa_frame *hqa_frame)
-{
-	s_int32 ret = SERV_STATUS_SUCCESS;
-	struct test_eeprom *test_eprms = &serv_test->test_eprm;
-	u_char *data = hqa_frame->data;
-	u_int16 value;
-
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
-
-	get_param_and_shift_buf(TRUE, sizeof(u_int16),
-				&data, (u_char *)&test_eprms->offset);
-
-	/* Allocate value memory */
-	ret = sys_ad_alloc_mem((u_char **)&test_eprms->value, sizeof(u_int16));
-	if (ret) {
-		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: allocate eeprom memory fail\n", __func__));
-		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
-
-		/* Update hqa_frame with response: status (2 bytes) */
-		update_hqa_frame(hqa_frame, 2, ret);
-
-		return ret;
-	}
-
-	ret = mt_serv_reg_eprm_operation(serv_test, SERV_TEST_EEPROM_READ);
-
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-		("%s: offset=0x%04x, value=0x%04x\n",
-		__func__, test_eprms->offset, *test_eprms->value));
-
-	value = SERV_OS_HTONS(*test_eprms->value);
-
-	/* Update hqa_frame with response: status (2 bytes) */
-	sys_ad_move_mem(hqa_frame->data + 2, &value, sizeof(value));
-	update_hqa_frame(hqa_frame, 2 + sizeof(value), ret);
-
-	/* Free value memory */
-	sys_ad_free_mem(test_eprms->value);
-
-	return ret;
-}
-
-static s_int32 hqa_write_eeprom(
-	struct service_test *serv_test, struct hqa_frame *hqa_frame)
-{
-	s_int32 ret = SERV_STATUS_SUCCESS;
-	struct test_eeprom *test_eprms = &serv_test->test_eprm;
-	u_char *data = hqa_frame->data;
-	u_int16 value = 0;
-
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
-
-	get_param_and_shift_buf(TRUE, sizeof(u_int16),
-				&data, (u_char *)&test_eprms->offset);
-	get_param_and_shift_buf(TRUE, sizeof(u_int16),
-				&data, (u_char *)&value);
-
-	/* Allocate value memory */
-	ret = sys_ad_alloc_mem((u_char **)&test_eprms->value, sizeof(u_int16));
-	if (ret) {
-		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: allocate eeprom memory fail\n", __func__));
-		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
-
-		/* Update hqa_frame with response: status (2 bytes) */
-		update_hqa_frame(hqa_frame, 2, ret);
-
-		return ret;
-	}
-	sys_ad_move_mem(test_eprms->value, &value, sizeof(value));
-
-	ret = mt_serv_reg_eprm_operation(serv_test, SERV_TEST_EEPROM_WRITE);
-
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-		("%s: offset=0x%04x, value=0x%04x\n",
-		__func__, test_eprms->offset, *test_eprms->value));
-
-	/* Update hqa_frame with response: status (2 bytes) */
-	update_hqa_frame(hqa_frame, 2, ret);
-
-	/* Free value memory */
-	sys_ad_free_mem(test_eprms->value);
-
-	return ret;
-}
-
 static void memcpy_eeprom(u_char *dst, u_char *src, u_long len)
 {
 	u_long i;
@@ -1314,14 +1295,80 @@ static void memcpy_eeprom(u_char *dst, u_char *src, u_long len)
 	}
 }
 
+#define SRV_EFUSE_BLOCK_SIZE		16
+
+boolean byte_swap(u_int8 *dest, u_int16 dest_len, u_int8 *src,
+	 u_int16 src_len, u_int16 swap_len, u_int8 swap_base)
+{
+	u_int16 i = 0;
+
+	if (swap_base != 2 && swap_base != 4)
+		return FALSE; // swap_base should be 2 or 4
+
+	if (swap_len % swap_base != 0)
+		return FALSE; // len should be swap_base
+
+	if (swap_len > SRV_EFUSE_BLOCK_SIZE)
+		return FALSE;
+
+	if (!dest || !src)
+		return FALSE;
+
+	if ((dest_len < swap_len) || (src_len < swap_len))
+		return FALSE;
+
+	for (i = 0; i < swap_len; i += swap_base) {
+		if (swap_base == 2) {
+			/* 2 bytes swap */
+			dest[i] = src[i + 1];
+			dest[i + 1] = src[i];
+		} else if (swap_base == 4) {
+			/* 4 bytes swap */
+			dest[i] = src[i + 3];
+			dest[i + 1] = src[i + 2];
+			dest[i + 2] = src[i + 1];
+			dest[i + 3] = src[i];
+		}
+	}
+	return TRUE;
+}
+
+
+static s_int32
+hqa_eeprom_access_len_check(
+	struct service_test *serv_test,
+	u_int16 offset, u_int16 length)
+{
+	u_int32 eeprom_size;
+
+	if (offset % 2)
+		return SERV_STATUS_AGENT_INVALID_PARAM;
+
+	/* single block access check */
+	if ((offset%SRV_EFUSE_BLOCK_SIZE + length) > SRV_EFUSE_BLOCK_SIZE)
+		return SERV_STATUS_AGENT_INVALID_PARAM;
+
+	/* Access range check */
+	//eeprom_size = serv_test->test_winfo->chip_cap.efuse_size;
+	eeprom_size = MAX_EEPROM_BUFFER_SIZE;
+
+	//if ((offset + length) > eeprom_size) {
+	if ((offset + length) > MAX_EEPROM_BUFFER_SIZE) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: allocate eeprom memory fail\n", __func__));
+		return SERV_STATUS_AGENT_INVALID_PARAM;
+	}
+
+	return SERV_STATUS_SUCCESS;
+}
+
 static s_int32 hqa_read_bulk_eeprom(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	struct test_eeprom *test_eprms = &serv_test->test_eprm;
 	u_char *data = hqa_frame->data;
-	u_int32 eeprom_size;
-	u_int16 offset, length;
+	boolean status;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1330,43 +1377,47 @@ static s_int32 hqa_read_bulk_eeprom(
 	get_param_and_shift_buf(TRUE, sizeof(test_eprms->length),
 				&data, (u_char *)&test_eprms->length);
 
-	/* Allocate value memory */
-	eeprom_size = serv_test->test_winfo->chip_cap.efuse_size;
-	offset = test_eprms->offset;
-	length = test_eprms->length;
-	ret = sys_ad_alloc_mem((u_char **)&test_eprms->value, eeprom_size);
-	if (ret) {
+	ret = hqa_eeprom_access_len_check(serv_test,
+		test_eprms->offset, test_eprms->length);
+
+	if (ret != SERV_STATUS_SUCCESS) {
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: allocate eeprom memory fail\n", __func__));
-		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+			("%s: offset 0x%x length %d  not allowed\n",
+			__func__, test_eprms->offset, test_eprms->length));
 
 		/* Update hqa_frame with response: status (2 bytes) */
 		update_hqa_frame(hqa_frame, 2, ret);
-
-		return ret;
+		return SERV_STATUS_AGENT_INVALID_PARAM;
 	}
 
 	ret = mt_serv_reg_eprm_operation(serv_test,
 					SERV_TEST_EEPROM_READ_BULK);
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-		("%s: offset=0x%04x, length=%d\n", __func__, offset, length));
+		("mt_serv_reg_eprm: offset 0x%04x length %d result %x\n ",
+			test_eprms->offset, test_eprms->length, ret));
+
+	if (ret == SERV_STATUS_SUCCESS) {
+		status = byte_swap(data, SERV_IOCTLBUFF, test_eprms->value,
+			SRV_EFUSE_BLOCK_SIZE, test_eprms->length, 2);
+
+		if (status == TRUE) {
+			memcpy_eeprom(
+				hqa_frame->data + HQA_EEPROM_CMD_OFFSET_SZ,
+				test_eprms->value, test_eprms->length);
+		} else {
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("%s: offset=0x%04x, length=%d\n",
+					__func__, test_eprms->offset,
+					test_eprms->length));
+			ret = SERV_STATUS_AGENT_INVALID_PARAM;
+		}
+	} else {
+		ret = SERV_STATUS_AGENT_INVALID_PARAM;
+	}
 
 	/* Update hqa_frame with response: status (2 bytes) */
-	if (offset + length <= eeprom_size)
-		memcpy_eeprom(hqa_frame->data + 2,
-			(u_char *)test_eprms->value + offset, length);
-	else {
-		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: exceed eeprom size (offset=0x%04x, size=%d)\n",
-			__func__, offset+length, eeprom_size));
-		length = 0;
-		ret = SERV_STATUS_AGENT_INVALID_LEN;
-	}
-	update_hqa_frame(hqa_frame, 2 + length, ret);
-
-	/* Free value memory */
-	sys_ad_free_mem(test_eprms->value);
+	update_hqa_frame(hqa_frame, 2 + test_eprms->length, ret);
 
 	return ret;
 }
@@ -1377,8 +1428,9 @@ static s_int32 hqa_write_bulk_eeprom(
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	struct test_eeprom *test_eprms = &serv_test->test_eprm;
 	u_char *data = hqa_frame->data;
-	u_int32 eeprom_size;
-	u_int16 offset = 0, length = 0;
+	//u_int32 eeprom_size;
+	//u_int16 offset = 0, length = 0;
+	boolean status;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1387,45 +1439,39 @@ static s_int32 hqa_write_bulk_eeprom(
 	get_param_and_shift_buf(TRUE, sizeof(test_eprms->length),
 				&data, (u_char *)&test_eprms->length);
 
-	/* Allocate value memory */
-	eeprom_size = serv_test->test_winfo->chip_cap.efuse_size;
+	ret = hqa_eeprom_access_len_check(serv_test,
+		test_eprms->offset, test_eprms->length);
 
-	if (test_eprms->length + (test_eprms->offset & ~0x1) > eeprom_size) {
+	if (ret != SERV_STATUS_SUCCESS) {
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: allocate eeprom memory fail\n", __func__));
-		ret = SERV_STATUS_AGENT_INVALID_PARAM;
+			("%s: offset 0x%x length %d  not allowed\n",
+			__func__, test_eprms->offset, test_eprms->length));
 
 		/* Update hqa_frame with response: status (2 bytes) */
 		update_hqa_frame(hqa_frame, 2, ret);
-
-		return ret;
+		return SERV_STATUS_AGENT_INVALID_PARAM;
 	}
 
-	ret = sys_ad_alloc_mem((u_char **)&test_eprms->value, eeprom_size);
-	if (ret) {
-		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: allocate eeprom memory fail\n", __func__));
-		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+	/* tiger-todo: add multi-block access here */
+	/* Do 2 bytes swap for hqa eeprom value content */
+	/* and stored in test_eprms->value[16] */
+	/* REBB API not implemented */
+	status = byte_swap(test_eprms->value,
+		SRV_EFUSE_BLOCK_SIZE, data,
+		SERV_IOCTLBUFF, test_eprms->length, 2);
 
-		/* Update hqa_frame with response: status (2 bytes) */
-		update_hqa_frame(hqa_frame, 2, ret);
-
-		return ret;
-	}
-	memcpy_eeprom((u_char *)test_eprms->value + (test_eprms->offset & ~0x1),
-			data, test_eprms->length);
-
-	ret = mt_serv_reg_eprm_operation(serv_test,
+	if (status == TRUE) {
+		ret = mt_serv_reg_eprm_operation(serv_test,
 					SERV_TEST_EEPROM_WRITE_BULK);
-
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-		("%s: offset=0x%04x, length=%d\n", __func__, offset, length));
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+		("%s: offset=0x%04x, length=%d\n",
+			__func__, test_eprms->offset, test_eprms->length));
+	} else {
+		ret = SERV_STATUS_AGENT_INVALID_PARAM;
+	}
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	update_hqa_frame(hqa_frame, 2, ret);
-
-	/* Free value memory */
-	sys_ad_free_mem(test_eprms->value);
 
 	return ret;
 }
@@ -1458,35 +1504,51 @@ static s_int32 hqa_check_efuse_mode(
 static s_int32 hqa_get_free_efuse_block(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
-	u_int32 free_block;
+	s_int32 ret;
+	u_char *data = hqa_frame->data;
+	u_int32 free_block, total_block;
+	u_int16 idx = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	if (hqa_frame->length >= 2)
+		get_param_and_shift_buf(TRUE, sizeof(idx),
+					&data, (u_char *)&idx);
+
+	EEPROM_SET_PARAM(serv_test, efuse_die_idx, idx);
 
 	ret = mt_serv_reg_eprm_operation(serv_test,
 					SERV_TEST_EEPROM_GET_FREE_EFUSE_BLOCK);
 
 	free_block = EEPROM_GET_PARAM(serv_test, efuse_free_block);
+	total_block = EEPROM_GET_PARAM(serv_test, efuse_total_block);
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: efuse_free_block=%u\n", __func__, free_block));
 
 	free_block = SERV_OS_HTONL(free_block);
+	total_block = SERV_OS_HTONL(total_block);
 
 	/* Update hqa_frame with response: status (2 bytes) */
-	sys_ad_move_mem(hqa_frame->data + 2, &free_block, sizeof(free_block));
-	update_hqa_frame(hqa_frame, 2 + sizeof(free_block), ret);
+	sys_ad_move_mem(hqa_frame->data + 2,
+		&free_block, sizeof(free_block));
+	sys_ad_move_mem(hqa_frame->data + 2 + sizeof(free_block),
+		&total_block, sizeof(total_block));
+	update_hqa_frame(hqa_frame,
+		2 + sizeof(free_block) + sizeof(total_block),
+		ret);
 
 	return ret;
 }
 
-static s_int32 hqa_get_tx_power(
+static s_int32 hqa_get_tx_power_v2(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_char *data = hqa_frame->data;
 	u_int32 power = 0, band_idx = 0, channel = 0;
 	u_int32 ch_band = 0, ant_idx = 0, efuse_offset = 0;
+	u_int32 powertype = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1504,6 +1566,20 @@ static s_int32 hqa_get_tx_power(
 	get_param_and_shift_buf(TRUE, sizeof(ant_idx),
 				&data, (u_char *)&ant_idx);
 
+	if (hqa_frame->length == 20) {
+		/* for QA tool get ui power*/
+		get_param_and_shift_buf(TRUE, sizeof(powertype),
+				&data, (u_char *)&powertype);
+
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: (QA tool) pwrtype=%u, len=%u\n",
+			__func__, powertype, hqa_frame->length));
+	} else {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: (EM mode) pwrtype=%u, len=%u\n",
+			__func__, powertype, hqa_frame->length));
+	}
+
 	/* set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
 	CONFIG_SET_PARAM(serv_test, pwr_param.ant_idx,
@@ -1514,6 +1590,22 @@ static s_int32 hqa_get_tx_power(
 			(u_int32)band_idx, band_idx);
 	CONFIG_SET_PARAM(serv_test, pwr_param.ch_band,
 			(u_int32)ch_band, band_idx);
+
+	if (hqa_frame->length == 20) {
+		/* for QA tool get ui power*/
+		CONFIG_SET_PARAM(serv_test, pwr_param.powertype,
+				(u_int32)powertype, band_idx);
+
+		ret = mt_serv_tx_power_operation(
+			serv_test, SERV_TEST_TXPWR_SET_GET_PWR_TYPE);
+
+		if (ret != SERV_STATUS_SUCCESS) {
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+				("%s: SERV_TEST_TXPWR_SET_GET_PWR_TYPE fail\n",
+				 __func__));
+			return ret;
+		}
+	}
 
 	ret = mt_serv_tx_power_operation(serv_test, SERV_TEST_TXPWR_GET_PWR);
 
@@ -1538,12 +1630,89 @@ static s_int32 hqa_get_tx_power(
 	return ret;
 }
 
+static s_int32 hqa_get_default_power(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret;
+	u_char *data = hqa_frame->data;
+	u_int32 ext_id = 0, channel = 0, band_idx = 0;
+	u_int32 ch_band = 0, ant_idx = 0, preamble = 0, mcs_rate = 0;
+	u_int32 power = 0, efuse_offset = 0, resp_len = 2;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	/* Request format type */
+	get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&ext_id);
+	get_param_and_shift_buf(TRUE, sizeof(channel),
+				&data, (u_char *)&channel);
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+
+	if (band_idx >= TEST_DBDC_BAND_NUM)
+		band_idx = 0;
+
+	get_param_and_shift_buf(TRUE, sizeof(ch_band),
+				&data, (u_char *)&ch_band);
+	get_param_and_shift_buf(TRUE, sizeof(ant_idx),
+				&data, (u_char *)&ant_idx);
+	get_param_and_shift_buf(TRUE, sizeof(preamble),
+				&data, (u_char *)&preamble);
+	get_param_and_shift_buf(TRUE, sizeof(mcs_rate),
+				&data, (u_char *)&mcs_rate);
+
+	/* set parameters */
+	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
+	CONFIG_SET_PARAM(serv_test, pwr_param.ant_idx,
+			(u_int32)ant_idx, band_idx);
+	CONFIG_SET_PARAM(serv_test, pwr_param.channel,
+			(u_int32)channel, band_idx);
+	CONFIG_SET_PARAM(serv_test, pwr_param.band_idx,
+			(u_int32)band_idx, band_idx);
+	CONFIG_SET_PARAM(serv_test, pwr_param.ch_band,
+			(u_int32)ch_band, band_idx);
+	CONFIG_SET_PARAM(serv_test, tx_mode,
+			(u_char)preamble, band_idx);
+	CONFIG_SET_PARAM(serv_test, mcs,
+			(u_char)mcs_rate, band_idx);
+
+	ret = mt_serv_tx_power_operation(serv_test,
+		SERV_TEST_TXPWR_GET_DEFAULT_PWR);
+
+	power = CONFIG_GET_PARAM(serv_test, pwr_param.power, band_idx);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+		("%s: power=%u, band_idx=%u, channel=%u\n",
+		__func__, power, band_idx, channel));
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+		("%s: ch_band=%u, ant_idx=%u\n",
+		__func__, ch_band, ant_idx));
+
+	/* update hqa_frame with response: status (2 bytes) */
+	sys_ad_move_mem(hqa_frame->data + resp_len, (u_char *) &ext_id,
+			sizeof(ext_id));
+	resp_len += sizeof(ext_id);
+
+	efuse_offset = SERV_OS_HTONL(efuse_offset);
+	sys_ad_move_mem(hqa_frame->data + resp_len, &efuse_offset,
+			sizeof(efuse_offset));
+	resp_len += sizeof(efuse_offset);
+
+	power = SERV_OS_HTONL(power);
+	sys_ad_move_mem(hqa_frame->data + resp_len, &power, sizeof(power));
+	resp_len += sizeof(power);
+
+	update_hqa_frame(hqa_frame, resp_len, ret);
+
+	return ret;
+}
+
 static s_int32 hqa_set_cfg_on_off(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_char *data = hqa_frame->data;
-	u_int32 type, enable = 0, band_idx = 0;
+	u_int32 type = 0, enable = 0, band_idx = 0, ch_band = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1554,36 +1723,36 @@ static s_int32 hqa_set_cfg_on_off(
 				&data, (u_char *)&enable);
 	get_param_and_shift_buf(TRUE, sizeof(band_idx),
 				&data, (u_char *)&band_idx);
+	get_param_and_shift_buf(TRUE, sizeof(ch_band),
+				&data, (u_char *)&ch_band);
 
 	if (band_idx >= TEST_DBDC_BAND_NUM)
 		band_idx = 0;
 
-
-	/* Set parameters */
-	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
-	CONFIG_SET_PARAM(serv_test, log_type, (u_char)type, band_idx);
-	CONFIG_SET_PARAM(serv_test, log_enable, (u_char)enable, band_idx);
-
-	ret = mt_serv_set_cfg_on_off(serv_test);
+	ret = mt_serv_set_cfg_on_off(
+			serv_test,
+			type,
+			enable,
+			band_idx,
+			ch_band);
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
 		("%s: type=%u, enable=%u, band_idx=%u\n",
 		__func__, type, enable, band_idx));
 
 	update_hqa_frame(hqa_frame, 2, ret);
-
 	return ret;
 }
 
 static s_int32 hqa_get_freq_offset(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_int32 freq_offset = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	ret = mt_serv_get_freq_offset(serv_test, &freq_offset);
+	ret = mt_serv_get_freq_offset(serv_test, SERV_FREQ_C1, &freq_offset);
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: freq offset: %d\n", __func__, freq_offset));
@@ -1599,7 +1768,7 @@ static s_int32 hqa_get_freq_offset(
 static s_int32 hqa_dbdc_tx_tone(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	struct hqa_tx_tone param;
 	u_char *data = hqa_frame->data;
 
@@ -1655,7 +1824,14 @@ static s_int32 hqa_dbdc_tx_tone(
 			(u_int32)param.digi_pwr, param.band_idx);
 
 	ret = mt_serv_dbdc_tx_tone(serv_test);
+
+	if (ret != SERV_STATUS_SUCCESS)
+		goto err_out;
+
 	ret = mt_serv_dbdc_tx_tone_pwr(serv_test);
+
+	if (ret != SERV_STATUS_SUCCESS)
+		goto err_out;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
 		("%s: band_idx=%u, tx_tone_en=%u, ant_idx=0x%x\n",
@@ -1672,6 +1848,7 @@ static s_int32 hqa_dbdc_tx_tone(
 	/* Update hqa_frame with response: status (2 bytes) */
 	update_hqa_frame(hqa_frame, 2, ret);
 
+err_out:
 	return ret;
 }
 
@@ -1784,8 +1961,8 @@ static s_int32 hqa_set_rx_filter_pkt_len(
 static s_int32 hqa_get_tx_info(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
-	u_int32 tx_cnt0 = 0, tx_cnt1 = 0;
+	s_int32 ret;
+	u_int32 tx_cnt0 = 0, tx_cnt1 = 0, tx_cnt2 = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -1796,20 +1973,26 @@ static s_int32 hqa_get_tx_info(
 				TEST_DBDC_BAND0);
 	tx_cnt0 = SERV_OS_HTONL(tx_cnt0);
 /* #ifdef DBDC_MODE  */
-#if 1
-	if (IS_TEST_DBDC(serv_test->test_winfo)) {
-		tx_cnt1 = CONFIG_GET_PARAM(serv_test, tx_stat.tx_done_cnt,
-					TEST_DBDC_BAND1);
-		tx_cnt1 = SERV_OS_HTONL(tx_cnt1);
-	}
-#endif
+
+	tx_cnt1 = CONFIG_GET_PARAM(serv_test, tx_stat.tx_done_cnt,
+				TEST_DBDC_BAND1);
+	tx_cnt1 = SERV_OS_HTONL(tx_cnt1);
+
+	tx_cnt2 = CONFIG_GET_PARAM(serv_test, tx_stat.tx_done_cnt,
+				TEST_DBDC_BAND2);
+	tx_cnt2 = SERV_OS_HTONL(tx_cnt2);
+
 	/* Update hqa_frame with response: status (2 bytes) */
 	sys_ad_move_mem((hqa_frame->data + 2),
 			&tx_cnt0, sizeof(tx_cnt0));
 	sys_ad_move_mem((hqa_frame->data + 2 + sizeof(tx_cnt0)),
 			&tx_cnt1, sizeof(tx_cnt1));
+	sys_ad_move_mem((hqa_frame->data + 2 + sizeof(tx_cnt0) +
+			sizeof(tx_cnt1)),
+			&tx_cnt2, sizeof(tx_cnt2));
 	update_hqa_frame(hqa_frame,
-			2 + sizeof(tx_cnt0) + sizeof(tx_cnt1), ret);
+			2 + sizeof(tx_cnt0) + sizeof(tx_cnt1) +
+			sizeof(tx_cnt2), ret);
 
 	return ret;
 }
@@ -1817,9 +2000,9 @@ static s_int32 hqa_get_tx_info(
 static s_int32 hqa_get_cfg_on_off(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_char *data = hqa_frame->data;
-	s_int32 type = 0, band_idx = 0;
+	s_int32 type = 0, band_idx = 0, ch_band = 0;
 	u_int32 result = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
@@ -1829,11 +2012,18 @@ static s_int32 hqa_get_cfg_on_off(
 				&data, (u_char *)&type);
 	get_param_and_shift_buf(TRUE, sizeof(band_idx),
 				&data, (u_char *)&band_idx);
+	get_param_and_shift_buf(TRUE, sizeof(ch_band),
+				&data, (u_char *)&ch_band);
 
 	if (band_idx >= TEST_DBDC_BAND_NUM)
 		band_idx = 0;
 
-	ret = mt_serv_get_cfg_on_off(serv_test, type, &result);
+	ret = mt_serv_get_cfg_on_off(
+			serv_test,
+			type,
+			band_idx,
+			ch_band,
+			&result);
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: type=%u, result=%u\n", __func__, type, result));
@@ -1846,6 +2036,57 @@ static s_int32 hqa_get_cfg_on_off(
 	return ret;
 }
 
+
+static s_int32 hqa_set_bufferbin(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 bufferbin_mode;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&bufferbin_mode);
+
+	DBGLOG(RFTEST, INFO, "MT6632 : QA_AGENT HQA_SetBufferBin data=%x\n"
+		, data);
+
+	if (bufferbin_mode == BUFFER_BIN_MODE) { /*Buffer mode*/
+		//g_ucEepromCurrentMode = BUFFER_BIN_MODE;
+		serv_test->test_winfo->e2p_cur_mode = SERV_BUFFER_MODE;
+		serv_test->test_winfo->e2p_access_mode = SERV_BUFFER_MODE;
+	} else if (bufferbin_mode == EFUSE_MODE) {    /*Efuse mode */
+		//g_ucEepromCurrentMode = EFUSE_MODE;
+		serv_test->test_winfo->e2p_cur_mode = SERV_EFUSE_MODE;
+		serv_test->test_winfo->e2p_access_mode = SERV_EFUSE_MODE;
+	} else {
+		DBGLOG(RFTEST, ERROR, "Invalid data!!\n");
+	}
+
+	DBGLOG(RFTEST, INFO, "ucEepromCurrentMode=%x\n",
+		serv_test->test_winfo->e2p_cur_mode);
+
+
+
+
+	if (ret) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: allocate eeprom memory fail\n", __func__));
+		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2, ret);
+
+		return ret;
+	}
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, ret);
+
+
+	return ret;
+}
 static s_int32 hqa_ca53_reg_read(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
@@ -1854,7 +2095,8 @@ static s_int32 hqa_ca53_reg_read(
 	u_char *data = hqa_frame->data;
 	u_long cr_val;
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+	SERV_LOG(SERV_DBG_CAT_TEST,
+		 SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
 	/* Use u_long here to get 4bytes firmly */
 	get_param_and_shift_buf(TRUE, sizeof(u_long),
@@ -1939,11 +2181,12 @@ static s_int32 hqa_ca53_reg_write(
 static s_int32 hqa_get_tx_tone_pwr(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_char *data = hqa_frame->data;
 	u_int32 power = 0, ant_idx = 0;
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+	SERV_LOG(SERV_DBG_CAT_TEST,
+		 SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
 	/* request format type */
 	get_param_and_shift_buf(TRUE, sizeof(ant_idx),
@@ -1963,6 +2206,153 @@ static s_int32 hqa_get_tx_tone_pwr(
 	return ret;
 }
 
+static s_int32 hqa_read_bulk_eeprom_v2(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+
+	return ret;
+}
+
+static s_int32 hqa_write_bulk_eeprom_v2(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+
+	return ret;
+}
+
+static s_int32 hqa_get_freq_offset_c2(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret;
+	u_int32 freq_offset = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	ret = mt_serv_get_freq_offset(serv_test, SERV_FREQ_C2, &freq_offset);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+		("%s: freq offset: %d\n", __func__, freq_offset));
+
+	/* update hqa_frame with response: status (2 bytes) */
+	freq_offset = SERV_OS_HTONL(freq_offset);
+
+	sys_ad_move_mem(hqa_frame->data + 2, &freq_offset, sizeof(freq_offset));
+	update_hqa_frame(hqa_frame, 2 + sizeof(freq_offset), ret);
+
+	return ret;
+}
+
+#if (CFG_SUPPORT_FACT_CAL == 1)
+static s_int32 hqa_fact_cal_file(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	struct GLUE_INFO *prGlueInfo = wlanGetGlueInfo();
+	struct ADAPTER *prAdapter = NULL;
+	uint32_t u4BufDataOffset = 0;
+	uint32_t u4BufDataLength = 0;
+	uint32_t u4FactKFileLength = 0;
+	uint32_t u4VerNum = 0;
+	uint32_t u4SeqNum = 0;
+	uint32_t u4CalType = 0;
+	struct FACT_CAL_BASE_LOOKUP_TABLE *prFactCalFile = NULL;
+	uint8_t *prFactCalLookupTbl = NULL;
+
+	prAdapter = prGlueInfo->prAdapter;
+	prFactCalFile = &(prAdapter->rFactCalFile);
+
+	memcpy(&u4VerNum, hqa_frame->data + 2, sizeof(u4VerNum));
+
+	switch (u4VerNum) {
+	case ENUM_SDK_VERSION:
+		memcpy(&u4SeqNum,
+		hqa_frame->data + 2 + sizeof(u4VerNum),
+		sizeof(u4SeqNum));
+		memcpy(&u4CalType,
+		hqa_frame->data + 2 + sizeof(u4VerNum) + sizeof(u4SeqNum),
+		sizeof(u4CalType));
+
+		switch (u4CalType) {
+		case FACT_CAL_TYPE_COMMON:
+			u4FactKFileLength =
+				sizeof(struct FACT_CAL_COMMON_LOOKUP_TABLE);
+			prFactCalLookupTbl =
+				(uint8_t *)(prFactCalFile->common_t);
+			break;
+		case FACT_CAL_TYPE_GROUP:
+			u4FactKFileLength =
+				sizeof(struct FACT_CAL_GROUP_LOOKUP_TABLE);
+			prFactCalLookupTbl =
+				(uint8_t *)(prFactCalFile->group_t);
+			break;
+		case FACT_CAL_TYPE_CHANNEL:
+			u4FactKFileLength =
+				sizeof(struct FACT_CAL_CHANNEL_LOOKUP_TABLE);
+			prFactCalLookupTbl =
+				(uint8_t *)(prFactCalFile->channel_t);
+			break;
+		default:
+			return SERV_STATUS_AGENT_NOT_SUPPORTED;
+		}
+
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: u4SeqNum[%d] u4CalType[%d]"
+
+			"u4FactKFileLength[0x%08x]\n",
+			__func__, u4SeqNum, u4CalType, u4FactKFileLength));
+
+		if (u4SeqNum == 0) {
+			/* Send fact cal. file size first */
+			sys_ad_move_mem(hqa_frame->data + 2,
+				&u4VerNum,
+				sizeof(u4VerNum));
+			sys_ad_move_mem(
+				hqa_frame->data + 2 + sizeof(u4VerNum),
+				&u4FactKFileLength,
+				sizeof(u4FactKFileLength));
+			u4BufDataLength =
+				sizeof(u4VerNum) +
+				sizeof(u4FactKFileLength) + 2;
+		} else {
+			/* Loop the cal data to send to userspace */
+			u4SeqNum -= 1;
+
+			u4BufDataOffset =
+				u4SeqNum * (SERV_IOCTLBUFF/2 - 6);
+
+			if (u4BufDataOffset + (SERV_IOCTLBUFF/2 - 6)
+				> u4FactKFileLength)
+				u4BufDataLength =
+					u4FactKFileLength - u4BufDataOffset;
+			else
+				u4BufDataLength = SERV_IOCTLBUFF/2 - 6;
+
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: u4SeqNum[%d] u4BufDataOffset[%d] "
+
+			"u4BufDataLength[%d] prFactCalFile[0x%08x]\n",
+			__func__, u4SeqNum, u4BufDataOffset, u4BufDataLength,
+			prFactCalLookupTbl + u4BufDataOffset));
+
+			sys_ad_move_mem(hqa_frame->data + 2 + sizeof(u4VerNum),
+				prFactCalLookupTbl + u4BufDataOffset,
+				u4BufDataLength);
+
+			u4BufDataLength += 6;
+		}
+
+		update_hqa_frame(hqa_frame, u4BufDataLength, ret);
+		break;
+	default:
+		break;
+	}
+
+	return ret;
+}
+#endif /* CFG_SUPPORT_FACT_CAL == 1) */
+
 static struct hqa_cmd_entry CMD_SET3[] = {
 	/* cmd id start from 0x1300 */
 	{0x0,	hqa_mac_bbp_reg_read},
@@ -1970,13 +2360,13 @@ static struct hqa_cmd_entry CMD_SET3[] = {
 	{0x2,	hqa_mac_bbp_reg_bulk_read},
 	{0x3,	hqa_rf_reg_bulk_read},
 	{0x4,	hqa_rf_reg_bulk_write},
-	{0x5,	hqa_read_eeprom},
-	{0x6,	hqa_write_eeprom},
+	{0x5,	legacy_function},
+	{0x6,	legacy_function},
 	{0x7,	hqa_read_bulk_eeprom},
 	{0x8,	hqa_write_bulk_eeprom},
 	{0x9,	hqa_check_efuse_mode},
 	{0xa,	hqa_get_free_efuse_block},
-	{0xd,	hqa_get_tx_power},
+	{0xd,	hqa_get_tx_power_v2},
 	{0xe,	hqa_set_cfg_on_off},
 	{0xf,	hqa_get_freq_offset},
 	{0x10,	hqa_dbdc_tx_tone},
@@ -1985,10 +2375,17 @@ static struct hqa_cmd_entry CMD_SET3[] = {
 	{0x13,	hqa_get_tx_info},
 	{0x14,	hqa_get_cfg_on_off},
 	{0x15,	legacy_function},
+	{0x16,	hqa_set_bufferbin},
 	{0x17,	legacy_function},
 	{0x18,	hqa_ca53_reg_read},
 	{0x19,	hqa_ca53_reg_write},
-	{0x1a,	hqa_get_tx_tone_pwr}
+	{0x1a,	hqa_get_tx_tone_pwr},
+	{0x1b,	hqa_read_bulk_eeprom_v2},
+	{0x1c,	hqa_write_bulk_eeprom_v2},
+	{0x1f,	hqa_get_freq_offset_c2},
+#if (CFG_SUPPORT_FACT_CAL == 1)
+	{0x27,  hqa_fact_cal_file},
+#endif /* CFG_SUPPORT_FACT_CAL */
 };
 
 static s_int32 hqa_get_thermal_val(
@@ -1997,21 +2394,125 @@ static s_int32 hqa_get_thermal_val(
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_int32 value = 0;
 	u_char band_idx;
+	u_char *data = hqa_frame->data;
+	u_int32 Die_Type = 0, index = 0;
+	u_char *pu1SensorResult = NULL;
+	u_int32 adc = 0, temp = 0, sensorCount = 0, reSenCnt = 0;
+	u_int32 length = 0;
+	u_int8 idx = 0;
+	struct get_temp_adc *temp_adc = NULL;
+
+	struct THERMAL_TEMP_DATA_V2 temp_data;
+	struct GLUE_INFO *glue = wlanGetGlueInfo();
+	struct ADAPTER *ad = NULL;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
 	/* request format type */
 	band_idx = serv_test->ctrl_band_idx;
 
-	ret = mt_serv_get_thermal_val(serv_test, band_idx, &value);
+	if (hqa_frame->length == 8) {
+		do {
+			if (glue == NULL)
+				break;
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-		("%s: value: %d\n", __func__, value));
+			ad = glue->prAdapter;
 
-	/* update hqa_frame with response: status (2 bytes) */
-	value = SERV_OS_HTONL(value);
-	sys_ad_move_mem(hqa_frame->data + 2, &value, sizeof(value));
-	update_hqa_frame(hqa_frame, 2 + sizeof(value), ret);
+			/* Request format type */
+			get_param_and_shift_buf(TRUE, sizeof(Die_Type),
+						&data, (u_char *)&Die_Type);
+			get_param_and_shift_buf(TRUE, sizeof(index),
+						&data, (u_char *)&index);
+
+			ret = sys_ad_alloc_mem(&pu1SensorResult,
+				sizeof(u_int8) + (sizeof(struct get_temp_adc) *
+					DDIE_NUM));
+
+			if (ret != SERV_STATUS_SUCCESS) {
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("%s: allocate memory failed. ret: %d\n",
+				__func__, ret));
+
+				break;
+			}
+
+			temp_data.ucType = Die_Type;
+			temp_data.ucIdx = index;
+			temp_data.pu1SensorResult = pu1SensorResult;
+
+			ret = wlanQueryThermalTempV2(ad, &temp_data);
+
+			if (ret != SERV_STATUS_SUCCESS) {
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+					("%s: Fail to get thermal. ret: %d\n",
+					__func__, ret));
+
+				break;
+			}
+
+			sensorCount = *temp_data.pu1SensorResult;
+
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("%s: ucType=%d index=%d sensorCount: %d\n",
+					__func__,
+					Die_Type,
+					index,
+					sensorCount));
+
+			if (sensorCount > 0)
+				temp_adc = (struct get_temp_adc *)
+					(temp_data.pu1SensorResult + 1);
+
+			reSenCnt = SERV_OS_HTONL(sensorCount);
+			length += 2;
+			sys_ad_move_mem(hqa_frame->data + length,
+				&reSenCnt, sizeof(sensorCount));
+			length += sizeof(reSenCnt);
+
+			if (sensorCount > DDIE_NUM) {
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+					("%s: sensorCount:%d ret:%d\n",
+					__func__, sensorCount, ret));
+
+				break;
+			}
+
+			for (idx = 0 ; idx < sensorCount && idx < DDIE_NUM;
+				idx++, temp_adc++) {
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+					("%s: idx:%d adc:%d temp:%d\n",
+					__func__, idx, temp_adc->adc,
+					temp_adc->temp));
+
+				adc = temp_adc->adc;
+				temp = temp_adc->temp;
+				adc = SERV_OS_HTONL(adc);
+				temp = SERV_OS_HTONL(temp);
+				sys_ad_move_mem(hqa_frame->data + length,
+					&adc, sizeof(adc));
+				length += sizeof(adc);
+				sys_ad_move_mem(hqa_frame->data + length,
+					&temp, sizeof(temp));
+				length += sizeof(temp);
+			}
+		} while (0);
+
+		if (pu1SensorResult != NULL)
+			sys_ad_free_mem(pu1SensorResult);
+
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, length, ret);
+	} else {
+		ret = mt_serv_get_thermal_val(serv_test, band_idx, &value);
+
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: value: %d\n", __func__, value));
+
+		/* update hqa_frame with response: status (2 bytes) */
+		value = SERV_OS_HTONL(value);
+		sys_ad_move_mem(hqa_frame->data + 2, &value, sizeof(value));
+		update_hqa_frame(hqa_frame, 2 + sizeof(value), ret);
+	}
 
 	return ret;
 }
@@ -2201,30 +2702,22 @@ static s_int32 hqa_set_tssi_onoff(
 static s_int32 hqa_get_rx_statistics_leg(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
-	struct hqa_rx_stat_leg *rx_stat = NULL;
-	struct test_rx_stat_leg *test_rx_stat = NULL;
+	s_int32 ret;
+	struct hqa_rx_stat_leg rx_stat;
+	struct test_rx_stat_leg test_rx_stat;
 	u_char dw_cnt = 0, dw_idx = 0;
-	u_char *ptr2 = NULL;
-	u_int32 *ptr = NULL;
+	u_char *ptr2;
+	u_int32 *ptr;
 	u_int32 buf;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
-	ret = sys_ad_alloc_mem((u_char **)&rx_stat,
-		sizeof(struct hqa_rx_stat_leg));
-	if (ret != SERV_STATUS_SUCCESS)
-		goto error1;
-	ret = sys_ad_alloc_mem((u_char **)&test_rx_stat,
-		sizeof(struct hqa_rx_stat_leg));
-	if (ret != SERV_STATUS_SUCCESS)
-		goto error1;
 
-	ret = mt_serv_get_rx_stat_leg(serv_test, test_rx_stat);
-	sys_ad_move_mem(rx_stat, test_rx_stat,
+	ret = mt_serv_get_rx_stat_leg(serv_test, &test_rx_stat);
+	sys_ad_move_mem(&rx_stat, &test_rx_stat,
 			sizeof(struct hqa_rx_stat_leg));
 	dw_cnt = sizeof(struct hqa_rx_stat_leg) >> 2;
 
-	for (dw_idx = 0, ptr = (u_int32 *)rx_stat, ptr2 = hqa_frame->data + 2;
+	for (dw_idx = 0, ptr = (u_int32 *)&rx_stat, ptr2 = hqa_frame->data + 2;
 			dw_idx < dw_cnt; dw_idx++, ptr++, ptr2 += 4) {
 		buf = SERV_OS_HTONL(*ptr);
 		sys_ad_move_mem(ptr2, &buf, sizeof(u_int32));
@@ -2233,21 +2726,6 @@ static s_int32 hqa_get_rx_statistics_leg(
 	/* Update hqa_frame with response: status (2 bytes) */
 	update_hqa_frame(hqa_frame, 2 + sizeof(struct hqa_rx_stat_leg), ret);
 
-	if (rx_stat)
-		sys_ad_free_mem(rx_stat);
-	if (test_rx_stat)
-		sys_ad_free_mem(test_rx_stat);
-	return ret;
-error1:
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-		("%s: memory allocation fail for rx stat.\n",
-		__func__));
-	update_hqa_frame(hqa_frame, 2, ret);
-
-	if (rx_stat)
-		sys_ad_free_mem(rx_stat);
-	if (test_rx_stat)
-		sys_ad_free_mem(test_rx_stat);
 	return ret;
 }
 
@@ -2259,21 +2737,29 @@ static s_int32 hqa_get_rx_statistics_all(
 	u_int32 type_mask = 0, band_idx = 0, type_num = 0, length;
 	u_int32 blk_idx = 0, type_idx = 0, buf = 0;
 	u_int32 dw_idx = 0, dw_cnt = 0;
+	u_int32 fw_accumulate_cnt = 0, precise_rssi = 0;
 	u_int32 *ptr2 = NULL;
 	struct test_rx_stat_u *rx_stat = NULL;
 	boolean dbdc_mode = FALSE;
 	u_int8 path[TEST_ANT_NUM] = {0};
 	u_int8 path_len = 0;
-	u_int8 *ptr = NULL;
+	u_int8 *ptr;
 	u_char *data = hqa_frame->data;
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
+	u_int8 band_info_ver = 0, path_info_ver = 0,
+		user_info_ver = 0, comm_info_ver = 0;
+#else
+	u_int8 band_info_ver = 2, path_info_ver = 2,
+		user_info_ver = 0, comm_info_ver = 1;
+#endif
 	struct hqa_rx_stat_resp_format st_form[SERV_RX_STAT_TYPE_NUM] = {
-	 {SERV_RX_STAT_TYPE_BAND, 0, 0, 0,
+	 {SERV_RX_STAT_TYPE_BAND, band_info_ver, 0, 0,
 		 sizeof(struct hqa_rx_stat_band_info)},
-	 {SERV_RX_STAT_TYPE_PATH, 0, 0, 0,
+	 {SERV_RX_STAT_TYPE_PATH, path_info_ver, 0, 0,
 		 sizeof(struct hqa_rx_stat_path_info)},
-	 {SERV_RX_STAT_TYPE_USER, 0, 0, 0,
+	 {SERV_RX_STAT_TYPE_USER, user_info_ver, 0, 0,
 		 sizeof(struct hqa_rx_stat_user_info)},
-	 {SERV_RX_STAT_TYPE_COMM, 0, 0, 0,
+	 {SERV_RX_STAT_TYPE_COMM, comm_info_ver, 0, 0,
 		 sizeof(struct hqa_rx_stat_comm_info)}
 	};
 
@@ -2285,18 +2771,32 @@ static s_int32 hqa_get_rx_statistics_all(
 	get_param_and_shift_buf(TRUE, sizeof(band_idx),
 				&data, (u_char *)&band_idx);
 
+	if (hqa_frame->length == 16) {
+		get_param_and_shift_buf(TRUE, sizeof(fw_accumulate_cnt),
+				&data, (u_char *)&fw_accumulate_cnt);
+
+		get_param_and_shift_buf(TRUE, sizeof(precise_rssi),
+				&data, (u_char *)&precise_rssi);
+
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: fw_accumulate_cnt=%u, precise_rssi=%u\n",
+			__func__, fw_accumulate_cnt, precise_rssi));
+	} else {
+		fw_accumulate_cnt = 0;
+		precise_rssi = 0;
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+			("%s: hqa_frame->length=%u, not equal to 16\n",
+			__func__, hqa_frame->length));
+	}
+
 	if (band_idx >= TEST_DBDC_BAND_NUM)
 		band_idx = 0;
 
 	/* check dbdc mode condition */
 	dbdc_mode = IS_TEST_DBDC(serv_test->test_winfo);
 
-	/* sanity check for band index param */
-	if ((!dbdc_mode) && (band_idx != TEST_DBDC_BAND0))
-		goto error2;
-
 	/* check wifi path combination for specific band */
-	ret = mt_serv_get_wf_path_comb(serv_test,
+	mt_serv_get_wf_path_comb(serv_test,
 			band_idx,
 			dbdc_mode,
 			path,
@@ -2370,7 +2870,8 @@ static s_int32 hqa_get_rx_statistics_all(
 						band_idx,
 						blk_idx,
 						type_idx,
-						rx_stat);
+						rx_stat,
+						precise_rssi);
 
 					ptr2 = (u_int32 *) rx_stat;
 					dw_cnt = st_form[type_idx].blk_size
@@ -2409,36 +2910,213 @@ error1:
 		__func__));
 	update_hqa_frame(hqa_frame, 2, ret);
 	return ret;
+}
 
-error2:
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-		("%s: invalid band index for non-dbdc mode.\n",
+static s_int32 hqa_get_rx_statistics_tlv(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 band_idx = 0, rx_info_tag_num = 0;
+	u_int32 dw_idx = 0, dw_cnt = 0, buf = 0;
+	boolean dbdc_mode = FALSE;
+	uint32_t total_evt_len = 0, tag_id;
+	uint16_t fixed_len = sizeof(struct UNI_EVENT_TESTMODE_RX_STAT);
+	uint16_t data_len = 0, tags_len = 0, offset = 0;
+	u_int8 *ptr = NULL;
+	u_char *data = hqa_frame->data;
+	u_int32 *p_total_evt_data = NULL, *p_data = NULL;
+	uint8_t *tag = NULL;
+	struct test_capability capability;
+	struct GLUE_INFO *glue = wlanGetGlueInfo();
+	struct ADAPTER *ad = NULL;
+	struct RFTEST_RX_STAT_INFO_TLV *st_rx_info_sin = NULL;
+	struct UNI_EVENT_TESTMODE_RX_STAT *pst_rx_stat = NULL;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR, ("%s\n", __func__));
+
+	if (glue == NULL) {
+		ret = SERV_STATUS_AGENT_FAIL;
+		goto error1;
+	}
+
+	ad = glue->prAdapter;
+
+	/* Request format type */
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+
+	if (band_idx >= TEST_DBDC_BAND_NUM)
+		band_idx = 0;
+
+	ret = sys_ad_alloc_mem((u_char **)&st_rx_info_sin,
+			sizeof(struct RFTEST_RX_STAT_INFO_TLV));
+	if ((ret != SERV_STATUS_SUCCESS) ||
+		(st_rx_info_sin == NULL)) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("%s: memory allocation fail for rx stat.\n",
 		__func__));
-	update_hqa_frame(hqa_frame, 2, ret);
+		goto error1;
+	}
+
+	st_rx_info_sin->ucDbdcIdx = band_idx;
+
+	/* get content */
+	ret = mt_serv_get_capability(serv_test, &capability);
+
+	while (rx_info_tag_num < TEST_RX_INFO_TAG_MAX_NUM) {
+		if (capability.rx_info_cap.rx_info[rx_info_tag_num] == 0)
+			break;
+
+		st_rx_info_sin->au4TagInfo[rx_info_tag_num] =
+			capability.rx_info_cap.rx_info[rx_info_tag_num];
+
+		rx_info_tag_num++;
+	}
+
+	/* check dbdc mode condition */
+	dbdc_mode = IS_TEST_DBDC(serv_test->test_winfo);
+
+	if (rx_info_tag_num > TEST_RX_INFO_TAG_MAX_NUM) {
+		rx_info_tag_num = TEST_RX_INFO_TAG_MAX_NUM;
+		SERV_LOG(SERV_DBG_CAT_TEST,
+			SERV_DBG_LVL_ERROR, ("%s, rx_info_tag_num = %d\n",
+			__func__, rx_info_tag_num));
+	}
+
+	st_rx_info_sin->ucTagNum = rx_info_tag_num;
+
+	ret = wlanQueryRxInfoTlv(ad, st_rx_info_sin);
+
+	if (ret != SERV_STATUS_SUCCESS) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("%s: wlanQueryRxInfoTlv fail(0x%x)\n",
+		__func__, ret));
+		goto error1;
+	}
+	ret = sys_ad_alloc_mem((u_char **)&p_total_evt_data,
+			SERV_IOCTLBUFF);
+
+	if (p_total_evt_data == NULL) {
+		DBGLOG(RFTEST, ERROR, "Alloc pu4TotalEvtElmemt failed.\n");
+		goto error1;
+	}
+	data_len = st_rx_info_sin->u4EvtLen;
+	tags_len = data_len - fixed_len;
+	pst_rx_stat =
+	(struct UNI_EVENT_TESTMODE_RX_STAT *)(&(st_rx_info_sin->au4Data[0]));
+
+	p_data = p_total_evt_data;
+	/* fill Tag Number */
+	*p_data = (uint32_t)(pst_rx_stat->u1TagNum);
+	p_data++;
+	total_evt_len += sizeof(uint32_t);
+
+	tag = (uint8_t *)&st_rx_info_sin->au4Data[0] + fixed_len;
+
+	TAG_FOR_EACH(tag, tags_len, offset) {
+		if ((total_evt_len + TAG_LEN(tag) +
+			sizeof(uint32_t)) > 1024) {
+			DBGLOG(RFTEST, WARN,
+				"Event length is too long(%d)\n",
+				(total_evt_len + TAG_LEN(tag)));
+			break;
+		}
+		tag_id = (uint32_t)(((TAG_ID(tag) & 0xf000) << 16) |
+			(TAG_ID(tag) & 0x000f));
+
+		/* pack for tool */
+		/* TLV Tag */
+		*p_data = tag_id;
+		/* TLV Length exclude hdr */
+		*(p_data+1) = (uint32_t)(TAG_LEN(tag)-4);
+		/* TLV value */
+		kalMemCopy((uint8_t *)(p_data+2),
+			TAG_DATA(tag),
+			(TAG_LEN(tag)-4));
+
+		/* inband cmd tag and len is 16 bits */
+		p_data +=
+		((TAG_LEN(tag)+sizeof(uint32_t))/sizeof(uint32_t));
+		total_evt_len += (TAG_LEN(tag)+sizeof(uint32_t));
+	}
+
+	memcpy(st_rx_info_sin->au4Data,
+		p_total_evt_data, total_evt_len);
+
+	if (tags_len != offset)
+		DBGLOG(RFTEST, ERROR, "tags_len(%d) != offset(%d)\n",
+			tags_len, offset);
+
+	sys_ad_free_mem(p_total_evt_data);
+
+	ptr = hqa_frame->data;
+	dw_cnt = total_evt_len >> 2;
+	if (dw_cnt > (SERV_IOCTLBUFF >> 2)) {
+		SERV_LOG(SERV_DBG_CAT_TEST,
+			SERV_DBG_LVL_ERROR,
+			("%s, dw_cnt(%d) is bigger than 1024\n",
+		__func__, dw_cnt));
+		dw_cnt = SERV_IOCTLBUFF >> 2;
+	}
+
+	for (dw_idx = 0; dw_idx < dw_cnt; dw_idx++) {
+		buf = SERV_OS_HTONL(st_rx_info_sin->au4Data[dw_idx]);
+		sys_ad_move_mem(ptr, &buf, sizeof(buf));
+		ptr += 4;
+	}
+
+	//update event length
+	update_hqa_frame(hqa_frame, (2 + st_rx_info_sin->u4EvtLen), ret);
+	sys_ad_free_mem(st_rx_info_sin);
 	return ret;
+
+error1:
+	update_hqa_frame(hqa_frame, 2, ret);
+	if (st_rx_info_sin != NULL)
+		sys_ad_free_mem(st_rx_info_sin);
+	return ret;
+
 }
 
 static s_int32 hqa_get_capability(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_int8 *ptr = hqa_frame->data + 2;
 	struct test_capability capability;
-	u_int32 convert, i, *cast = NULL;
+	u_int32 convert, i, *cast;
 	u_int32 item_num = sizeof(struct test_capability) / 4;
+	struct GLUE_INFO *glue = wlanGetGlueInfo();
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	/* get content */
-	ret = mt_serv_get_capability(serv_test, &capability);
+	memset(&capability, 0, sizeof(struct test_capability));
 
-	/* fill header */
+	/* fill default header */
 	capability.version = GET_CAPABILITY_VER;
 	capability.tag_num = GET_CAPABILITY_TAG_NUM;
 	capability.ph_cap.tag = GET_CAPABILITY_TAG_PHY;
 	capability.ph_cap.tag_len = GET_CAPABILITY_TAG_PHY_LEN;
 	capability.ext_cap.tag = GET_CAPABILITY_TAG_PHY_EXT;
 	capability.ext_cap.tag_len = GET_CAPABILITY_TAG_PHY_EXT_LEN;
+	capability.rx_info_cap.tag = GET_CAPABILITY_TAG_RX_INFO;
+	capability.rx_info_cap.tag_len = GET_CAPABILITY_TAG_RX_INFO_LEN;
+
+	/* get content */
+	ret = mt_serv_get_capability(serv_test, &capability);
+
+	/* ext_cap.feature1: BIT0: AntSwap */
+#if CFG_SUPPORT_ANT_SWAP
+	if (glue && glue->prAdapter)
+		if (glue->prAdapter->fgIsSupportAntSwp)
+			capability.ext_cap.feature1 |= BIT(0);
+#endif /* CFG_SUPPORT_ANT_SWAP */
+
+	/* DBDC mode and support MIMO/DBDC_switch */
+	if (IS_TEST_DBDC(serv_test->test_winfo) &&
+			(capability.ext_cap.feature1&BIT(4))) {
+		capability.ph_cap.band_0_1_wf_path_num /= 2;
+	}
 
 	cast = (u_int32 *)&capability;
 
@@ -2451,6 +3129,108 @@ static s_int32 hqa_get_capability(
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	update_hqa_frame(hqa_frame, (item_num*4) + 2, ret);
+	return ret;
+}
+
+static s_int32 hqa_get_rf_type_capability(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 band_idx, convert, convert_rx;
+	struct test_capability capability;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+
+	/* get content */
+	ret = mt_serv_get_capability(serv_test, &capability);
+
+	if (ret != SERV_STATUS_SUCCESS) {
+		convert = 0;
+
+		/* TX */
+		sys_ad_move_mem(hqa_frame->data + 2, &convert,
+			sizeof(convert));
+
+		/* RX */
+		sys_ad_move_mem(hqa_frame->data + 6, &convert,
+			sizeof(convert));
+
+		update_hqa_frame(hqa_frame, 10, ret);
+		return ret;
+	}
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
+	(" capability.ph_cap.band path num = 0x%x, 0x%x\n",
+	capability.ph_cap.band_0_1_wf_path_num,
+	capability.ph_cap.band_2_3_wf_path_num));
+
+	switch (band_idx) {
+	case TEST_DBDC_BAND0:
+		convert = capability.ph_cap.band_0_1_wf_path_num & 0xF;
+		convert = SERV_OS_HTONL(convert);
+
+		convert_rx = (capability.ph_cap.band_0_1_wf_path_num>>8) & 0xF;
+		convert_rx = SERV_OS_HTONL(convert_rx);
+
+		/* DBDC mode and support MIMO/DBDC_switch */
+		if (IS_TEST_DBDC(serv_test->test_winfo) &&
+				(capability.ext_cap.feature1&BIT(4))) {
+			convert /= 2;
+			convert_rx /= 2;
+		}
+		break;
+
+	case TEST_DBDC_BAND1:
+		convert = (capability.ph_cap.band_0_1_wf_path_num>>16) & 0xF;
+		convert = SERV_OS_HTONL(convert);
+
+		convert_rx = (capability.ph_cap.band_0_1_wf_path_num>>24) & 0xF;
+		convert_rx = SERV_OS_HTONL(convert_rx);
+
+		/* DBDC mode and support MIMO/DBDC_switch */
+		if (IS_TEST_DBDC(serv_test->test_winfo) &&
+				(capability.ext_cap.feature1&BIT(4))) {
+			convert /= 2;
+			convert_rx /= 2;
+		}
+		break;
+
+	case TEST_DBDC_BAND2:
+		convert = capability.ph_cap.band_2_3_wf_path_num & 0xF;
+		convert = SERV_OS_HTONL(convert);
+
+		convert_rx = (capability.ph_cap.band_2_3_wf_path_num>>8) & 0xF;
+		convert_rx = SERV_OS_HTONL(convert_rx);
+		break;
+
+	case TEST_DBDC_BAND3:
+		convert = (capability.ph_cap.band_2_3_wf_path_num>>16) & 0xF;
+		convert = SERV_OS_HTONL(convert);
+
+		convert_rx = (capability.ph_cap.band_2_3_wf_path_num>>24) & 0xF;
+		convert_rx = SERV_OS_HTONL(convert_rx);
+
+		break;
+
+	default:
+		convert = 0;
+		convert_rx = 0;
+		break;
+	}
+
+	/* TX */
+	sys_ad_move_mem(hqa_frame->data + 2, &convert,
+		sizeof(convert));
+
+	/* RX */
+	sys_ad_move_mem(hqa_frame->data + 6, &convert_rx,
+		sizeof(convert_rx));
+
+	update_hqa_frame(hqa_frame, 10, ret);
 	return ret;
 }
 
@@ -2540,11 +3320,16 @@ static s_int32 hqa_tmr_setting(
 				&data, (u_char *)&tmr_info->through_hold);
 	get_param_and_shift_buf(TRUE, sizeof(tmr_info->iter),
 				&data, (u_char *)&tmr_info->iter);
+	get_param_and_shift_buf(TRUE, sizeof(tmr_info->toae_cal),
+				&data, (u_char *)&tmr_info->toae_cal);
+	get_param_and_shift_buf(TRUE, sizeof(tmr_info->band_idx),
+				&data, (u_char *)&tmr_info->band_idx);
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-		("%s: setting=%d, version=%d, through_hold=%d, iter=%d\n",
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, (
+		"%s: setting=%d, version=%d, through_hold=%d, iter=%d, toae_cal=%d, band_idx=%d\n",
 		__func__, tmr_info->setting, tmr_info->version,
-		tmr_info->through_hold, tmr_info->iter));
+		tmr_info->through_hold, tmr_info->iter,
+		tmr_info->toae_cal, tmr_info->band_idx));
 
 	ret = mt_serv_set_tmr(serv_test);
 
@@ -2554,10 +3339,172 @@ static s_int32 hqa_tmr_setting(
 	return ret;
 }
 
+
+static s_int32 hqa_write_buffer_done(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	struct ADAPTER *prAdapter = NULL;
+	struct GLUE_INFO *prGlueInfo = wlanGetGlueInfo();
+	struct mt66xx_chip_info *prChipInfo = NULL;
+	u_int8 aucEeprom[32];
+	u_int8 *apucEepromName[] = {(uint8_t *) "EEPROM_MT", NULL};
+	const struct firmware *fw;
+	struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T *prSetBufInfo = NULL;
+	u_int8 uTotalPage = 0, uPageIdx = 0;
+	u_int32 u4ContentLen = 0, u4BufLen = 0;
+
+
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 target = 0;
+	//struct test_eeprom *test_eprms = &serv_test->test_eprm;
+	u_char *data = hqa_frame->data;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF, ("%s\n", __func__));
+
+	if (prGlueInfo == NULL)
+		return SERV_STATUS_AGENT_FAIL;
+
+	prAdapter = prGlueInfo->prAdapter;
+	if (prAdapter == NULL)
+		return SERV_STATUS_AGENT_FAIL;
+
+	prChipInfo = prAdapter->chip_info;
+
+
+	get_param_and_shift_buf(TRUE, sizeof(target),
+				&data, (u_char *)&target);
+
+	DBGLOG(RFTEST, DEBUG, "%s target : %s (%d)\n", __func__,
+		(target == SERV_INBAND_EFUSE_MODE) ? "EFUSE" : "BUFFER MODE",
+		target);
+
+	/* get EEPROM bin file name first */
+	kalMemZero(aucEeprom, sizeof(aucEeprom));
+
+	if (prChipInfo->constructBufferBinFileName == NULL) {
+		ret = snprintf(aucEeprom, 32, "%s%x.bin",
+				apucEepromName[0],
+				prChipInfo->chip_id);
+		if (ret == 0 || ret >= 32) {
+			DBGLOG(INIT, ERROR,
+				"[%u] snprintf failed, ret: %d\n",
+				__LINE__, ret);
+			goto label_exit;
+		}
+	} else {
+		if (prChipInfo->constructBufferBinFileName(
+			prAdapter, aucEeprom) != WLAN_STATUS_SUCCESS) {
+			DBGLOG(INIT, ERROR, "gen BIN file name fail\n");
+			goto label_exit;
+		}
+	}
+
+	/* get EEPROM bin file size */
+	ret = request_firmware(&fw, aucEeprom, prGlueInfo->prDev);
+
+	if (ret != 0) {
+		DBGLOG(INIT, DEBUG,
+			"Request FW %s Fail, errno[%d]!!\n", aucEeprom, ret);
+		release_firmware(fw);
+		goto label_exit;
+	}
+
+	u4ContentLen = fw->size;
+	release_firmware(fw);
+
+	DBGLOG(INIT, DEBUG,
+		"EEPROM bin: %s(size %d bytes)\n", aucEeprom, u4ContentLen);
+
+	/* decide total page size */
+	uTotalPage = u4ContentLen / BUFFER_BIN_PAGE_SIZE;
+	if ((u4ContentLen % BUFFER_BIN_PAGE_SIZE) == 0)
+		uTotalPage--;
+
+	/* allocate memory for buffer mode info */
+	prSetBufInfo =
+		(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T *)
+		kalMemAlloc(sizeof(
+			struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T),
+			VIR_MEM_TYPE);
+
+	if (prSetBufInfo == NULL)
+		goto label_exit;
+
+	kalMemZero(prSetBufInfo,
+		sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
+
+	/* assign buffer/efuse mode */
+	prSetBufInfo->ucSourceMode = target;
+
+	if (target == SERV_INBAND_EFUSE_MODE) { /* efuse mode */
+		prSetBufInfo->ucContentFormat = CONTENT_FORMAT_WHOLE_CONTENT;
+		/*
+		 * the following parameters are not required
+		 * in FW due to FW has eFuse info
+		 *     --- uint16_t u2Count;
+		 *     --- uint8_t aBinContent[BUFFER_BIN_PAGE_SIZE];
+		 */
+	} else { /* buffer mode, SERV_INBAND_BUFFER_MODE(1) */
+		for (uPageIdx = 0; uPageIdx <= uTotalPage; uPageIdx++) {
+			/* set format */
+			prSetBufInfo->ucContentFormat = (
+				CONTENT_FORMAT_WHOLE_CONTENT |
+				((uTotalPage <<
+					BUFFER_BIN_TOTAL_PAGE_SHIFT)
+					& BUFFER_BIN_TOTAL_PAGE_MASK) |
+					((uPageIdx <<
+						BUFFER_BIN_PAGE_INDEX_SHIFT)
+					& BUFFER_BIN_PAGE_INDEX_MASK)
+				);
+
+			/* set buffer size */
+			prSetBufInfo->u2Count =
+				(u4ContentLen < BUFFER_BIN_PAGE_SIZE ?
+					u4ContentLen : BUFFER_BIN_PAGE_SIZE);
+
+			/* set buffer */
+			kalMemZero(prSetBufInfo->aBinContent,
+				BUFFER_BIN_PAGE_SIZE);
+
+			if (prSetBufInfo->u2Count != 0)
+				kalMemCopy(prSetBufInfo->aBinContent,
+					uacEEPROMImage +
+					uPageIdx * BUFFER_BIN_PAGE_SIZE,
+					prSetBufInfo->u2Count);
+
+			/* send buffer */
+			DBGLOG(INIT, DEBUG, "[%d/%d] load buffer size: 0x%x\n",
+				uPageIdx, uTotalPage, prSetBufInfo->u2Count);
+
+			ret = kalIoctl(prGlueInfo,
+				wlanoidConnacSetEfusBufferMode,
+				(void *) prSetBufInfo,
+				OFFSET_OF(
+				struct
+				PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T,
+				aBinContent) + prSetBufInfo->u2Count,
+				&u4BufLen);
+
+			/* update remain size */
+			u4ContentLen -= prSetBufInfo->u2Count;
+		}
+	}
+
+label_exit:
+	/* free memory */
+	if (prSetBufInfo != NULL)
+		kalMemFree(prSetBufInfo, VIR_MEM_TYPE,
+			sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
+
+
+	update_hqa_frame(hqa_frame, 2, ret);
+
+	return ret;
+}
 static s_int32 hqa_get_chipid(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_int32 chip_id;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
@@ -2945,9 +3892,11 @@ static s_int32 hqa_check_efuse_mode_type(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
-	u_int32 e2p_cur_mode = 0;
+	u_int32 e2p_cur_mode = SERV_BUFFER_MODE;
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+	/* set current mode 1 if use_efuse */
+	if (WINFO_GET_PARAM(serv_test, use_efuse))
+		WINFO_SET_PARAM(serv_test, e2p_cur_mode, SERV_EFUSE_MODE);
 
 	e2p_cur_mode = (u_int32)WINFO_GET_PARAM(serv_test, e2p_cur_mode);
 
@@ -2968,9 +3917,7 @@ static s_int32 hqa_check_efuse_nativemode_type(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
 	s_int32 ret = SERV_STATUS_SUCCESS;
-	u_int32 e2p_access_mode = 0;
-
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+	u_int32 e2p_access_mode = SERV_BUFFER_MODE;
 
 	e2p_access_mode = (u_int32)WINFO_GET_PARAM(serv_test, e2p_access_mode);
 
@@ -3032,19 +3979,19 @@ static s_int32 hqa_get_band_mode(
 	get_param_and_shift_buf(TRUE, sizeof(band_idx),
 				&data, (u_char *)&band_idx);
 
-	if (band_idx >= TEST_DBDC_BAND_NUM)
-		band_idx = 0;
+	if (band_idx < TEST_DBDC_BAND_NUM) {
+		/* Set parameters */
+		band_state = SERV_GET_PADDR(serv_test, test_bstat);
+		serv_test->ctrl_band_idx = (u_char)band_idx;
+		ret = mt_serv_get_band_mode(serv_test);
 
-	/* Set parameters */
-	band_state = SERV_GET_PADDR(serv_test, test_bstat);
-	serv_test->ctrl_band_idx = (u_char)band_idx;
-	ret = mt_serv_get_band_mode(serv_test);
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
+			("%s: band_type=%u\n",
+			__func__, band_state->band_type));
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
-		("%s: band_type=%u\n",
-		__func__, band_type));
-
-	band_type = SERV_OS_HTONL(band_state->band_type);
+		band_type = SERV_OS_HTONL(band_state->band_type);
+	}
+	/* else respone band_type = 0 */
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	sys_ad_move_mem(hqa_frame->data + 2, &band_type, sizeof(band_type));
@@ -3561,12 +4508,12 @@ error1:
 static s_int32 hqa_get_dump_recal(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_int32 resp_len = 6;
 	u_char *data = hqa_frame->data;
 	u_int32 band_idx = 0;
 	u_int32 recal_cnt = 0, recal_dw_num = 0;
-	u_int32 *content = NULL, *OriAddr = NULL;
+	u_int32 *content = NULL, *OriAddr;
 	u_int32 value = 0, dw_cnt = 0, i = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
@@ -3582,6 +4529,9 @@ static s_int32 hqa_get_dump_recal(
 	ret = mt_serv_get_recal_cnt(serv_test,
 		&recal_cnt, &recal_dw_num);
 
+	if (ret != SERV_STATUS_SUCCESS)
+		goto err_out;
+
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: band_idx: %d, rxv_cnt: %d, rxv_dw_num: %d\n",
 		__func__, band_idx, recal_cnt, recal_dw_num));
@@ -3596,6 +4546,13 @@ static s_int32 hqa_get_dump_recal(
 	OriAddr = content;
 
 	ret = mt_serv_get_recal_content(serv_test, content);
+
+	if (ret != SERV_STATUS_SUCCESS) {
+		if (content)
+			sys_ad_free_mem(content);
+
+		goto err_out;
+	}
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	value = SERV_OS_HTONL(recal_cnt);
@@ -3629,17 +4586,24 @@ error1:
 	update_hqa_frame(hqa_frame, resp_len, ret);
 
 	return ret;
+
+err_out:
+	if (ret)
+		SERV_LOG(SERV_DBG_CAT_ENGN, SERV_DBG_LVL_ERROR,
+			("%s: err=0x%04x\n", __func__, ret));
+
+	return ret;
 }
 
 static s_int32 hqa_get_dump_rxv(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_int32 resp_len = 2;
 	u_char *data = hqa_frame->data;
 	u_int32 band_idx = 0;
 	u_int32 rxv_cnt = 0, rxv_dw_num = 0;
-	u_int32 *content = NULL, *OriAddr = NULL;
+	u_int32 *content = NULL, *OriAddr;
 	u_int32 value = 0, dw_cnt = 0, i = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
@@ -3654,6 +4618,9 @@ static s_int32 hqa_get_dump_rxv(
 
 	ret = mt_serv_get_rxv_cnt(serv_test, &rxv_cnt, &rxv_dw_num);
 
+	if (ret != SERV_STATUS_SUCCESS)
+		goto err_out;
+
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: band_idx: %d, rxv_cnt: %d, rxv_dw_num: %d\n",
 		__func__, band_idx, rxv_cnt, rxv_dw_num));
@@ -3667,6 +4634,13 @@ static s_int32 hqa_get_dump_rxv(
 	OriAddr = content;
 
 	ret = mt_serv_get_rxv_content(serv_test, dw_cnt, content);
+
+	if (ret != SERV_STATUS_SUCCESS) {
+		if (content)
+			sys_ad_free_mem(content);
+
+		goto err_out;
+	}
 
 	/* Update hqa_frame with response: Count (2 bytes) */
 	value = SERV_OS_HTONL(rxv_cnt);
@@ -3700,9 +4674,11 @@ error1:
 	/* TODO: respond to application for error handle */
 	update_hqa_frame(hqa_frame, resp_len, ret);
 
+err_out:
 	return ret;
 }
 
+u_int32 g_test_cnt = 0;
 static s_int32 hqa_get_dump_rdd(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
@@ -3711,8 +4687,10 @@ static s_int32 hqa_get_dump_rdd(
 	u_char *data = hqa_frame->data;
 	u_int32 band_idx = 0;
 	u_int32 rdd_cnt = 0, rdd_dw_num = 0;
-	u_int32 *content = NULL, *OriAddr = NULL;
-	u_int32 value = 0, i = 0, total_cnt = 0;
+	u_int32 *content = NULL;
+	u_int32 i = 0;
+	u_int32 *total_cnt = NULL;
+	u_int32 value = 0;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -3724,9 +4702,16 @@ static s_int32 hqa_get_dump_rdd(
 
 	serv_test->ctrl_band_idx = (u_char)band_idx;
 
-	ret = mt_serv_get_rdd_cnt(serv_test, &rdd_cnt, &rdd_dw_num);
 
-	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
+	ret = mt_serv_get_rdd_cnt(serv_test, &rdd_cnt, &rdd_dw_num);
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("%s: band_idx1: %d, pulse number1: %d, rdd buffer size1: %d\n",
+		__func__, band_idx, rdd_cnt, rdd_dw_num));
+
+	if (ret != SERV_STATUS_SUCCESS)
+		goto error1;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
 		("%s: band_idx: %d, pulse number: %d, rdd buffer size: %d\n",
 		__func__, band_idx, rdd_cnt, rdd_dw_num));
 
@@ -3735,45 +4720,58 @@ static s_int32 hqa_get_dump_rdd(
 	if (ret != SERV_STATUS_SUCCESS)
 		goto error1;
 
-	OriAddr = content;
+	sys_ad_zero_mem(content, sizeof(*content) * rdd_dw_num);
 
-	ret = mt_serv_get_rdd_content(serv_test, content, &total_cnt);
+	ret = sys_ad_alloc_mem((u_char **)&total_cnt,
+		sizeof(u_int32));
+	if (ret != SERV_STATUS_SUCCESS)
+		goto error1;
 
-	if (total_cnt > 0) {
-		/* Update hqa_frame with response: status (2 bytes) */
-		/* Response format:
-		 * cmd type + cmd ID + length + Sequence +
-		 * data:
-		 * status (2 bytes) +
-		 * [count (4 bytes)] + value1 (4 bytes) + value2 (4 bytes)
-		 */
-		/* Count = Total number of 4 bytes RDD values divided by 2 */
-		value = SERV_OS_HTONL(total_cnt/2);
+	sys_ad_zero_mem(total_cnt, sizeof(*total_cnt));
+
+	ret = mt_serv_get_rdd_content(serv_test, content, total_cnt);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("total_cnt %d, test_cnt %d\n",
+		*total_cnt, g_test_cnt));
+
+	for (i = 0; i < *total_cnt; i++) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("1content[%d]: 0x%08x\n", i, *(content+i)));
+	}
+
+	if (ret != SERV_STATUS_SUCCESS)
+		goto error1;
+
+	if ((*total_cnt > 0) && (g_test_cnt == 0)) {
+		value = SERV_OS_HTONL(*total_cnt/2);
 		sys_ad_move_mem(hqa_frame->data + resp_len,
 			&value, sizeof(value));
 		resp_len += sizeof(value);
-
-		for (i = 0; i < total_cnt; i++, content++) {
+		for (i = 0; i < *total_cnt; i++, content++) {
 			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
-				("%s: content[%d]: 0x%08x\n",
-				__func__, i, *content));
+			("content[%d]: 0x%08x\n", i, *content));
 
 			value = SERV_OS_HTONL(*content);
 			sys_ad_move_mem(hqa_frame->data + resp_len,
 				&value, sizeof(value));
 			resp_len += sizeof(value);
 		}
-
+		g_test_cnt += 1;
+		*total_cnt = 0;
 	} else {
-		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
-			("%s: total_cnt %d\n", __func__, total_cnt));
+		*total_cnt = 0;
+		g_test_cnt -= 1;
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("total_cnt %d\n", *total_cnt));
 		sys_ad_move_mem(hqa_frame->data + resp_len,
 			&total_cnt, sizeof(total_cnt));
 		resp_len += sizeof(total_cnt);
 	}
 
 	/* Free memory */
-	sys_ad_free_mem(OriAddr);
+	sys_ad_free_mem(content);
+	sys_ad_free_mem(total_cnt);
 
 	update_hqa_frame(hqa_frame, resp_len, ret);
 
@@ -3782,13 +4780,46 @@ static s_int32 hqa_get_dump_rdd(
 error1:
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
 		("%s: dynamic memory allocate fail!!\n", __func__));
+	/* TODO: respond to application for error handle */
+
 	if (content)
 		sys_ad_free_mem(content);
-	/* TODO: respond to application for error handle */
+	if (total_cnt)
+		sys_ad_free_mem(total_cnt);
+
 	update_hqa_frame(hqa_frame, resp_len, ret);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("%s: dynamic memory allocate fail!!\n", __func__));
 
 	return ret;
 }
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+static s_int32 hqa_set_max_pac_ext(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 MaxPacExt = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF, ("%s\n", __func__));
+
+	/* Request format type */
+	get_param_and_shift_buf(TRUE, sizeof(MaxPacExt),
+				&data, (u_char *)&MaxPacExt);
+
+	ret = mt_serv_set_max_pac_ext(serv_test, MaxPacExt);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
+		("%s: MaxPacExt: %d\n", __func__, MaxPacExt));
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, ret);
+
+	return ret;
+}
+#endif
 
 static s_int32 hqa_get_hetb_info(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
@@ -3796,8 +4827,8 @@ static s_int32 hqa_get_hetb_info(
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_int32 resp_len = 2;
 	u_char band_idx = serv_test->ctrl_band_idx;
-	u_int32 afactor = 0, ldpc_str_sym = 0, pe_disamb = 0;
-	u_int32 tx_pe = 0, l_sig_len = 0, value = 0;
+	u_int32 afactor, ldpc_str_sym, pe_disamb;
+	u_int32 tx_pe, l_sig_len, value = 0;
 	u_int8 dmnt_ru_idx = 0;
 	struct test_ru_info *ru_info = NULL;
 
@@ -3871,7 +4902,7 @@ static s_int32 hqa_set_ru_info(
 	s_int32 ret = SERV_STATUS_SUCCESS;
 	u_int32 resp_len = 2;
 	u_int32 band_idx = 0;
-	u_int32 len = 0, seg_sta_cnt[2] = {0, 0}, sta_seq = 0, value = 0;
+	u_int32 len = 0, seg_sta_cnt[2] = {0}, sta_seq = 0, value = 0;
 	u_char param_cnt = 0, segment_idx = 0, param_loop = 0;
 	u_char *data = hqa_frame->data;
 	u_int32 mpdu_length = 0;
@@ -3991,7 +5022,7 @@ static s_int32 hqa_set_ru_info(
 					   &data,
 					   (u_char *)&value);
 		param_loop--;
-		ru_info[sta_seq].start_sp_st = value-1;
+		ru_info[sta_seq].start_sp_st = value > 0 ? (value-1) : 0;
 		get_param_and_shift_buf(TRUE,
 					   sizeof(u_int32),
 					   &data,
@@ -4049,6 +5080,693 @@ static s_int32 hqa_set_ru_info(
 	return ret;
 }
 
+#define RU_SEG_STA_CNT_MAX	4
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+static s_int32 hqa_set_ru_info_v2(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 resp_len = 2;
+	u_int32 band_idx = (u_int32)(serv_test->ctrl_band_idx);
+	u_int32 len = 0, sta_seq = 0, value = 0;
+	u_int32 seg_sta_cnt[RU_SEG_STA_CNT_MAX] = {0};
+	u_int32 u4SegCount = 0;
+	u_char param_cnt = 0, segment_idx = 0, param_loop = 0;
+	u_int32 mpdu_length = 0;
+	u_char *data = hqa_frame->data;
+	struct test_ru_allocatoin *ru_allocation = NULL;
+	struct test_ru_info *ru_info = NULL;
+	u_int8 cnt1, cnt2;
+
+	len = hqa_frame->length;
+
+	/*band idx*/
+	get_param_and_shift_buf(TRUE,
+				   sizeof(u_int32),
+				   &data,
+				   (u_char *)&band_idx);
+
+	if (band_idx >= TEST_DBDC_BAND_NUM) {
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2,
+			SERV_STATUS_AGENT_INVALID_BANDIDX);
+		return SERV_STATUS_SUCCESS;
+	}
+
+	/*seg count*/
+	get_param_and_shift_buf(TRUE,
+				   sizeof(u_int32),
+				   &data,
+				   (u_char *)&u4SegCount);
+
+	if (u4SegCount > RU_SEG_STA_CNT_MAX) {
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2, SERV_STATUS_AGENT_INVALID_PARAM);
+		return SERV_STATUS_SUCCESS;
+	}
+
+	/* param count */
+	param_cnt = sizeof(struct test_ru_info_host) / sizeof(u_int32);
+	mpdu_length = CONFIG_GET_PARAM(serv_test, tx_len, band_idx);
+	ru_allocation = CONFIG_GET_PADDR(serv_test, ru_alloc, band_idx);
+	ru_info = CONFIG_GET_PADDR(serv_test, ru_info_list[0], band_idx);
+	sys_ad_zero_mem(ru_info, sizeof(struct test_ru_info)*MAX_MULTI_TX_STA);
+	sys_ad_set_mem(ru_allocation, sizeof(*ru_allocation), 0xff);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		 ("\t\tBandidx:%d, SegCount:%d, Len:%d, ParamCount:%d\n",
+			band_idx, u4SegCount, len, param_cnt));
+
+	/* for maximum bw 80+80/160, 2 segments only */
+	for (cnt1 = 0; cnt1 < u4SegCount ; cnt1++) {
+		get_param_and_shift_buf(TRUE,
+				   sizeof(u_int32),
+				   &data, (u_char *)&seg_sta_cnt[cnt1]);
+
+		segment_idx = cnt1;
+
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		 ("%s: _segment(%d), sta_count:%d\n",
+		 __func__, cnt1, seg_sta_cnt[cnt1]));
+
+		if (seg_sta_cnt[cnt1] >= MAX_MULTI_TX_STA)
+			break;
+
+		for (cnt2 = 0; cnt2 < seg_sta_cnt[cnt1]; cnt2++) {
+			param_loop = param_cnt;
+
+			ru_info[sta_seq].valid = TRUE;
+			/* ru caterogy */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			/* ru allocation */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			hqa_translate_ru_allocation(value,
+					    &ru_info[sta_seq].allocation);
+
+			/* aid, STA_ID */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].aid = value;
+
+			/* RU index */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].ru_index = (value << 1) |
+				((segment_idx) & 0x01);
+
+			/* MCS */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].rate = value;
+
+			/* LDPC */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].ldpc = value;
+
+			/* nss */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].nss = value;
+
+			/* start spatial stream */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			if (value > 0)
+				ru_info[sta_seq].start_sp_st = value-1;
+			else
+				ru_info[sta_seq].start_sp_st = 0;
+
+
+			/* MPDU length */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			if (value > 24)
+				ru_info[sta_seq].mpdu_length = value;
+			else
+				ru_info[sta_seq].mpdu_length = mpdu_length;
+
+			/* alpha , power? */
+			if (param_loop) {
+				get_param_and_shift_buf(TRUE,
+					sizeof(u_int32),
+					&data, (u_char *)&value);
+				param_loop--;
+				ru_info[sta_seq].alpha = value;
+			}
+
+			/* MU NSS */
+			if (param_loop) {
+				get_param_and_shift_buf(TRUE,
+					sizeof(u_int32),
+					&data, (u_char *)&value);
+				param_loop--;
+				ru_info[sta_seq].ru_mu_nss = value;
+			}
+
+			/* handle ps160 */
+			if (cnt1 < 2)	/* segment0 , segment1 */
+				ru_info[sta_seq].ps160 = 0;
+			else	/* segment2 , segment3 */
+				ru_info[sta_seq].ps160 = 1;
+
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("%s: seg_idx[%d]alloc[0x%x]: ru_idx:%d\n",
+					__func__, segment_idx,
+					ru_info[sta_seq].allocation,
+					ru_info[sta_seq].ru_index >> 1));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\trate:%x, ldpc:%d\n",
+					ru_info[sta_seq].rate,
+					ru_info[sta_seq].ldpc));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\tnss:%d, mimo nss:%d\n",
+					ru_info[sta_seq].nss,
+					ru_info[sta_seq].ru_mu_nss));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\t start spatial stream:%d,\n",
+					ru_info[sta_seq].start_sp_st));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\tmpdu len=%d,alpha:%d,ps160:%d\n\n",
+					ru_info[sta_seq].mpdu_length,
+					ru_info[sta_seq].alpha,
+					ru_info[sta_seq].ps160));
+
+			/* Sta RU info, done */
+			sta_seq++;
+
+		}
+	}
+
+	update_hqa_frame(hqa_frame, resp_len, ret);
+
+	return ret;
+}
+
+static s_int32 hqa_set_ru_info_v3(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 resp_len = 2;
+	u_int32 band_idx = (u_int32)(serv_test->ctrl_band_idx);
+	u_int32 len = 0, sta_seq = 0, value = 0;
+	u_int32 seg_sta_cnt[RU_SEG_STA_CNT_MAX] = {0};
+	u_int32 seg_dru_en[RU_SEG_STA_CNT_MAX] = {0};
+	u_int32 u4SegCount = 0;
+	u_char param_cnt = 0, segment_idx = 0, param_loop = 0;
+	u_int32 mpdu_length = 0;
+	u_char *data = hqa_frame->data;
+	struct test_ru_allocatoin *ru_allocation = NULL;
+	struct test_ru_info *ru_info = NULL;
+	u_int8 cnt1, cnt2;
+
+	len = hqa_frame->length;
+
+	/*band idx*/
+	get_param_and_shift_buf(TRUE,
+				   sizeof(u_int32),
+				   &data,
+				   (u_char *)&band_idx);
+
+	if (band_idx >= TEST_DBDC_BAND_NUM) {
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2,
+			SERV_STATUS_AGENT_INVALID_BANDIDX);
+		return SERV_STATUS_SUCCESS;
+	}
+
+	/*seg count*/
+	get_param_and_shift_buf(TRUE,
+				   sizeof(u_int32),
+				   &data,
+				   (u_char *)&u4SegCount);
+
+	if (u4SegCount > RU_SEG_STA_CNT_MAX) {
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2, SERV_STATUS_AGENT_INVALID_PARAM);
+		return SERV_STATUS_SUCCESS;
+	}
+
+	/* param count */
+	param_cnt = sizeof(struct test_ru_info_host) / sizeof(u_int32);
+	mpdu_length = CONFIG_GET_PARAM(serv_test, tx_len, band_idx);
+	ru_allocation = CONFIG_GET_PADDR(serv_test, ru_alloc, band_idx);
+	ru_info = CONFIG_GET_PADDR(serv_test, ru_info_list[0], band_idx);
+	sys_ad_zero_mem(ru_info, sizeof(struct test_ru_info)*MAX_MULTI_TX_STA);
+	sys_ad_set_mem(ru_allocation, sizeof(*ru_allocation), 0xff);
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		 ("\t\tBandidx:%d, SegCount:%d, Len:%d, ParamCount:%d\n",
+			band_idx, u4SegCount, len, param_cnt));
+
+	/* for maximum bw 80+80/160, 2 segments only */
+	for (cnt1 = 0; cnt1 < u4SegCount ; cnt1++) {
+		get_param_and_shift_buf(TRUE,
+				   sizeof(u_int32),
+				   &data, (u_char *)&seg_sta_cnt[cnt1]);
+
+		CONFIG_SET_PARAM(serv_test, seg_sta_cnt[cnt1],
+			(u_int32)seg_sta_cnt[cnt1], band_idx);
+
+		segment_idx = cnt1;
+
+		if (seg_sta_cnt[cnt1] > 0) {
+			/* dRU_Enable */
+			get_param_and_shift_buf(TRUE,
+					sizeof(u_int32),
+					&data, (u_char *)&seg_dru_en[cnt1]);
+		}
+
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		 ("%s: _segment(%d), sta_count:%d, dRU_en:%d\n",
+		 __func__, cnt1, seg_sta_cnt[cnt1], seg_dru_en[cnt1]));
+
+		if (seg_sta_cnt[cnt1] >= MAX_MULTI_TX_STA)
+			break;
+
+		for (cnt2 = 0; cnt2 < seg_sta_cnt[cnt1]; cnt2++) {
+			param_loop = param_cnt;
+
+			ru_info[sta_seq].valid = TRUE;
+			/* ru caterogy */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			/* ru allocation */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			hqa_translate_ru_allocation(value,
+					    &ru_info[sta_seq].allocation);
+
+			/* aid, STA_ID */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].aid = value;
+
+			/* RU index */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].ru_index = (value << 1) |
+				((segment_idx) & 0x01);
+
+			/* MCS */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].rate = value;
+
+			/* LDPC */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].ldpc = value;
+
+			/* nss */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].nss = value;
+
+			/* start spatial stream / dRU_BW */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			ru_info[sta_seq].dRU_valid = TRUE;
+			ru_info[sta_seq].dRU_en = (boolean)seg_dru_en[cnt1];
+			if (seg_dru_en[cnt1] == 0)
+				/* start spatial stream */
+				if (value > 0)
+					ru_info[sta_seq].start_sp_st = value-1;
+				else
+					ru_info[sta_seq].start_sp_st = 0;
+			else
+				/* dRU BW */
+				ru_info[sta_seq].start_sp_st = value;
+
+
+			/* MPDU length */
+			get_param_and_shift_buf(TRUE,
+						   sizeof(u_int32),
+						   &data, (u_char *)&value);
+			param_loop--;
+			if (value > 24)
+				ru_info[sta_seq].mpdu_length = value;
+			else
+				ru_info[sta_seq].mpdu_length = mpdu_length;
+
+			/* alpha , power? */
+			if (param_loop) {
+				get_param_and_shift_buf(TRUE,
+					sizeof(u_int32),
+					&data, (u_char *)&value);
+				param_loop--;
+				ru_info[sta_seq].alpha = value;
+			}
+
+			/* MU NSS */
+			if (param_loop) {
+				get_param_and_shift_buf(TRUE,
+					sizeof(u_int32),
+					&data, (u_char *)&value);
+				param_loop--;
+				ru_info[sta_seq].ru_mu_nss = value;
+			}
+
+			/* handle ps160 */
+			if (cnt1 < 2)	/* segment0 , segment1 */
+				ru_info[sta_seq].ps160 = 0;
+			else	/* segment2 , segment3 */
+				ru_info[sta_seq].ps160 = 1;
+
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("%s: seg_idx[%d]alloc[0x%x]: ru_idx:%d\n",
+					__func__, segment_idx,
+					ru_info[sta_seq].allocation,
+					ru_info[sta_seq].ru_index >> 1));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\trate:%x, ldpc:%d\n",
+					ru_info[sta_seq].rate,
+					ru_info[sta_seq].ldpc));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\tnss:%d, mimo nss:%d\n",
+					ru_info[sta_seq].nss,
+					ru_info[sta_seq].ru_mu_nss));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\t start spatial stream:%d,\n",
+					ru_info[sta_seq].start_sp_st));
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+				("\t\t\t\tmpdu len=%d,alpha:%d,ps160:%d\n\n",
+					ru_info[sta_seq].mpdu_length,
+					ru_info[sta_seq].alpha,
+					ru_info[sta_seq].ps160));
+
+			/* Sta RU info, done */
+			sta_seq++;
+
+		}
+	}
+
+	update_hqa_frame(hqa_frame, resp_len, ret);
+
+	return ret;
+}
+
+#endif
+
+static s_int32 hqa_pl_calibration(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+#if (CFG_SUPPORT_PLCAL == 0)
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, SERV_STATUS_SUCCESS);
+	return SERV_STATUS_SUCCESS;
+#else
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_int32 resp_len = 2; /* 2 bytes for status */
+	u_int32 i = 0, rsp_cnt = 0, in_ofs = 0, out_data = 0;
+	u_int32 *p_idx;
+	u_char *data = hqa_frame->data;
+	u_char *rsp_data = NULL;
+	size_t sz_u32 = sizeof(u_int32);
+	struct TEST_MODE_PL_CAL plcal = {0};
+	struct GLUE_INFO *glue = wlanGetGlueInfo();
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	if (glue == NULL) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: glue info is null\n", __func__));
+
+		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+		goto err_out;
+	}
+
+	/* Parse input parameter
+	 * [0] band index (4 bytes), [1] plcal id (4 bytes)
+	 * [2] action id  (4 bytes), [3] flags    (4 bytes)
+	 * [4] In counter (4 bytes), [5] In data  (4 x 100 bytes)
+	 */
+	in_ofs = offsetof(struct TEST_MODE_PL_CAL, u4InData) / sz_u32;
+	for (i = 0; i < in_ofs; i++) {
+		p_idx = (&plcal.u4BandIdx) + i;
+		get_param_and_shift_buf(TRUE, sz_u32, &data, (u_char *)p_idx);
+	}
+
+	if (plcal.u4InCnt > PLCAL_MAX_CNT) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: in cnt overflow(%d)\n", __func__, plcal.u4InCnt));
+
+		ret = SERV_STATUS_ENGINE_INVALID_LEN;
+		goto err_out;
+	}
+
+	/* Parse input data buffer */
+	for (i = 0; i < plcal.u4InCnt; i++) {
+		p_idx = plcal.u4InData + i;
+		get_param_and_shift_buf(TRUE, sz_u32, &data, (u_char *)p_idx);
+	}
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
+		("%s, dbdc(%d) id(%d) act(%d) flags(%d) InCnt(%d)\n"
+		, __func__, plcal.u4BandIdx, plcal.u4PLCalId
+		, plcal.u4Action, plcal.u4Flags, plcal.u4InCnt));
+
+	/* Send unify command to firmware */
+	if (wlanTestModePlCal(glue->prAdapter, &plcal) != WLAN_STATUS_SUCCESS) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+		("%s: plcal fail\n", __func__));
+
+		ret = SERV_STATUS_ENGINE_FAIL;
+		goto err_out;
+	}
+
+	/* Check output counter */
+	if (plcal.u4OutCnt > PLCAL_MAX_CNT) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: out cnt err(%d)\n", __func__, plcal.u4OutCnt));
+
+		ret = SERV_STATUS_ENGINE_INVALID_LEN;
+		goto err_out;
+	}
+
+	rsp_cnt = SERV_OS_HTONL(plcal.u4OutCnt);
+	rsp_data = hqa_frame->data + resp_len;
+	sys_ad_move_mem(rsp_data, (u_char *)&rsp_cnt, sz_u32);
+	resp_len += sz_u32;
+
+	for (i = 0; i < plcal.u4OutCnt; i++) {
+		out_data = SERV_OS_HTONL(*(plcal.u4OutData + i));
+		rsp_data = hqa_frame->data + resp_len;
+		sys_ad_move_mem(rsp_data, (u_char *)&out_data, sz_u32);
+		resp_len += sz_u32;
+	}
+
+err_out:
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, resp_len, ret);
+	return ret;
+#endif /* CFG_SUPPORT_PL_CAL */
+}
+
+static s_int32 hqa_set_efem_mode(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 band_idx = 0;
+	u_int32 ch_band = 0;
+	u_int32 wf_path = 0;
+	u_int32 enable = 0;
+	u_int32 mode = 0;
+	u_int32 level = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+	get_param_and_shift_buf(TRUE, sizeof(ch_band),
+				&data, (u_char *)&ch_band);
+	get_param_and_shift_buf(TRUE, sizeof(wf_path),
+				&data, (u_char *)&wf_path);
+	get_param_and_shift_buf(TRUE, sizeof(enable),
+				&data, (u_char *)&enable);
+	get_param_and_shift_buf(TRUE, sizeof(mode),
+				&data, (u_char *)&mode);
+	get_param_and_shift_buf(TRUE, sizeof(level),
+				&data, (u_char *)&level);
+
+	ret = mt_serv_set_efem_mode(serv_test, band_idx,
+		ch_band, wf_path, enable, mode, level);
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, ret);
+
+	return ret;
+}
+
+static s_int32 hqa_set_tx_gain(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 band_idx = 0;
+	u_int32 ch_band = 0;
+	u_int32 wf_path = 0;
+	u_int32 enable = 0;
+	u_int32 gain_type = 0;
+	u_int32 value = 0;
+	u_int32 count = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+	get_param_and_shift_buf(TRUE, sizeof(ch_band),
+				&data, (u_char *)&ch_band);
+	get_param_and_shift_buf(TRUE, sizeof(wf_path),
+				&data, (u_char *)&wf_path);
+	get_param_and_shift_buf(TRUE, sizeof(enable),
+				&data, (u_char *)&enable);
+	get_param_and_shift_buf(TRUE, sizeof(gain_type),
+				&data, (u_char *)&gain_type);
+
+	for (count = 0; count < 32; count++) {
+		get_param_and_shift_buf(TRUE, sizeof(value),
+					&data, (u_char *)&value);
+
+		if (gain_type & BIT(count))
+			ret = mt_serv_set_tx_gain(serv_test, band_idx,
+				ch_band, wf_path, enable, BIT(count), value);
+	}
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, ret);
+
+	return ret;
+}
+
+static s_int32 hqa_set_etssi_gain(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 band_idx = 0;
+	u_int32 ch_band = 0;
+	u_int32 wf_path = 0;
+	u_int32 enable = 0;
+	u_int32 gain_value = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+	get_param_and_shift_buf(TRUE, sizeof(ch_band),
+				&data, (u_char *)&ch_band);
+	get_param_and_shift_buf(TRUE, sizeof(wf_path),
+				&data, (u_char *)&wf_path);
+	get_param_and_shift_buf(TRUE, sizeof(enable),
+				&data, (u_char *)&enable);
+	get_param_and_shift_buf(TRUE, sizeof(gain_value),
+				&data, (u_char *)&gain_value);
+
+	ret = mt_serv_set_etssi_gain(serv_test, band_idx,
+		ch_band, wf_path, enable, gain_value);
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2, ret);
+
+	return ret;
+}
+
+static s_int32 hqa_get_tssi_meas_dbv(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret;
+	u_char *data = hqa_frame->data;
+	u_int32 band_idx = 0;
+	u_int32 wf_path = 0;
+	u_int32 dbv_value = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(band_idx),
+				&data, (u_char *)&band_idx);
+	get_param_and_shift_buf(TRUE, sizeof(wf_path),
+				&data, (u_char *)&wf_path);
+
+	ret = mt_serv_get_tssi_meas_dbv(serv_test, band_idx,
+		wf_path, &dbv_value);
+
+	dbv_value = SERV_OS_HTONL(dbv_value);
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	sys_ad_move_mem(hqa_frame->data + 2, &dbv_value, sizeof(dbv_value));
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2 + sizeof(dbv_value), ret);
+
+	return ret;
+}
+
+static s_int32 hqa_get_sleep_check(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret;
+	u_char *data = hqa_frame->data;
+	u_int32 action = 0;
+	u_int32 sleep_result = 0;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
+
+	get_param_and_shift_buf(TRUE, sizeof(action),
+				&data, (u_char *)&action);
+
+	ret = mt_serv_get_sleep_check(serv_test, action,
+		&sleep_result);
+
+	sleep_result = SERV_OS_HTONL(sleep_result);
+
+	sys_ad_move_mem(hqa_frame->data + 2,
+		&sleep_result, sizeof(sleep_result));
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	update_hqa_frame(hqa_frame, 2 + sizeof(sleep_result), ret);
+
+	return ret;
+}
+
 static struct hqa_cmd_entry CMD_SET5[] = {
 	/* cmd id start from 0x1500 */
 	{0x0,	hqa_get_fw_info},
@@ -4064,7 +5782,7 @@ static struct hqa_cmd_entry CMD_SET5[] = {
 	{0xa,	hqa_do_cal_item},
 	{0xf,	hqa_tmr_setting},
 	{0x10,	legacy_function},
-	{0x11,	todo_function},
+	{0x11,	hqa_write_buffer_done},
 	{0x12,	legacy_function},
 	{0x13,	legacy_function},
 	{0x14,	hqa_get_chipid},
@@ -4076,6 +5794,8 @@ static struct hqa_cmd_entry CMD_SET5[] = {
 	{0x1a,	hqa_mps_stop},
 	{0x1c,	hqa_get_rx_statistics_all},
 	{0x1d,	hqa_get_capability},
+	{0x1e,	hqa_get_rf_type_capability},
+	{0x1f,	hqa_get_rx_statistics_tlv},
 	{0x21,	legacy_function},
 	{0x22,	hqa_check_efuse_mode_type},
 	{0x23,	hqa_check_efuse_nativemode_type},
@@ -4101,7 +5821,20 @@ static struct hqa_cmd_entry CMD_SET5[] = {
 	{0x82,	hqa_get_dump_rxv},
 	{0x83,	hqa_get_dump_rdd},
 	{0x91,	hqa_get_hetb_info},
-	{0x94,	hqa_set_ru_info}
+	{0x94,	hqa_set_ru_info},
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	{0x90,  hqa_set_max_pac_ext},
+	{0x96,	hqa_set_ru_info_v2},
+#endif
+	{0x97,	hqa_pl_calibration},
+	{0x9a,	hqa_set_efem_mode},
+	{0x9b,	hqa_set_tx_gain},
+	{0x9c,	hqa_set_etssi_gain},
+	{0x9d,	hqa_get_tssi_meas_dbv},
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	{0xA1,	hqa_set_ru_info_v3},
+#endif
+	{0xA2,	hqa_get_sleep_check},
 };
 
 static s_int32 hqa_set_channel_ext(
@@ -4369,6 +6102,11 @@ static s_int32 hqa_start_tx_ext(
 	get_param_and_shift_buf(TRUE, sizeof(param.hw_tx_enable),
 				&data, (u_char *)&param.hw_tx_enable);
 
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	get_param_and_shift_buf(TRUE, sizeof(param.puncture),
+				&data, (u_char *)&param.puncture);
+#endif
+
 	if (!param.pkt_cnt)
 		param.pkt_cnt = 0x8fffffff;
 
@@ -4384,6 +6122,10 @@ static s_int32 hqa_start_tx_ext(
 			(u_char)param.stbc, param.band_idx);
 	CONFIG_SET_PARAM(serv_test, ldpc,
 			(u_char)param.ldpc, param.band_idx);
+	CONFIG_SET_PARAM(serv_test, ibf,
+			(u_char)param.ibf, param.band_idx);
+	CONFIG_SET_PARAM(serv_test, ebf,
+			(u_char)param.ebf, param.band_idx);
 #if 0	/* remove tx_path setting while start Tx,
 	 * it should be done prior to switch channel
 	 */
@@ -4402,6 +6144,12 @@ static s_int32 hqa_start_tx_ext(
 		CONFIG_SET_PARAM(serv_test, tx_pwr[ant_idx],
 			(u_int32)param.pwr, param.band_idx);
 	WINFO_SET_PARAM(serv_test, hw_tx_enable, param.hw_tx_enable);
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	CONFIG_SET_PARAM(serv_test, puncture,
+			(u_int16)param.puncture, param.band_idx);
+#endif
+
 	if (mt_serv_submit_tx(serv_test) != SERV_STATUS_SUCCESS)
 		goto err_out;
 
@@ -4419,6 +6167,11 @@ static s_int32 hqa_start_tx_ext(
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
 		("%s: gi=%u, nss=%u hwtx=%u\n",
 		__func__, param.gi, param.nss, param.hw_tx_enable));
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF,
+		("%s: puncture=%u\n", __func__, param.puncture));
+#endif
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	sys_ad_move_mem(hqa_frame->data + 2, &param.ext_id,
@@ -4680,7 +6433,7 @@ static s_int32 hqa_listmode_tx_seg(
 				sizeof(struct list_mode_event));
 
 		if (ret != SERV_STATUS_SUCCESS) {
-			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 				("%s pRsp alloc=%d\n", __func__, ret));
 			break;
 		}
@@ -4692,7 +6445,7 @@ static s_int32 hqa_listmode_tx_seg(
 				ParserSegHeader.u4SegParaNum));
 
 		if (ret != SERV_STATUS_SUCCESS) {
-			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 				("%s pSendSegHeader alloc=%d\n",
 				__func__, ret));
 			break;
@@ -4724,15 +6477,13 @@ static s_int32 hqa_listmode_tx_seg(
 			if (pSendSegHeader->u4SegParaNum >
 				LIST_MODE_FW_SEG_PARA_NUM_MAX) {
 				SERV_LOG(SERV_DBG_CAT_TEST,
-					SERV_DBG_LVL_ERROR,
+					SERV_DBG_LVL_TRACE,
 					("%s: allocate eeprom memory fail\n",
 					__func__));
+
 				ret = SERV_STATUS_AGENT_INVALID_PARAM;
-
 				update_hqa_frame(hqa_frame, 2, ret);
-
-				return ret;
-
+				break;
 			}
 
 			/* segment parser */
@@ -4745,12 +6496,12 @@ static s_int32 hqa_listmode_tx_seg(
 				&data,
 				(u_char *)&pSendSegHeader->au4Buffer[i]);
 			}
-
+#if 0
 			/* debug log */
 			if (remain_seg_num == 0) {
 				for (i = 0; i < seg_para_num; i += 19) {
 				SERV_LOG(SERV_DBG_CAT_TEST,
-				SERV_DBG_LVL_TRACE,
+				SERV_DBG_LVL_ERROR,
 				("seg %d:%d %d %d %d %d %d %d %d %d %d\n",
 				i,
 				pSendSegHeader->au4Buffer[i],
@@ -4765,7 +6516,7 @@ static s_int32 hqa_listmode_tx_seg(
 				pSendSegHeader->au4Buffer[i+9])
 				);
 				SERV_LOG(SERV_DBG_CAT_TEST,
-				SERV_DBG_LVL_TRACE,
+				SERV_DBG_LVL_ERROR,
 				("%d %d %d %d %d %d %d %d %d\n",
 				i+10,
 				pSendSegHeader->au4Buffer[i+10],
@@ -4780,7 +6531,7 @@ static s_int32 hqa_listmode_tx_seg(
 				);
 				}
 			}
-
+#endif
 			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 				("%s send_seg_num(%d), remain_seg_num(%d)\n",
 				__func__, ParserSegHeader.u4SegNum,
@@ -4794,7 +6545,7 @@ static s_int32 hqa_listmode_tx_seg(
 					pRsp);
 
 			if (ret != SERV_STATUS_SUCCESS) {
-				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 					("%s mt_serv_listmode_cmd=%d\n",
 					__func__, ret));
 				break;
@@ -4825,11 +6576,13 @@ static s_int32 hqa_listmode_tx_seg(
 static s_int32 hqa_listmode_tx_cmd(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_char *data = hqa_frame->data;
 	u_int32 ext_id = 0;
 	u_char *pbuf = NULL;
+	u_int32 rsp_len = 0;
 	struct list_mode_tx_seg_header *ptx_seg = NULL;
+	struct list_mode_event *pRsp = NULL;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s\n", __func__));
@@ -4847,15 +6600,30 @@ static s_int32 hqa_listmode_tx_cmd(
 		if (ret != SERV_STATUS_SUCCESS)
 			break;
 
+		/* alloc buffer to receive from FW */
+		ret = sys_ad_alloc_mem((u_char **)&pRsp,
+				sizeof(struct list_mode_event));
+
+		if (ret != SERV_STATUS_SUCCESS)
+			break;
+
 		ptx_seg = (struct list_mode_tx_seg_header *)pbuf;
 		ptx_seg->u4ExtId = ext_id;
 
 		ret = mt_serv_listmode_cmd(serv_test, pbuf,
-			sizeof(struct list_mode_tx_seg_header), 0, NULL);
+			sizeof(struct list_mode_tx_seg_header),
+			&rsp_len,
+			pRsp);
+
+		if (ret != SERV_STATUS_SUCCESS)
+			break;
 	}	while (0);
 
 	if (pbuf != NULL)
 		sys_ad_free_mem(pbuf);
+
+	if (pRsp != NULL)
+		sys_ad_free_mem(pRsp);
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	sys_ad_move_mem(hqa_frame->data + 2, (u_char *)&ext_id,
@@ -4923,7 +6691,7 @@ static s_int32 hqa_listmode_rx_seg(
 				sizeof(struct list_mode_event));
 
 		if (ret != SERV_STATUS_SUCCESS) {
-			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 				("%s pRsp alloc=%d\n", __func__, ret));
 			break;
 		}
@@ -4936,7 +6704,7 @@ static s_int32 hqa_listmode_rx_seg(
 				ParserSegHeader.u4SegParaNum));
 
 		if (ret != SERV_STATUS_SUCCESS) {
-			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 				("%s pSendSegHeader alloc=%d\n",
 				__func__, ret));
 			break;
@@ -4966,15 +6734,13 @@ static s_int32 hqa_listmode_rx_seg(
 			/* overflow check */
 			if (pSendSegHeader->u4SegParaNum >
 				LIST_MODE_FW_SEG_PARA_NUM_MAX) {
-				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 					("%s: allocate eeprom memory fail\n",
 					__func__));
+
 				ret = SERV_STATUS_AGENT_INVALID_PARAM;
-
 				update_hqa_frame(hqa_frame, 2, ret);
-
-				return ret;
-
+				break;
 			}
 
 			/* segment parser */
@@ -5023,7 +6789,7 @@ static s_int32 hqa_listmode_rx_seg(
 					pRsp);
 
 			if (ret != SERV_STATUS_SUCCESS) {
-				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+				SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 					("%s mt_serv_listmode_cmd=%d\n",
 					__func__, ret));
 				break;
@@ -5054,11 +6820,13 @@ static s_int32 hqa_listmode_rx_seg(
 static s_int32 hqa_listmode_rx_cmd(
 	struct service_test *serv_test, struct hqa_frame *hqa_frame)
 {
-	s_int32 ret = SERV_STATUS_SUCCESS;
+	s_int32 ret;
 	u_char *data = hqa_frame->data;
 	u_int32 ext_id = 0;
 	u_char *pbuf = NULL;
+	u_int32 rsp_len = 0;
 	struct list_mode_rx_seg_header *prx_seg = NULL;
+	struct list_mode_event *pRsp = NULL;
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
@@ -5075,15 +6843,30 @@ static s_int32 hqa_listmode_rx_cmd(
 		if (ret != SERV_STATUS_SUCCESS)
 			break;
 
+		/* alloc buffer to receive from FW */
+		ret = sys_ad_alloc_mem((u_char **)&pRsp,
+				sizeof(struct list_mode_event));
+
+		if (ret != SERV_STATUS_SUCCESS)
+			break;
+
 		prx_seg = (struct list_mode_rx_seg_header *)pbuf;
 		prx_seg->u4ExtId = ext_id;
 
 		ret = mt_serv_listmode_cmd(serv_test, pbuf,
-			sizeof(struct list_mode_rx_seg_header), 0, NULL);
+			sizeof(struct list_mode_rx_seg_header),
+			&rsp_len,
+			pRsp);
+
+		if (ret != SERV_STATUS_SUCCESS)
+			break;
 	} while (0);
 
 	if (pbuf != NULL)
 		sys_ad_free_mem(pbuf);
+
+	if (pRsp != NULL)
+		sys_ad_free_mem(pRsp);
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	sys_ad_move_mem(hqa_frame->data + 2, (u_char *)&ext_id,
@@ -5106,7 +6889,7 @@ static s_int32 hqa_listmode_rx_get_status(
 	u_int32 rsp_len = 0;
 	u_char *pevent = NULL;
 	struct list_mode_rx_get_status *pget_status = NULL;
-	struct list_mode_event *prx_event = NULL;
+	struct list_mode_event *prx_event;
 	u_int8 *ptr = hqa_frame->data + 2;
 	u_int32 total_frame, item_num, convert, i, *cast = NULL;
 	u_int32 seg_num_start = 0;
@@ -5382,6 +7165,193 @@ static s_int32 hqa_off_ch_scan(
 	return ret;
 }
 
+#if CFG_SUPPORT_XONVRAM
+static s_int32 hqa_do_xo_calibration(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret = SERV_STATUS_SUCCESS;
+	u_char *data = hqa_frame->data;
+	u_int32 resp_len = 2, ext_id = 0, value = 0;
+	struct TEST_MODE_XO_CAL xo_data = {0};
+	struct GLUE_INFO *glue = wlanGetGlueInfo();
+	struct ADAPTER *ad = NULL;
+
+	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_OFF, ("%s\n", __func__));
+
+	do {
+		if (glue == NULL)
+			break;
+
+		ad = glue->prAdapter;
+
+		/* Get parameters from command frame */
+		/*  ext_id (4 bytes), cal_type (4 bytes), clk_src (4 bytes) */
+		/*  mode (4 bytes), target_freq (4 bytes) */
+		get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&ext_id);
+		get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&xo_data.u4CalType);
+		get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&xo_data.u4ClkSrc);
+		get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&xo_data.u4Mode);
+		get_param_and_shift_buf(TRUE, sizeof(u_int32),
+				&data, (u_char *)&xo_data.u4TargetReq);
+
+		if (wlanTestModeXoCal(ad, &xo_data) != WLAN_STATUS_SUCCESS)
+			break;
+
+		sys_ad_move_mem(hqa_frame->data + 2, (u_char *)&ext_id,
+				sizeof(ext_id));
+		resp_len += sizeof(ext_id);
+
+		value = SERV_OS_HTONL(xo_data.u4AxmFreq);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4AxmC1Freq);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4AxmC2Freq);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4AxmC1Comp);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4AxmC2Comp);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4BtmFreq);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4BtmC1Freq);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4BtmC2Freq);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4BtmC1Comp);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		value = SERV_OS_HTONL(xo_data.u4BtmC2Comp);
+		sys_ad_move_mem(hqa_frame->data + resp_len,
+			&value, sizeof(value));
+		resp_len += sizeof(value);
+
+		update_hqa_frame(hqa_frame, resp_len, ret);
+		return ret;
+	} while (0);
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	sys_ad_move_mem(hqa_frame->data + 2, (u_char *) &ext_id,
+			sizeof(ext_id));
+	update_hqa_frame(hqa_frame, 2 + sizeof(ext_id), ret);
+
+	return ret;
+}
+#endif /* CFG_SUPPORT_XONVRAM */
+
+static s_int32 hqa_listmode_gencfg(
+	struct service_test *serv_test, struct hqa_frame *hqa_frame)
+{
+	s_int32 ret;
+	u_char *data = hqa_frame->data;
+	u_int8 *ptr = hqa_frame->data + 2;
+	u_int32 ext_id = 0, rsp_len = 0;
+	u_int32 frm_sz = 0, cnvt = 0, i, item_num, seg_i;
+	u_int32 *cast = NULL;
+	struct list_mode_gen_seg seg = {0};
+	struct list_mode_event rsp = {0};
+
+	enum SERV_DBG {
+		STEST = SERV_DBG_CAT_TEST,
+		LTC = SERV_DBG_LVL_TRACE
+	};
+
+	get_param_and_shift_buf(TRUE, sizeof(ext_id), &data, (u_char *)&ext_id);
+	SERV_LOG(STEST, LTC, ("%s ext_id(%d)\n", __func__, ext_id));
+
+	seg.u4ExtId = ext_id;
+	ret = mt_serv_listmode_cmd(serv_test, (u_char *) &seg, sizeof(seg),
+		&rsp_len, &rsp);
+
+	/* first event, save total_num and ext_id */
+	sys_ad_move_mem(ptr, &rsp.u4ExtId, sizeof(rsp.u4ExtId));
+	ptr += sizeof(rsp.u4ExtId);
+	frm_sz += sizeof(rsp.u4ExtId);
+	SERV_LOG(STEST, LTC, ("%s ExtId(%d)\n", __func__, rsp.u4ExtId));
+
+	/* Get total number of segments */
+	sys_ad_move_mem(ptr, &rsp.u4SegNumTotal, sizeof(rsp.u4SegNumTotal));
+	ptr += sizeof(rsp.u4SegNumTotal);
+	frm_sz += sizeof(rsp.u4SegNumTotal);
+	SERV_LOG(STEST, LTC, ("%s SegNTotal:%d", __func__, rsp.u4SegNumTotal));
+
+	for (seg_i = 0; seg_i < rsp.u4SegNumTotal; seg_i++) {
+		/* Get segment configuration information */
+		cast = (u_int32 *)&rsp.tSegCfg;
+		item_num = rsp.u4SegNumRead *
+			sizeof(struct list_mode_seg_cfg) / sizeof(u_int32);
+		SERV_LOG(STEST, LTC, ("%s rsp->u4SegNumRead(%d)\n",
+			__func__, rsp.u4SegNumRead));
+
+		if (rsp.u4SegNumRead == 0)
+			break;
+
+		/* convert and put data */
+		for (i = 0; i < item_num; i++) {
+			cnvt = cast[i];
+			sys_ad_move_mem(ptr, &cnvt, sizeof(cnvt));
+			ptr += sizeof(cnvt);
+			frm_sz += sizeof(cnvt);
+			SERV_LOG(STEST, LTC, ("%s cast[%d](%d), cnvt(%d)\n",
+				__func__, i, cast[i], cnvt));
+		}
+
+		seg_i += rsp.u4SegNumRead;
+		SERV_LOG(STEST, LTC, ("%s seg_i(%d)\n", __func__, seg_i));
+
+		/* no next */
+		if (seg_i >= rsp.u4SegNumTotal)
+			break;
+
+		seg.u4ExtId = ext_id;
+		seg.u4SegNumStart = seg_i;
+		ret = mt_serv_listmode_cmd(serv_test,
+			(u_char *) &seg, sizeof(seg), &rsp_len, &rsp);
+	}
+
+	if (ret == SERV_STATUS_SUCCESS) {
+		/* Update hqa_frame with response: status (2 bytes) */
+		SERV_LOG(STEST, LTC, ("%s frm_sz(%d)\n", __func__, frm_sz));
+		update_hqa_frame(hqa_frame, frm_sz + 2, ret);
+		return SERV_STATUS_SUCCESS;
+	}
+
+	/* Update hqa_frame with response: status (2 bytes) */
+	sys_ad_move_mem(hqa_frame->data + 2, (u_char *)&ext_id, sizeof(ext_id));
+	update_hqa_frame(hqa_frame, 2 + sizeof(ext_id), ret);
+	SERV_LOG(STEST, LTC, ("%s ret(%d)\n", __func__, ret));
+	return ret;
+}
+
 static struct hqa_cmd_entry CMD_SET6[] = {
 	/* cmd id start from 0x1600 */
 	{0x1,	hqa_set_channel_ext},
@@ -5405,7 +7375,12 @@ static struct hqa_cmd_entry CMD_SET6[] = {
 	{0x16,	hqa_listmode_rx_get_status},
 	{0x17,	hqa_listmode_rx_cmd},
 	{0x26,	hqa_set_tx_time},
-	{0x27,	hqa_off_ch_scan}
+	{0x27,	hqa_off_ch_scan},
+#if CFG_SUPPORT_XONVRAM
+	{0x2d,	hqa_do_xo_calibration},
+#endif /* CFG_SUPPORT_XONVRAM */
+	{0x2e,  hqa_get_default_power},
+	{0x3a,  hqa_listmode_gencfg}
 };
 
 static struct hqa_cmd_table CMD_TABLES[] = {
@@ -5467,7 +7442,7 @@ static struct priv_hqa_cmd_id_mapping priv_hqa_cmd_mapping[] = {
 	{"GetTxInfo", 0x1313,
 	{0} },
 	{"DBDCStartTX", 0x1600,
-	{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4} },
+	{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4} },
 	{"DBDCStartRX", 0x1600,
 	{4, 4, 4, 6, 4, 4, 4, 4, 4} },
 	{"DBDCStopTX", 0x1600,
@@ -5490,7 +7465,7 @@ static struct priv_hqa_cmd_id_mapping priv_hqa_cmd_mapping[] = {
 	{4, 4, 4, 4, 4, 4, 4, 4, 4, 6} },
 	{"ListModeTxSeg", 0x1600,
 	{4, 4, 4, 4, 4, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-		4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4} },
+		4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4} },
 	{"ListModeRxSeg", 0x1600,
 	{4, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
 		4, 4, 4, 4, 4, 4, 4, 4, 4, 4} },
@@ -5506,19 +7481,24 @@ s_int32 mt_agent_hqa_cmd_string_parser(
 	s_int32 i4argc = 0;
 	s_int8 *apc_argv[AGENT_CFG_ARGV_MAX] = { 0 };
 	u_char tmpdata[AGENT_CFG_ARGV_MAX*SERV_MAC_ADDR_LEN] = { 0 };
-	s_int8 tmp_mac[SERV_MAC_ADDR_LEN] = { 0 };
+	u_int8 tmp_mac[SERV_MAC_ADDR_LEN] = { 0 };
 	u_int16 tmp_length = 0;
 	u_int32 tmp_value = 0;
 	u_int16 tmp_value2 = 0;
 	u_char *data = NULL;
-	u_int16 ret = 0;
+	u_int16 ret;
 	u_int8 parasize = 0;
 
-	for (i = 0; i < sizeof(priv_hqa_cmd_mapping) / sizeof(struct
-			priv_hqa_cmd_id_mapping); i++) {
-		if (strncasecmp(hqa_frame_string,
+	for (i = 0; i < ARRAY_SIZE(priv_hqa_cmd_mapping); i++) {
+		size_t cmd_len = strlen(priv_hqa_cmd_mapping[i].cmd_str);
+		/* Ensure hqa_frame_string is not */
+		/* longer than the command string */
+		if (strncmp(hqa_frame_string,
 			priv_hqa_cmd_mapping[i].cmd_str,
-			strlen(priv_hqa_cmd_mapping[i].cmd_str)) == 0) {
+			cmd_len) == 0 &&
+			(hqa_frame_string[cmd_len] == '\0' ||
+			hqa_frame_string[cmd_len] == '=' ||
+			hqa_frame_string[cmd_len] == ' ')) {
 
 			/*Command Found in table*/
 			pattern_found = 1;
@@ -5554,29 +7534,29 @@ s_int32 mt_agent_hqa_cmd_string_parser(
 
 				if (parasize == SERV_MAC_ADDR_LEN) {
 					ret = sscanf(apc_argv[j],
-					"%x:%x:%x:%x:%x:%x",
-					(unsigned int *)&tmp_mac[0],
-					(unsigned int *)&tmp_mac[1],
-					(unsigned int *)&tmp_mac[2],
-					(unsigned int *)&tmp_mac[3],
-					(unsigned int *)&tmp_mac[4],
-					(unsigned int *)&tmp_mac[5]);
+					"%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+					&tmp_mac[0],
+					&tmp_mac[1],
+					&tmp_mac[2],
+					&tmp_mac[3],
+					&tmp_mac[4],
+					&tmp_mac[5]);
 
 					if (ret)
 					set_param_and_shift_buf(FALSE, parasize,
 					(u_char *)&tmp_mac, &data);
 				} else if (parasize == 4) {
-					ret = kstrtou32(apc_argv[j], 0,
+					(void)kstrtou32(apc_argv[j], 0,
 					&tmp_value);
 					set_param_and_shift_buf(TRUE, parasize,
 					(u_char *)&tmp_value, &data);
 				} else if (parasize == 2) {
-					ret = kstrtou16(apc_argv[j], 0,
+					(void)kstrtou16(apc_argv[j], 0,
 					&tmp_value2);
 					set_param_and_shift_buf(TRUE, parasize,
 					(u_char *)&tmp_value2, &data);
 				} else {
-					ret = kstrtou8(apc_argv[j], 0,
+					(void)kstrtou8(apc_argv[j], 0,
 					(u_int8 *)&tmp_value);
 					set_param_and_shift_buf(TRUE, parasize,
 					(u_char *)&tmp_value, &data);
@@ -5589,11 +7569,12 @@ s_int32 mt_agent_hqa_cmd_string_parser(
 		hqa_frame->id = SERV_OS_HTONS(priv_hqa_cmd_mapping[i].cmd_id);
 		hqa_frame->length = tmp_length;
 		hqa_frame->sequence = 0;
-		memcpy(hqa_frame->data, tmpdata, tmp_length);
+		if (tmp_length > 0)
+			memcpy(hqa_frame->data, tmpdata, tmp_length);
 
 		/*debug use*/
 		data = (u_char *)hqa_frame;
-		for (j = 0; j < sizeof(struct hqa_frame)/sizeof(u_char); j++) {
+		for (j = 0; j < sizeof(struct hqa_frame); j++) {
 			if (!(j % 16))
 			SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 					("\n"));
@@ -5606,6 +7587,8 @@ s_int32 mt_agent_hqa_cmd_string_parser(
 		return SERV_STATUS_AGENT_NOT_SUPPORTED;
 }
 
+
+
 s_int32 mt_agent_hqa_cmd_handler(
 	struct service *serv, struct hqa_frame_ctrl *hqa_frame_ctrl)
 {
@@ -5614,7 +7597,13 @@ s_int32 mt_agent_hqa_cmd_handler(
 	u_int16 cmd_id;
 	u_int32 table_idx = 0, ext_cmd_id = 0;
 	u_int32 magic_no = 0;
-	struct hqa_frame *hqa_frame = NULL;
+	struct hqa_frame *hqa_frame;
+
+	if (hqa_frame_ctrl == NULL)
+		return SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+
+	if (serv == NULL)
+		return SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 
 	if (hqa_frame_ctrl->type == 1) {
 		g_hqa_frame_ctrl = hqa_frame_ctrl->type;
@@ -5632,6 +7621,9 @@ s_int32 mt_agent_hqa_cmd_handler(
 	magic_no = SERV_OS_NTOHL(hqa_frame->magic_no);
 	serv_test = (struct service_test *)serv->serv_handle;
 
+	if (serv_test == NULL)
+		return SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+
 	if (magic_no != TEST_CMD_MAGIC_NO)
 		return SERV_STATUS_AGENT_INVALID_PARAM;
 
@@ -5641,11 +7633,10 @@ s_int32 mt_agent_hqa_cmd_handler(
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE,
 		("%s: command id=0x%02x\n", __func__, cmd_id));
 
-	while (table_idx <
-		(sizeof(CMD_TABLES) / sizeof(struct hqa_cmd_table))) {
+	while (table_idx < ARRAY_SIZE(CMD_TABLES)) {
 		if ((cmd_id & 0xff00) == CMD_TABLES[table_idx].cmd_offset) {
 			u_int32 cmd_loop = 0;
-			struct hqa_cmd_entry *cmd_set = NULL;
+			struct hqa_cmd_entry *cmd_set;
 
 			cmd_set = CMD_TABLES[table_idx].cmd_set;
 			/* Fix me, should align with other command set */
@@ -6037,6 +8028,7 @@ s_int32 mt_agent_set_ru_cli(struct service_test *serv_test, u_char *arg)
 err_out:
 	return ret;
 }
+
 
 s_int32 mt_agent_set_txant(struct service_test *serv_test, u_char *arg)
 {

@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: include/link.h
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   link.h
@@ -147,15 +97,27 @@ struct LINK_MGMT {
 
 #define LINK_MGMT_GET_ENTRY(prLinkMgmt, prEntry, EntryType, memType) \
 	do { \
-		LINK_REMOVE_HEAD(&((struct LINK_MGMT *)prLinkMgmt)->rFreeLink, \
-			prEntry, EntryType*); \
-		if (!prEntry) \
-			prEntry = kalMemAlloc(sizeof(EntryType), memType); \
-		if (prEntry) {\
-			kalMemZero(prEntry, sizeof(EntryType));\
-			LINK_INSERT_TAIL(                                      \
-				&((struct LINK_MGMT *)prLinkMgmt)->rUsingLink, \
-				&prEntry->rLinkEntry);                         \
+		if (LINK_IS_INVALID( \
+		    &((struct LINK_MGMT *)prLinkMgmt)->rFreeLink)) { \
+			DBGLOG(INIT, ERROR, "FreeLink is invalid\n"); \
+		} \
+		else if (LINK_IS_INVALID( \
+		    &((struct LINK_MGMT *)prLinkMgmt)->rUsingLink)) { \
+			DBGLOG(INIT, ERROR, "UsingLink is invalid\n"); \
+		} \
+		else { \
+			LINK_REMOVE_HEAD( \
+				&((struct LINK_MGMT *)prLinkMgmt)->rFreeLink, \
+				prEntry, EntryType*); \
+			if (!prEntry) \
+				prEntry = kalMemAlloc(sizeof(EntryType), \
+						  memType); \
+			if (prEntry) { \
+				kalMemZero(prEntry, sizeof(EntryType)); \
+				LINK_INSERT_TAIL( \
+				    &((struct LINK_MGMT *)prLinkMgmt) \
+				    ->rUsingLink, &prEntry->rLinkEntry); \
+			} \
 		} \
 	} while (0)
 
@@ -215,7 +177,11 @@ struct LINK_MGMT {
 	((struct LINK_ENTRY *)(prEntry))->prPrev != \
 	(struct LINK_ENTRY *)INVALID_LINK_POISON2)
 
-
+#define LINK_ENTRY_IS_VALID_LINK_LIST(prEntry) \
+	(((struct LINK_ENTRY *)(prEntry))->prNext->prPrev == \
+		(struct LINK_ENTRY *)prEntry && \
+	((struct LINK_ENTRY *)(prEntry))->prPrev->prNext == \
+		(struct LINK_ENTRY *)prEntry)
 
 /* NOTE: We should do memory zero before any LINK been initiated,
  *       so we can check if it is valid before parsing the LINK.
@@ -226,7 +192,7 @@ struct LINK_MGMT {
 #define LINK_IS_VALID(prLink)           \
 	(((struct LINK *)(prLink))->prNext != (struct LINK_ENTRY *)NULL)
 
-#define LINK_ENTRY(ptr, type, member)   ENTRY_OF(ptr, type, member)
+#define LINK_ENTRY(ptr, type, member)   CONTAINER_OF(ptr, type, member)
 
 /* Insert an entry into a link list's head */
 #define LINK_INSERT_HEAD(prLink, prEntry) \
@@ -240,6 +206,26 @@ struct LINK_MGMT {
 	{ \
 	    linkAddTail(prEntry, prLink); \
 	    ((prLink)->u4NumElem)++; \
+	}
+
+/* Insert an entry after a speceified entry */
+#define LINK_INSERT_AFTER(prLink, prEntry, prNew) \
+	{ \
+		__linkAdd( \
+			(struct LINK_ENTRY *)prNew, \
+			(struct LINK_ENTRY *)prEntry, \
+			(struct LINK_ENTRY *)(prEntry)->prNext); \
+		((prLink)->u4NumElem)++; \
+	}
+
+/* Insert an entry before a speceified entry */
+#define LINK_INSERT_BEFORE(prLink, prEntry, prNew) \
+	{ \
+		__linkAdd( \
+			(struct LINK_ENTRY *)prNew, \
+			(struct LINK_ENTRY *)(prEntry)->prPrev,	\
+			(struct LINK_ENTRY *)prEntry); \
+		((prLink)->u4NumElem)++; \
 	}
 
 /* Peek head entry, but keep still in link list */
@@ -263,7 +249,40 @@ struct LINK_MGMT {
  */
 #define LINK_REMOVE_HEAD(prLink, prEntry, _P_TYPE) \
 	{ \
-	    ASSERT(prLink); \
+		ASSERT(prLink); \
+		if (LINK_IS_INVALID(prLink)) { \
+			prEntry = (_P_TYPE)NULL; \
+			DBGLOG(INIT, ERROR, "link is invalid\n"); \
+			ASSERT(LINK_IS_VALID(prLink)); \
+		} \
+		else if (LINK_IS_EMPTY(prLink)) {  \
+			prEntry = (_P_TYPE)NULL; \
+		} \
+		else { \
+			prEntry = \
+				(_P_TYPE)(((struct LINK *)(prLink))->prNext); \
+			ASSERT(LINK_ENTRY_IS_VALID(prEntry)); \
+			ASSERT(LINK_ENTRY_IS_VALID_LINK_LIST(prEntry)); \
+			if ((LINK_ENTRY_IS_VALID(prEntry)) \
+			    && (LINK_ENTRY_IS_VALID_LINK_LIST(prEntry))) { \
+				linkDel((struct LINK_ENTRY *)prEntry); \
+				((prLink)->u4NumElem)--; \
+			} \
+			else { \
+				prEntry = (_P_TYPE)NULL; \
+				DBGLOG(INIT, ERROR, \
+					"link entry is invalid\n"); \
+			} \
+		} \
+	}
+
+/* Get first entry from a link list */
+/* NOTE: We assume the link entry located at the beginning of "prEntry Type",
+ * so that we can cast the link entry to other data type without doubts.
+ * And this macro also decrease the total entry count at the same time.
+ */
+#define LINK_REMOVE_HEAD_VAR(prLink, prEntry, _P_TYPE) \
+	{ \
 		if (LINK_IS_EMPTY(prLink)) { \
 			prEntry = (_P_TYPE)NULL; \
 	    } \
@@ -287,25 +306,43 @@ struct LINK_MGMT {
 	}
 
 /* Merge prSrcLink to prDstLink and put prSrcLink ahead of prDstLink */
-#define LINK_MERGE_TO_HEAD(prDstLink, prSrcLink)                               \
-	{                                                                      \
-		if (!LINK_IS_EMPTY(prSrcLink)) {                               \
-			linkMergeToHead((struct LINK *)prDstLink,              \
-					(struct LINK *)prSrcLink);             \
-			(prDstLink)->u4NumElem += (prSrcLink)->u4NumElem;      \
-			LINK_INITIALIZE(prSrcLink);                            \
-		}                                                              \
+/* Check if the LINK is VALID first */
+#define LINK_MERGE_TO_HEAD(prDstLink, prSrcLink) \
+	{ \
+		if ((!LINK_IS_INVALID(prSrcLink)) \
+		    && (!LINK_IS_INVALID(prDstLink))) { \
+			if (!LINK_IS_EMPTY(prSrcLink)) { \
+				linkMergeToHead( \
+					(struct LINK *)prDstLink, \
+					(struct LINK *)prSrcLink); \
+				(prDstLink)->u4NumElem += \
+					(prSrcLink)->u4NumElem; \
+				LINK_INITIALIZE(prSrcLink); \
+			} \
+		} \
+		else { \
+			DBGLOG(INIT, ERROR, "link is invalid\n"); \
+		} \
 	}
 
 /* Merge prSrcLink to prDstLink and put prSrcLink at tail */
-#define LINK_MERGE_TO_TAIL(prDstLink, prSrcLink)                               \
-	{                                                                      \
-		if (!LINK_IS_EMPTY(prSrcLink)) {                               \
-			linkMergeToTail((struct LINK *)prDstLink,              \
-					(struct LINK *)prSrcLink);             \
-			(prDstLink)->u4NumElem += (prSrcLink)->u4NumElem;      \
-			LINK_INITIALIZE(prSrcLink);                            \
-		}                                                              \
+/* Check if the LINK is VALID first */
+#define LINK_MERGE_TO_TAIL(prDstLink, prSrcLink) \
+	{ \
+		if ((!LINK_IS_INVALID(prSrcLink)) \
+		    && (!LINK_IS_INVALID(prDstLink))) { \
+			if (!LINK_IS_EMPTY(prSrcLink)) { \
+				linkMergeToTail( \
+					(struct LINK *)prDstLink, \
+					(struct LINK *)prSrcLink); \
+				(prDstLink)->u4NumElem += \
+					(prSrcLink)->u4NumElem; \
+				LINK_INITIALIZE(prSrcLink); \
+			} \
+		} \
+		else { \
+			DBGLOG(INIT, ERROR, "link is invalid\n"); \
+		} \
 	}
 
 /* Iterate over a link list */
@@ -366,9 +403,9 @@ struct LINK_MGMT {
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void __linkAdd(IN struct LINK_ENTRY
-				     *prNew, IN struct LINK_ENTRY *prPrev,
-				     IN struct LINK_ENTRY *prNext)
+static __KAL_INLINE__ void __linkAdd(struct LINK_ENTRY
+				     *prNew, struct LINK_ENTRY *prPrev,
+				     struct LINK_ENTRY *prNext)
 {
 	if (prNext) {
 		prNext->prPrev = prNew;
@@ -390,8 +427,8 @@ static __KAL_INLINE__ void __linkAdd(IN struct LINK_ENTRY
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void linkAdd(IN struct LINK_ENTRY
-				   *prNew, IN struct LINK *prLink)
+static __KAL_INLINE__ void linkAdd(struct LINK_ENTRY
+				   *prNew, struct LINK *prLink)
 {
 	__linkAdd(prNew, (struct LINK_ENTRY *) prLink,
 		  prLink->prNext);
@@ -407,8 +444,8 @@ static __KAL_INLINE__ void linkAdd(IN struct LINK_ENTRY
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void linkAddTail(IN struct LINK_ENTRY
-				       *prNew, IN struct LINK *prLink)
+static __KAL_INLINE__ void linkAddTail(struct LINK_ENTRY
+				       *prNew, struct LINK *prLink)
 {
 	__linkAdd(prNew, prLink->prPrev,
 		  (struct LINK_ENTRY *) prLink);
@@ -424,8 +461,8 @@ static __KAL_INLINE__ void linkAddTail(IN struct LINK_ENTRY
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void __linkDel(IN struct LINK_ENTRY
-				     *prPrev, IN struct LINK_ENTRY *prNext)
+static __KAL_INLINE__ void __linkDel(struct LINK_ENTRY
+				     *prPrev, struct LINK_ENTRY *prNext)
 {
 	if (prNext)
 		prNext->prPrev = prPrev;
@@ -443,7 +480,7 @@ static __KAL_INLINE__ void __linkDel(IN struct LINK_ENTRY
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void linkDel(IN struct LINK_ENTRY
+static __KAL_INLINE__ void linkDel(struct LINK_ENTRY
 				   *prEntry)
 {
 	__linkDel(prEntry->prPrev, prEntry->prNext);
@@ -462,8 +499,8 @@ static __KAL_INLINE__ void linkDel(IN struct LINK_ENTRY
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void linkMove(IN struct LINK_ENTRY
-				    *prEntry, IN struct LINK *prLink)
+static __KAL_INLINE__ void linkMove(struct LINK_ENTRY
+				    *prEntry, struct LINK *prLink)
 {
 	__linkDel(prEntry->prPrev, prEntry->prNext);
 	linkAdd(prEntry, prLink);
@@ -480,8 +517,8 @@ static __KAL_INLINE__ void linkMove(IN struct LINK_ENTRY
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static __KAL_INLINE__ void linkMoveTail(IN struct LINK_ENTRY
-					*prEntry, IN struct LINK *prLink)
+static __KAL_INLINE__ void linkMoveTail(struct LINK_ENTRY
+					*prEntry, struct LINK *prLink)
 {
 	__linkDel(prEntry->prPrev, prEntry->prNext);
 	linkAddTail(prEntry, prLink);

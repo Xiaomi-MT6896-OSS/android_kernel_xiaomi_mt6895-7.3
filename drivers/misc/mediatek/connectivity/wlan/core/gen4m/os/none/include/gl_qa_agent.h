@@ -1,54 +1,8 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /*! \file   gl_qa_agent.h
  *    \brief  This file includes private ioctl support.
  */
@@ -67,10 +21,6 @@
  *                    E X T E R N A L   R E F E R E N C E S
  *******************************************************************************
  */
-#if CFG_MTK_ANDROID_EMI
-extern phys_addr_t gConEmiPhyBaseFinal;
-extern unsigned long long gConEmiSizeFinal;
-#endif
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -117,7 +67,19 @@ extern unsigned long long gConEmiSizeFinal;
 #ifdef MAX_EEPROM_BUFFER_SIZE
 #undef MAX_EEPROM_BUFFER_SIZE
 #endif
-#define MAX_EEPROM_BUFFER_SIZE	1200
+
+#ifdef BUFFER_BIN_PAGE_SIZE
+#undef BUFFER_BIN_PAGE_SIZE
+#endif
+
+#if defined MT7915 || defined MT7961 || defined MT7902
+#define MAX_EEPROM_BUFFER_SIZE	0xe00
+#define BUFFER_BIN_PAGE_SIZE 0x400
+#else
+//For Bellwether, Modify from 1200 to 6K and align to linux
+#define MAX_EEPROM_BUFFER_SIZE	6144 //6K
+#define BUFFER_BIN_PAGE_SIZE 0x400
+#endif
 
 /*******************************************************************************
  *                    E X T E R N A L   R E F E R E N C E S
@@ -197,6 +159,7 @@ struct PARAM_RX_STAT {
 					 */
 };
 #else
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
 struct PARAM_RX_STAT {
 	uint32_t MAC_FCS_Err;	/* b0 */
 	uint32_t MAC_Mdrdy;	/* b0 */
@@ -282,10 +245,126 @@ struct PARAM_RX_STAT {
 	uint32_t PER0;
 	uint32_t PER1;
 };
-extern struct PARAM_RX_STAT g_HqaRxStat;
-#endif
+#else
+struct TESTMODE_RX_STAT_BAND {
+	/* mac part */
+	uint32_t u4MacRxFcsErrCnt;
+	uint32_t u4MacRxLenMisMatch;
+	uint32_t u4MacRxFcsOkCnt;
+	uint32_t u4Reserved1[2];
+	uint32_t u4MacRxMdrdyCnt;
 
-#define HQA_CMD_FRAME_DATA_SIZE	4096
+	/* phy part */
+	uint32_t u4PhyRxFcsErrCntCck;
+	uint32_t u4PhyRxFcsErrCntOfdm;
+	uint32_t u4PhyRxPdCck;
+	uint32_t u4PhyRxPdOfdm;
+	uint32_t u4PhyRxSigErrCck;
+	uint32_t u4PhyRxSfdErrCck;
+	uint32_t u4PhyRxSigErrOfdm;
+	uint32_t u4PhyRxTagErrOfdm;
+	uint32_t u4PhyRxMdrdyCntCck;
+	uint32_t u4PhyRxMdrdyCntOfdm;
+};
+
+struct TESTMODE_RX_STAT_USER {
+	uint32_t u4FreqOffsetFromRx;
+	uint32_t u4Snr;
+	uint32_t u4FcsErrorCnt;
+};
+
+struct TESTMODE_RX_STAT_COMM {
+	uint32_t u4MacRxFifoFull;
+	uint32_t u4Reserved1[2];
+
+	uint32_t u4AciHitLow;
+	uint32_t u4AciHitHigh;
+};
+
+struct TESTMODE_RX_STAT_RXV {
+	uint32_t u4Rcpi;
+	uint32_t u4Rssi;
+	uint32_t u4Snr;
+	uint32_t u4AdcRssi;
+};
+
+struct TESTMODE_RX_STAT_RSSI {
+	uint32_t u4RssiIb;
+	uint32_t u4RssiWb;
+	uint32_t u4CcaIdlePwr;
+	uint32_t u4Reserved1;
+};
+
+struct TESTMODE_RX_STAT_BAND_EXT1 {
+	/* mac part */
+	uint32_t u4RxU2MMpduCnt;
+
+	/* phy part */
+	uint32_t u4PhyRxPdAlr;
+	uint32_t u4Reserved[3];
+};
+
+struct TESTMODE_RX_STAT_COMM_EXT1 {
+	uint32_t u4DrvRxCnt;
+	uint32_t u4Sinr;
+	uint32_t u4MuRxCnt;
+	/* mac part */
+	uint32_t u4Reserved0[4];
+
+	/* phy part */
+	uint32_t u4EhtSigMcs;
+	uint32_t u4Reserved1[3];
+};
+
+struct TESTMODE_RX_STAT_USER_EXT1 {
+	uint32_t u4NeVarDbAllUser;
+	uint32_t u4Reserved1[3];
+};
+
+struct PARAM_RX_STAT {
+	struct TESTMODE_RX_STAT_BAND rInfoBand[UNI_TM_MAX_BAND_NUM];
+	struct TESTMODE_RX_STAT_BAND_EXT1 rInfoBandExt1[UNI_TM_MAX_BAND_NUM];
+	struct TESTMODE_RX_STAT_COMM rInfoComm[UNI_TM_MAX_BAND_NUM];
+	struct TESTMODE_RX_STAT_COMM_EXT1 rInfoCommExt1[UNI_TM_MAX_BAND_NUM];
+
+	/* rxv part */
+	struct TESTMODE_RX_STAT_RXV rInfoRXV[UNI_TM_MAX_ANT_NUM];
+
+	/* RSSI */
+	struct TESTMODE_RX_STAT_RSSI rInfoFagc[UNI_TM_MAX_ANT_NUM];
+	struct TESTMODE_RX_STAT_RSSI rInfoInst[UNI_TM_MAX_ANT_NUM];
+
+	/* User */
+	struct TESTMODE_RX_STAT_USER rInfoUser[UNI_TM_MAX_USER_NUM];
+	struct TESTMODE_RX_STAT_USER_EXT1 rInfoUserExt1[UNI_TM_MAX_USER_NUM];
+};
+
+/* do not re-order for FW compatible */
+struct TESTMODE_CAP {
+	uint8_t version;/*0*/
+	uint8_t support_mimo;
+	uint8_t support_dbdc;
+	uint8_t support_emlsr;
+	uint8_t adie_num;
+	uint8_t band_num;/*5*/
+	uint8_t phy_num;
+	uint8_t mimo_band0_supported_band;
+	uint8_t dbdc_band0_supported_band;
+	uint8_t dbdc_band1_supported_band;
+	uint8_t mimo_band1_supported_band;/*10*/
+
+	uint8_t support_tbtc;
+	uint8_t tbtc_band2_supported_band;
+	uint8_t tbtc_band3_supported_band;
+
+	uint8_t reserved[18];
+};
+
+extern struct TESTMODE_CAP g_HqaCap;
+#endif
+extern struct PARAM_RX_STAT g_HqaRxStat;
+
+#endif
 
 struct HQA_CMD_FRAME {
 	uint32_t MagicNo;
@@ -293,12 +372,12 @@ struct HQA_CMD_FRAME {
 	uint16_t Id;
 	uint16_t Length;
 	uint16_t Sequence;
-	uint8_t Data[HQA_CMD_FRAME_DATA_SIZE];
+	uint8_t Data[4096];
 } __KAL_ATTRIB_PACKED__;
 
 /* TODO: os-related, implement with correspoinding structure in OS */
 typedef int32_t(*HQA_CMD_HANDLER) (void *prNetDev,
-				   IN void *prIwReqData,
+				   void *prIwReqData,
 				   struct HQA_CMD_FRAME *HqaCmdFrame);
 
 struct HQA_CMD_TABLE {
@@ -307,6 +386,7 @@ struct HQA_CMD_TABLE {
 	uint32_t CmdOffset;
 };
 
+#if (CONFIG_WLAN_SERVICE == 1)
 struct PARAM_LIST_MODE_STATUS {
 	uint16_t    u2Status;
 	uint32_t    u4ExtId;
@@ -317,7 +397,7 @@ struct PARAM_LIST_MODE_STATUS {
 };
 
 extern struct list_mode_event g_HqaListModeStatus;
-
+#endif
 /*******************************************************************************
  *                   F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
@@ -330,9 +410,9 @@ int HQA_CMDHandler(void *prNetDev,
 		   void *prIwReqData,
 		   struct HQA_CMD_FRAME *HqaCmdFrame);
 
-int priv_qa_agent(IN void *prNetDev,
-		  IN void *prIwReqInfo,
-		  IN void *prIwReqData, IN char *pcExtra);
+int priv_qa_agent(void *prNetDev,
+		  void *prIwReqInfo,
+		  void *prIwReqData, char *pcExtra);
 
 int32_t mt6632SetICapStart(struct GLUE_INFO *prGlueInfo,
 			   uint32_t u4Trigger, uint32_t u4RingCapEn,

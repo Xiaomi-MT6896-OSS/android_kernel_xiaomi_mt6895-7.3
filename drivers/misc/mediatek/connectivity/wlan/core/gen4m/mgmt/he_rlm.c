@@ -1,57 +1,7 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
-** Id: @(#) he_rlm.c@@
-*/
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file   "he_rlm.c"
 *    \brief This file contains HE Phy processing routines.
@@ -73,6 +23,9 @@
 #if (CFG_SUPPORT_802_11AX == 1)
 #include "he_rlm.h"
 
+#if (CFG_SUPPORT_BTWT == 1)
+#include "twt_planner.h"
+#endif
 /*******************************************************************************
 *                              C O N S T A N T S
 ********************************************************************************
@@ -131,6 +84,16 @@ uint8_t g_au8RlmHeCfgContellIdx[4][4][2] = {
 	 {CONSTELL_IDX_BPSK, CONSTELL_IDX_NONE} }	/* RU idx 3 */
 };
 
+#if (CFG_SUPPORT_802_11AX == 1)
+#define TESTMODE_FORCE_DISABLE 0xFE
+uint8_t  g_ucHtSMPSCapValue = TESTMODE_FORCE_DISABLE;
+uint8_t  g_ucHeSMPSCapValue = TESTMODE_FORCE_DISABLE;
+uint8_t  g_ucHtSMPS6GCapValue = TESTMODE_FORCE_DISABLE;
+uint8_t  g_fgSigmaCMDHt = TESTMODE_FORCE_DISABLE;
+uint8_t  g_fgSigmaCMDHe = TESTMODE_FORCE_DISABLE;
+uint8_t  g_fgSigmaCMD6g = TESTMODE_FORCE_DISABLE;
+#endif
+
 /*******************************************************************************
 *                           P R I V A T E   D A T A
 ********************************************************************************
@@ -182,69 +145,6 @@ uint8_t heRlmMaxBwToHeBw(uint8_t ucMaxBw)
 	return ucHeBw;
 }
 
-uint8_t heGetBssBandBw(struct ADAPTER *prAdapter,
-	struct BSS_INFO *prBssInfo,
-	enum ENUM_BAND eBand)
-{
-	uint8_t ucMaxBandwidth = MAX_BW_20MHZ;
-
-	if (IS_BSS_AIS(prBssInfo)) {
-		if (eBand == BAND_2G4)
-			ucMaxBandwidth = prAdapter->rWifiVar.ucSta2gBandwidth;
-		else if (eBand == BAND_5G)
-			ucMaxBandwidth = prAdapter->rWifiVar.ucSta5gBandwidth;
-#if (CFG_SUPPORT_WIFI_6G == 1)
-		else if (eBand == BAND_6G)
-			ucMaxBandwidth = prAdapter->rWifiVar.ucSta6gBandwidth;
-#endif
-		if (ucMaxBandwidth > prAdapter->rWifiVar.ucStaBandwidth)
-			ucMaxBandwidth = prAdapter->rWifiVar.ucStaBandwidth;
-	} else if (IS_BSS_P2P(prBssInfo)) {
-		/* AP mode */
-		if (p2pFuncIsAPMode(
-				prAdapter->rWifiVar.prP2PConnSettings[
-					prBssInfo->u4PrivateData])) {
-			if (prBssInfo->eBand == BAND_2G4)
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucAp2gBandwidth;
-			else if (prBssInfo->eBand == BAND_5G) {
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucAp5gBandwidth;
-				/* Use platform capability */
-				if (prAdapter->rWifiVar.u4SwTestMode ==
-					ENUM_SW_TEST_MODE_SIGMA_AX_AP)
-					ucMaxBandwidth = prAdapter->rWifiVar
-						.ucApBandwidth;
-			}
-#if (CFG_SUPPORT_WIFI_6G == 1)
-			else if (prBssInfo->eBand == BAND_6G)
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucAp6gBandwidth;
-#endif
-			if (ucMaxBandwidth
-				> prAdapter->rWifiVar.ucApBandwidth)
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucApBandwidth;
-		}
-		/* P2P mode */
-		else {
-			if (prBssInfo->eBand == BAND_2G4)
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucP2p2gBandwidth;
-			else if (prBssInfo->eBand == BAND_5G)
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucP2p5gBandwidth;
-#if (CFG_SUPPORT_WIFI_6G == 1)
-			else if (prBssInfo->eBand == BAND_6G)
-				ucMaxBandwidth = prAdapter->rWifiVar
-					.ucP2p6gBandwidth;
-#endif
-		}
-	}
-
-	return ucMaxBandwidth;
-}
-
 uint32_t heRlmCalculateHeCapIELen(
 	struct ADAPTER *prAdapter,
 	uint8_t ucBssIndex,
@@ -257,6 +157,10 @@ uint32_t heRlmCalculateHeCapIELen(
 	if (fgEfuseCtrlAxOn == 1) {
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(RLM, ERROR, "prBssInfo is null\n");
+		return u4OverallLen;
+	}
 	ucMaxBw = cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex);
 
 	u4OverallLen += 4;
@@ -266,6 +170,8 @@ uint32_t heRlmCalculateHeCapIELen(
 
 	if (ucMaxBw >= MAX_BW_80_80_MHZ)
 		u4OverallLen += 4;
+
+	//TODO: check 320MHZ
 
 #if (CFG_RX_PPE_THRESHOLD == 1)
 	u4OverallLen += sizeof(struct _PPE_THRESHOLD_FIELD);
@@ -287,12 +193,31 @@ uint32_t heRlmCalculateHeOpIELen(
 	return u4OverallLen;
 }
 
+static uint8_t heRlmGetHeSupportedMcs(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo)
+{
+	switch (prBssInfo->eBand) {
+	case BAND_2G4:
+		return  prAdapter->rWifiVar.ucHeMaxMcsMap2g;
+	case BAND_5G:
+		return prAdapter->rWifiVar.ucHeMaxMcsMap5g;
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	case BAND_6G:
+		return  prAdapter->rWifiVar.ucHeMaxMcsMap6g;
+#endif
+	default:
+		return HE_CAP_INFO_MCS_NOT_SUPPORTED;
+	}
+}
+
 static void heRlmFillMCSMap(
 	struct ADAPTER *prAdapter,
 	struct BSS_INFO *prBssInfo,
 	struct _HE_SUPPORTED_MCS_FIELD *prHeSupportedMcsSet)
 {
 	uint8_t i, ucSupportedNss;
+	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
 
 	kalMemZero((void *) prHeSupportedMcsSet,
 		sizeof(struct _HE_SUPPORTED_MCS_FIELD));
@@ -303,16 +228,44 @@ static void heRlmFillMCSMap(
 		uint8_t ucMcsMap;
 
 		if (i < ucSupportedNss) {
-			if (prAdapter->fgMcsMapBeenSet)
-				ucMcsMap = prAdapter->ucMcsMapSetFromSigma;
-			else
-				ucMcsMap = HE_CAP_INFO_MCS_MAP_MCS11;
+			if (prAdapter->fgMcsMapBeenSet & SET_HE_MCS_MAP) {
+				ucMcsMap = kal_min_t(uint8_t,
+					prAdapter->ucMcsMapSetFromSigma,
+					HE_CAP_INFO_MCS_MAP_MCS11);
+			} else if (IS_BSS_AIS(prBssInfo) &&
+				 prWifiVar->ucStaMaxMcsMap != 0xFF) {
+				ucMcsMap = kal_min_t(uint8_t,
+					prWifiVar->ucStaMaxMcsMap,
+					heRlmGetHeSupportedMcs(prAdapter,
+								prBssInfo));
+			} else
+				ucMcsMap = heRlmGetHeSupportedMcs(prAdapter,
+								prBssInfo);
+
+			DBGLOG(RLM, TRACE, "Supported MCS Map: %u", ucMcsMap);
 		} else {
 			ucMcsMap = HE_CAP_INFO_MCS_NOT_SUPPORTED;
 		}
-
-		prHeSupportedMcsSet->u2RxMcsMap |= (ucMcsMap << ucOffset);
+#if CFG_ENABLE_WIFI_DIRECT
+#if CFG_SUPPORT_TRX_LIMITED_CONFIG
+		if (p2pFuncGetForceTrxConfig(prAdapter,
+				prBssInfo->ucBssIndex) !=
+			P2P_FORCE_TRX_CONFIG_NONE &&
+			prBssInfo->ucOpTxNss <= i)
+			ucMcsMap = VHT_CAP_INFO_MCS_NOT_SUPPORTED;
+#endif
+#endif
 		prHeSupportedMcsSet->u2TxMcsMap |= (ucMcsMap << ucOffset);
+#if CFG_ENABLE_WIFI_DIRECT
+#if CFG_SUPPORT_TRX_LIMITED_CONFIG
+		if (p2pFuncGetForceTrxConfig(prAdapter,
+				prBssInfo->ucBssIndex) !=
+			P2P_FORCE_TRX_CONFIG_NONE &&
+			prBssInfo->ucOpRxNss <= i)
+			ucMcsMap = VHT_CAP_INFO_MCS_NOT_SUPPORTED;
+#endif
+#endif
+		prHeSupportedMcsSet->u2RxMcsMap |= (ucMcsMap << ucOffset);
 	}
 
 	prHeSupportedMcsSet->u2RxMcsMap =
@@ -410,10 +363,19 @@ static uint8_t heRlmFillPPEThreshold(
 	uint8_t *pPPEThreshold)
 {
 	uint8_t ucRUIdxSize = 0, ucLen;
-	uint8_t ucSupportedNss =
-		wlanGetSupportNss(prAdapter, prBssInfo->ucBssIndex) - 1;
 	uint8_t ucMaxBw =
 		cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex);
+	uint8_t ucSupportedNss =
+		wlanGetSupportNss(prAdapter, prBssInfo->ucBssIndex);
+
+	/* Fix coverity issue :
+	 * if wlanGetSupportNss() returns 0, -1 will overflow.
+	 * Because ucSupportedNss is unsigned int.
+	 */
+	if (ucSupportedNss > 0)
+		ucSupportedNss -= 1;
+	else
+		ucSupportedNss = 0;
 
 	kalMemZero((void *) pPPEThreshold, sizeof(struct _PPE_THRESHOLD_FIELD));
 
@@ -435,6 +397,12 @@ static uint8_t heRlmFillPPEThreshold(
 		(*pPPEThreshold) |= HE_CAP_PPE_996X2_RU_IDX;
 		ucRUIdxSize = 4;
 		break;
+	case MAX_BW_320_1MHZ:
+	case MAX_BW_320_2MHZ:
+		//TODO: check spec
+		(*pPPEThreshold) |= HE_CAP_PPE_996X2_RU_IDX;
+		ucRUIdxSize = 4;
+		break;
 	default:
 		/* should never come here */
 		ASSERT(0);
@@ -448,33 +416,53 @@ static uint8_t heRlmFillPPEThreshold(
 	return ucLen;
 }
 
-static void heRlmFillHeCapIE(
+void heRlmFillHeCapIE(
 	struct ADAPTER *prAdapter,
 	struct BSS_INFO *prBssInfo,
 	struct MSDU_INFO *prMsduInfo)
 {
-	enum ENUM_BAND eHePhyCapBand = BAND_5G;
 	struct _IE_HE_CAP_T *prHeCap;
 	struct _HE_SUPPORTED_MCS_FIELD *prHeSupportedMcsSet;
+	struct mt66xx_chip_info *prChipInfo;
 	uint32_t u4OverallLen = OFFSET_OF(struct _IE_HE_CAP_T, aucVarInfo[0]);
+#if (CFG_SUPPORT_BFEE == 1)
 	u_int8_t fgBfEn = TRUE;
+#if (CFG_SUPPORT_CONDITIONAL_BFEE == 1)
 	uint32_t soundingDim = 0;
+#endif
+#endif
+	uint8_t ucMaxBw;
 
 	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
 #if (CFG_RX_PPE_THRESHOLD == 1)
 	uint8_t *pPPEThreshold;
 #endif
-	uint8_t ucSupportedNss =
-		wlanGetSupportNss(prAdapter, prBssInfo->ucBssIndex) - 1;
+#if ((CFG_SUPPORT_BFEE == 1) || (CFG_SUPPORT_HE_ER == 1))
+	uint8_t ucSupportedNss = 0;
+#endif
 	u_int8_t fgTxStbcEn = TRUE;
 
-	struct AIS_FSM_INFO *prAisFsmInfo =
-		aisGetAisFsmInfo(prAdapter, prBssInfo->ucBssIndex);
+	struct AIS_FSM_INFO *prAisFsmInfo = NULL;
 	struct BSS_DESC *prBssDesc = NULL;
 
 	ASSERT(prAdapter);
 	ASSERT(prBssInfo);
 	ASSERT(prMsduInfo);
+
+#if ((CFG_SUPPORT_BFEE == 1) || (CFG_SUPPORT_HE_ER == 1))
+	ucSupportedNss =
+		wlanGetSupportNss(prAdapter, prBssInfo->ucBssIndex);
+	/* Fix coverity issue :
+	 * if wlanGetSupportNss() returns 0, -1 will overflow.
+	 * Because ucSupportedNss is unsigned int.
+	 */
+	if (ucSupportedNss > 0)
+		ucSupportedNss -= 1;
+	else
+		ucSupportedNss = 0;
+#endif
+
+	prChipInfo = prAdapter->chip_info;
 
 	prHeCap = (struct _IE_HE_CAP_T *)
 		(((uint8_t *)prMsduInfo->prPacket)+prMsduInfo->u2FrameLength);
@@ -482,68 +470,133 @@ static void heRlmFillHeCapIE(
 	prHeCap->ucId = ELEM_ID_RESERVED;
 	prHeCap->ucExtId = ELEM_EXT_ID_HE_CAP;
 
+	ucMaxBw = cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex);
+#if CFG_SUPPORT_TDLS_ADJUST_BW
+	ucMaxBw = TdlsAdjustBw(prAdapter,
+			cnmGetStaRecByIndex(prAdapter,
+			prMsduInfo->ucStaRecIndex),
+			prBssInfo->ucBssIndex,
+			ucMaxBw);
+#endif
+
 	/* MAC capabilities */
 	HE_RESET_MAC_CAP(prHeCap->ucHeMacCap);
 
 	HE_SET_MAC_CAP_TRIGGER_PAD_DURATION(prHeCap->ucHeMacCap,
 		prWifiVar->ucTrigMacPadDur);
 
-	/* Check HTC blacklist */
-	if (IS_BSS_AIS(prBssInfo)) {
-		if (prAisFsmInfo != NULL)
-			prBssDesc = prAisFsmInfo->prTargetBssDesc;
-		if (prBssDesc != NULL &&
-			queryAxBlacklist(prAdapter, prBssDesc->aucBSSID,
-			    prBssInfo->ucBssIndex, BLACKLIST_DIS_HE_HTC)) {
-			DBGLOG(BSS, INFO,
-			    "BSSID " MACSTR " is in HTC blacklist!\n",
-			    MAC2STR(prBssDesc->aucBSSID));
+	if (IS_FEATURE_ENABLED(prWifiVar->ucHeHTC)) {
+		/* Check HTC blocklist */
+		if (IS_BSS_AIS(prBssInfo)) {
+			prAisFsmInfo = aisGetAisFsmInfo(prAdapter,
+				prBssInfo->ucBssIndex);
+			prBssDesc = aisGetTargetBssDesc(prAdapter,
+					prBssInfo->ucBssIndex);
+			if (prAisFsmInfo && prBssDesc != NULL &&
+				queryAxBlocklist(prAdapter, prBssDesc->aucBSSID,
+				   prBssInfo->ucBssIndex, BLOCKLIST_DIS_HE_HTC))
+				DBGLOG(BSS, INFO,
+				    "BSSID " MACSTR " is in HTC blocklist!\n",
+				    MAC2STR(prBssDesc->aucBSSID));
+			else
+				HE_SET_MAC_CAP_HTC_HE(prHeCap->ucHeMacCap);
 		} else {
 			HE_SET_MAC_CAP_HTC_HE(prHeCap->ucHeMacCap);
 		}
-	} else {
-		HE_SET_MAC_CAP_HTC_HE(prHeCap->ucHeMacCap);
 	}
 
-	HE_SET_MAC_CAP_OM_CTRL(prHeCap->ucHeMacCap);
+	if (IS_FEATURE_ENABLED(prWifiVar->ucHeOMCtrl))
+		HE_SET_MAC_CAP_OM_CTRL(prHeCap->ucHeMacCap);
+
+	if (IS_FEATURE_ENABLED(prWifiVar->ucRxCtrlToMutiBss))
+		HE_SET_MAC_CAP_RX_CTRL_TO_MUTI_BSS(prHeCap->ucHeMacCap);
 
 	HE_SET_MAC_CAP_MAX_AMPDU_LEN_EXP(prHeCap->ucHeMacCap,
 		prWifiVar->ucMaxAmpduLenExp);
+
+	if (prBssInfo->eBand == BAND_2G4 &&
+	    prChipInfo->is_specify_he_cap_max_ampdu_len_exp) {
+		HE_SET_MAC_CAP_MAX_AMPDU_LEN_EXP(prHeCap->ucHeMacCap,
+					  prChipInfo->uc2G4HeCapMaxAmpduLenExp);
+	} else if (prBssInfo->eBand == BAND_5G &&
+		   prChipInfo->is_specify_he_cap_max_ampdu_len_exp) {
+		HE_SET_MAC_CAP_MAX_AMPDU_LEN_EXP(prHeCap->ucHeMacCap,
+					   prChipInfo->uc5GHeCapMaxAmpduLenExp);
+	}
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	else if (prBssInfo->eBand == BAND_6G &&
+		 prChipInfo->is_specify_he_cap_max_ampdu_len_exp) {
+		HE_SET_MAC_CAP_MAX_AMPDU_LEN_EXP(prHeCap->ucHeMacCap,
+					   prChipInfo->uc5GHeCapMaxAmpduLenExp);
+	}
+#endif
 
 #if (CFG_SUPPORT_TWT == 1)
 	if (IS_BSS_AIS(prBssInfo) &&
 		IS_FEATURE_ENABLED(prWifiVar->ucTWTRequester))
 		HE_SET_MAC_CAP_TWT_REQ(prHeCap->ucHeMacCap);
+
+#if (CFG_SUPPORT_TWT_HOTSPOT == 1)
+	if (IS_FEATURE_ENABLED(prWifiVar->ucTWTResponder))
+		HE_SET_MAC_CAP_TWT_RSP(prHeCap->ucHeMacCap);
+#endif
+
+#endif
+
+#if (CFG_SUPPORT_BTWT == 1)
+	if (IS_FEATURE_ENABLED(prWifiVar->ucBTWTSupport))
+		HE_SET_MAC_CAP_BTWT_SUPT(prHeCap->ucHeMacCap);
+#endif
+
+#if (CFG_SUPPORT_802_11AX == 1)
+	if ((g_ucHeSMPSCapValue == 5) &&
+		(IS_FEATURE_ENABLED(prWifiVar->ucHeDynamicSMPS)))
+		HE_SET_MAC_CAP_DYNAMIC_SMPS(prHeCap->ucHeMacCap);
+	else if ((g_ucHeSMPSCapValue == 1) && (g_fgSigmaCMDHe == 1))
+		HE_SET_MAC_CAP_DYNAMIC_SMPS(prHeCap->ucHeMacCap);
+	else if ((g_ucHeSMPSCapValue == 0) && (g_fgSigmaCMDHe == 1))
+		HE_UNSET_MAC_CAP_DYNAMIC_SMPS(prHeCap->ucHeMacCap);
 #endif
 
 	/* PHY capabilities */
 	HE_RESET_PHY_CAP(prHeCap->ucHePhyCap);
 
-	if (heGetBssBandBw(prAdapter, prBssInfo, BAND_2G4)
-		>= MAX_BW_40MHZ
-		&& prBssInfo->fgAssoc40mBwAllowed)
-		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_2G(prHeCap->ucHePhyCap);
-
-	/* If current Bss band is 6G, use 6G BW to set PHY CAP, otherwise
-	 * use 5G BW to set it. Prevent that ucSta5gBandwidth is differet with
-	 * ucSta6gBandwidth
-	 */
+	if (prBssInfo->eBand == BAND_2G4 && ucMaxBw >= MAX_BW_40MHZ) {
+		if (IS_BSS_APGO(prBssInfo)) {
+			if (prBssInfo->fgAssoc40mBwAllowed)
+				HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_2G(
+					prHeCap->ucHePhyCap);
+		} else {
+			HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_2G(
+				prHeCap->ucHePhyCap);
+		}
+	} else if ((prBssInfo->eBand == BAND_5G)
 #if (CFG_SUPPORT_WIFI_6G == 1)
-	if (prBssInfo->eBand == BAND_6G)
-		eHePhyCapBand = BAND_6G;
+		|| (prBssInfo->eBand == BAND_6G)
 #endif
+		) {
+		if (ucMaxBw >= MAX_BW_40MHZ)
+			HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_BW80_5G(
+				prHeCap->ucHePhyCap);
 
-	if (heGetBssBandBw(prAdapter, prBssInfo, eHePhyCapBand)
-		>= MAX_BW_40MHZ)
-		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_BW80_5G(prHeCap->ucHePhyCap);
+		if (ucMaxBw >= MAX_BW_160MHZ)
+			HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW160_5G(
+				prHeCap->ucHePhyCap);
 
-	if (heGetBssBandBw(prAdapter, prBssInfo, eHePhyCapBand)
-		>= MAX_BW_160MHZ)
-		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW160_5G(prHeCap->ucHePhyCap);
+		/* 80+80 not supported, skip setting 80+80 for bw320 */
+		if (ucMaxBw == MAX_BW_80_80_MHZ)
+			HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW80P80_5G(
+				prHeCap->ucHePhyCap);
+	}
 
-	if (heGetBssBandBw(prAdapter, prBssInfo, eHePhyCapBand)
-		>= MAX_BW_80_80_MHZ)
-		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW80P80_5G(prHeCap->ucHePhyCap);
+	/* Set PUNCTURED_PREAMBLE_RX:
+	 * BW80_sec20(bit[0]) and BW80_sec40(bit[1]) are supported
+	 */
+	if (IS_FEATURE_ENABLED(prWifiVar->ucStaHePpRx) &&
+		(prWifiVar->ucSta5gBandwidth >= MAX_BW_80MHZ)) {
+		HE_SET_PHY_CAP_PUNCTURED_PREAMBLE_RX(prHeCap->ucHePhyCap, 3);
+	} else
+		HE_SET_PHY_CAP_PUNCTURED_PREAMBLE_RX(prHeCap->ucHePhyCap, 0);
 
 	if (IS_FEATURE_ENABLED(prWifiVar->ucRxLdpc) &&
 		IS_FEATURE_ENABLED(prWifiVar->ucTxLdpc))
@@ -552,23 +605,28 @@ static void heRlmFillHeCapIE(
 	if (prBssInfo->ucOpTxNss < 2)
 		fgTxStbcEn = FALSE;
 
-	if (IS_FEATURE_ENABLED(prWifiVar->ucTxStbc) && fgTxStbcEn) {
+	if (rlmCheckTxStbc(prAdapter, prBssInfo->ucBssIndex,
+		FEATURE_ENABLED) &&
+		fgTxStbcEn) {
 		HE_SET_PHY_CAP_STBC_TX_LT_OR_EQ_80M(prHeCap->ucHePhyCap);
-		if (IS_BSS_AIS(prBssInfo))
+		if (ucMaxBw >= MAX_BW_160MHZ)
 			HE_SET_PHY_CAP_STBC_TX_GT_80M(prHeCap->ucHePhyCap);
 	}
 
-	if (IS_FEATURE_ENABLED(prWifiVar->ucRxStbc)) {
+	if (rlmCheckRxStbc(prAdapter,
+		prBssInfo->ucBssIndex, FEATURE_ENABLED)) {
 		HE_SET_PHY_CAP_STBC_RX_LT_OR_EQ_80M(prHeCap->ucHePhyCap);
-		if (IS_BSS_AIS(prBssInfo))
+		if (ucMaxBw >= MAX_BW_160MHZ)
 			HE_SET_PHY_CAP_STBC_RX_GT_80M(prHeCap->ucHePhyCap);
 	}
 
-#if CFG_SUPPORT_BFEE
-#if CFG_SUPPORT_CONDITIONAL_BFEE
-	if ((prAdapter->rWifiVar.u4SwTestMode != ENUM_SW_TEST_MODE_SIGMA_AX) &&
-		(IS_BSS_AIS(prBssInfo) && prAisFsmInfo != NULL)) {
-		prBssDesc = prAisFsmInfo->prTargetBssDesc;
+#if (CFG_SUPPORT_BFEE == 1)
+#if (CFG_SUPPORT_CONDITIONAL_BFEE == 1)
+	if (prAdapter->rWifiVar.u4SwTestMode != ENUM_SW_TEST_MODE_SIGMA_AX &&
+	    prAdapter->rWifiVar.u4SwTestMode != ENUM_SW_TEST_MODE_SIGMA_BE &&
+	    IS_BSS_AIS(prBssInfo)) {
+		prBssDesc = aisGetTargetBssDesc(prAdapter,
+			prBssInfo->ucBssIndex);
 		if (prBssDesc != NULL) {
 			soundingDim =
 				HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW160_5G(
@@ -578,14 +636,10 @@ static void heRlmFillHeCapIE(
 				HE_GET_PHY_CAP_NUM_OF_SND_DIM_LT_OR_EQ_80M(
 						prBssDesc->ucHePhyCapInfo);
 
-			DBGLOG(RLM, INFO,
-				"bssGetRxNss: %d, soundingDim: %d\n",
-				bssGetRxNss(prAdapter, prBssDesc), soundingDim);
-			if ((bssGetRxNss(prAdapter, prBssDesc) ==
-				wlanGetSupportNss(prAdapter,
-					prBssInfo->ucBssIndex))
-				&& (bssGetRxNss(prAdapter, prBssDesc) ==
-					soundingDim + 1)) {
+			DBGLOG(RLM, TRACE,
+				"he ucSupportedNss: %d, soundingDim: %d\n",
+				ucSupportedNss, soundingDim);
+			if (ucSupportedNss == soundingDim) {
 				fgBfEn = FALSE;
 				DBGLOG(SW4, ERROR,
 					"Disable Bfee due to same Nss between STA and AP\n");
@@ -596,10 +650,10 @@ static void heRlmFillHeCapIE(
 	}
 #endif
 	if ((fgBfEn == TRUE) && (IS_FEATURE_ENABLED(prWifiVar->ucStaHeBfee))) {
+		HE_SET_PHY_CAP_NDP_4X_HE_LTF(prHeCap->ucHePhyCap);
 		HE_SET_PHY_CAP_SU_BFMEE(prHeCap->ucHePhyCap);
 		HE_SET_PHY_CAP_BFMEE_STS_LT_OR_EQ_80M(prHeCap->ucHePhyCap, 3);
-		if (heGetBssBandBw(prAdapter, prBssInfo, eHePhyCapBand)
-				>= MAX_BW_160MHZ) {
+		if (ucMaxBw >= MAX_BW_160MHZ) {
 			HE_SET_PHY_CAP_BFMEE_STS_GT_80M(
 				prHeCap->ucHePhyCap, 3);
 		}
@@ -607,24 +661,71 @@ static void heRlmFillHeCapIE(
 		HE_SET_PHY_CAP_CODE_BOOK_7_5_MU_FB(prHeCap->ucHePhyCap);
 		HE_SET_PHY_CAP_TRIG_SU_BF_FB(prHeCap->ucHePhyCap);
 		HE_SET_PHY_CAP_TRIG_MU_BF_PARTIAL_BW_FB(prHeCap->ucHePhyCap);
-		HE_SET_PHY_CAP_SU_MU_4X_HE_LTF(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_TRIG_CQI_FB(prHeCap->ucHePhyCap);
+		if (IS_FEATURE_ENABLED(prWifiVar->ucHeSUMU4xHeLTF))
+			HE_SET_PHY_CAP_SU_MU_4X_HE_LTF(prHeCap->ucHePhyCap);
 		HE_SET_PHY_CAP_MAX_NC(prHeCap->ucHePhyCap, ucSupportedNss);
 	}
 #endif
 
-#if (CFG_SUPPORT_HE_ER == 1)
-	if (IS_FEATURE_ENABLED(prWifiVar->u4ExtendedRange)) {
-		HE_SET_PHY_CAP_DCM_MAX_CONSTELLATION_TX(prHeCap->ucHePhyCap,
-			MAX_SUPPORT_CONSTELLATION_DCM_QPSK);
-		HE_SET_PHY_CAP_DCM_MAX_CONSTELLATION_RX(prHeCap->ucHePhyCap,
-			MAX_SUPPORT_CONSTELLATION_DCM_QPSK);
-		HE_SET_PHY_CAP_PARTIAL_BW_EXTENDED_RANGE(prHeCap->ucHePhyCap);
-		HE_SET_PHY_CAP_ER_SU_4X_HE_LTF(prHeCap->ucHePhyCap);
-		HE_SET_PHY_CAP_ER_SU_PPDU_1X_HE_LTF(prHeCap->ucHePhyCap);
+#if (CFG_SUPPORT_BFER == 1)
+	if (IS_FEATURE_ENABLED(prWifiVar->ucStaHeSuBfer)) {
+		HE_SET_PHY_CAP_SU_BFMER(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_NUM_OF_SND_DIM_LT_OR_EQ_80M(prHeCap->ucHePhyCap, 1);
 
-		DBGLOG(RLM, INFO, "ER: Set ER Phy capabilities\n");
+		if (ucMaxBw >= MAX_BW_160MHZ)
+			HE_SET_PHY_CAP_NUM_OF_SND_DIM_GT_80M(
+				prHeCap->ucHePhyCap, 1);
 	}
 #endif
+
+	if (IS_BSS_APGO(prBssInfo)) {
+		/* SAP not support UL MU MIMO */
+		HE_UNSET_PHY_CAP_FULL_BW_UL_MU_MIMO(prHeCap->ucHePhyCap);
+		HE_UNSET_PHY_CAP_PARTIAL_BW_UL_MU_MIMO(prHeCap->ucHePhyCap);
+	}
+
+#if (CFG_SUPPORT_HE_ER == 1)
+	if (IS_FEATURE_ENABLED(prWifiVar->u4ExtendedRange)) {
+		if (IS_FEATURE_ENABLED(prWifiVar->fgErTx)) {
+			HE_SET_PHY_CAP_DCM_MAX_CONSTELLATION_TX(
+				prHeCap->ucHePhyCap,
+				MAX_SUPPORT_CONSTELLATION_DCM_QPSK);
+			if (ucSupportedNss > 0)
+				HE_SET_PHY_CAP_DCM_MAX_NSS_TX(
+					prHeCap->ucHePhyCap);
+		}
+
+		if (IS_FEATURE_ENABLED(prWifiVar->fgErRx)) {
+			HE_SET_PHY_CAP_DCM_MAX_CONSTELLATION_RX(
+				prHeCap->ucHePhyCap,
+				MAX_SUPPORT_CONSTELLATION_DCM_QPSK);
+			if (ucSupportedNss > 0)
+				HE_SET_PHY_CAP_DCM_MAX_NSS_RX(
+					prHeCap->ucHePhyCap);
+			if (IS_FEATURE_ENABLED(prWifiVar->fgErSuRx)) {
+				HE_SET_PHY_CAP_ER_SU_4X_HE_LTF(
+					prHeCap->ucHePhyCap);
+				HE_SET_PHY_CAP_ER_SU_1X_HE_LTF(
+					prHeCap->ucHePhyCap);
+			}
+		}
+
+		if (IS_FEATURE_ENABLED(prWifiVar->fgErTx) ||
+			IS_FEATURE_ENABLED(prWifiVar->fgErRx)) {
+			HE_SET_PHY_CAP_PARTIAL_BW_EXTENDED_RANGE(
+				prHeCap->ucHePhyCap);
+			HE_SET_PHY_CAP_DCM_MAX_RU(prHeCap->ucHePhyCap,
+				(ucMaxBw >= MAX_BW_160MHZ) ?
+				MAX_BW_160MHZ : ucMaxBw);
+		}
+
+		DBGLOG(RLM, TRACE, "ER: Set ER Phy capabilities\n");
+	}
+#endif
+
+	HE_SET_PHY_CAP_TX_1KQAM_242_TONE_RU(prHeCap->ucHePhyCap);
+	HE_SET_PHY_CAP_RX_1KQAM_242_TONE_RU(prHeCap->ucHePhyCap);
 
 	/* Set MCS map */
 	prHeSupportedMcsSet = (struct _HE_SUPPORTED_MCS_FIELD *)
@@ -632,16 +733,15 @@ static void heRlmFillHeCapIE(
 	heRlmFillMCSMap(prAdapter, prBssInfo, prHeSupportedMcsSet);
 	u4OverallLen += sizeof(struct _HE_SUPPORTED_MCS_FIELD);
 
-	if (heGetBssBandBw(prAdapter, prBssInfo, eHePhyCapBand)
-		>= MAX_BW_160MHZ) {
+	if (ucMaxBw >= MAX_BW_160MHZ) {
 		prHeSupportedMcsSet = (struct _HE_SUPPORTED_MCS_FIELD *)
 			(((uint8_t *) prHeCap) + u4OverallLen);
 		heRlmFillMCSMap(prAdapter, prBssInfo, prHeSupportedMcsSet);
 		u4OverallLen += sizeof(struct _HE_SUPPORTED_MCS_FIELD);
 	}
 
-	if (heGetBssBandBw(prAdapter, prBssInfo, eHePhyCapBand)
-		>= MAX_BW_80_80_MHZ) {
+	/* 80+80 not supported, skip setting 80+80 for bw320 */
+	if (ucMaxBw == MAX_BW_80_80_MHZ) {
 		prHeSupportedMcsSet = (struct _HE_SUPPORTED_MCS_FIELD *)
 			(((uint8_t *) prHeCap) + u4OverallLen);
 		heRlmFillMCSMap(prAdapter, prBssInfo, prHeSupportedMcsSet);
@@ -715,6 +815,36 @@ void heRlmRspGenerateHeCapIE(
 	if (RLM_NET_IS_11AX(prBssInfo) &&
 	    (ucPhyTypeSet & PHY_TYPE_SET_802_11AX))
 		heRlmFillHeCapIE(prAdapter, prBssInfo, prMsduInfo);
+}
+
+void heRlmRspGenerateHeRnrIE(
+	struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo)
+{
+#if CFG_ENABLE_WIFI_DIRECT
+	struct BSS_INFO *prBssInfo;
+	struct P2P_SPECIFIC_BSS_INFO *prP2pSpecBssInfo;
+	uint8_t *pucBuffer;
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prMsduInfo->ucBssIndex);
+	if (!prBssInfo || !IS_BSS_APGO(prBssInfo))
+		return;
+
+	prP2pSpecBssInfo = prAdapter->rWifiVar.prP2pSpecificBssInfo[
+		prBssInfo->u4PrivateData];
+	if (!prP2pSpecBssInfo || prP2pSpecBssInfo->u2RnrIeLen == 0)
+		return;
+
+	pucBuffer = (uint8_t *) ((uintptr_t)prMsduInfo->prPacket +
+		(uintptr_t)prMsduInfo->u2FrameLength);
+	kalMemCopy(pucBuffer,
+		   prP2pSpecBssInfo->aucRnrIeBuffer,
+		   prP2pSpecBssInfo->u2RnrIeLen);
+	prMsduInfo->u2FrameLength += prP2pSpecBssInfo->u2RnrIeLen;
+
+	DBGLOG(RSN, INFO, "[%d] Keep supplicant RNR IE content w/o update\n",
+		prBssInfo->ucBssIndex);
+#endif
 }
 
 static void heRlmFillHeOpIE(
@@ -839,6 +969,36 @@ static void heRlmFillHe6gBandCapIE(struct ADAPTER *prAdapter,
 			~HE_6G_CAP_INFO_SM_POWER_SAVE;
 	}
 
+#if (CFG_SUPPORT_802_11AX == 1)
+	if ((g_ucHtSMPS6GCapValue == 5) && (g_fgHTSMPSEnabled == 0xFF)) {
+		prHe6gBandCap->u2CapInfo |= HE_6G_CAP_INFO_SM_POWER_SAVE;
+	} else if ((g_ucHtSMPS6GCapValue == 5) && (g_fgHTSMPSEnabled == 1)) {
+		prHe6gBandCap->u2CapInfo &=
+			(~HE_6G_CAP_INFO_SM_POWER_SAVE);
+		prHe6gBandCap->u2CapInfo |=
+		(1 << HE_6G_CAP_INFO_SM_POWER_SAVE_OFFSET);
+	} else if (g_ucHtSMPS6GCapValue == 3 && g_fgSigmaCMD6g == 1)
+		prHe6gBandCap->u2CapInfo |= HE_6G_CAP_INFO_SM_POWER_SAVE;
+	else if (g_ucHtSMPS6GCapValue == 1 && g_fgSigmaCMD6g == 1) {
+		prHe6gBandCap->u2CapInfo &=
+			(~HE_6G_CAP_INFO_SM_POWER_SAVE);
+		(prHe6gBandCap->u2CapInfo) |=
+			(1 << HE_6G_CAP_INFO_SM_POWER_SAVE_OFFSET);
+	}
+#endif
+
+	if (prBssInfo->eBand == BAND_6G &&
+	    prAdapter->rWifiVar.ucHtSmps6g == 1) {
+		prHe6gBandCap->u2CapInfo &=
+			(~HE_6G_CAP_INFO_SM_POWER_SAVE);
+		(prHe6gBandCap->u2CapInfo) |=
+			(1 << HE_6G_CAP_INFO_SM_POWER_SAVE_OFFSET);
+	} else if (prBssInfo->eBand == BAND_6G &&
+		   prAdapter->rWifiVar.ucHtSmps6g == 3) {
+		prHe6gBandCap->u2CapInfo |=
+			HE_6G_CAP_INFO_SM_POWER_SAVE;
+	}
+
 	ASSERT(IE_SIZE(prHe6gBandCap) <=
 		(ELEM_HDR_LEN + ELEM_MAX_LEN_HE_6G_CAP));
 
@@ -868,6 +1028,290 @@ void heRlmReqGenerateHe6gBandCapIE(
 }
 #endif /* CFG_SUPPORT_WIFI_6G == 1 */
 
+#if (CFG_SUPPORT_NAN == 1)
+uint32_t heRlmFillNANHECapIE(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	uint8_t *pOutBuf)
+{
+	enum ENUM_BAND eHePhyCapBand = BAND_5G;
+	struct _IE_HE_CAP_T *prHeCap;
+	struct _HE_SUPPORTED_MCS_FIELD *prHeSupportedMcsSet;
+	uint32_t u4OverallLen = OFFSET_OF(struct _IE_HE_CAP_T, aucVarInfo[0]);
+	u_int8_t fgBfEn = TRUE;
+	uint32_t soundingDim = 0;
+
+	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
+#if (CFG_RX_PPE_THRESHOLD == 1)
+	uint8_t *pPPEThreshold;
+#endif
+	uint8_t ucSupportedNss, ucDutNss = 0;
+	u_int8_t fgTxStbcEn = TRUE;
+
+	struct AIS_FSM_INFO *prAisFsmInfo = NULL;
+	struct BSS_DESC *prBssDesc = NULL;
+
+	if (!prAdapter) {
+		DBGLOG(NAN, ERROR, "prAdapter error!\n");
+		return 0;
+	}
+	if (!prBssInfo) {
+		DBGLOG(NAN, ERROR, "prBssInfo error!\n");
+		return 0;
+	}
+
+	ucDutNss = wlanGetSupportNss(prAdapter, prBssInfo->ucBssIndex);
+	if (ucDutNss > 0)
+		ucSupportedNss = ucDutNss - 1;
+	else
+		ucSupportedNss = 0;
+	prHeCap = (struct _IE_HE_CAP_T *)pOutBuf;
+
+	prHeCap->ucId = ELEM_ID_RESERVED;
+	prHeCap->ucExtId = ELEM_EXT_ID_HE_CAP;
+
+	/* MAC capabilities */
+	HE_RESET_MAC_CAP(prHeCap->ucHeMacCap);
+
+	HE_SET_MAC_CAP_TRIGGER_PAD_DURATION(prHeCap->ucHeMacCap,
+		prWifiVar->ucTrigMacPadDur);
+
+	/* Check HTC blocklist */
+	if (IS_BSS_AIS(prBssInfo)) {
+		prAisFsmInfo = aisGetAisFsmInfo(prAdapter,
+			prBssInfo->ucBssIndex);
+		prBssDesc = aisGetTargetBssDesc(prAdapter,
+				prBssInfo->ucBssIndex);
+		if (prBssDesc != NULL &&
+			queryAxBlocklist(prAdapter, prBssDesc->aucBSSID,
+			    prBssInfo->ucBssIndex, BLOCKLIST_DIS_HE_HTC)) {
+			DBGLOG(BSS, INFO,
+			    "BSSID " MACSTR " is in HTC blocklist!\n",
+			    MAC2STR(prBssDesc->aucBSSID));
+		} else {
+			HE_SET_MAC_CAP_HTC_HE(prHeCap->ucHeMacCap);
+		}
+	} else {
+		HE_SET_MAC_CAP_HTC_HE(prHeCap->ucHeMacCap);
+	}
+
+	HE_SET_MAC_CAP_OM_CTRL(prHeCap->ucHeMacCap);
+
+	HE_SET_MAC_CAP_MAX_AMPDU_LEN_EXP(prHeCap->ucHeMacCap,
+		prWifiVar->ucMaxAmpduLenExp);
+
+	/* PHY capabilities */
+	HE_RESET_PHY_CAP(prHeCap->ucHePhyCap);
+
+	if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+		>= MAX_BW_40MHZ
+		&& prBssInfo->fgAssoc40mBwAllowed)
+		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_2G(prHeCap->ucHePhyCap);
+
+	if (prBssInfo->eBand == BAND_2G4)
+		eHePhyCapBand = BAND_2G4;
+	else if (prBssInfo->eBand == BAND_5G)
+		eHePhyCapBand = BAND_5G;
+	/* If current Bss band is 6G, use 6G BW to set PHY CAP, otherwise
+	 * use 5G BW to set it. Prevent that ucSta5gBandwidth is differet with
+	 * ucSta6gBandwidth
+	 */
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (prBssInfo->eBand == BAND_6G)
+		eHePhyCapBand = BAND_6G;
+#endif
+
+	if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+		>= MAX_BW_40MHZ)
+		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW40_BW80_5G(prHeCap->ucHePhyCap);
+
+	if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+		>= MAX_BW_160MHZ)
+		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW160_5G(prHeCap->ucHePhyCap);
+
+	if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+		>= MAX_BW_80_80_MHZ)
+		HE_SET_PHY_CAP_CHAN_WIDTH_SET_BW80P80_5G(prHeCap->ucHePhyCap);
+
+	if (IS_FEATURE_ENABLED(prWifiVar->ucRxLdpc) &&
+		IS_FEATURE_ENABLED(prWifiVar->ucTxLdpc))
+		HE_SET_PHY_CAP_LDPC_CODING_IN_PAYLOAD(prHeCap->ucHePhyCap);
+
+	if (prBssInfo->ucOpTxNss < 2)
+		fgTxStbcEn = FALSE;
+
+	if (rlmCheckTxStbc(prAdapter, prBssInfo->ucBssIndex,
+		FEATURE_ENABLED) && fgTxStbcEn) {
+		HE_SET_PHY_CAP_STBC_TX_LT_OR_EQ_80M(prHeCap->ucHePhyCap);
+		if (IS_BSS_AIS(prBssInfo))
+			HE_SET_PHY_CAP_STBC_TX_GT_80M(prHeCap->ucHePhyCap);
+	}
+
+	if (rlmCheckRxStbc(prAdapter,
+		prBssInfo->ucBssIndex, FEATURE_ENABLED)) {
+		HE_SET_PHY_CAP_STBC_RX_LT_OR_EQ_80M(prHeCap->ucHePhyCap);
+		if (IS_BSS_AIS(prBssInfo))
+			HE_SET_PHY_CAP_STBC_RX_GT_80M(prHeCap->ucHePhyCap);
+	}
+
+#if (CFG_SUPPORT_BFEE == 1)
+#if (CFG_SUPPORT_CONDITIONAL_BFEE == 1)
+	if ((prAdapter->rWifiVar.u4SwTestMode != ENUM_SW_TEST_MODE_SIGMA_AX) &&
+		(IS_BSS_AIS(prBssInfo) && prAisFsmInfo != NULL)) {
+		prBssDesc = aisGetTargetBssDesc(prAdapter,
+			prBssInfo->ucBssIndex);
+		if (prBssDesc != NULL) {
+			soundingDim =
+				HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW160_5G(
+						prHeCap->ucHePhyCap) ?
+				HE_GET_PHY_CAP5_NUM_OF_SND_DIM_GT_80M(
+						prBssDesc->ucHePhyCapInfo) :
+				HE_GET_PHY_CAP_NUM_OF_SND_DIM_LT_OR_EQ_80M(
+						prBssDesc->ucHePhyCapInfo);
+
+			DBGLOG(RLM, INFO,
+				"bssGetRxNss: %d, soundingDim: %d\n",
+				bssGetHeRxNss(prBssDesc), soundingDim);
+			if ((bssGetHeRxNss(prBssDesc) ==
+				wlanGetSupportNss(prAdapter,
+					prBssInfo->ucBssIndex))
+				&& (bssGetHeRxNss(prBssDesc) ==
+					soundingDim + 1)) {
+				fgBfEn = FALSE;
+				DBGLOG(SW4, ERROR,
+					"Disable Bfee due to same Nss between STA and AP\n");
+			} else {
+				fgBfEn = TRUE;
+			}
+		}
+	}
+#endif
+	if ((fgBfEn == TRUE) && (IS_FEATURE_ENABLED(prWifiVar->ucStaHeBfee))) {
+		HE_SET_PHY_CAP_SU_BFMEE(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_BFMEE_STS_LT_OR_EQ_80M(prHeCap->ucHePhyCap, 3);
+		if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+				>= MAX_BW_160MHZ) {
+			HE_SET_PHY_CAP_BFMEE_STS_GT_80M(
+				prHeCap->ucHePhyCap, 3);
+		}
+		HE_SET_PHY_CAP_CODE_BOOK_4_2_SU_FB(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_CODE_BOOK_7_5_MU_FB(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_TRIG_SU_BF_FB(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_TRIG_MU_BF_PARTIAL_BW_FB(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_SU_MU_4X_HE_LTF(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_MAX_NC(prHeCap->ucHePhyCap, ucSupportedNss);
+	}
+#endif
+
+#if (CFG_SUPPORT_HE_ER == 1)
+	if (IS_FEATURE_ENABLED(prWifiVar->u4ExtendedRange)) {
+		HE_SET_PHY_CAP_DCM_MAX_CONSTELLATION_TX(prHeCap->ucHePhyCap,
+			MAX_SUPPORT_CONSTELLATION_DCM_QPSK);
+		HE_SET_PHY_CAP_DCM_MAX_CONSTELLATION_RX(prHeCap->ucHePhyCap,
+			MAX_SUPPORT_CONSTELLATION_DCM_QPSK);
+		HE_SET_PHY_CAP_PARTIAL_BW_EXTENDED_RANGE(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_ER_SU_4X_HE_LTF(prHeCap->ucHePhyCap);
+		HE_SET_PHY_CAP_ER_SU_PPDU_1X_HE_LTF(prHeCap->ucHePhyCap);
+	}
+#endif
+
+	/* Set MCS map */
+	prHeSupportedMcsSet = (struct _HE_SUPPORTED_MCS_FIELD *)
+		(((uint8_t *) prHeCap) + u4OverallLen);
+	heRlmFillMCSMap(prAdapter, prBssInfo, prHeSupportedMcsSet);
+	u4OverallLen += sizeof(struct _HE_SUPPORTED_MCS_FIELD);
+
+	if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+		>= MAX_BW_160MHZ) {
+		prHeSupportedMcsSet = (struct _HE_SUPPORTED_MCS_FIELD *)
+			(((uint8_t *) prHeCap) + u4OverallLen);
+		heRlmFillMCSMap(prAdapter, prBssInfo, prHeSupportedMcsSet);
+		u4OverallLen += sizeof(struct _HE_SUPPORTED_MCS_FIELD);
+	}
+
+	if (cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex)
+		>= MAX_BW_80_80_MHZ) {
+		prHeSupportedMcsSet = (struct _HE_SUPPORTED_MCS_FIELD *)
+			(((uint8_t *) prHeCap) + u4OverallLen);
+		heRlmFillMCSMap(prAdapter, prBssInfo, prHeSupportedMcsSet);
+		u4OverallLen += sizeof(struct _HE_SUPPORTED_MCS_FIELD);
+	}
+
+#if (CFG_RX_PPE_THRESHOLD == 1)
+	pPPEThreshold = ((uint8_t *) prHeCap) + u4OverallLen;
+	u4OverallLen +=
+		heRlmFillPPEThreshold(prAdapter, prBssInfo, pPPEThreshold);
+#endif
+	/* The Element ID Extension byte is included in length calculation */
+	prHeCap->ucLength = u4OverallLen - ELEM_HDR_LEN;
+
+	return IE_SIZE(prHeCap);
+}
+
+uint32_t heRlmFillNANHeOpIE(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	uint8_t *pOutBuf)
+{
+	struct _IE_HE_OP_T *prHeOp;
+	uint32_t u4Offset = OFFSET_OF(struct _IE_HE_OP_T, aucVarInfo[0]);
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	struct _6G_OPER_INFOR_T *pr6gOperInfor = NULL;
+#endif
+
+	ASSERT(prAdapter);
+	ASSERT(prBssInfo);
+
+	prHeOp = (struct _IE_HE_OP_T *)pOutBuf;
+
+	prHeOp->ucId = ELEM_ID_RESERVED;
+	prHeOp->ucExtId = ELEM_EXT_ID_HE_OP;
+
+	memcpy(prHeOp->ucHeOpParams, prBssInfo->ucHeOpParams, HE_OP_BYTE_NUM);
+	prHeOp->ucBssColorInfo = prBssInfo->ucBssColorInfo;
+	prHeOp->u2HeBasicMcsSet = CPU_TO_LE16(prBssInfo->u2HeBasicMcsSet);
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (IS_BSS_APGO(prBssInfo) &&
+		HE_IS_6G_OP_INFOR_PRESENT(prBssInfo->ucHeOpParams)) {
+
+		if (HE_IS_CO_HOSTED_BSS(prBssInfo->ucHeOpParams))
+			u4Offset += sizeof(uint8_t);
+
+		pr6gOperInfor = (struct _6G_OPER_INFOR_T *)
+			(((uint8_t *) prHeOp) + u4Offset);
+
+		memcpy(pr6gOperInfor, &prBssInfo->r6gOperInfor,
+			sizeof(struct _6G_OPER_INFOR_T));
+
+		u4Offset += sizeof(struct _6G_OPER_INFOR_T);
+	}
+#endif
+
+	prHeOp->ucLength = u4Offset - ELEM_HDR_LEN;
+	return IE_SIZE(prHeOp);
+}
+
+#endif
+
+uint8_t heRlmPeerMaxBwCap(
+	uint8_t *pucChannelWidthSet)
+{
+	uint8_t width = MAX_BW_20MHZ;
+
+	if (HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW40_2G(pucChannelWidthSet))
+		width = MAX_BW_40MHZ;
+	if (HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW40_BW80_5G(pucChannelWidthSet)) {
+		width = MAX_BW_80MHZ;
+		if (HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW80P80_5G(pucChannelWidthSet))
+			width = MAX_BW_160MHZ;
+		if (HE_IS_PHY_CAP_CHAN_WIDTH_SET_BW160_5G(pucChannelWidthSet))
+			width = MAX_BW_160MHZ;
+	}
+
+	return width;
+}
+
 static uint16_t heRlmGetHeMcsMap(uint8_t *pSrc)
 {
 	uint16_t u2McsMap;
@@ -889,6 +1333,10 @@ static uint32_t heRlmRecHeMcsMap(
 	uint8_t ucHeCapMcsOwnNotSupportOffset = 0, ucMaxBw;
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
+	if (!prBssInfo) {
+		DBGLOG(RLM, ERROR, "prBssInfo is null\n");
+		return 0;
+	}
 	ucMaxBw = cnmGetBssMaxBw(prAdapter, prBssInfo->ucBssIndex);
 
 	/* BW 80Mhz */
@@ -907,7 +1355,7 @@ static uint32_t heRlmRecHeMcsMap(
 	prStaRec->u2HeRxMcsMapBW80Assoc = prStaRec->u2HeRxMcsMapBW80;
 
 	if (prStaRec->u2HeRxMcsMapBW80 != u2McsMap)
-		DBGLOG(RLM, WARN, "Change HeRxMcsMapBW80 from 0x%x to 0x%x\n",
+		DBGLOG(RLM, TRACE, "Change HeRxMcsMapBW80 from 0x%x to 0x%x\n",
 			u2McsMap, prStaRec->u2HeRxMcsMapBW80);
 
 	u4McsMapOffset += sizeof(uint16_t);
@@ -1048,7 +1496,7 @@ void heRlmRecHe6GCapInfo(
 void heRlmRecHeCapInfo(
 	struct ADAPTER *prAdapter,
 	struct STA_RECORD *prStaRec,
-	uint8_t *pucIE)
+	const uint8_t *pucIE)
 {
 	uint32_t u4Offset;
 	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
@@ -1068,7 +1516,8 @@ void heRlmRecHeCapInfo(
 		HE_PHY_CAP_BYTE_NUM);
 
 #if (CFG_SUPPORT_HE_ER == 1)
-	DBGLOG(RLM, TRACE, "ER: TX:%d, RX:%d, bw:%d, 4x LTF:%d, 1X LTF:%d\n",
+	DBGLOG(RLM, TRACE,
+		"ER: TX:%lu, RX:%lu, bw:%lu, 4x LTF:%lu, 1X LTF:%lu\n",
 		HE_GET_PHY_CAP_DCM_MAX_CONSTELLATION_TX(
 			prStaRec->ucHePhyCapInfo),
 		HE_GET_PHY_CAP_DCM_MAX_CONSTELLATION_RX(
@@ -1090,7 +1539,7 @@ void heRlmRecHeCapInfo(
 			prStaRec->ucHePhyCapInfo[5]
 			);
 
-	log_dbg(RLM, LOUD, "ucHePhyCapInfo-1-%x,%x,%x,%x,%x,%x\n",
+	log_dbg(RLM, LOUD, "ucHePhyCapInfo-1-%x,%x,%x,%x,%x\n",
 			prStaRec->ucHePhyCapInfo[6],
 			prStaRec->ucHePhyCapInfo[7],
 			prStaRec->ucHePhyCapInfo[8],
@@ -1106,18 +1555,34 @@ void heRlmRecHeCapInfo(
 		HE_UNSET_PHY_CAP_MU_BFMER(prStaRec->ucHePhyCapInfo);
 	}
 
+	/* Check LDPC setting */
+	if (IS_FEATURE_DISABLED(prWifiVar->ucTxLdpc)) {
+		/* Only check TxLdpc due to this setting only affect the RA */
+		HE_UNSET_PHY_CAP_LDPC_CODING_IN_PAYLOAD(
+			prStaRec->ucHePhyCapInfo);
+	}
+
 	/* Set HE Rx Mcs Map upon peer's capability and our capability */
 	u4Offset = heRlmRecHeMcsMap(prAdapter, prStaRec, prHeCap);
 
 	/* Set HE PPE Thresholds if it exists */
 	if (HE_IS_PHY_CAP_PPE_THRESHOLD(prStaRec->ucHePhyCapInfo))
 		heRlmRecHePPEThresholds(prAdapter, prStaRec, prHeCap, u4Offset);
+
+	if (rlmCheckTxStbc(prAdapter, prStaRec->ucBssIndex,
+		FEATURE_DISABLED))
+		HE_UNSET_PHY_CAP_STBC_TX_LT_OR_EQ_80M(prStaRec->ucHePhyCapInfo);
+	if (rlmCheckRxStbc(prAdapter,
+		prStaRec->ucBssIndex, FEATURE_DISABLED))
+		HE_UNSET_PHY_CAP_STBC_RX_LT_OR_EQ_80M(prStaRec->ucHePhyCapInfo);
+
+	log_dbg(RLM, LOUD, "ucSapTxStbc: %d,ucSapRxStbc: %d\n",
+				prWifiVar->ucSapTxStbc,
+				prWifiVar->ucSapRxStbc);
 }
 
-void heRlmRecHeOperation(
-	struct ADAPTER *prAdapter,
-	struct BSS_INFO *prBssInfo,
-	uint8_t *pucIE)
+void heRlmRecHeOperation(struct ADAPTER *prAdapter, struct BSS_INFO *prBssInfo,
+	const uint8_t *pucIE)
 {
 	struct _IE_HE_OP_T *prHeOp = (struct _IE_HE_OP_T *) pucIE;
 	uint8_t ucBssHeOpParams[2];
@@ -1135,7 +1600,7 @@ void heRlmRecHeOperation(
 	if (IS_FEATURE_DISABLED(prWifiVar->u4ExtendedRange)) {
 		HE_SET_OP_PARAM_ER_SU_DISABLE(prHeOp->ucHeOpParams);
 
-		DBGLOG(RLM, INFO, "ER: is ER SU: %d\n",
+		DBGLOG(RLM, TRACE, "ER: is ER SU: %lu\n",
 			HE_IS_ER_SU_DISABLE(prHeOp->ucHeOpParams));
 	}
 #endif
@@ -1162,6 +1627,12 @@ void heRlmRecHeOperation(
 	prBssInfo->ucBssColorInfo = prHeOp->ucBssColorInfo;
 	prBssInfo->u2HeBasicMcsSet = prHeOp->u2HeBasicMcsSet;
 
+	/* BssColor Disabled bit == False && Color == 0 -> AP ERROR*/
+	if ((((prBssInfo->ucBssColorInfo) & (HE_OP_BSSCOLOR_BSS_COLOR_DISABLE))
+		>> HE_OP_BSSCOLOR_BSS_COLOR_DISABLE_SHFT == 0) &&
+		((prBssInfo->ucBssColorInfo)
+			& (HE_OP_BSSCOLOR_BSS_COLOR_MASK) == 0))
+		log_dbg(RLM, ERROR, "BssColor Enable but Color = 0\n");
 
 	log_dbg(RLM, LOUD, "RlmHeOpInfo-0x:%x,%x,%x,%x,%x\n",
 		prBssInfo->ucHeOpParams[0],
@@ -1190,9 +1661,42 @@ void heRlmRecHeOperation(
 #endif
 }
 
+#if (CFG_SUPPORT_UPDATE_HE_BSS_COLOR_FROM_BEACON == 1)
+void heRlmRecBssColorChangeAnnouncement(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	const uint8_t *pucIE)
+{
+	struct _IE_COLOR_CHANGE_ANNOUNCEMENT_T *prColorChangeAnnouncement =
+		(struct _IE_COLOR_CHANGE_ANNOUNCEMENT_T *) pucIE;
+
+	if (IE_SIZE(prColorChangeAnnouncement)
+			< (sizeof(struct _IE_COLOR_CHANGE_ANNOUNCEMENT_T))) {
+		DBGLOG(SCN, WARN, "COLOR_CHANGE_ANNOUNCEMENT IE_LEN err(%d)!\n",
+			IE_LEN(prColorChangeAnnouncement));
+		return;
+	}
+
+	prBssInfo->ucColorAnnouncement = TRUE;
+
+	prBssInfo->ucColorSwitchCntdn =
+		prColorChangeAnnouncement->ucColorSwitchCntdn;
+	prBssInfo->ucNewBssColorInfo =
+		prColorChangeAnnouncement->ucNewBssColorInfo;
+
+
+	DBGLOG(RLM, LOUD,
+		"RlmBssColorChangeAnnouncement-ColorSwitchCntdn:0x%x,NewBssColorInfo:0x%x\n",
+		prBssInfo->ucColorSwitchCntdn,
+		prBssInfo->ucNewBssColorInfo
+	);
+
+}   /* end of heRlmRecBssColorChangeAnnouncement */
+#endif /* CFG_SUPPORT_UPDATE_HE_BSS_COLOR_FROM_BEACON */
+
 uint8_t heRlmUpdateSRParams(
 	struct BSS_INFO *prBssInfo,
-	uint8_t *pucIE)
+	const uint8_t *pucIE)
 {
 	struct _IE_SR_PARAM_T *prSRParam = (struct _IE_SR_PARAM_T *) pucIE;
 	uint32_t u4IEOffset;
@@ -1260,18 +1764,15 @@ uint8_t heRlmUpdateSRParams(
 	return fgIsNew;
 }
 
-uint8_t
-heRlmRecHeSRParams(
+uint8_t heRlmRecHeSRParams(
 	struct ADAPTER *prAdapter,
 	struct BSS_INFO *prBssInfo,
 	struct SW_RFB *prSwRfb,
-	uint8_t *pucIE,
+	const uint8_t *pucIE,
 	uint16_t u2IELength)
 {
 	uint16_t u2Offset;
 	uint8_t fgNewParameter = FALSE;
-
-	DEBUGFUNC("rlmParseHeSRParams");
 
 	if (!pucIE)
 		return FALSE;
@@ -1296,6 +1797,7 @@ heRlmRecHeSRParams(
 void heRlmInitHeHtcACtrlOMAndUPH(
 	struct ADAPTER *prAdapter)
 {
+	prAdapter->u4HeHtcOM = 0;
 	HE_SET_HTC_HE_VARIANT(prAdapter->u4HeHtcOM);
 	HE_SET_HTC_1ST_A_CTRL_ID(prAdapter->u4HeHtcOM, HTC_HE_A_CTRL_OM);
 	HE_SET_HTC_HE_OM_RX_NSS(prAdapter->u4HeHtcOM, 1);
@@ -1309,8 +1811,8 @@ void heRlmInitHeHtcACtrlOMAndUPH(
 }
 
 void heRlmReqGenerateHeHtcACtrlOM(
-	IN struct HE_A_CTRL_OM_T *prHeActrlOM,
-	OUT uint32_t *pHtc)
+	struct HE_A_CTRL_OM_T *prHeActrlOM,
+	uint32_t *pHtc)
 {
 	uint32_t u4HTC = 0;
 
@@ -1327,7 +1829,8 @@ void heRlmReqGenerateHeHtcACtrlOM(
 	HE_SET_HTC_HE_OM_UL_MU_DISABLE(u4HTC, prHeActrlOM->fgDisMuUL);
 	HE_SET_HTC_HE_OM_UL_MU_DATA_DISABLE(u4HTC, prHeActrlOM->fgDisMuULData);
 	*pHtc = u4HTC;
-	DBGLOG(RLM, STATE, "heRlmReqGenerateHeHtcACtrlOM:: u4HTC = 0x%08x\n");
+	DBGLOG(RLM, STATE,
+		"heRlmReqGenerateHeHtcACtrlOM:: u4HTC = 0x%08x\n", u4HTC);
 }
 
 void heRlmParseHeHtcACtrlOM(
@@ -1364,11 +1867,11 @@ void heRlmParseHeHtcACtrlOM(
 /*----------------------------------------------------------------------------*/
 void
 heRlmComposeHtcNullFrame(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t *pucBuffer,
-	IN struct STA_RECORD *prStaRec,
-	IN uint8_t ucUP,
-	IN u_int8_t fgSetEOSP)
+	struct ADAPTER *prAdapter,
+	uint8_t *pucBuffer,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucUP,
+	u_int8_t fgSetEOSP)
 {
 	struct WLAN_MAC_HEADER_HT *prQoSNullFrame;
 	struct BSS_INFO *prBssInfo;
@@ -1379,12 +1882,15 @@ heRlmComposeHtcNullFrame(
 	ASSERT(prStaRec);
 	ucBssIndex = prStaRec->ucBssIndex;
 
-	ASSERT(ucBssIndex <= prAdapter->ucHwBssIdNum);
+	ASSERT(ucBssIndex <= prAdapter->ucSwBssIdNum);
 
 	ASSERT(pucBuffer);
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
-	ASSERT(prBssInfo);
+	if (!prBssInfo) {
+		DBGLOG(RLM, ERROR, "prBssInfo is null\n");
+		return;
+	}
 
 	prQoSNullFrame = (struct WLAN_MAC_HEADER_HT *) pucBuffer;
 
@@ -1445,10 +1951,10 @@ heRlmComposeHtcNullFrame(
 }				/* end of bssComposeQoSNullFrameHeader() */
 
 uint32_t heRlmSendHtcNullFrame(
-	IN struct ADAPTER *prAdapter,
-	IN struct STA_RECORD *prStaRec,
-	IN uint8_t ucUP,
-	IN PFN_TX_DONE_HANDLER pfTxDoneHandler)
+	struct ADAPTER *prAdapter,
+	struct STA_RECORD *prStaRec,
+	uint8_t ucUP,
+	PFN_TX_DONE_HANDLER pfTxDoneHandler)
 {
 	struct MSDU_INFO *prMsduInfo;
 	uint16_t u2EstimatedFrameLen;
@@ -1462,11 +1968,11 @@ uint32_t heRlmSendHtcNullFrame(
 	prMsduInfo = cnmMgtPktAlloc(prAdapter, u2EstimatedFrameLen);
 	if (prMsduInfo == NULL) {
 		DBGLOG(RLM, WARN, "No PKT_INFO_T for sending Null Frame.\n");
-		return WLAN_STATUS_RESOURCES;
+		return WLAN_STATUS_FAILURE;
 	}
 	/* 4 <2> Compose Null frame in MSDU_INfO_T. */
 	heRlmComposeHtcNullFrame(prAdapter,
-		(uint8_t *)((unsigned long)(prMsduInfo->prPacket)
+		(uint8_t *)((uintptr_t)(prMsduInfo->prPacket)
 			+ MAC_TX_RESERVED_FIELD),
 		prStaRec, ucUP, FALSE);
 
@@ -1479,10 +1985,10 @@ uint32_t heRlmSendHtcNullFrame(
 		     pfTxDoneHandler,
 		     MSDU_RATE_MODE_AUTO);
 
-	prMsduInfo->fgMgmtUseDataQ = TRUE;
 	/* prMsduInfo->ucUserPriority = 0;*/
 	prMsduInfo->u4Option |= MSDU_OPT_NO_AGGREGATE;
 	prMsduInfo->u4Option |= MSDU_OPT_SW_HTC;
+	prMsduInfo->fgMgmtForceAutoRate = TRUE;
 	/* 4 <4> Inform TXM  to send this Null frame. */
 	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
 
@@ -1502,4 +2008,579 @@ void heRlmInit(
 	/* It can be disabled by wifi.cfg or iwpriv command */
 	prHeCfg->fgTwtRequesterEnable = TRUE;
 }
+
+
+#if (CFG_SUPPORT_802_11AX == 1)
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief
+ *
+ * \param[in]
+ *
+ * \return none
+ */
+/*----------------------------------------------------------------------------*/
+uint32_t heRlmSMPSTxDone(struct ADAPTER *prAdapter,
+			      struct MSDU_INFO *prMsduInfo,
+			      enum ENUM_TX_RESULT_CODE rTxDoneStatus)
+{
+
+	return WLAN_STATUS_SUCCESS;
+}
+
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Send SM Power Save frame (HT action frame)
+ *
+ * \param[in]
+ *
+ * \return none
+ */
+/*----------------------------------------------------------------------------*/
+void heRlmSendSMPSActionFrame(struct ADAPTER *prAdapter,
+			     struct STA_RECORD *prStaRec)
+{
+	struct MSDU_INFO *prMsduInfo;
+	struct ACTION_SM_POWER_SAVE_FRAME *prTxFrame;
+	struct BSS_INFO *prBssInfo;
+	uint16_t u2EstimatedFrameLen;
+	PFN_TX_DONE_HANDLER pfTxDoneHandler = (PFN_TX_DONE_HANDLER)NULL;
+
+	/* Sanity Check*/
+	if (!prStaRec)
+		return;
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
+	if (!prBssInfo)
+		return;
+
+	/* Calculate MSDU buffer length */
+	u2EstimatedFrameLen = MAC_TX_RESERVED_FIELD +
+			      sizeof(struct ACTION_SM_POWER_SAVE_FRAME);
+
+	/* Alloc MSDU_INFO */
+	prMsduInfo = (struct MSDU_INFO *)cnmMgtPktAlloc(prAdapter,
+							u2EstimatedFrameLen);
+
+	if (!prMsduInfo)
+		return;
+
+	kalMemZero(prMsduInfo->prPacket, u2EstimatedFrameLen);
+
+	prTxFrame = prMsduInfo->prPacket;
+
+	/* Fill frame ctrl */
+	prTxFrame->u2FrameCtrl = MAC_FRAME_ACTION;
+
+	COPY_MAC_ADDR(prTxFrame->aucDestAddr, prStaRec->aucMacAddr);
+	COPY_MAC_ADDR(prTxFrame->aucSrcAddr, prBssInfo->aucOwnMacAddr);
+	COPY_MAC_ADDR(prTxFrame->aucBSSID, prBssInfo->aucBSSID);
+
+	/* 3 Compose the frame body's frame */
+	prTxFrame->ucCategory = CATEGORY_HT_ACTION;
+	prTxFrame->ucAction = ACTION_HT_SM_POWER_SAVE;
+
+	/* Set SM power save enabled*/
+	prTxFrame->ucSmPowerCtrl |= HT_SM_POWER_SAVE_CONTROL_ENABLED;
+
+	/* Static SM power save mode */
+	prTxFrame->ucSmPowerCtrl |= HT_SM_POWER_SAVE_CONTROL_SM_MODE;
+
+	if (prBssInfo->pfOpChangeHandler)
+		pfTxDoneHandler = heRlmSMPSTxDone;
+
+	/* 4 Update information of MSDU_INFO_T */
+	TX_SET_MMPDU(prAdapter, prMsduInfo, prBssInfo->ucBssIndex,
+		     prStaRec->ucIndex, WLAN_MAC_MGMT_HEADER_LEN,
+		     sizeof(struct ACTION_SM_POWER_SAVE_FRAME), pfTxDoneHandler,
+		     MSDU_RATE_MODE_AUTO);
+
+	/* 5 Enqueue the frame to send this action frame. */
+	nicTxEnqueueMsdu(prAdapter, prMsduInfo);
+}
+
+
+void heRlmProcessSMPSAction(
+	struct ADAPTER *prAdapter, struct MSG_HDR *prMsgHdr)
+{
+	struct _MSG_SMPS_PARAMS_SET_T *prSMPSParamSetMsg;
+	struct _SMPS_CTRL_T rSMPSCtrl, *prSMPSCtrl = &rSMPSCtrl;
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec;
+	uint8_t ucBssIdx;
+	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
+
+	if (!prAdapter) {
+		DBGLOG(RLM, ERROR, "prAdapter is NULL\n");
+		return;
+	}
+
+	if (!prMsgHdr) {
+		DBGLOG(RLM, ERROR, "prMsgHdr is NULL\n");
+		return;
+	}
+
+	prSMPSParamSetMsg = (struct _MSG_SMPS_PARAMS_SET_T *) prMsgHdr;
+	kalMemCopy(prSMPSCtrl, &prSMPSParamSetMsg->rSMPSCtrl,
+			sizeof(*prSMPSCtrl));
+
+	cnmMemFree(prAdapter, prMsgHdr);
+
+	/* Find the BSS info */
+	ucBssIdx = prSMPSCtrl->ucBssIdx;
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
+	if (!prBssInfo) {
+		DBGLOG(RLM, ERROR, "prBssInfo is null\n");
+		return;
+	}
+
+	switch (prSMPSCtrl->ucCtrlAction) {
+
+	case SMPS_ACTION_UPDATE_HT_CAP:
+		g_ucHtSMPSCapValue = prSMPSCtrl->rSMPSParams.ucHtHeCap;
+		g_ucHtSMPS6GCapValue = prSMPSCtrl->rSMPSParams.ucHtHeCap;
+		g_fgSigmaCMDHt = 1;
+		g_fgSigmaCMD6g = 1;
+		break;
+
+	case SMPS_ACTION_UPDATE_HE_CAP:
+		/* Update HE SMPS Capability*/
+		prWifiVar->ucHeDynamicSMPS = prSMPSCtrl->rSMPSParams.ucHtHeCap;
+		g_ucHeSMPSCapValue = prSMPSCtrl->rSMPSParams.ucHtHeCap;
+		g_fgSigmaCMDHe = 1;
+		break;
+
+	case SMPS_ACTION_SEND_ACTION_FRAME:
+		/* Get the STA Record */
+		if (prBssInfo) {
+			prStaRec = prBssInfo->prStaRecOfAP;
+			if (!prStaRec) {
+				DBGLOG(RLM, INFO, "No AP STA Record\n");
+				return;
+			}
+		} else {
+			DBGLOG(RLM, WARN, "BssInfo is NULL!\n");
+			return;
+		}
+
+		DBGLOG(RLM, INFO, "SMPS_ACTION_SEND_ACTION_FRAME\n");
+		heRlmSendSMPSActionFrame(prAdapter, prStaRec);
+		break;
+
+	default:
+		DBGLOG(RLM, INFO,
+			"Action %u not supported\n", prSMPSCtrl->ucCtrlAction);
+		break;
+	}
+}
+#endif
+
+#if (CFG_SUPPORT_BTWT == 1)
+void heRlmRecBTWTparams(struct ADAPTER *prAdapter, struct STA_RECORD *prStaRec,
+	const uint8_t *pucIE)
+{
+	uint32_t u4Offset;
+	struct _IE_BTWT_T *prBTWTIE = NULL;
+	const uint8_t *pucBTWT_PARAMS_HEAD = NULL;
+	const uint8_t *pucBTWT_PARAMS = NULL;
+	struct _IE_BTWT_PARAMS_T *p_IE_BTWT_PARAMS = NULL;
+	struct _TWT_PARAMS_T  *prTWT_PARAMS = NULL;
+	uint8_t ucBtwtId = 0;
+	uint64_t u8TargetWakeTime = 0;
+	uint64_t u8Temp = 0;
+	uint64_t u8twt_interval = 0;
+	uint64_t u8Mod = 0;
+	struct BSS_INFO *prBssInfo;
+	uint8_t ucRecommendation = 0;
+	struct _TWT_FLOW_T *prTWTFlow = NULL;
+#if (CFG_SUPPORT_RTWT == 1)
+	/* The RTWT IE handling must be backward compatible with BTWT IE */
+	struct _IE_RTWT_PARAMS_T *p_IE_RTWT_PARAMS = NULL;
+	uint8_t ucRtwtTfInfoLen = 0;
+	struct _TWT_PARAMS_T  rRTWT_PARAMS = {0};
+#endif
+
+	if (prAdapter == NULL)
+		return;
+
+	if (prStaRec == NULL)
+		return;
+
+	if (pucIE == NULL)
+		return;
+
+	prBTWTIE = (struct _IE_BTWT_T *) pucIE;
+
+	if (GET_BTWT_CTRL_NEGO(prBTWTIE->ucCtrl) != 0x2)
+		return;
+
+	u4Offset = OFFSET_OF(struct _IE_BTWT_T,	u2ReqType);
+
+	DBGLOG(RLM, WARN, "(struct _IE_BTWT_T, u2ReqType)=%d\n", u4Offset);
+
+	pucBTWT_PARAMS_HEAD = pucIE + u4Offset;
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
+
+	if (prBssInfo == NULL)
+		return;
+
+	/*
+	 * The RTWT IE handling must be backward compatible with BTWT IE
+	 * [1]parse BTWT IE and insert BTWT param into
+	 *    prStaRec->arBTWTFlow[ID==0].rTWTPeerParams and
+	 *    prStaRec->arBTWTFlow[Otherwise].rTWTParams
+	 * [2]parse RTWT IE and insert RTWT param into
+	 *    prStaRec->arRTWTFlow[ID!=0].rTWTParams,
+	 *    RTWT not operate on ID=0!!!!!!
+	 */
+	for (pucBTWT_PARAMS = pucBTWT_PARAMS_HEAD, u4Offset = 0;
+		(pucBTWT_PARAMS != NULL) &&
+		(u4Offset < (prBTWTIE->ucLength - 1));
+#if (CFG_SUPPORT_RTWT == 1)
+		pucBTWT_PARAMS += sizeof(struct _IE_BTWT_PARAMS_T)
+					+ ucRtwtTfInfoLen,
+		u4Offset += sizeof(struct _IE_BTWT_PARAMS_T)
+				+ ucRtwtTfInfoLen
+#else
+		pucBTWT_PARAMS += sizeof(struct _IE_BTWT_PARAMS_T),
+		u4Offset += sizeof(struct _IE_BTWT_PARAMS_T)
+#endif
+		) {
+		p_IE_BTWT_PARAMS = (struct _IE_BTWT_PARAMS_T *)pucBTWT_PARAMS;
+
+		DBGLOG_MEM8(RLM, WARN,
+			pucBTWT_PARAMS, sizeof(struct _IE_BTWT_PARAMS_T));
+
+		DBGLOG(RLM, WARN,
+			"BTWT ReqType=%x TWT=%x MinWakeDur=%x\n",
+			p_IE_BTWT_PARAMS->u2ReqType,
+			p_IE_BTWT_PARAMS->u2TWT,
+			p_IE_BTWT_PARAMS->ucMinWakeDur);
+
+		DBGLOG(RLM, WARN,
+			"BTWT WakeIntMantissa=%x BTWTInfo=%x\n",
+			p_IE_BTWT_PARAMS->u2WakeIntvalMantiss,
+			p_IE_BTWT_PARAMS->u2BTWTInfo);
+
+		ucBtwtId = GET_BTWT_ID(p_IE_BTWT_PARAMS->u2BTWTInfo);
+
+		ucRecommendation = GET_BTWT_RECOMMENDATION(
+					p_IE_BTWT_PARAMS->u2ReqType);
+
+		DBGLOG(RLM, WARN, "BTWT[%d] Ofset=%d recomd=%d\n",
+			ucBtwtId, u4Offset, ucRecommendation);
+
+		if (ucBtwtId >= RTWT_MAX_FLOW_NUM) {
+			DBGLOG(RLM, ERROR,
+				"BTWT[%d] Ofset=%d recomd=%d out of range\n",
+				ucBtwtId, u4Offset, ucRecommendation);
+
+			break;
+		}
+
+		/*
+		 * We need to consider the case AP supports both BTWT and RTWT
+		 * , where BTWT[0|1|2..] and RTWT[1|2|3...], only BTWT support
+		 * BTWT_ID = 0!!!
+		 */
+#if (CFG_SUPPORT_RTWT == 1)
+		if (ucRecommendation == 0)
+#endif
+			prTWTFlow = &prStaRec->arBTWTFlow[ucBtwtId];
+#if (CFG_SUPPORT_RTWT == 1)
+		else
+			prTWTFlow = &prStaRec->arRTWTFlow[ucBtwtId];
+#endif
+
+		/*
+		 * Native join BTWT_ID[0], otherwise keep whatever TWT
+		 * parameters in prStaRec->arBTWTFlow[ucBtwtId].rTWTParams,
+		 * this holds for both BTWT and RTWT.
+		 */
+		if (ucBtwtId == 0)
+			prTWT_PARAMS =
+				&prTWTFlow->rTWTPeerParams;
+		else
+			prTWT_PARAMS =
+				&prTWTFlow->rTWTParams;
+
+		if (prTWT_PARAMS == NULL)
+			break;
+
+#if (CFG_SUPPORT_RTWT == 1)
+		if (ucRecommendation == 0) {
+#endif
+
+			prTWTFlow->eTwtType = ENUM_TWT_TYPE_BTWT;
+
+			prTWT_PARAMS->ucSetupCmd = 0x0; /* Request TWT by WFA */
+
+#if (CFG_SUPPORT_RTWT == 1)
+
+			ucRtwtTfInfoLen = 0;
+		} else {
+			prTWTFlow->eTwtType = ENUM_TWT_TYPE_RTWT;
+
+			prTWT_PARAMS->ucSetupCmd = 0x2; /* Demand TWT by WFA */
+
+			if (GET_BTWT_RTWT_TRAFFIC_INFO_PRESENT(
+						((struct _IE_BTWT_PARAMS_T *)
+						pucBTWT_PARAMS)->u2BTWTInfo)) {
+				ucRtwtTfInfoLen =
+					RTWT_TRAFFIC_INFO_BYTE_LENGTH;
+
+				/*
+				 * Cast _IE_BTWT_PARAMS_T to _IE_RTWT_PARAMS_T,
+				 * RTWT = BTWT + RTWT traffic info(3 bytes)
+				 */
+				p_IE_RTWT_PARAMS =
+				(struct _IE_RTWT_PARAMS_T *)pucBTWT_PARAMS;
+
+				prTWT_PARAMS->ucTrafficInfoPresent = 1;
+				prTWT_PARAMS->ucDlUlBmpValid =
+				p_IE_RTWT_PARAMS->uc_arRTWTTrafficInfo[0];
+				prTWT_PARAMS->ucDlBmp =
+				p_IE_RTWT_PARAMS->uc_arRTWTTrafficInfo[1];
+				prTWT_PARAMS->ucUlBmp =
+				p_IE_RTWT_PARAMS->uc_arRTWTTrafficInfo[2];
+			} else {
+				ucRtwtTfInfoLen = 0;
+				prTWT_PARAMS->ucTrafficInfoPresent = 0;
+				prTWT_PARAMS->ucDlUlBmpValid = 0;
+				prTWT_PARAMS->ucDlBmp = 0;
+				prTWT_PARAMS->ucUlBmp = 0;
+			}
+		}
+
+#endif
+
+		prTWT_PARAMS->ucMinWakeDur = p_IE_BTWT_PARAMS->ucMinWakeDur;
+		prTWT_PARAMS->u2WakeIntvalMantiss =
+			p_IE_BTWT_PARAMS->u2WakeIntvalMantiss;
+		prTWT_PARAMS->u8TWT = 0;
+		prTWT_PARAMS->fgReq = 0x1;
+		prTWT_PARAMS->fgTrigger = GET_TWT_RT_TRIGGER(
+						p_IE_BTWT_PARAMS->u2ReqType);
+		prTWT_PARAMS->fgUnannounced = GET_TWT_RT_FLOW_TYPE(
+						p_IE_BTWT_PARAMS->u2ReqType);
+		prTWT_PARAMS->ucWakeIntvalExponent =
+					GET_TWT_RT_WAKE_INTVAL_EXP(
+						p_IE_BTWT_PARAMS->u2ReqType);
+		prTWT_PARAMS->fgProtect = 0x0;
+
+		if ((prTWTFlow->eTwtType == ENUM_TWT_TYPE_BTWT) &&
+			(prTWTFlow->eBtwtState
+				== ENUM_BTWT_FLOW_STATE_DEFAULT) &&
+			(ucBtwtId == 0)) {
+			u8TargetWakeTime = (prStaRec->au4Timestamp[0] |
+				(((uint64_t)(prStaRec->au4Timestamp[1]))
+				<< 32));
+
+			u8twt_interval = (((u_int64_t)
+					prTWT_PARAMS->u2WakeIntvalMantiss)
+					<< prTWT_PARAMS->ucWakeIntvalExponent);
+
+			u8Temp = u8TargetWakeTime + u8twt_interval;
+
+			u8Mod = kal_mod64(u8Temp, u8twt_interval);
+
+			prTWT_PARAMS->u8TWT = (u8TargetWakeTime +
+						(u8twt_interval - u8Mod));
+
+			/* BTWT[0] by default join */
+			btwtPlannerAddAgrtTbl(prAdapter, prBssInfo,
+				prStaRec, prTWT_PARAMS, ucBtwtId, FALSE,
+				NULL, NULL);
+		}
+
+		/*
+		 * By WFA RTWT test plan, the RTWT 5.52.1 STAUT stops TXOP
+		 * before each active RTWT service period start, because
+		 * STAUT's RTXT has not yet activated, the uplink traffic
+		 * has been asked not to overlap with active RTWT service
+		 * period start.
+		 *
+		 * We need to setup a local bypass TWT to skip the active
+		 * RTWT service period start and with a shrinkaged interval.
+		 *
+		 * We only do this in WFA logo test!!!
+		 */
+
+#if (CFG_SUPPORT_RTWT == 1)
+		if ((g_IsTwtLogo == 1) && (g_IsWfaTestBed == 0) &&
+			(prTWTFlow->eTwtType == ENUM_TWT_TYPE_RTWT) &&
+			(IS_FEATURE_ENABLED(
+				prAdapter->rWifiVar.ucRTWTStautProtect))) {
+			/*
+			 * To etimate current active RTWT target time
+			 */
+			u8TargetWakeTime = (prStaRec->au4Timestamp[0] |
+				(((uint64_t)(prStaRec->au4Timestamp[1]))
+				<< 32));
+
+			u8twt_interval = (((u_int64_t)
+					prTWT_PARAMS->u2WakeIntvalMantiss)
+					<< prTWT_PARAMS->ucWakeIntvalExponent);
+
+			u8Temp = u8TargetWakeTime + u8twt_interval;
+
+			u8Mod = kal_mod64(u8Temp, u8twt_interval);
+
+			if (twtPlannerDrvAgrtFindWithTwtType(
+				prAdapter,
+				prBssInfo->ucBssIndex,
+				ucBtwtId,
+				/*
+				 * We'd like to know if bypass nego has
+				 * been setup previously!!
+				 */
+				1,
+				ENUM_TWT_TYPE_RTWT) >= TWT_AGRT_MAX_NUM) {
+				/*
+				 * If we reach here, we are safe to add
+				 * local bypass nego of ucBtwtId.
+				 */
+				kalMemCopy(&rRTWT_PARAMS, prTWT_PARAMS,
+					sizeof(struct _TWT_PARAMS_T));
+
+				/*
+				 * For WFA RTWT 5.52.1, alive RTWT schedule:
+				 *     32 * 255 = 8.160ms SP in 32ms interval
+				 *
+				 * We setup local bypass nego:
+				 *     112 * 255 = 28.560ms SP in 32ms interval
+				 *
+				 * We'd likt to shift 2ms away!!!
+				 */
+				rRTWT_PARAMS.ucMinWakeDur = 112;
+
+				rRTWT_PARAMS.u8TWT = (u8TargetWakeTime +
+						(u8twt_interval - u8Mod));
+
+				rRTWT_PARAMS.u8TWT += 2048;
+
+				rRTWT_PARAMS.fgByPassNego = 1;
+
+				rtwtPlannerAddAgrtTbl(
+					prAdapter, prBssInfo,
+					prStaRec, &rRTWT_PARAMS,
+					ucBtwtId, FALSE,
+					NULL, NULL);
+			}
+		}
+#endif
+
+		DBGLOG(RLM, WARN,
+			"%sTWT[%d] %x, %x, %x, %x, %x, %x %x, %x, %x, %x\n",
+			(prTWTFlow->eTwtType == ENUM_TWT_TYPE_BTWT) ? "B":"R",
+			ucBtwtId,
+			prTWT_PARAMS->ucMinWakeDur,
+			prTWT_PARAMS->u2WakeIntvalMantiss,
+			prTWT_PARAMS->fgTrigger,
+			prTWT_PARAMS->fgUnannounced,
+			prTWT_PARAMS->ucWakeIntvalExponent,
+			(prTWT_PARAMS->u8TWT & 0x00000000FFFFFFFF),
+			((prTWT_PARAMS->u8TWT &
+			0xFFFFFFFF00000000) >> 32),
+			prStaRec->au4Timestamp[0],
+			prStaRec->au4Timestamp[1],
+			p_IE_BTWT_PARAMS->u2TWT);
+
+		if (GET_BTWT_LAST_BCAST(p_IE_BTWT_PARAMS->u2ReqType) == 0x1)
+			break;
+	}
+}
+
+#endif /* CFG_SUPPORT_BTWT == 1 */
+
+void heRlmRspGenerateBssMaxIdleIE(
+	struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo)
+{
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec;
+	uint8_t ucPhyTypeSet;
+
+	if (!prAdapter || !prMsduInfo ||
+		IS_FEATURE_DISABLED(prAdapter->rWifiVar.fgBssMaxIdle))
+		return;
+
+	prBssInfo = prAdapter->aprBssInfo[prMsduInfo->ucBssIndex];
+	if (!prBssInfo || !IS_BSS_ACTIVE(prBssInfo))
+		return;
+
+	prStaRec = cnmGetStaRecByIndex(prAdapter, prMsduInfo->ucStaRecIndex);
+
+	/* Decide PHY type set source */
+	if (prStaRec) {
+		/* Get PHY type set from target STA */
+		ucPhyTypeSet = prStaRec->ucPhyTypeSet;
+	} else {
+		/* Get PHY type set from current BSS */
+		ucPhyTypeSet = prBssInfo->ucPhyTypeSet;
+	}
+
+	if (RLM_NET_IS_11AX(prBssInfo) &&
+	    (ucPhyTypeSet & PHY_TYPE_SET_802_11AX))
+		heRlmFillBssMaxIdleIE(prAdapter, prBssInfo, prMsduInfo);
+}
+
+void heRlmReqGenerateBssMaxIdleIE(
+	struct ADAPTER *prAdapter,
+	struct MSDU_INFO *prMsduInfo)
+{
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec;
+
+	if (fgEfuseCtrlAxOn == 1) {
+
+	ASSERT(prAdapter);
+	ASSERT(prMsduInfo);
+
+	prBssInfo = prAdapter->aprBssInfo[prMsduInfo->ucBssIndex];
+	if (!prBssInfo)
+		return;
+
+	prStaRec = cnmGetStaRecByIndex(prAdapter, prMsduInfo->ucStaRecIndex);
+
+	if ((prAdapter->rWifiVar.ucAvailablePhyTypeSet & PHY_TYPE_SET_802_11AX)
+	    && (!prStaRec || (prStaRec->ucPhyTypeSet & PHY_TYPE_SET_802_11AX)))
+		heRlmFillBssMaxIdleIE(prAdapter, prBssInfo, prMsduInfo);
+	}
+}
+
+static void heRlmFillBssMaxIdleIE(
+	struct ADAPTER *prAdapter,
+	struct BSS_INFO *prBssInfo,
+	struct MSDU_INFO *prMsduInfo)
+{
+	struct IE_BSS_MAX_IDLE_PERIOD  *prBssMaxIdleIE;
+	uint8_t ucIdleOptions = 0;
+	struct STA_RECORD *prStaRec;
+
+	prStaRec = cnmGetStaRecByIndex(prAdapter, prMsduInfo->ucStaRecIndex);
+	prBssMaxIdleIE = (struct IE_BSS_MAX_IDLE_PERIOD *)
+		(((uint8_t *)prMsduInfo->prPacket)+prMsduInfo->u2FrameLength);
+
+	prBssMaxIdleIE->ucId = ELEM_ID_BSS_MAX_IDLE_PERIOD;
+	prBssMaxIdleIE->ucLength = ELEM_MAX_LEN_BSS_MAX_IDLE;
+	WLAN_SET_FIELD_16(&prBssMaxIdleIE->u2MaxIdlePeriod,
+		prAdapter->rWifiVar.u2BssMaxIdlePeriod);
+
+	/* The Protected Keep-Alive Required subfield is set to 1
+	 * to indicate that only a protected frame indicates activity.
+	 */
+	if (prStaRec && (prStaRec->u2CapInfo & CAP_INFO_PRIVACY) &&
+		secEnabledInAis(prAdapter, prMsduInfo->ucBssIndex))
+		ucIdleOptions = 1;
+	else if (IS_BSS_APGO(prBssInfo) &&
+		rsnCheckBipKeyInstalled(prAdapter, prStaRec))
+		ucIdleOptions = 1;
+	prBssMaxIdleIE->ucIdleOptions = ucIdleOptions;
+
+	prMsduInfo->u2FrameLength += IE_SIZE(prBssMaxIdleIE);
+}
+
 #endif /* CFG_SUPPORT_802_11AX == 1 */

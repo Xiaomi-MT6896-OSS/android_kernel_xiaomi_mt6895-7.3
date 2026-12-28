@@ -1,67 +1,17 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 #ifndef _P2P_ROLE_H
 #define _P2P_ROLE_H
 
 #define P2P_ROLE_GET_STATISTICS_TIME	    5000
 
-enum ENUM_BUFFER_TYPE {
-	ENUM_FRAME_TYPE_EXTRA_IE_BEACON,
-	ENUM_FRAME_TYPE_EXTRA_IE_ASSOC_RSP,
-	ENUM_FRAME_TYPE_EXTRA_IE_PROBE_RSP,
-	ENUM_FRAME_TYPE_PROBE_RSP_TEMPLATE,
-	ENUM_FRAME_TYPE_BEACON_TEMPLATE,
-	ENUM_FRAME_IE_NUM
-};
+#ifdef CFG_AP_GO_DELAY_CARRIER_ON
+#define AP_GO_DELAY_CARRIER_ON_TIMEOUT_MS	200
+#endif /* CFG_AP_GO_DELAY_CARRIER_ON */
+
 
 enum ENUM_HIDDEN_SSID_TYPE {
 	ENUM_HIDDEN_SSID_NONE,
@@ -116,14 +66,7 @@ struct MSG_P2P_BEACON_UPDATE {
 	uint8_t *pucProbeRespIE;
 #endif
 	u_int8_t fgIsWepCipher;
-	uint8_t aucBuffer[1];	/* Header & Body & Extra IEs are put here. */
-};
-
-struct MSG_P2P_MGMT_FRAME_UPDATE {
-	struct MSG_HDR rMsgHdr;
-	enum ENUM_BUFFER_TYPE eBufferType;
-	uint32_t u4BufferLen;
-	uint8_t aucBuffer[1];
+	uint8_t aucBuffer[];	/* Header & Body & Extra IEs are put here. */
 };
 
 struct MSG_P2P_SWITCH_OP_MODE {
@@ -147,6 +90,7 @@ struct MSG_P2P_CHNL_ABORT {
 struct MSG_P2P_CONNECTION_REQUEST {
 	struct MSG_HDR rMsgHdr;	/* Must be the first member */
 	uint8_t ucRoleIdx;
+	uint32_t u4ConnFlags;
 	struct P2P_SSID_STRUCT rSsid;
 	uint8_t aucBssid[MAC_ADDR_LEN];
 	uint8_t aucSrcMacAddr[MAC_ADDR_LEN];
@@ -154,7 +98,7 @@ struct MSG_P2P_CONNECTION_REQUEST {
 	struct RF_CHANNEL_INFO rChannelInfo;
 	enum ENUM_PARAM_AUTH_MODE eAuthMode;
 	uint32_t u4IELen;
-	uint8_t aucIEBuf[1];
+	uint8_t aucIEBuf[];
 };
 
 struct MSG_P2P_CONNECTION_ABORT {
@@ -163,6 +107,20 @@ struct MSG_P2P_CONNECTION_ABORT {
 	uint8_t aucTargetID[MAC_ADDR_LEN];
 	uint16_t u2ReasonCode;
 	u_int8_t fgSendDeauth;
+	uint8_t ucSubType;
+};
+
+struct MSG_P2P_FILS_DISCOVERY_UPDATE {
+	uint32_t u4MinInterval;
+	uint32_t u4MaxInterval;
+	uint32_t u4Length;
+	uint8_t *prBuffer;
+};
+
+struct MSG_P2P_UNSOL_PROBE_UPDATE {
+	uint32_t u4Interval;
+	uint32_t u4Length;
+	uint8_t *prBuffer;
 };
 
 struct MSG_P2P_START_AP {
@@ -176,11 +134,19 @@ struct MSG_P2P_START_AP {
 	uint8_t ucRoleIdx;
 	struct AP_CRYPTO_SETTINGS rEncryptionSettings;
 	int32_t i4InactiveTimeout;
+	struct MSG_P2P_FILS_DISCOVERY_UPDATE rFilsDiscovery;
+	struct MSG_P2P_UNSOL_PROBE_UPDATE rUnsolProbe;
 };
 
 struct MSG_P2P_STOP_AP {
 	struct MSG_HDR rMsgHdr;
 	uint8_t ucRoleIdx;
+};
+
+struct MSG_SET_P2P_SAP_BW {
+	struct MSG_HDR rMsgHdr;
+	uint8_t ucChannelWidth;
+	uint8_t ucBssIndex;
 };
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
@@ -223,6 +189,8 @@ struct P2P_RADAR_INFO {
 	struct WH_RDD_PULSE_CONTENT arContent[32];
 };
 
+#endif
+
 struct MSG_P2P_SET_NEW_CHANNEL {
 	struct MSG_HDR rMsgHdr;
 	struct RF_CHANNEL_INFO rRfChannelInfo;
@@ -234,11 +202,11 @@ struct MSG_P2P_CSA_DONE {
 	struct MSG_HDR rMsgHdr;
 	uint8_t ucBssIndex;
 };
-#endif
 
 struct MSG_P2P_DEL_IFACE {
 	struct MSG_HDR rMsgHdr;
 	uint8_t ucRoleIdx;
+	enum ENUM_IFTYPE eIftype;
 };
 
 struct P2P_STATION_INFO {
@@ -249,6 +217,28 @@ struct P2P_STATION_INFO {
 	uint32_t u4TxPackets;	/* TODO: */
 	/* TODO: Add more for requirement. */
 };
+
+struct MSG_P2P_ADD_MLD_LINK {
+	struct MSG_HDR rMsgHdr;	/* Must be the first member */
+	uint8_t ucRoleIdx;
+	uint8_t ucLinkIdx;
+	uint8_t aucMldAddr[MAC_ADDR_LEN];
+	uint8_t aucLinkAddr[MAC_ADDR_LEN];
+};
+
+struct MSG_P2P_DEL_MLD_LINK {
+	struct MSG_HDR rMsgHdr;	/* Must be the first member */
+	uint8_t ucRoleIdx;
+	uint8_t ucLinkIdx;
+};
+
+#if (CFG_P2P2_SUPPORT_GC_REQ_CSA == 1)
+struct MSG_P2P_GC_CSA_REQUEST {
+	struct MSG_HDR rMsgHdr;	/* Must be the first member */
+	uint8_t ucBssIndex;
+	struct RF_CHANNEL_INFO rRfChnlInfo;
+};
+#endif /* CFG_P2P2_SUPPORT_GC_REQ_CSA */
 
 /* 3  --------------- WFA P2P Attributes Handler prototype --------------- */
 typedef uint32_t(*PFN_APPEND_ATTRI_FUNC) (struct ADAPTER *,
@@ -275,8 +265,8 @@ enum ENUM_P2P_ROLE_STATE {
 	P2P_ROLE_STATE_OFF_CHNL_TX,
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 	P2P_ROLE_STATE_DFS_CAC,
-	P2P_ROLE_STATE_SWITCH_CHANNEL,
 #endif
+	P2P_ROLE_STATE_SWITCH_CHANNEL,
 	P2P_ROLE_STATE_NUM
 };
 
@@ -291,9 +281,12 @@ enum ENUM_P2P_CONNECTION_TYPE {
 struct P2P_JOIN_INFO {
 	uint8_t ucSeqNumOfReqMsg;
 	uint8_t ucAvailableAuthTypes;
+	uint32_t u4ConnFlags;
 	struct STA_RECORD *prTargetStaRec;
 	struct BSS_DESC *prTargetBssDesc;
-	u_int8_t fgIsJoinComplete;
+	struct BSS_DESC_SET rBssDescSet;
+	u_int8_t fgNeedMlScan;
+	uint8_t fgIsJoinSuccess;
 	/* For ASSOC Rsp. */
 	uint32_t u4BufLength;
 	uint8_t aucIEBuf[MAX_IE_LENGTH];
@@ -321,6 +314,11 @@ struct P2P_CONNECTION_REQ_INFO {
 	/* To record Channel Center Frequency Segment 1 (MHz) from CFG80211 */
 	uint32_t u4CenterFreq2;
 
+#if (CFG_SUPPORT_SAP_PUNCTURE == 1)
+	/* To record channel puncturing bitmap from CFG80211 */
+	uint16_t u2PunctBitmap;
+#endif /* CFG_SUPPORT_SAP_PUNCTURE */
+
 	/* For ASSOC Req. */
 	uint32_t u4BufLength;
 	uint8_t aucIEBuf[MAX_IE_LENGTH];
@@ -330,6 +328,9 @@ struct P2P_CONNECTION_REQ_INFO {
 
 #define P2P_ROLE_INDEX_2_ROLE_FSM_INFO(_prAdapter, _RoleIndex) \
 	((_prAdapter)->rWifiVar.aprP2pRoleFsmInfo[_RoleIndex])
+
+#define P2P_MAIN_LINK_INDEX (0)
+#define P2P_MAIN_ROLE_INDEX (0)
 
 struct P2P_ROLE_FSM_INFO {
 	uint8_t ucRoleIndex;
@@ -353,6 +354,9 @@ struct P2P_ROLE_FSM_INFO {
 	/* Auto channel selection related. */
 	struct P2P_ACS_REQ_INFO rAcsReqInfo;
 
+	/* Channel switch related. */
+	struct P2P_CSA_REQ_INFO rCsaReqInfo;
+
 	/* FSM Timer */
 	struct TIMER rP2pRoleFsmTimeoutTimer;
 
@@ -362,8 +366,13 @@ struct P2P_ROLE_FSM_INFO {
 #endif
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
-	struct TIMER rDfsShutDownTimer;
+	enum ENUM_MAX_BANDWIDTH_SETTING eDfsChnlBw;
+	struct TIMER rP2pRoleFsmCacTimer;
 #endif
+#if (CFG_SAP_RPS_SUPPORT == 1)
+	struct TIMER rP2pRpsEnterTimer;
+#endif
+	struct TIMER rWaitNextReqChnlTimer;
 
 	/* Packet filter for P2P module. */
 	uint32_t u4P2pPacketFilter;
@@ -376,152 +385,256 @@ struct P2P_ROLE_FSM_INFO {
 
 	/* Beacon Information. */
 	struct P2P_BEACON_UPDATE_INFO rBeaconUpdateInfo;
+
+	struct P2P_LINK_INFO aprP2pLinkInfo[MLD_LINK_MAX];
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	struct MLD_BSS_INFO *prP2pMldBssInfo;
+#endif
+	OS_SYSTIME rGoReqChnlTime;
 };
 
 /*========================= Initial ============================*/
 
-uint8_t p2pRoleFsmInit(IN struct ADAPTER *prAdapter, IN uint8_t ucRoleIdx);
+uint8_t p2pRoleFsmInit(struct ADAPTER *prAdapter,
+	uint8_t ucRoleIdx, uint8_t ucGroupMldId,
+	uint8_t aucIntfMac[]);
 
-void p2pRoleFsmUninit(IN struct ADAPTER *prAdapter, IN uint8_t ucRoleIdx);
+u_int8_t p2pRoleFsmNeedMlo(
+	struct ADAPTER *prAdapter,
+	uint8_t ucRoleIdx);
+
+void p2pRoleFsmUninit(struct ADAPTER *prAdapter, uint8_t ucRoleIdx);
+
+struct BSS_INFO *p2pRoleFsmInitLink(struct ADAPTER *prAdapter,
+	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+	uint8_t aucMacAddr[],
+	uint8_t ucGroupMldId,
+	uint8_t ucLinkIdx);
+
+void p2pRoleFsmUninitLink(struct ADAPTER *prAdapter,
+	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+	struct BSS_INFO *prP2pBssInfo);
+
+void p2pRoleFsmDelIface(
+	struct ADAPTER *prAdapter,
+	uint8_t ucRoleIdx);
+
+void p2pRoleFsmDelIfaceDone(
+	struct ADAPTER *prAdapter,
+	uint8_t ucRoleIdx);
 
 /*================== Message Event ==================*/
 
-void p2pRoleFsmRunEventAbort(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo);
+void p2pRoleFsmRunEventAbort(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo);
 
-void p2pRoleFsmRunEventPreStartAP(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventPreStartAP(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventStartAP(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventStartAP(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventDelIface(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventDelIface(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventStopAP(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventStopAP(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
+
+void p2pRoleFsmRunEventChangeBw(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
-void p2pRoleFsmRunEventDfsCac(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventDfsCac(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventRadarDet(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventStartCac(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventSetNewChannel(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventStopCac(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventCsaDone(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventRadarDet(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventDfsShutDownTimeout(IN struct ADAPTER *prAdapter,
-		IN unsigned long ulParamPtr);
+void p2pRoleFsmRunEventDfsShutDown(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *ulParamPtr);
+
 #endif
 
-void p2pRoleFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventSetNewChannel(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
+
+void p2pRoleFsmRunEventCsaDone(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
+
+void p2pRoleFsmRunEventWaitNextReqChnlTimeout(struct ADAPTER *prAdapter,
+		uintptr_t ulParamPtr);
+
+void p2pRoleFsmRunEventScanRequest(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
 void
-p2pRoleFsmRunEventScanDone(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo);
+p2pRoleFsmRunEventScanDone(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo);
 
-void p2pRoleFsmRunEventJoinComplete(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventJoinComplete(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventTimeout(IN struct ADAPTER *prAdapter,
-		IN unsigned long ulParamPtr);
+u_int8_t p2pRoleFsmExtendChnlTimer(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		uint8_t ucChannelNum,
+		enum ENUM_MBMC_BN *eHwBandIdx);
 
-void p2pRoleFsmDeauthTimeout(IN struct ADAPTER *prAdapter,
-		IN unsigned long ulParamPtr);
+void p2pRoleFsmRunEventTimeout(struct ADAPTER *prAdapter,
+		uintptr_t ulParamPtr);
 
-void p2pRoleFsmRunEventBeaconTimeout(IN struct ADAPTER *prAdapter,
-		IN struct BSS_INFO *prP2pBssInfo);
+void p2pRoleFsmDeauthTimeout(struct ADAPTER *prAdapter,
+		uintptr_t ulParamPtr);
 
-void p2pRoleUpdateACLEntry(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx);
+void p2pRoleFsmRunEventBeaconTimeout(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prP2pBssInfo);
 
-u_int8_t p2pRoleProcessACLInspection(IN struct ADAPTER *prAdapter,
-		IN uint8_t *pMacAddr, IN uint8_t ucBssIdx);
+void p2pRoleFsmRunEventAgingTimeout(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec);
+
+void p2pRoleUpdateACLEntry(struct ADAPTER *prAdapter,
+		uint8_t ucBssIdx);
+
+u_int8_t p2pRoleProcessACLInspection(struct ADAPTER *prAdapter,
+		uint8_t *pMacAddr, uint8_t ucBssIdx);
 
 uint32_t
-p2pRoleFsmRunEventAAAComplete(IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec,
-		IN struct BSS_INFO *prP2pBssInfo);
+p2pRoleFsmRunEventAAACompleteImpl(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct BSS_INFO *prP2pBssInfo);
 
 uint32_t
-p2pRoleFsmRunEventAAASuccess(IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec,
-		IN struct BSS_INFO *prP2pBssInfo);
+p2pRoleFsmRunEventAAASuccessImpl(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct BSS_INFO *prP2pBssInfo);
 
-void p2pRoleFsmRunEventAAATxFail(IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec,
-		IN struct BSS_INFO *prP2pBssInfo);
+void p2pRoleFsmRunEventAAATxFailImpl(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct BSS_INFO *prP2pBssInfo);
 
-void p2pRoleFsmRunEventConnectionRequest(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+uint32_t
+p2pRoleFsmRunEventAAAComplete(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct BSS_INFO *prP2pBssInfo);
 
-void p2pRoleFsmRunEventConnectionAbort(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+uint32_t
+p2pRoleFsmRunEventAAASuccess(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct BSS_INFO *prP2pBssInfo,
+		struct MSDU_INFO *prMsduInfo);
+
+void p2pRoleFsmRunEventAAATxFail(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec,
+		struct BSS_INFO *prP2pBssInfo);
+
+void p2pRoleFsmRunEventConnectionRequest(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
+
+void p2pRoleFsmRunEventConnectionAbort(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
 void
-p2pRoleFsmRunEventChnlGrant(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo);
+p2pRoleFsmRunEventChnlGrant(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo);
 
 uint32_t
-p2pRoleFsmRunEventDeauthTxDone(IN struct ADAPTER *prAdapter,
-		IN struct MSDU_INFO *prMsduInfo,
-		IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+p2pRoleFsmRunEventDeauthTxDone(struct ADAPTER *prAdapter,
+		struct MSDU_INFO *prMsduInfo,
+		enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-void p2pRoleFsmRunEventRxDeauthentication(IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec, IN struct SW_RFB *prSwRfb);
+void p2pRoleFsmRunEventRxDeauthentication(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec, struct SW_RFB *prSwRfb);
 
-void p2pRoleFsmRunEventRxDisassociation(IN struct ADAPTER *prAdapter,
-		IN struct STA_RECORD *prStaRec, IN struct SW_RFB *prSwRfb);
+void p2pRoleFsmRunEventRxDisassociation(struct ADAPTER *prAdapter,
+		struct STA_RECORD *prStaRec, struct SW_RFB *prSwRfb);
 
 /* //////////////////////// TO BE REFINE ///////////////////// */
-void p2pRoleFsmRunEventSwitchOPMode(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventSwitchOPMode(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventBeaconUpdate(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmReInitBeaconAll(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventDissolve(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventBeaconUpdate(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
 void
-p2pProcessEvent_UpdateNOAParam(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx,
-		IN struct EVENT_UPDATE_NOA_PARAMS *prEventUpdateNoaParam);
+p2pProcessEvent_UpdateNOAParam(struct ADAPTER *prAdapter,
+		uint8_t ucBssIdx,
+		struct EVENT_UPDATE_NOA_PARAMS *prEventUpdateNoaParam);
 
 #if	CFG_ENABLE_PER_STA_STATISTICS_LOG
-void p2pRoleFsmGetStaStatistics(IN struct ADAPTER *prAdapter,
-		IN unsigned long ulParamPtr);
+void p2pRoleFsmGetStaStatistics(struct ADAPTER *prAdapter,
+		uintptr_t ulParamPtr);
 #endif
 
-void p2pRoleFsmNotifyEapolTxStatus(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex,
-		IN enum ENUM_EAPOL_KEY_TYPE_T rEapolKeyType,
-		IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
+void p2pRoleFsmNotifyEapolTxStatus(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex,
+		enum ENUM_EAPOL_KEY_TYPE_T rEapolKeyType,
+		enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
-void p2pRoleFsmNotifyDhcpDone(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex);
+void p2pRoleFsmNotifyDhcpDone(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex);
 
-void p2pRoleFsmStateTransition(IN struct ADAPTER *prAdapter,
-		IN struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
-		IN enum ENUM_P2P_ROLE_STATE eNextState);
+void p2pRoleFsmStateTransition(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		enum ENUM_P2P_ROLE_STATE eNextState);
 
-void p2pRoleFsmRunEventMgmtTx(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmStateTransitionImpl(struct ADAPTER *prAdapter,
+		struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo,
+		uint8_t ucBssIdx,
+		enum ENUM_P2P_ROLE_STATE eNextState);
 
-void p2pRoleFsmRunEventTxCancelWait(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventMgmtTx(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventAcs(IN struct ADAPTER *prAdapter,
-		IN struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventTxCancelWait(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
-void p2pRoleFsmRunEventScanAbort(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIdx);
+void p2pRoleFsmRunEventAcs(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
 
+void p2pRoleFsmRunEventScanAbort(struct ADAPTER *prAdapter,
+		uint8_t ucBssIdx);
+
+#if (CFG_WOW_SUPPORT == 1)
+void p2pRoleProcessPreSuspendFlow(struct ADAPTER *prAdapter);
+#endif
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+void p2pRoleFsmRunEventAddMldLink(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
+void p2pRoleFsmRunEventDelMldLink(struct ADAPTER *prAdapter,
+		struct MSG_HDR *prMsgHdr);
+#endif
+
+#ifdef CFG_AP_GO_DELAY_CARRIER_ON
+void p2pRoleFsmCarrierOnTimeoutHandler(struct ADAPTER *prAdapter,
+				       uintptr_t ulParamPtr);
+
+void p2pRoleFsmRunEventApGoStarted(struct ADAPTER *prAdapter,
+				   struct MSG_HDR *prMsgHdr);
+#endif /* CFG_AP_GO_DELAY_CARRIER_ON */
+
+#if CFG_ENABLE_WIFI_DIRECT
+void p2pRoleFsmRunEventUpdateWmmParams(struct ADAPTER *prAdapter,
+				       struct MSG_HDR *prMsgHdr);
+
+#if (CFG_SUPPORT_SAP_BCN_CRI_UPD == 1)
+void p2pRoleFsmRunEventBcnCriUpd(struct ADAPTER *prAdapter,
+				 struct MSG_HDR *prMsgHdr);
+#endif /* CFG_SUPPORT_SAP_BCN_CRI_UPD */
+
+#if (CFG_P2P2_SUPPORT_GC_REQ_CSA == 1)
+void p2pRoleFsmRunEventGcCsaReq(struct ADAPTER *prAdapter,
+				struct MSG_HDR *prMsgHdr);
+#endif /* CFG_P2P2_SUPPORT_GC_REQ_CSA */
+#endif /* CFG_ENABLE_WIFI_DIRECT */
 #endif

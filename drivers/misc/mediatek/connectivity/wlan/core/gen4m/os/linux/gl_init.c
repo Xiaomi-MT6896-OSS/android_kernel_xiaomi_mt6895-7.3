@@ -1,57 +1,6 @@
-/*******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- ******************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux
- *      /gl_init.c#11
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_init.c
@@ -77,7 +26,7 @@
 #include "gl_wext.h"
 #include "gl_cfg80211.h"
 #include "precomp.h"
-#if CFG_SUPPORT_AGPS_ASSIST
+#if (CFG_VOLT_INFO == 1)
 #include "gl_kal.h"
 #endif
 #if CFG_TC1_FEATURE
@@ -92,29 +41,111 @@
 #if CFG_SUPPORT_NAN
 #include "gl_vendor_ndp.h"
 #endif
-#if (CFG_SUPPORT_CONNINFRA == 1)
-#include "fw_log_wifi.h"
-#include <linux/timer.h>
-#include <linux/string.h>
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+#include "gl_ics.h"
+#endif
+#if CFG_SUPPORT_SA_LOG
+#include "gl_sa_log.h"
+#endif
+#if CFG_POWER_OFF_CTRL_SUPPORT
+#include <linux/reboot.h>
+#endif
+#include "gl_coredump.h"
+#include "gl_fw_log.h"
+#if (CFG_SUPPORT_FW_IDX_LOG_SAVE == 1)
+#include "gl_fw_dev.h"
+#endif
+#if CFG_SUPPORT_MET_LOG
+#include "gl_met_log.h"
+#endif
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+#include "connv3.h"
+#include "conninfra.h"
 #endif
 
+#include "wlan_pinctrl.h"
+
+#if CFG_SUPPORT_CSI
+#include "gl_csi.h"
+#endif
+
+#if ARP_MONITER_ENABLE
+#include "arp_mon.h"
+#endif /* ARP_MONITER_ENABLE */
+
+#if (CFG_SUPPORT_IGMP_OFLD == 1)
+#include <linux/igmp.h>
+#endif
+
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+#include "rlm_domain.h"
+#endif
+
+#if CFG_SUPPORT_MBRAIN
+#include "gl_mbrain.h"
+#endif
+
+#if CFG_MTK_ANDROID_WMT
+#include <linux/of_reserved_mem.h>
+#include <linux/platform_device.h>
+#include <linux/of.h>
+#endif
+
+#include "rlm_tasar.h"
 /*******************************************************************************
  *                              C O N S T A N T S
  *******************************************************************************
  */
 /* #define MAX_IOREQ_NUM   10 */
-struct semaphore g_halt_sem;
-int g_u4HaltFlag;
 int g_u4WlanInitFlag;
+atomic_t g_wlanProbing;
+atomic_t g_wlanRemoving;
 enum ENUM_NVRAM_STATE g_NvramFsm = NVRAM_STATE_INIT;
 
 uint8_t g_aucNvram[MAX_CFG_FILE_WIFI_REC_SIZE];
 uint8_t g_aucNvram_OnlyPreCal[MAX_CFG_FILE_WIFI_RECAL_SIZE];
-struct wireless_dev *gprWdev[KAL_AIS_NUM];
-
-#if CFG_SUPPORT_PERSIST_NETDEV
-struct net_device *gprNetdev[KAL_AIS_NUM] = {};
+#if CFG_SUPPORT_XONVRAM
+struct XO_CFG_PARAM_STRUCT g_rXonvCfg;
 #endif
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+struct wireless_dev *gprWdev[KAL_AIS_NUM];
+#endif
+#if CFG_MTK_ANDROID_WMT
+u_int8_t g_IsPlatCbsRegistered = FALSE;
+#endif
+#if CFG_MTK_WIFI_DFD_DUMP_SUPPORT
+bool fgIsPreOnProcessing = FALSE;
+#endif
+#if CFG_AP_80211KVR_INTERFACE
+#define NETLINK_OSS_KERNEL 25
+struct sock *nl_sk;
+#endif/* CFG_AP_80211KVR_INTERFACE */
+
+/* Default QoS Map for BSS other than AIS */
+static struct cfg80211_qos_map default_qos_map = {
+#if CFG_WIFI_AT_THE_EDGE_QOS
+	.num_des = 15,
+#else
+	.num_des = 17,
+#endif
+	.dscp_exception = { /* dscp, up */
+		{8, 1},
+		{18, 3}, {20, 3}, {22, 3},
+		{24, 4}, {26, 4}, {28, 4}, {30, 4},
+		{32, 4}, {34, 4}, {36, 4}, {38, 4},
+		{40, 5},
+		{44, 6}, {46, 6},
+#if !CFG_WIFI_AT_THE_EDGE_QOS
+		/* Extend for backward compatibility traffic generation.
+		 * Allow to set 48, 56 to UP 7, intended to now following
+		 * RECOMMENDATION in RFC 8325 Sec 8.2.
+		 */
+		{48, 7}, {56, 7},
+#endif
+	},
+	.up = {{0, 63}, },/* low, high */
+};
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
@@ -123,9 +154,6 @@ struct net_device *gprNetdev[KAL_AIS_NUM] = {};
  * send a signal to OS for interrupt defer processing. All resources
  * are NOT allowed reentry, so txPacket, ISR-DPC and ioctl must avoid preempty.
  */
-struct WLANDEV_INFO {
-	struct net_device *prDev;
-};
 
 /*******************************************************************************
  *                            P U B L I C   D A T A
@@ -134,6 +162,9 @@ struct WLANDEV_INFO {
 
 MODULE_AUTHOR(NIC_AUTHOR);
 MODULE_DESCRIPTION(NIC_DESC);
+#if KERNEL_VERSION(5, 12, 0) > CFG80211_VERSION_CODE
+MODULE_SUPPORTED_DEVICE(NIC_NAME);
+#endif
 
 /* MODULE_LICENSE("MTK Propietary"); */
 MODULE_LICENSE("Dual BSD/GPL");
@@ -147,8 +178,25 @@ module_param_named(p2p, gprifnamep2p, charp, 0000);
 module_param_named(ap, gprifnameap, charp, 0000);
 #endif /* CFG_DRIVER_INF_NAME_CHANGE */
 
+char *gprifnamenvram = "";
+module_param_named(nvram, gprifnamenvram, charp, 0000);
+
+#if CFG_SUPPORT_XONVRAM
+char *gprifnamexonv = "";
+module_param_named(xonvram, gprifnamexonv, charp, 0000);
+#endif
+
+#if (CFG_SUPPORT_CONNFEM == 1 && CFG_CONNFEM_DEFAULT == 1)
+uint32_t gu4ConnfemId;
+module_param_named(connfemid, gu4ConnfemId, uint, 0000);
+#endif
+
 /* NIC interface name */
+#ifdef CFG_COMBO_SLT_GOLDEN
+#define NIC_INF_NAME    "ra%d"
+#else
 #define NIC_INF_NAME    "wlan%d"
+#endif
 
 #ifdef CFG_DRIVER_INF_NAME_CHANGE
 /* Kernel IFNAMESIZ is 16, we use 5 in case some protocol might auto gen
@@ -159,29 +207,28 @@ module_param_named(ap, gprifnameap, charp, 0000);
 #define CUSTOM_IFNAMESIZ 5
 #endif /* CFG_DRIVER_INF_NAME_CHANGE */
 
-uint8_t aucDebugModule[DBG_MODULE_NUM];
+uint16_t au2DebugModule[DBG_MODULE_NUM];
 uint32_t au4LogLevel[ENUM_WIFI_LOG_MODULE_NUM] = {ENUM_WIFI_LOG_LEVEL_DEFAULT};
+
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+u_int8_t fgIsCurrentInTestMode;
+#endif
 
 /* 4 2007/06/26, mikewu, now we don't use this, we just fix the number of wlan
  *               device to 1
  */
-static struct WLANDEV_INFO
+struct WLANDEV_INFO
 	arWlanDevInfo[CFG_MAX_WLAN_DEVICES] = { {0} };
 
-static uint32_t
-u4WlanDevNum;	/* How many NICs coexist now */
+uint32_t u4WlanDevNum;	/* How many NICs coexist now */
+struct GLUE_INFO *aprGlueInfo[CFG_MAX_WLAN_DEVICES];
 
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-u_int8_t	g_fgIsCalDataBackuped = FALSE;
+#if CFG_MTK_ANDROID_WMT
+/* 0: off, 1: on-going, 2: done */
+static enum ENUM_SHUTDOWN_STATE uShutdownState;
 #endif
 
-/* 20150205 added work queue for sched_scan to avoid cfg80211 stop schedule scan
- *          dead loack
- */
-struct delayed_work sched_workq;
-
 #define CFG_EEPRM_FILENAME    "EEPROM"
-#define FILE_NAME_MAX     64
 
 #if (CFG_EFUSE_BUFFER_MODE_DELAY_CAL == 1)
 static uint8_t *apucEepromName[] = {
@@ -190,31 +237,448 @@ static uint8_t *apucEepromName[] = {
 };
 #endif
 
-/* For running on X86 UT environment */
-#if defined(UT_TEST_MODE) && defined(CFG_BUILD_X86_PLATFORM)
-phys_addr_t gConEmiPhyBase;
-EXPORT_SYMBOL(gConEmiPhyBase);
+#if CFG_ENABLE_WAKE_LOCK
+static KAL_WAKE_LOCK_T * prPwrWakeLock;
+#endif /* CFG_ENABLE_WAKE_LOCK */
 
-unsigned long long gConEmiSize;
-EXPORT_SYMBOL(gConEmiSize);
+#if CFG_SUPPORT_BUFFER_MODE
+uint8_t	uacEEPROMImage[MAX_EEPROM_BUFFER_SIZE] = {
+	/* 0x000 ~ 0x00F */
+	0xAE, 0x86, 0x06, 0x00, 0x18, 0x0D, 0x00, 0x00,
+	0xC0, 0x1F, 0xBD, 0x81, 0x3F, 0x01, 0x19, 0x00,
+	/* 0x010 ~ 0x01F */
+	0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00,
+	/* 0x020 ~ 0x02F */
+	0x80, 0x02, 0x00, 0x00, 0x32, 0x66, 0xC3, 0x14,
+	0x32, 0x66, 0xC3, 0x14, 0x03, 0x22, 0xFF, 0xFF,
+	/* 0x030 ~ 0x03F */
+	0x23, 0x04, 0x0D, 0xF2, 0x8F, 0x02, 0x00, 0x80,
+	0x0A, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x040 ~ 0x04F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x33, 0x40, 0x00, 0x00,
+	/* 0x050 ~ 0x05F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x08,
+	/* 0x060 ~ 0x06F */
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x08,
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x08,
+	/* 0x070 ~ 0x07F */
+	0x02, 0x00, 0x00, 0x00, 0x08, 0x00, 0xE0, 0x01,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x080 ~ 0x08F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x090 ~ 0x09F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x0A0 ~ 0x0AF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x0B0 ~ 0x0BF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x92, 0x10, 0x10, 0x28, 0x00, 0x00, 0x00, 0x00,
+	/* 0x0C0 ~ 0x0CF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x0D0 ~ 0x0DF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x0E0 ~ 0x0EF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x0F0 ~ 0x0FF */
+	0x0E, 0x05, 0x06, 0x06, 0x06, 0x0F, 0x00, 0x00,
+	0x0E, 0x05, 0x06, 0x05, 0x05, 0x09, 0xFF, 0x00,
+	/* 0x100 ~ 0x10F */
+	0x12, 0x34, 0x56, 0x78, 0x2C, 0x2C, 0x28, 0x28,
+	0x28, 0x26, 0x26, 0x28, 0x28, 0x28, 0x26, 0xFF,
+	/* 0x110 ~ 0x11F */
+	0x26, 0x25, 0x28, 0x21, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x27, 0x27, 0x27, 0x25,
+	/* 0x120 ~ 0x12F */
+	0x25, 0x25, 0x25, 0x25, 0x23, 0x23, 0x23, 0x21,
+	0x00, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x00,
+	/* 0x130 ~ 0x13F */
+	0x40, 0x40, 0xD0, 0xD0, 0xD0, 0xD0, 0xD0, 0xD0,
+	0xD0, 0xD0, 0x25, 0x25, 0x25, 0x25, 0x25, 0x25,
+	/* 0x140 ~ 0x14F */
+	0x25, 0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x150 ~ 0x15F */
+	0x00, 0x00, 0x00, 0x40, 0x40, 0x40, 0x40, 0x40,
+	0x40, 0x40, 0x40, 0xD0, 0xD0, 0xD0, 0xD0, 0xD0,
+	/* 0x160 ~ 0x16F */
+	0xD0, 0xD0, 0xD0, 0x25, 0x25, 0x25, 0x25, 0x25,
+	0x25, 0x25, 0x25, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x170 ~ 0x17F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0xC2, 0xC4, 0xC5, 0xC8,
+	/* 0x180 ~ 0x18F */
+	0x00, 0x26, 0x26, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x190 ~ 0x19F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x1A0 ~ 0x1AF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0xD0,
+	0xD0, 0x0E, 0x05, 0x06, 0x05, 0x09, 0x0E, 0x00,
+	/* 0x1B0 ~ 0x1BF */
+	0x05, 0x06, 0x05, 0x05, 0x09, 0x00, 0x00, 0x00,
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
+	/* 0x1C0 ~ 0x1CF */
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x00, 0x00,
+	/* 0x1D0 ~ 0x1DF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x1E0 ~ 0x1EF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x1F0 ~ 0x1FF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x200 ~ 0x20F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x210 ~ 0x21F */
+	0x48, 0xF5, 0x27, 0x49, 0x48, 0xF5, 0x57, 0x12,
+	0x4B, 0x71, 0x80, 0x50, 0x91, 0xF6, 0x87, 0x50,
+	/* 0x220 ~ 0x22F */
+	0x7D, 0x29, 0x09, 0x42, 0x7D, 0x29, 0x41, 0x44,
+	0x7D, 0x29, 0x41, 0x3C, 0x7D, 0x29, 0x31, 0x4D,
+	/* 0x230 ~ 0x23F */
+	0x49, 0x71, 0x24, 0x49, 0x49, 0x71, 0x54, 0x12,
+	0x4B, 0x71, 0x80, 0x50, 0x91, 0xF6, 0x87, 0x50,
+	/* 0x240 ~ 0x24F */
+	0x7D, 0x29, 0x09, 0x42, 0x7D, 0x29, 0x41, 0x04,
+	0x7D, 0x29, 0x41, 0x04, 0x7D, 0x29, 0x01, 0x40,
+	/* 0x250 ~ 0x25F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x260 ~ 0x26F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x270 ~ 0x27F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x280 ~ 0x28F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x290 ~ 0x29F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x2A0 ~ 0x2AF */
+	0x7D, 0x29, 0xC9, 0x16, 0x7D, 0x29, 0xC9, 0x16,
+	0x44, 0x22, 0x32, 0x15, 0xEE, 0xEE, 0xEE, 0x08,
+	/* 0x2B0 ~ 0x2BF */
+	0x78, 0x90, 0x79, 0x1C, 0x78, 0x90, 0x79, 0x1C,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x2C0 ~ 0x2CF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x2D0 ~ 0x2DF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x2E0 ~ 0x2EF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x2F0 ~ 0x2FF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x300 ~ 0x30F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x310 ~ 0x31F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x10, 0x42, 0x10, 0x42, 0x08, 0x21,
+	/* 0x320 ~ 0x32F */
+	0x10, 0x42, 0x08, 0x21, 0x10, 0x42, 0x08, 0x21,
+	0x10, 0x42, 0x08, 0x21, 0x10, 0x42, 0x08, 0x21,
+	/* 0x330 ~ 0x33F */
+	0x10, 0x42, 0x08, 0x21, 0x10, 0x42, 0x08, 0x21,
+	0x10, 0x42, 0x08, 0x21, 0x10, 0x42, 0x08, 0x21,
+	/* 0x340 ~ 0x34F */
+	0x10, 0x42, 0x08, 0x21, 0x10, 0x42, 0x08, 0x21,
+	0x10, 0x42, 0x08, 0x21, 0x10, 0x42, 0x08, 0x01,
+	/* 0x350 ~ 0x35F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x360 ~ 0x36F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x370 ~ 0x37F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x380 ~ 0x38F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x390 ~ 0x39F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x3A0 ~ 0x3AF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x3B0 ~ 0x3BF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x3C0 ~ 0x3CF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x3D0 ~ 0x3DF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x3E0 ~ 0x3EF */
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
+	/* 0x3F0 ~ 0x3FF */
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
+	0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
+	/* 0x400 ~ 0x40F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x410 ~ 0x41F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x420 ~ 0x42F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x430 ~ 0x43F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x440 ~ 0x44F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x450 ~ 0x45F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x460 ~ 0x46F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x470 ~ 0x47F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x480 ~ 0x48F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x490 ~ 0x49F */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* 0x4A0 ~ 0x4AF */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
 #endif
 
-#if CFG_MTK_ANDROID_EMI
-phys_addr_t gConEmiPhyBaseFinal;
-unsigned long long gConEmiSizeFinal;
+#ifdef CFG_SUPPORT_SNIFFER_RADIOTAP
+static int debugfs_u8_get(void *data, uint64_t *val)
+{
+	*val = *(uint8_t *)data;
+	return 0;
+}
+
+static int debugfs_u8_set(void *data, uint64_t val)
+{
+	*(uint8_t *)data = val;
+	return 0;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(fops_u8, debugfs_u8_get, debugfs_u8_set, "%llu\n");
+
+static int debugfs_u16_get(void *data, uint64_t *val)
+{
+	*val = *(uint16_t *)data;
+	return 0;
+}
+
+static int debugfs_u16_set(void *data, uint64_t val)
+{
+	*(uint16_t *)data = val;
+	return 0;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(fops_u16, debugfs_u16_get, debugfs_u16_set, "%llu\n");
+
+int32_t sysCreateMonDbgFs(struct GLUE_INFO *prGlueInfo)
+{
+	struct dentry *dbgFsFile;
+
+	if (!prGlueInfo) {
+		DBGLOG(INIT, ERROR, "prGlueInfo is null\n");
+		return -1;
+	}
+
+	prGlueInfo->dbgFsDir = debugfs_create_dir("mtk_mon_dbgfs", NULL);
+	if (!prGlueInfo->dbgFsDir) {
+		DBGLOG(INIT, ERROR,
+				"dbgFsDir is null for mtk_mon_dbgfs\n");
+		return -1;
+	}
+
+	/* /sys/kernel/debug/mtk_mon_dbgfs/hemu_aid, mode: wr */
+	dbgFsFile = debugfs_create_file("hemu_aid",
+		0666, prGlueInfo->dbgFsDir, &prGlueInfo->u2Aid, &fops_u16);
+
+	/* /sys/kernel/debug/mtk_mon_dbgfs/band_idx, mode: wr */
+	dbgFsFile = debugfs_create_file("band_idx",
+		0666, prGlueInfo->dbgFsDir, &prGlueInfo->ucBandIdx, &fops_u8);
+
+	/* /sys/kernel/debug/mtk_mon_dbgfs/drop_fcs_err, mode: wr */
+	dbgFsFile = debugfs_create_file("drop_fcs_err",
+		0666, prGlueInfo->dbgFsDir, &prGlueInfo->fgDropFcsErrorFrame,
+		&fops_u8);
+
+	return 0;
+}
+
+void sysRemoveMonDbgFs(struct GLUE_INFO *prGlueInfo)
+{
+	if (!prGlueInfo)
+		return;
+
+	debugfs_remove_recursive(prGlueInfo->dbgFsDir);
+}
+#endif
+
+/*  For DTV Ref project -> Default enable */
+#if CFG_DC_USB_WOW_CALLBACK || CFG_POWER_OFF_CTRL_SUPPORT
+/* Register  DC  wow callback */
+int kalDcSetWow(void)
+{
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct BUS_INFO *prBusInfo = NULL;
+	struct GL_HIF_INFO *prHifInfo = NULL;
+	struct WIFI_VAR *prWifiVar = NULL;
+	uint32_t count = 0;
+	int ret = 0;
+#if !CFG_ENABLE_WAKE_LOCK
+	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+	uint32_t u4BufLen;
+
+	GLUE_SPIN_LOCK_DECLARATION();
+#endif
+
+	WIPHY_PRIV(wlanGetWiphyByWdev(gprWdev[0]), prGlueInfo);
+	if (!prGlueInfo) {
+		DBGLOG(INIT, ERROR, "prGlueInfo == NULL\n");
+		return -ENODEV;
+	}
+
+	if (!prGlueInfo->prAdapter) {
+		DBGLOG(INIT, ERROR, "prGlueInfo->prAdapter == NULL\n");
+		return -ENODEV;
+	}
+
+	if (prGlueInfo && prGlueInfo->prAdapter) {
+		prWifiVar = &prGlueInfo->prAdapter->rWifiVar;
+		prHifInfo = &prGlueInfo->rHifInfo;
+#if CFG_DC_USB_WOW_CALLBACK
+		prHifInfo->fgUsbShutdown = TRUE;
+#endif
+#if !CFG_ENABLE_WAKE_LOCK
+		if (IS_FEATURE_ENABLED(prWifiVar->ucWow)) {
+			GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+			if (prGlueInfo->prScanRequest) {
+				kalCfg80211ScanDone(prGlueInfo->prScanRequest,
+					TRUE);
+				prGlueInfo->prScanRequest = NULL;
+			}
+			GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+
+			/* AIS flow: disassociation if wow_en=0 */
+			DBGLOG(REQ, DEBUG, "Enter AIS pre-suspend\n");
+			rStatus = kalIoctl(prGlueInfo,
+						wlanoidAisPreSuspend,
+						NULL,
+						0,
+						&u4BufLen);
+
+			/* TODO: p2pProcessPreSuspendFlow
+			 * In current design, only support AIS connection
+			 * during suspend only.
+			 * It need to add flow to deactive P2P (GC/GO)
+			 * link during suspend flow.
+			 * Otherwise, MT7668 would fail to enter deep sleep.
+			 */
+		}
+#endif
+
+		set_bit(SUSPEND_FLAG_FOR_WAKEUP_REASON,
+			&prGlueInfo->prAdapter->ulSuspendFlag);
+		set_bit(SUSPEND_FLAG_CLEAR_WHEN_RESUME,
+			&prGlueInfo->prAdapter->ulSuspendFlag);
+	}
+
+	prGlueInfo->fgIsInSuspendMode = TRUE;
+
+	/* Stop upper layers calling the device hard_start_xmit routine. */
+	netif_tx_stop_all_queues(prGlueInfo->prDevHandler);
+
+	/* wait wiphy device do cfg80211 suspend done, then start hif suspend */
+	if (IS_FEATURE_ENABLED(prGlueInfo->prAdapter->rWifiVar.ucWow))
+		wlanWaitCfg80211SuspendDone(prGlueInfo);
+
+	/* change to pre-Suspend state & block cfg80211 ops */
+	glUsbSetState(&prGlueInfo->rHifInfo, USB_STATE_PRE_SUSPEND);
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (prGlueInfo->prAdapter->chip_info->fgIsSupportL0p5Reset)
+		cancel_work_sync(&prGlueInfo->rWfsysResetWork);
+#endif
+
+	wlanSuspendPmHandle(prGlueInfo);
+
+	prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
+	if (prBusInfo->asicUsbSuspend) {
+		if (prBusInfo->asicUsbSuspend(prGlueInfo->prAdapter,
+			prGlueInfo))
+			return 0;
+		else
+			return -1;
+	}
+
+	halUSBPreSuspendCmd(prGlueInfo->prAdapter);
+
+	while (prGlueInfo->rHifInfo.state != USB_STATE_SUSPEND) {
+		if (count > 250) {
+			DBGLOG(HAL, ERROR, "pre_suspend timeout\n");
+			ret = -EFAULT;
+			break;
+		}
+		mdelay(2);
+		count++;
+	}
+
+	halDisableInterrupt(prGlueInfo->prAdapter);
+	halTxCancelAllSending(prGlueInfo->prAdapter);
+
+	/* pending cmd will be kept in queue
+	 * and no one to handle it after HIF resume.
+	 * In STR, it will result in cmd buf full and then cmd buf alloc fail .
+	 */
+	if (IS_FEATURE_ENABLED(prGlueInfo->prAdapter->rWifiVar.ucWow))
+		wlanReleaseAllTxCmdQueue(prGlueInfo->prAdapter);
+#if CFG_DC_USB_WOW_CALLBACK
+	if (prHifInfo->udev->speed > USB_SPEED_HIGH)
+		mtk_usb_shutdown_vnd_cmd(prGlueInfo);
+#endif
+	DBGLOG(HAL, STATE, "mtk_usb_suspend() done!\n");
+	return ret;
+}
 #endif
 
 int CFG80211_Suspend(struct wiphy *wiphy,
 		     struct cfg80211_wowlan *wow)
 {
-	DBGLOG(INIT, INFO, "CFG80211 suspend CB\n");
+	DBGLOG(INIT, DEBUG, "CFG80211 suspend CB\n");
 
 	return 0;
 }
 
 int CFG80211_Resume(struct wiphy *wiphy)
 {
-	DBGLOG(INIT, INFO, "CFG80211 resume CB\n");
+	DBGLOG(INIT, DEBUG, "CFG80211 resume CB\n");
 
 	return 0;
 }
@@ -224,7 +688,40 @@ int CFG80211_Resume(struct wiphy *wiphy)
  *******************************************************************************
  */
 
-#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+#if KERNEL_VERSION(5, 1, 0) <= CFG80211_VERSION_CODE
+uint32_t mtk_akm_suites[] = {
+	SWAP32(RSN_AKM_SUITE_802_1X),
+	SWAP32(RSN_AKM_SUITE_PSK),
+#if CFG_SUPPORT_802_11R
+	SWAP32(RSN_AKM_SUITE_FT_802_1X),
+	SWAP32(RSN_AKM_SUITE_FT_PSK),
+#endif
+#if CFG_SUPPORT_WPA3
+	SWAP32(RSN_AKM_SUITE_SAE),
+	SWAP32(RSN_AKM_SUITE_OWE),
+	SWAP32(RSN_AKM_SUITE_SAE_EXT_KEY),
+#if CFG_SUPPORT_802_11R
+	SWAP32(RSN_AKM_SUITE_FT_OVER_SAE),
+	SWAP32(RSN_AKM_SUITE_FT_SAE_EXT_KEY),
+#endif
+#endif
+#if !CFG_SUPPORT_CONNAC1X
+	SWAP32(RSN_AKM_SUITE_8021X_SUITE_B),
+	SWAP32(RSN_AKM_SUITE_8021X_SUITE_B_192),
+#endif
+	SWAP32(RSN_AKM_SUITE_802_1X_SHA256),
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+	SWAP32(RSN_AKM_SUITE_FILS_SHA256),
+	SWAP32(RSN_AKM_SUITE_FILS_SHA384),
+#endif
+	SWAP32(RSN_AKM_SUITE_OSEN),
+#if CFG_SUPPORT_DPP
+	SWAP32(RSN_AKM_SUITE_DPP),
+#endif
+};
+#endif
+
+#if KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE
 	#define CHAN2G(_channel, _freq, _flags)		\
 	{						\
 		.band               = KAL_BAND_2GHZ,	\
@@ -264,7 +761,7 @@ static struct ieee80211_channel mtk_2ghz_channels[] = {
 	CHAN2G(14, 2484, 0),
 };
 
-#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+#if KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE
 	#define CHAN5G(_channel, _flags)			\
 	{							\
 		.band              = KAL_BAND_5GHZ,		\
@@ -292,18 +789,33 @@ static struct ieee80211_channel mtk_2ghz_channels[] = {
 #endif
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
-#define CHAN6G(_channel, _flags)				\
-{								\
-	.band               = KAL_BAND_6GHZ,			\
-	.center_freq        = (5950 + (5 * (_channel))),	\
-	.freq_offset        = 0,				\
-	.hw_value           = (_channel),			\
-	.flags              = (_flags),				\
-	.max_antenna_gain   = 0,				\
-	.max_power          = 30,				\
-}
+#if KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE
+	#define CHAN6G(_channel, _flags)				\
+	{								\
+		.band               = KAL_BAND_6GHZ,			\
+		.center_freq        =	\
+			((_channel == 2) ? (5935) : (5950 + (5 * (_channel)))),\
+		.freq_offset        = 0,				\
+		.hw_value           = (_channel),			\
+		.flags              = (_flags),				\
+		.max_antenna_gain   = 0,				\
+		.max_power          = 30,				\
+	}
+#else
+	#define CHAN6G(_channel, _flags)				\
+	{								\
+		.band               = KAL_BAND_6GHZ,			\
+		.center_freq        =	\
+			((_channel == 2) ? (5935) : (5950 + (5 * (_channel)))),\
+		.hw_value           = (_channel),			\
+		.flags              = (_flags),				\
+		.max_antenna_gain   = 0,				\
+		.max_power          = 30,				\
+	}
+#endif
 #endif
 
+#if (CFG_SUPPORT_SINGLE_SKU_DFS_PROTECT == 1)
 static struct ieee80211_channel mtk_5ghz_channels[] = {
 	/* UNII-1 */
 	CHAN5G(36, 0),
@@ -333,12 +845,58 @@ static struct ieee80211_channel mtk_5ghz_channels[] = {
 	CHAN5G(153, 0),
 	CHAN5G(157, 0),
 	CHAN5G(161, 0),
-	CHAN5G(165, 0)
+	CHAN5G(165, 0),
+#if (CFG_SUPPORT_UNII4 == 1)
+	/* UNII-4 */
+	CHAN5G(169, 0),
+	CHAN5G(173, 0),
+	CHAN5G(177, 0)
+#endif
 };
+#else
+static struct ieee80211_channel mtk_5ghz_channels[] = {
+	/* UNII-1 */
+	CHAN5G(36, 0),
+	CHAN5G(40, 0),
+	CHAN5G(44, 0),
+	CHAN5G(48, 0),
+	/* UNII-2 */
+	CHAN5G(52, 0),
+	CHAN5G(56, 0),
+	CHAN5G(60, 0),
+	CHAN5G(64, 0),
+	/* UNII-2e */
+	CHAN5G(100, 0),
+	CHAN5G(104, 0),
+	CHAN5G(108, 0),
+	CHAN5G(112, 0),
+	CHAN5G(116, 0),
+	CHAN5G(120, 0),
+	CHAN5G(124, 0),
+	CHAN5G(128, 0),
+	CHAN5G(132, 0),
+	CHAN5G(136, 0),
+	CHAN5G(140, 0),
+	CHAN5G(144, 0),
+	/* UNII-3 */
+	CHAN5G(149, 0),
+	CHAN5G(153, 0),
+	CHAN5G(157, 0),
+	CHAN5G(161, 0),
+	CHAN5G(165, 0),
+#if (CFG_SUPPORT_UNII4 == 1)
+	/* UNII-4 */
+	CHAN5G(169, 0),
+	CHAN5G(173, 0),
+	CHAN5G(177, 0)
+#endif
+};
+#endif
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
 static struct ieee80211_channel mtk_6ghz_channels[] = {
 	/* UNII-5 */
+	CHAN6G(2, 0),
 	CHAN6G(1, 0),
 	CHAN6G(5, 0),
 	CHAN6G(9, 0),
@@ -464,7 +1022,7 @@ static struct ieee80211_rate mtk_rates[] = {
 {									\
 	.vht_supported  = true,						\
 	.cap            = IEEE80211_VHT_CAP_RXLDPC			\
-		| IEEE80211_VHT_CAP_SUPP_CHAN_WIDTH_160_80PLUS80MHZ	\
+			| IEEE80211_VHT_CAP_SUPP_CHAN_WIDTH_160_80PLUS80MHZ	\
 			| IEEE80211_VHT_CAP_MAX_MPDU_LENGTH_11454	\
 			| IEEE80211_VHT_CAP_RXLDPC			\
 			| IEEE80211_VHT_CAP_SHORT_GI_80			\
@@ -478,7 +1036,6 @@ static struct ieee80211_rate mtk_rates[] = {
 {									\
 	.vht_supported  = true,						\
 	.cap            = IEEE80211_VHT_CAP_RXLDPC			\
-			| IEEE80211_VHT_CAP_SUPP_CHAN_WIDTH_MASK	\
 			| IEEE80211_VHT_CAP_MAX_MPDU_LENGTH_11454	\
 			| IEEE80211_VHT_CAP_RXLDPC			\
 			| IEEE80211_VHT_CAP_SHORT_GI_80			\
@@ -500,7 +1057,8 @@ static struct ieee80211_rate mtk_rates[] = {
 	.mac_cap_info[3] =					\
 		IEEE80211_HE_MAC_CAP3_OMI_CONTROL,		\
 	.phy_cap_info[0] =					\
-		IEEE80211_HE_PHY_CAP0_CHANNEL_WIDTH_SET_40MHZ_80MHZ_IN_5G,    \
+		IEEE80211_HE_PHY_CAP0_CHANNEL_WIDTH_SET_40MHZ_80MHZ_IN_5G    \
+		| IEEE80211_HE_PHY_CAP0_CHANNEL_WIDTH_SET_40MHZ_IN_2G,    \
 }
 
 #define WLAN_HE_CAP_160_ELEM_INFO					\
@@ -530,18 +1088,80 @@ static struct ieee80211_rate mtk_rates[] = {
 #define WLAN_HE_CAP_160_INFO					\
 {								\
 	.has_he = true,						\
-	.he_cap_elem = WLAN_HE_CAP_160_ELEM_INFO,			\
+	.he_cap_elem = WLAN_HE_CAP_160_ELEM_INFO,		\
 	.he_mcs_nss_supp = WLAN_HE_MCS_NSS_SUPP_INFO,		\
 }
 
-static struct ieee80211_sband_iftype_data mtk_he_cap[] = {
+#if ((CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE))
+
+#define WLAN_EHT_CAP_ELEM_INFO					\
+{								\
+	.mac_cap_info[0] =					\
+		IEEE80211_EHT_MAC_CAP0_OM_CONTROL,		\
+	.phy_cap_info[0] =					\
+		IEEE80211_EHT_PHY_CAP0_320MHZ_IN_6GHZ		\
+		| IEEE80211_EHT_PHY_CAP0_242_TONE_RU_GT20MHZ	\
+		| IEEE80211_EHT_PHY_CAP0_NDP_4_EHT_LFT_32_GI	\
+		| IEEE80211_EHT_PHY_CAP0_SU_BEAMFORMER		\
+		| IEEE80211_EHT_PHY_CAP0_SU_BEAMFORMEE,		\
+}
+
+#define WLAN_EHE_MCS_NSS_SUPP_BW_INFO				\
+{								\
+	.rx_tx_mcs9_max_nss = 0x22,				\
+	.rx_tx_mcs11_max_nss = 0x22,				\
+	.rx_tx_mcs13_max_nss = 0x22,				\
+}
+
+#define WLAN_EHE_MCS_NSS_SUPP_INFO				\
+{								\
+	.bw._80 = WLAN_EHE_MCS_NSS_SUPP_BW_INFO,		\
+	.bw._160 = WLAN_EHE_MCS_NSS_SUPP_BW_INFO,		\
+	.bw._320 = WLAN_EHE_MCS_NSS_SUPP_BW_INFO,		\
+}
+
+#define WLAN_EHT_CAP_INFO					\
+{								\
+	.has_eht = true,					\
+	.eht_cap_elem = WLAN_EHT_CAP_ELEM_INFO,			\
+	.eht_mcs_nss_supp = WLAN_EHE_MCS_NSS_SUPP_INFO,		\
+}
+
+#endif
+
+
+static struct ieee80211_sband_iftype_data mtk_cap[] = {
 	{
 		.types_mask =
-			BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_AP),
+			BIT(NL80211_IFTYPE_AP),
 #if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
 		.he_cap = WLAN_HE_CAP_160_INFO,
 #else
 		.he_cap = WLAN_HE_CAP_INFO,
+#endif
+
+#if (CFG_SUPPORT_802_11BE == 1)
+#if ((CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE))
+		.eht_cap = WLAN_EHT_CAP_INFO,
+#endif
+#endif
+	},
+	{
+		.types_mask =
+			BIT(NL80211_IFTYPE_STATION),
+#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+		.he_cap = WLAN_HE_CAP_160_INFO,
+#else
+		.he_cap = WLAN_HE_CAP_INFO,
+#endif
+
+#if (CFG_SUPPORT_802_11BE == 1)
+#if ((CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE))
+		.eht_cap = WLAN_EHT_CAP_INFO,
+#endif
 #endif
 	},
 };
@@ -580,12 +1200,34 @@ static struct ieee80211_sband_iftype_data mtk_he_cap[] = {
 		| HE_6GHZ_BAND_CAP_TX_ANTPAT_CONS,			\
 }
 
-static struct ieee80211_sband_iftype_data mtk_he_cap_6g[] = {
+static struct ieee80211_sband_iftype_data mtk_cap_6g[] = {
 	{
 		.types_mask =
-			BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_AP),
+			BIT(NL80211_IFTYPE_AP),
 		.he_cap = WLAN_HE_CAP_INFO,
+#if KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE
 		.he_6ghz_capa = WLAN_HE_6G_CAP_INFO,
+#endif
+#if (CFG_SUPPORT_802_11BE == 1)
+#if ((CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE))
+		.eht_cap = WLAN_EHT_CAP_INFO,
+#endif
+#endif
+	},
+	{
+		.types_mask =
+			BIT(NL80211_IFTYPE_STATION),
+		.he_cap = WLAN_HE_CAP_INFO,
+#if KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE
+		.he_6ghz_capa = WLAN_HE_6G_CAP_INFO,
+#endif
+#if (CFG_SUPPORT_802_11BE == 1)
+#if ((CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE))
+		.eht_cap = WLAN_EHT_CAP_INFO,
+#endif
+#endif
 	},
 };
 
@@ -602,8 +1244,8 @@ struct ieee80211_supported_band mtk_band_2ghz = {
 	.ht_cap = WLAN_HT_CAP,
 #if KERNEL_VERSION(4, 19, 0) <= CFG80211_VERSION_CODE
 #if (CFG_SUPPORT_802_11AX == 1)
-	.n_iftype_data = 1,
-	.iftype_data = mtk_he_cap,
+	.n_iftype_data = ARRAY_SIZE(mtk_cap),
+	.iftype_data = mtk_cap,
 #endif
 #endif
 };
@@ -623,8 +1265,8 @@ struct ieee80211_supported_band mtk_band_5ghz = {
 #endif
 #if KERNEL_VERSION(4, 19, 0) <= CFG80211_VERSION_CODE
 #if (CFG_SUPPORT_802_11AX == 1)
-	.n_iftype_data = 1,
-	.iftype_data = mtk_he_cap,
+	.n_iftype_data = ARRAY_SIZE(mtk_cap),
+	.iftype_data = mtk_cap,
 #endif
 #endif
 };
@@ -639,8 +1281,8 @@ struct ieee80211_supported_band mtk_band_6ghz = {
 	.n_bitrates = mtk_a_rates_size,
 #if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
 #if (CFG_SUPPORT_802_11AX == 1)
-	.n_iftype_data = 1,
-	.iftype_data = mtk_he_cap_6g,
+	.n_iftype_data = ARRAY_SIZE(mtk_cap_6g),
+	.iftype_data = mtk_cap_6g,
 #endif
 #endif
 };
@@ -652,96 +1294,54 @@ const uint32_t mtk_cipher_suites[] = {
 	WLAN_CIPHER_SUITE_WEP104,
 	WLAN_CIPHER_SUITE_TKIP,
 	WLAN_CIPHER_SUITE_CCMP,
-
+#if CFG_SUPPORT_WAPI
+	WLAN_CIPHER_SUITE_SMS4,
+#endif
 	/* keep last -- depends on hw flags! */
 	WLAN_CIPHER_SUITE_AES_CMAC,
+#if (CFG_SUPPORT_CONNAC1X == 0)
+#if KERNEL_VERSION(4, 0, 0) <= CFG80211_VERSION_CODE
 	WLAN_CIPHER_SUITE_GCMP_256,
+	WLAN_CIPHER_SUITE_BIP_GMAC_256,
+#endif
+#endif
 	WLAN_CIPHER_SUITE_GCMP,
-	WLAN_CIPHER_SUITE_BIP_GMAC_256, /* TODO, HW not support,
-					* SW should handle integrity check
-					*/
 	WLAN_CIPHER_SUITE_NO_GROUP_ADDR
 };
 
-#if (CFG_ENABLE_UNIFY_WIPHY == 0)
-static struct cfg80211_ops mtk_wlan_ops = {
-	.suspend = mtk_cfg80211_suspend,
-	.resume = mtk_cfg80211_resume,
-	.change_virtual_intf = mtk_cfg80211_change_iface,
-	.add_key = mtk_cfg80211_add_key,
-	.get_key = mtk_cfg80211_get_key,
-	.del_key = mtk_cfg80211_del_key,
-	.set_default_key = mtk_cfg80211_set_default_key,
-	.get_station = mtk_cfg80211_get_station,
-#if CFG_SUPPORT_TDLS
-	.change_station = mtk_cfg80211_change_station,
-	.add_station = mtk_cfg80211_add_station,
-	.del_station = mtk_cfg80211_del_station,
-#endif
-	.scan = mtk_cfg80211_scan,
-#if KERNEL_VERSION(4, 5, 0) <= CFG80211_VERSION_CODE
-	.abort_scan = mtk_cfg80211_abort_scan,
-#endif
-	.connect = mtk_cfg80211_connect,
-	.disconnect = mtk_cfg80211_disconnect,
-	.join_ibss = mtk_cfg80211_join_ibss,
-	.leave_ibss = mtk_cfg80211_leave_ibss,
-	.set_power_mgmt = mtk_cfg80211_set_power_mgmt,
-	.set_pmksa = mtk_cfg80211_set_pmksa,
-	.del_pmksa = mtk_cfg80211_del_pmksa,
-	.flush_pmksa = mtk_cfg80211_flush_pmksa,
-#if CONFIG_SUPPORT_GTK_REKEY
-	.set_rekey_data = mtk_cfg80211_set_rekey_data,
-#endif
-	.assoc = mtk_cfg80211_assoc,
-
-	/* Action Frame TX/RX */
-	.remain_on_channel = mtk_cfg80211_remain_on_channel,
-	.cancel_remain_on_channel = mtk_cfg80211_cancel_remain_on_channel,
-	.mgmt_tx = mtk_cfg80211_mgmt_tx,
-	/* .mgmt_tx_cancel_wait        = mtk_cfg80211_mgmt_tx_cancel_wait, */
-#if KERNEL_VERSION(5, 8, 0) > CFG80211_VERSION_CODE
-	.mgmt_frame_register = mtk_cfg80211_mgmt_frame_register,
-#endif
-#if KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE
-	.update_mgmt_frame_registrations = mtk_cfg_mgmt_frame_update,
-#endif
-
-#ifdef CONFIG_NL80211_TESTMODE
-	.testmode_cmd = mtk_cfg80211_testmode_cmd,
-#endif
-#if CFG_SUPPORT_SCHED_SCAN
-	.sched_scan_start = mtk_cfg80211_sched_scan_start,
-	.sched_scan_stop = mtk_cfg80211_sched_scan_stop,
-#endif /* CFG_SUPPORT_SCHED_SCAN */
-#if CFG_SUPPORT_TDLS
-	.tdls_oper = mtk_cfg80211_tdls_oper,
-	.tdls_mgmt = mtk_cfg80211_tdls_mgmt,
-#endif
-	.update_ft_ies = mtk_cfg80211_update_ft_ies,
-#ifdef CFG_SUPPORT_SNIFFER_RADIOTAP
-	.set_monitor_channel = mtk_cfg80211_set_monitor_channel,
-#endif
-#if CFG_SUPPORT_WPA3
-	.external_auth = mtk_cfg80211_external_auth,
-#endif
-};
-#else /* CFG_ENABLE_UNIFY_WIPHY */
 static struct cfg80211_ops mtk_cfg_ops = {
 	.add_virtual_intf = mtk_cfg_add_iface,
 	.del_virtual_intf = mtk_cfg_del_iface,
 	.change_virtual_intf = mtk_cfg_change_iface,
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_802_11BE_MLO == 1)
+	.add_intf_link = mtk_cfg_add_intf_link,
+	.del_intf_link = mtk_cfg_del_intf_link,
+#endif
 	.add_key = mtk_cfg_add_key,
 	.get_key = mtk_cfg_get_key,
 	.del_key = mtk_cfg_del_key,
 	.set_default_mgmt_key = mtk_cfg_set_default_mgmt_key,
+#if (CFG_SUPPORT_BCN_PROT == 1) && \
+	((KERNEL_VERSION(5, 7, 0) <= CFG80211_VERSION_CODE) || \
+	(CFG_ADVANCED_80211_BCN_PROT == 1))
+	.set_default_beacon_key = mtk_cfg_set_default_beacon_key,
+#endif /* CFG_SUPPORT_BCN_PROT */
 	.set_default_key = mtk_cfg_set_default_key,
 	.get_station = mtk_cfg_get_station,
+#if (CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 1, 0) <= CFG80211_VERSION_CODE)
+	.get_channel = mtk_cfg_get_channel,
+#endif
 #if CFG_SUPPORT_TDLS
 	.change_station = mtk_cfg_change_station,
 	.add_station = mtk_cfg_add_station,
 	.tdls_oper = mtk_cfg_tdls_oper,
 	.tdls_mgmt = mtk_cfg_tdls_mgmt,
+#if CFG_SUPPORT_TDLS_OFFCHANNEL
+	.tdls_channel_switch = mtk_tdls_channel_switch,
+	.tdls_cancel_channel_switch = mtk_tdls_cancel_channel_switch,
+#endif
 #endif
 	.del_station = mtk_cfg_del_station,	/* AP/P2P use this function */
 	.scan = mtk_cfg_scan,
@@ -754,7 +1354,11 @@ static struct cfg80211_ops mtk_cfg_ops = {
 #endif /* CFG_SUPPORT_SCHED_SCAN */
 
 	.connect = mtk_cfg_connect,
+#if (CFG_SUPPORT_ROAMING == 1)
+#if KERNEL_VERSION(4, 10, 0) <= CFG80211_VERSION_CODE
 	.update_connect_params = mtk_cfg_update_connect_params,
+#endif
+#endif /* CFG_SUPPORT_ROAMING */
 	.disconnect = mtk_cfg_disconnect,
 	.join_ibss = mtk_cfg_join_ibss,
 	.leave_ibss = mtk_cfg_leave_ibss,
@@ -813,8 +1417,11 @@ static struct cfg80211_ops mtk_cfg_ops = {
 #if CFG_SUPPORT_WPA3
 	.external_auth = mtk_cfg80211_external_auth,
 #endif
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_CONTROL_PORT_OVER_NL80211 == 1)
+	.tx_control_port = mtk_cfg80211_tx_control_port,
+#endif
 };
-#endif	/* CFG_ENABLE_UNIFY_WIPHY */
 
 #if KERNEL_VERSION(3, 18, 0) <= CFG80211_VERSION_CODE
 
@@ -894,6 +1501,7 @@ static const struct wiphy_vendor_command
 
 	},
 #endif
+#if CFG_SUPPORT_ROAMING
 	{
 		{
 			.vendor_id = OUI_QCA,
@@ -908,6 +1516,7 @@ static const struct wiphy_vendor_command
 		.maxattr = QCA_WLAN_VENDOR_ATTR_MAX
 #endif
 	},
+#endif
 	{
 		{
 			.vendor_id = GOOGLE_OUI,
@@ -949,6 +1558,7 @@ static const struct wiphy_vendor_command
 		.maxattr = WIFI_ATTRIBUTE_MAX
 #endif
 	},
+#if CFG_SUPPORT_RTT
 	/* RTT */
 	{
 		{
@@ -956,13 +1566,42 @@ static const struct wiphy_vendor_command
 			.subcmd = RTT_SUBCMD_GETCAPABILITY
 		},
 		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
-		WIPHY_VENDOR_CMD_NEED_NETDEV,
+			 WIPHY_VENDOR_CMD_NEED_NETDEV,
 		.doit = mtk_cfg80211_vendor_get_rtt_capabilities
 #if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
 		,
 		.policy = VENDOR_CMD_RAW_DATA
 #endif
 	},
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = RTT_SUBCMD_SET_CONFIG
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			 WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_set_rtt_config
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_set_rtt_config_policy,
+		.maxattr = RTT_ATTRIBUTE_MAX
+#endif
+	},
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = RTT_SUBCMD_CANCEL_CONFIG
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			 WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_cancel_rtt_config
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_set_rtt_config_policy,
+		.maxattr = RTT_ATTRIBUTE_MAX
+#endif
+	},
+#endif /* CFG_SUPPORT_RTT */
 	/* Link Layer Statistics */
 	{
 		{
@@ -1036,6 +1675,73 @@ static const struct wiphy_vendor_command
 		.maxattr = LOGGER_ATTRIBUTE_MAX
 #endif
 	},
+#if CFG_SUPPORT_LOGGER
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = LOGGER_START_LOGGING
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_start_logging,
+	#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = nla_get_version_policy,
+		.maxattr = LOGGER_ATTRIBUTE_MAX
+	#endif
+	},
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = LOGGER_RESET_LOGGING
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_reset_logging,
+	#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = nla_get_version_policy,
+		.maxattr = LOGGER_ATTRIBUTE_MAX
+	#endif
+	},
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = LOGGER_GET_RING_STATUS
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_ring_status,
+	#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = nla_get_version_policy,
+		.maxattr = LOGGER_ATTRIBUTE_MAX
+	#endif
+	},
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = LOGGER_GET_RING_DATA
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_ring_data,
+	#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = nla_get_version_policy,
+		.maxattr = LOGGER_ATTRIBUTE_MAX
+	#endif
+	},
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = LOGGER_GET_FEATURE
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+			WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_logging_feature,
+	#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = nla_get_version_policy,
+		.maxattr = LOGGER_ATTRIBUTE_MAX
+	#endif
+	},
+#endif
 	/* Get Supported Feature Set */
 	{
 		{
@@ -1096,6 +1802,23 @@ static const struct wiphy_vendor_command
 		.maxattr = WIFI_ATTRIBUTE_MAX
 #endif
 	},
+#if CFG_SUPPORT_LLW_SCAN
+	/* Set Latency Mode */
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = WIFI_SUBCMD_SET_LATENCY_MODE
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_set_latency_mode
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_parse_wifi_attribute,
+		.maxattr = WIFI_ATTRIBUTE_MAX
+#endif
+	},
+#endif
 #if CFG_SUPPORT_P2P_PREFERRED_FREQ_LIST
 	/* P2P get preferred freq list */
 	{
@@ -1237,7 +1960,7 @@ static const struct wiphy_vendor_command
 	{
 		{
 			.vendor_id = OUI_MTK,
-			.subcmd = NL80211_VENDOR_SUBCMD_NAN
+			.subcmd = MTK_SUBCMD_NAN
 		},
 		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
 				WIPHY_VENDOR_CMD_NEED_NETDEV |
@@ -1251,7 +1974,7 @@ static const struct wiphy_vendor_command
 	{
 		{
 			.vendor_id = OUI_MTK,
-			.subcmd = NL80211_VENDOR_SUBCMD_NDP
+			.subcmd = MTK_SUBCMD_NDP
 		},
 		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
 				WIPHY_VENDOR_CMD_NEED_NETDEV |
@@ -1263,7 +1986,67 @@ static const struct wiphy_vendor_command
 		.maxattr = MTK_WLAN_VENDOR_ATTR_NDP_PARAMS_MAX
 #endif
 	},
+#if	CFG_SUPPORT_NAN_EXT
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_NAN_EXT
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV |
+				WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_nan_ext
+#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+		,
+		.policy = VENDOR_CMD_RAW_DATA
 #endif
+	},
+#endif /* CFG_SUPPORT_NAN_EXT */
+#endif /* CFG_SUPPORT_NAN */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_STRING_CMD
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV |
+				WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_string_cmd
+#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+		,
+		.policy = nla_string_cmd_policy,
+		.maxattr = STRING_ATTRIBUTE_MAX
+#endif
+	},
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_IW_CMD
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV |
+				WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_iw_cmd,
+#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+		.policy = VENDOR_CMD_RAW_DATA,
+		.maxattr = STRING_ATTRIBUTE_MAX
+#endif
+	},
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_IW_CMD_DRIVER
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV |
+				WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_iw_cmd_driver,
+#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+		.policy = VENDOR_CMD_RAW_DATA,
+		.maxattr = STRING_ATTRIBUTE_MAX
+#endif
+	},
+#if (CFG_SUPPORT_STATISTICS == 1)
 	/* Get Trx Stats */
 	{
 		{
@@ -1275,14 +2058,16 @@ static const struct wiphy_vendor_command
 		.doit = mtk_cfg80211_vendor_get_trx_stats
 #if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
 		,
-		.policy = VENDOR_CMD_RAW_DATA
+		.policy = nla_trx_stats_policy,
+		.maxattr = WIFI_ATTRIBUTE_STATS_MAX
 #endif
 	},
+#endif
 	/* Get Wifi Reset */
 	{
 		{
 			.vendor_id = OUI_MTK,
-			.subcmd = WIFI_SUBCMD_TRIGGER_RESET
+			.subcmd = MTK_SUBCMD_TRIGGER_RESET
 		},
 		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
 				WIPHY_VENDOR_CMD_NEED_NETDEV,
@@ -1292,110 +2077,380 @@ static const struct wiphy_vendor_command
 		.policy = VENDOR_CMD_RAW_DATA
 #endif
 	},
+	/* P2P GO Set DFS channel */
+#if CFG_MTK_WIFI_SUPPORT_STA_DFS_CHANNEL
+	{
+		{
+			.vendor_id = GOOGLE_OUI,
+			.subcmd = WIFI_SUBCMD_CHANNEL_POLICY
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV |
+				WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_enable_sta_channel_for_peer_network
+#if KERNEL_VERSION(5, 4, 0) <= CFG80211_VERSION_CODE
+		,
+		.policy = mtk_enable_sta_channel_for_peer_network_policy,
+		.maxattr = WIFI_ATTRIBUTE_ENABLE_STA_CHANNEL_FOR_P2P_MAX
+#endif
+	},
+#endif /* CFG_MTK_WIFI_SUPPORT_STA_DFS_CHANNEL */
+#if CFG_SUPPORT_CSI
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_CSI
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV |
+				WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_csi_control
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_get_csi_policy,
+		.maxattr = WIFI_ATTRIBUTE_CSI_MAX
+#endif
+	},
+#endif
+	/* Comb Matrix Support */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_GET_RADIO_COMBO_MATRIX
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_comb_matrix
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = VENDOR_CMD_RAW_DATA
+#endif
+	},
+	/* Usable Channel Support */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_GET_USABLE_CHANNEL
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+					WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_usable_channel
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = mtk_usable_channel_policy,
+		.maxattr = WIFI_ATTRIBUTE_USABLE_CHANNEL_MAX
+#endif
+	},
+#if CFG_SUPPORT_P2P_LISTEN_OFFLOAD
+	{
+		{
+		.vendor_id = OUI_QCA,
+		.subcmd = QCA_NL80211_VENDOR_SUBCMD_P2P_LISTEN_OFFLOAD_START
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
+				| WIPHY_VENDOR_CMD_NEED_NETDEV
+				| WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_p2p_listen_offload_start
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_p2p_listen_offload_policy,
+		.maxattr = QCA_WLAN_VENDOR_ATTR_P2P_LO_MAX
+#endif
+	},
+	{
+		{
+		.vendor_id = OUI_QCA,
+		.subcmd = QCA_NL80211_VENDOR_SUBCMD_P2P_LISTEN_OFFLOAD_STOP
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
+				| WIPHY_VENDOR_CMD_NEED_NETDEV
+				| WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_p2p_listen_offload_stop
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_p2p_listen_offload_policy,
+		.maxattr = QCA_WLAN_VENDOR_ATTR_P2P_LO_MAX
+#endif
+	},
+#endif /* CFG_SUPPORT_P2P_LISTEN_OFFLOAD */
+	/* Set Tx Latency Monitor Parameter */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = NL80211_VENDOR_SUBCMD_SET_TX_LAT_MONTR_PARAM
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_set_tx_lat_montr_param,
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = mtk_tx_lat_montr_param_policy,
+		.maxattr = WIFI_ATTR_TX_LAT_MONTR_MAX
+#endif
+	},
+	/* Set WFD Tx Bitrate Monitor */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = NL80211_VENDOR_SUBCMD_SET_WFD_TX_BR_MONTR
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_set_wfd_tx_br_montr,
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = mtk_wfd_tx_br_montr_policy,
+		.maxattr = WIFI_ATTR_WFD_TX_BR_MONTR_MAX
+#endif
+	},
+	/* Get WFD Predicted Tx Bitrate  */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = NL80211_VENDOR_SUBCMD_GET_WFD_PRED_TX_BR
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_wfd_pred_tx_br,
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = VENDOR_CMD_RAW_DATA,
+#endif
+	},
+	/* Get Chip Capabilities From Wifi Driver */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_GET_CHIP_CAPABILITIES
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_chip_capabilities,
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = VENDOR_CMD_RAW_DATA,
+#endif
+	},
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_GET_CHIP_CONCURRENCY_MATRIX
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_get_chip_concurrency_matrix,
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		.policy = VENDOR_CMD_RAW_DATA,
+#endif
+	},
+#if CFG_SUPPORT_WIFI_ADJUST_DTIM
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_SET_CHIP_DTIM_PERIOD
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |
+				WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_set_dtim_param
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = mtk_set_dtim_param_policy,
+		.maxattr = WIFI_ATTR_SET_DTIM_MAX
+#endif
+	},
+#endif
+
+#if CFG_SUPPORT_PASN
+	{
+		{
+			.vendor_id = OUI_QCA,
+			.subcmd = QCA_NL80211_VENDOR_SUBCMD_PASN
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
+				| WIPHY_VENDOR_CMD_NEED_NETDEV
+				| WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_pasn
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_pasn_policy,
+		.maxattr = QCA_WLAN_VENDOR_ATTR_PASN_MAX
+#endif
+	},
+	{
+#define QCA_SUBCMD_RANGING_CTX QCA_NL80211_VENDOR_SUBCMD_SECURE_RANGING_CONTEXT
+		{
+			.vendor_id = OUI_QCA,
+			.subcmd = QCA_SUBCMD_RANGING_CTX
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
+				| WIPHY_VENDOR_CMD_NEED_NETDEV
+				| WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_secure_ranging_ctx
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_secure_ranging_ctx_policy,
+		.maxattr = QCA_WLAN_VENDOR_ATTR_SECURE_RANGING_CTX_MAX
+#endif
+	},
+#endif /* CFG_SUPPORT_PASN */
+	{
+		{
+			.vendor_id = OUI_QCA,
+			.subcmd = QCA_NL80211_VENDOR_SUBCMD_CONNECT_EXT
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
+				| WIPHY_VENDOR_CMD_NEED_NETDEV
+				| WIPHY_VENDOR_CMD_NEED_RUNNING,
+		.doit = mtk_cfg80211_vendor_connect_ext
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_connect_ext_policy,
+		.maxattr = QCA_WLAN_VENDOR_ATTR_CONNECT_EXT_MAX
+#endif
+	},
+#if CFG_SUPPORT_MLC
+	/* MLO set different modes */
+	{
+		{
+			.vendor_id = OUI_MTK,
+			.subcmd = MTK_SUBCMD_SET_MLO_MODE
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
+				| WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = mtk_cfg80211_vendor_set_mlo_mode
+#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+		,
+		.policy = nla_parse_wifi_mlo_mode_policy,
+		.maxattr = MTK_MLO_MODE_ATTRIBUTE_MAX
+#endif
+	},
+#endif /* CFG_SUPPORT_MLC */
 };
 
 static const struct nl80211_vendor_cmd_info
 	mtk_wlan_vendor_events[] = {
-	{
+	[GSCAN_EVENT_SIGNIFICANT_CHANGE_RESULTS] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = GSCAN_EVENT_SIGNIFICANT_CHANGE_RESULTS
 	},
-	{
+	[GSCAN_EVENT_HOTLIST_RESULTS_FOUND] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = GSCAN_EVENT_HOTLIST_RESULTS_FOUND
 	},
-	{
+	[GSCAN_EVENT_SCAN_RESULTS_AVAILABLE] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = GSCAN_EVENT_SCAN_RESULTS_AVAILABLE
 	},
-	{
+	[GSCAN_EVENT_FULL_SCAN_RESULTS] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = GSCAN_EVENT_FULL_SCAN_RESULTS
 	},
-	{
+#if CFG_SUPPORT_RTT
+	[RTT_EVENT_COMPLETE] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = RTT_EVENT_COMPLETE
 	},
-	{
+#endif
+	[GSCAN_EVENT_COMPLETE_SCAN] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = GSCAN_EVENT_COMPLETE_SCAN
 	},
-	{
+	[GSCAN_EVENT_HOTLIST_RESULTS_LOST] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = GSCAN_EVENT_HOTLIST_RESULTS_LOST
 	},
-	{
+	[WIFI_EVENT_RSSI_MONITOR] {
 		.vendor_id = GOOGLE_OUI,
 		.subcmd = WIFI_EVENT_RSSI_MONITOR
 	},
 #if CFG_SUPPORT_DATA_STALL
-	{
+	[WIFI_EVENT_DRIVER_ERROR] {
 		.vendor_id = OUI_MTK,
 		.subcmd = WIFI_EVENT_DRIVER_ERROR
 	},
 #endif
 #if CFG_AUTO_CHANNEL_SEL_SUPPORT
-	{
+	[WIFI_EVENT_ACS] {
 		.vendor_id = OUI_QCA,
 		.subcmd = NL80211_VENDOR_SUBCMD_ACS
 	},
 #endif
 
-	{
+	[WIFI_EVENT_GENERIC_RESPONSE] {
 		.vendor_id = OUI_MTK,
 		.subcmd = WIFI_EVENT_GENERIC_RESPONSE
 	},
 
 #if CFG_SUPPORT_BIGDATA_PIP
-	{
+	[WIFI_EVENT_BIGDATA_PIP] {
 		.vendor_id = OUI_MTK,
 		.subcmd = WIFI_EVENT_BIGDATA_PIP
 	},
 #endif
 
 #if CFG_SUPPORT_DBDC
-	{
+	[WIFI_EVENT_OP_MODE_CHANGE] {
 		.vendor_id = OUI_MTK,
 		.subcmd = MTK_NL80211_OP_MODE_CHANGE
 	},
 #endif
 
-	{
+	[WIFI_EVENT_DFS_OFFLOAD_CAC_STARTED] {
 		.vendor_id = OUI_QCA,
 		.subcmd = NL80211_VENDOR_SUBCMD_DFS_OFFLOAD_CAC_STARTED
 	},
 
-	{
+	[WIFI_EVENT_DFS_OFFLOAD_CAC_FINISHED] {
 		.vendor_id = OUI_QCA,
 		.subcmd = NL80211_VENDOR_SUBCMD_DFS_OFFLOAD_CAC_FINISHED
 	},
 
-	{
+	[WIFI_EVENT_DFS_OFFLOAD_CAC_ABORTED] {
 		.vendor_id = OUI_QCA,
 		.subcmd = NL80211_VENDOR_SUBCMD_DFS_OFFLOAD_CAC_ABORTED
 	},
 
-	{
+	[WIFI_EVENT_DFS_OFFLOAD_CAC_NOP_FINISHED] {
 		.vendor_id = OUI_QCA,
 		.subcmd = NL80211_VENDOR_SUBCMD_DFS_OFFLOAD_CAC_NOP_FINISHED
 	},
 
-	{
+	[WIFI_EVENT_DFS_OFFLOAD_RADAR_DETECTED] {
 		.vendor_id = OUI_QCA,
 		.subcmd = NL80211_VENDOR_SUBCMD_DFS_OFFLOAD_RADAR_DETECTED
 	},
-	{
+	[WIFI_EVENT_RESET_TRIGGERED] {
 		.vendor_id = OUI_MTK,
 		.subcmd = MTK_NL80211_TRIGGER_RESET
 	},
 	[WIFI_EVENT_SUBCMD_NAN] {
 		.vendor_id = OUI_MTK,
-		.subcmd = NL80211_VENDOR_SUBCMD_NAN
+		.subcmd = MTK_SUBCMD_NAN
 	},
 	[WIFI_EVENT_SUBCMD_NDP] {
 		.vendor_id = OUI_MTK,
-		.subcmd = NL80211_VENDOR_SUBCMD_NDP
-	}
+		.subcmd = MTK_SUBCMD_NDP
+	},
+	[WIFI_EVENT_SUBCMD_CSI] {
+		.vendor_id = OUI_MTK,
+		.subcmd = MTK_SUBCMD_CSI
+	},
+	[WIFI_EVENT_P2P_LISTEN_OFFLOAD] = {
+		.vendor_id = OUI_QCA,
+		.subcmd = QCA_NL80211_VENDOR_SUBCMD_P2P_LISTEN_OFFLOAD_STOP
+	},
+	[WIFI_EVENT_PASN] = {
+		.vendor_id = OUI_QCA,
+		.subcmd = QCA_NL80211_VENDOR_SUBCMD_PASN
+	},
+#if CFG_SUPPORT_NAN_EXT
+	[WIFI_EVENT_SUBCMD_NAN_EXT] {
+		.vendor_id = OUI_MTK,
+		.subcmd = MTK_SUBCMD_NAN_EXT
+	},
+#endif /* CFG_SUPPORT_NAN_EXT */
+#if CFG_SUPPORT_LOGGER
+	[WIFI_EVENT_RING_EVENT] {
+		.vendor_id = OUI_MTK,
+		.subcmd = WIFI_EVENT_RING_EVENT
+	},
+#endif
 };
 #endif
 
@@ -1482,6 +2537,12 @@ static const struct wiphy_wowlan_support mtk_wlan_wowlan_support = {
  *******************************************************************************
  */
 
+#if defined(_HIF_PCIE)
+static void wlanRemove(void *pvData);
+#else
+static void wlanRemove(void);
+#endif
+
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************
@@ -1519,39 +2580,305 @@ unsigned int _cfg80211_classify8021d(struct sk_buff *skb)
 }
 #endif
 
+u_int8_t __is_critical_packet(struct net_device *dev)
+{
+	bool is_critical = FALSE;
+#if ARP_MONITER_ENABLE
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate;
+	struct GLUE_INFO *prGlueInfo;
+	uint8_t ucBssIndex;
+
+	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
+		kalGetNetDevPriv(dev);
+	if (!prNetDevPrivate)
+		goto end;
+
+	prGlueInfo = prNetDevPrivate->prGlueInfo;
+	if (!prGlueInfo || !prGlueInfo->prAdapter)
+		goto end;
+
+	ucBssIndex = prNetDevPrivate->ucBssIdx;
+	if (arpMonIsCritical(prGlueInfo->prAdapter, ucBssIndex))
+		is_critical = TRUE;
+
+end:
+#endif /* ARP_MONITER_ENABLE */
+	return is_critical;
+}
+
+static bool is_critical_packet(struct net_device *dev,
+	struct sk_buff *skb, u16 orig_queue_index)
+{
+#if CFG_CHANGE_CRITICAL_PACKET_PRIORITY
+	uint8_t *pucPkt;
+	uint16_t u2EtherType;
+	bool is_critical = FALSE;
+
+	if (!skb)
+		return FALSE;
+
+	pucPkt = skb->data;
+	u2EtherType = pucPkt[ETH_TYPE_LEN_OFFSET] << 8 |
+		      pucPkt[ETH_TYPE_LEN_OFFSET + 1];
+
+	switch (u2EtherType) {
+	case ETH_P_ARP:
+		if (__netif_subqueue_stopped(dev, orig_queue_index))
+			is_critical = TRUE;
+
+		if (__is_critical_packet(dev))
+			is_critical = TRUE;
+		break;
+	case ETH_P_1X:
+	case ETH_P_PRE_1X:
+#if CFG_SUPPORT_WAPI
+	case ETH_WPI_1X:
+#endif
+		is_critical = TRUE;
+		break;
+	default:
+		is_critical = FALSE;
+		break;
+	}
+	return is_critical;
+#else
+	return FALSE;
+#endif
+}
+
+#if CFG_SUPPORT_MANIPULATE_TID
+static bool need_manipulate_priority_for_udp(
+	struct sk_buff *skb,
+	uint8_t *pucUserPriority)
+{
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct ADAPTER *prAdapter = NULL;
+	uint8_t ucUserPriority;
+	uint16_t u2EtherType = 0;
+	struct iphdr *iph = NULL;
+	struct ipv6hdr *ipv6h = NULL;
+	if (!skb)
+		return FALSE;
+
+	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(skb->dev));
+
+	if (unlikely(!prGlueInfo || kalIsHalted(prGlueInfo)))
+		return FALSE;
+
+	prAdapter = prGlueInfo->prAdapter;
+	if (unlikely(!prAdapter) ||
+	    !prAdapter->rManipulateTidInfo.fgManipulateTidEnabled)
+		return FALSE;
+
+	ucUserPriority = prAdapter->rManipulateTidInfo.ucUserPriority;
+
+	u2EtherType = NTOHS(skb_eth_hdr(skb)->h_proto);
+
+	DBGLOG(TX, TEMP, "Ethertype = [%d]\n", u2EtherType);
+
+	if (u2EtherType == ETH_P_IPV4) {
+		iph = ip_hdr(skb);
+
+		DBGLOG(TX, TEMP, "IPv4 protocol = [%d]\n", iph->protocol);
+
+		if (iph->protocol == IPPROTO_UDP) {
+			*pucUserPriority = ucUserPriority;
+			return TRUE;
+		}
+	} else if (u2EtherType == ETH_P_IPV6) {
+		ipv6h = ipv6_hdr(skb);
+
+		DBGLOG(TX, TEMP, "IPv6 protocol = [%d]\n", ipv6h->nexthdr);
+
+		if (ipv6h->nexthdr == IPPROTO_UDP) {
+			*pucUserPriority = ucUserPriority;
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+#endif
+
+static struct cfg80211_qos_map *get_qos_map(struct net_device *dev)
+{
+	struct cfg80211_qos_map *qos_map = &default_qos_map;
+
+	struct GLUE_INFO *prGlueInfo;
+	struct ADAPTER *prAdapter;
+	struct BSS_INFO *prBssInfo;
+	struct STA_RECORD *prStaRec = NULL;
+	uint8_t ucBssIdx;
+
+	_Static_assert(sizeof(struct cfg80211_qos_map) ==
+			sizeof(struct QOS_MAP),
+			"sizeof(cfg80211_qos_map) != sizeof(QOS_MAP)");
+	_Static_assert(offsetof(struct cfg80211_qos_map, num_des) ==
+			offsetof(struct QOS_MAP, ucDscpExNum),
+			"offset(num_des) != offset(ucDscpExNuQOS_MAP)");
+	_Static_assert(offsetof(struct cfg80211_qos_map, dscp_exception) ==
+			offsetof(struct QOS_MAP, arDscpException),
+			"offset(dscp_exception) != offset(arDscpException)");
+	_Static_assert(offsetof(struct cfg80211_qos_map, up) ==
+			offsetof(struct QOS_MAP, arDscpRange),
+			"offset(up) != offset (arDscpRange)");
+
+	do {
+		prGlueInfo = *((struct GLUE_INFO **)netdev_priv(dev));
+		if (unlikely(!prGlueInfo))
+			break;
+
+		if (unlikely(kalIsHalted(prGlueInfo))) {
+			DBGLOG(TX, WARN, "Driver is not ready\n");
+			break;
+		}
+
+		prAdapter = prGlueInfo->prAdapter;
+		if (unlikely(!prAdapter))
+			break;
+
+		ucBssIdx = wlanGetBssIdx(dev);
+
+		if (!IS_BSS_INDEX_AIS(prAdapter, ucBssIdx)) {
+			/**
+			 * In WMMPS test case DUT as AP, the PC endpoint sends
+			 * VO packets with TOS as 0xD0 and verify the DL frame.
+			 * If apply QoS Map, 0xD0 will be mapped to BE, since in
+			 * default QoS Map, VO could only be 0xC0 or 0xE0.
+			 * Current solution limits QoS Map as STA only.
+			 * Passing a NULL pointer to cfg80211_classify8021d()
+			 * in Linux, it will map TOS to UP by the 3-bit MSBs.
+			 */
+			if (prAdapter->rWifiVar.fgApLegacyQosMap)
+				qos_map = NULL;
+			break;
+		}
+
+		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
+		if (unlikely(!prBssInfo))
+			break;
+
+		prStaRec = prBssInfo->prStaRecOfAP;
+		if (unlikely(!prStaRec))
+			break;
+
+		qos_map = (struct cfg80211_qos_map *)&prStaRec->rQosMap;
+	} while (0);
+
+	DBGLOG(TX, TEMP, "return %s qos_map %p\n",
+	       prStaRec ? "STA" : "default", qos_map);
+	return qos_map;
+}
+
+static inline u16 kernel_ndev_select_queue(
+	struct net_device *dev,
+	struct sk_buff *skb,
+	void *fallback)
+{
+	u16 queue_index = 0;
+
+#if KERNEL_VERSION(5, 2, 0) <= LINUX_VERSION_CODE
+	queue_index = netdev_pick_tx(dev, skb, NULL);
+#elif KERNEL_VERSION(4, 19, 0) <= LINUX_VERSION_CODE
+	select_queue_fallback_t select_queue = fallback;
+
+	queue_index = select_queue(dev, skb, NULL);
+#elif KERNEL_VERSION(3, 14, 0) <= LINUX_VERSION_CODE
+	select_queue_fallback_t select_queue = fallback;
+
+	queue_index = select_queue(dev, skb);
+#else
+	queue_index = __netdev_pick_tx(dev, skb);
+#endif
+	return queue_index;
+}
+
+/* The netdev provides multiple TX queues.
+ * This function returns the TX AC queue as the mapping sequence:
+ * DSCP in IP header (0..63) => User Priority (0..7) (~ TID) => AC queue
+ * NOTE: TID (4-bit) = 0(MSB) + User Priority (3-bit)
+ *
+ * The DSCP to UP mapping is determined by a QoS Map with default values
+ * defined in standard or updated from QoS Map Action frame announced from AP.
+ * skb->priority is updated in this function.
+ */
+static inline u16 mtk_wlan_ndev_select_queue(struct net_device *dev,
+	struct sk_buff *skb, void *fallback)
+{
+#if !CFG_KERNEL_MAPPING_TXQ
+	static const u16 ieee8021d_to_queue[8] = {
+		ACI_BK, ACI_BE, ACI_BE, ACI_BK, ACI_VI, ACI_VI, ACI_VO, ACI_VO};
+#endif
+	u16 queue_index = 0;
+	struct cfg80211_qos_map *qos_map = NULL;
+#if CFG_SUPPORT_MANIPULATE_TID
+	uint8_t ucUserPriority = 0;
+
+	if (need_manipulate_priority_for_udp(skb, &ucUserPriority)) {
+		skb->priority = ucUserPriority;
+		return ieee8021d_to_queue[skb->priority];
+	}
+#endif
+	qos_map = get_qos_map(dev);
+
+	/* cfg80211_classify8021d returns 0~7 */
+#if KERNEL_VERSION(3, 14, 0) > CFG80211_VERSION_CODE
+	skb->priority = cfg80211_classify8021d(skb);
+#else
+	skb->priority = cfg80211_classify8021d(skb, qos_map);
+#endif
+
+#if CFG_KERNEL_MAPPING_TXQ
+	queue_index = kernel_ndev_select_queue(dev, skb, fallback);
+#else
+	queue_index = ieee8021d_to_queue[skb->priority];
+#endif
+
+	if (is_critical_packet(dev, skb, queue_index)) {
+		skb->priority = WMM_UP_VO_INDEX;
+#if CFG_KERNEL_MAPPING_TXQ
+		queue_index = kernel_ndev_select_queue(dev, skb, fallback);
+#else
+		queue_index = ieee8021d_to_queue[skb->priority];
+#endif
+	}
+
+	return queue_index;
+}
+
 #if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
 u16 wlanSelectQueue(struct net_device *dev,
 		    struct sk_buff *skb,
 		    struct net_device *sb_dev)
 {
-	return mtk_wlan_ndev_select_queue(dev, skb);
+	return mtk_wlan_ndev_select_queue(dev, skb, NULL);
 }
 #elif KERNEL_VERSION(4, 19, 0) <= LINUX_VERSION_CODE
 u16 wlanSelectQueue(struct net_device *dev,
 		    struct sk_buff *skb,
 		    struct net_device *sb_dev, select_queue_fallback_t fallback)
 {
-	return mtk_wlan_ndev_select_queue(dev, skb);
+	return mtk_wlan_ndev_select_queue(dev, skb, fallback);
 }
 #elif KERNEL_VERSION(3, 14, 0) <= LINUX_VERSION_CODE
 u16 wlanSelectQueue(struct net_device *dev,
 		    struct sk_buff *skb,
 		    void *accel_priv, select_queue_fallback_t fallback)
 {
-	return mtk_wlan_ndev_select_queue(dev, skb);
+	return mtk_wlan_ndev_select_queue(dev, skb, fallback);
 }
 #elif KERNEL_VERSION(3, 13, 0) <= LINUX_VERSION_CODE
 u16 wlanSelectQueue(struct net_device *dev,
 		    struct sk_buff *skb,
 		    void *accel_priv)
 {
-	return mtk_wlan_ndev_select_queue(dev, skb);
+	return mtk_wlan_ndev_select_queue(dev, skb, NULL);
 }
 #else
 u16 wlanSelectQueue(struct net_device *dev,
 		    struct sk_buff *skb)
 {
-	return mtk_wlan_ndev_select_queue(dev, skb);
+	return mtk_wlan_ndev_select_queue(dev, skb, NULL);
 }
 #endif
 
@@ -1569,11 +2896,48 @@ static void glLoadNvram(struct GLUE_INFO *prGlueInfo,
 	struct REG_INFO *prRegInfo)
 {
 	struct WIFI_CFG_PARAM_STRUCT *prNvramSettings;
+	const struct firmware *fw = NULL;
+	int err = 0;
 
 	ASSERT(prRegInfo);
 	ASSERT(prGlueInfo);
 
-	DBGLOG(INIT, INFO, "g_NvramFsm = %d\n", g_NvramFsm);
+	/*
+	* In Linux scenario, bring nvram by insmod
+	* If there is both exit nvram in wmtWifi & insmod,
+	* it will apply insomd nvram
+	*/
+	if (gprifnamenvram != NULL) {
+		err = request_firmware(&fw, gprifnamenvram, prGlueInfo->prDev);
+
+		if (!err) {
+			DBGLOG(INIT, DEBUG,
+				"Find nvram file: %s by insmod data:0x%p,size:%lu\n",
+				gprifnamenvram,
+				fw->data,
+				fw->size);
+
+			/*
+			*  No need to handle CRC
+			*  WlanLoadManufactureData will parse nvram by TLV
+			*/
+			if (fw->size > 0 && fw->size <= sizeof(g_aucNvram)) {
+				kalMemCopy(g_aucNvram, fw->data, fw->size);
+				g_NvramFsm = NVRAM_STATE_READY;
+				DBGLOG(INIT, INFO, "Set NVRAM state[%d]\n",
+					g_NvramFsm);
+#if CFG_MTK_ANDROID_WMT
+				if (!g_IsPlatCbsRegistered) {
+					register_plat_connsys_cbs();
+					g_IsPlatCbsRegistered = TRUE;
+				}
+#endif
+			}
+			release_firmware(fw);
+		}
+	}
+
+	DBGLOG(INIT, TRACE, "g_NvramFsm = %d\n", g_NvramFsm);
 	if (g_NvramFsm != NVRAM_STATE_READY) {
 		DBGLOG(INIT, WARN, "Nvram not available\n");
 		return;
@@ -1589,14 +2953,34 @@ static void glLoadNvram(struct GLUE_INFO *prGlueInfo,
 	}
 
 	prGlueInfo->fgNvramAvailable = TRUE;
-
 	prRegInfo->prNvramSettings =
 		(struct WIFI_CFG_PARAM_STRUCT *)&g_aucNvram[0];
 	prNvramSettings = prRegInfo->prNvramSettings;
 
+#if CFG_SUPPORT_XONVRAM
+	if (gprifnamexonv != NULL) {
+		err = request_firmware(&fw, gprifnamexonv, prGlueInfo->prDev);
+		if (!err) {
+			DBGLOG(INIT, DEBUG,
+				"Find xo nvram : %s by insmod data:0x%p,size:%lu\n",
+				gprifnamexonv,
+				fw->data,
+				fw->size);
+
+			if ((fw->size > 0)
+				&& (fw->size <= sizeof(g_rXonvCfg.aucData))) {
+				kalMemCopy(g_rXonvCfg.aucData,
+					fw->data, fw->size);
+			}
+			release_firmware(fw);
+		}
+	}
+	prRegInfo->prXonvCfg = &g_rXonvCfg;
+#endif
+
 #if CFG_TC1_FEATURE
 		TC1_FAC_NAME(FacReadWifiMacAddr)(prRegInfo->aucMacAddr);
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"MAC address: " MACSTR, MAC2STR(prRegInfo->aucMacAddr));
 #else
 	/* load MAC Address */
@@ -1626,28 +3010,265 @@ static void glLoadNvram(struct GLUE_INFO *prGlueInfo,
 			MAX_SUBBAND_NUM*sizeof(uint8_t));
 	}
 
-	log_dbg(INIT, INFO, "NVRAM Version = [%08x,%08x], 5G = [%d,%d]\n",
+	log_dbg(INIT, TRACE, "NVRAM Version = [%08x,%08x], 5G = [%d,%d]\n",
 				 prNvramSettings->u2Part1OwnVersion,
 				 prNvramSettings->u2Part1PeerVersion,
 				 prRegInfo->ucSupport5GBand,
 				 prRegInfo->ucEnable5GBand);
 }
 
-static void wlanFreeNetDev(void)
+#if CFG_SUPPORT_TASKLET_FREE_MSDU
+static void glTaskletResInit(struct GLUE_INFO *prGlueInfo)
+{
+	prGlueInfo->u4TxMsduRetFifoLen =
+		kalRoundUpPowerOf2(CFG_TX_MAX_PKT_NUM) * sizeof(void *);
+	prGlueInfo->prTxMsduRetFifoBuf = kalMemAlloc(
+		prGlueInfo->u4TxMsduRetFifoLen, VIR_MEM_TYPE);
+
+	if (prGlueInfo->prTxMsduRetFifoBuf) {
+		KAL_FIFO_INIT(&prGlueInfo->rTxMsduRetFifo,
+			prGlueInfo->prTxMsduRetFifoBuf,
+			prGlueInfo->u4TxMsduRetFifoLen);
+	} else {
+		DBGLOG(INIT, ERROR,
+				"Cannot alloc buf(%d) for TxMsduRetFifo\n",
+				prGlueInfo->u4TxMsduRetFifoLen);
+		prGlueInfo->u4TxMsduRetFifoLen = 0;
+	}
+}
+
+static void glTaskletResUninit(struct GLUE_INFO *prGlueInfo)
+{
+	if (prGlueInfo->prTxMsduRetFifoBuf) {
+		struct MSDU_INFO *prMsduInfo;
+
+		/* Return pending MSDU */
+		while (KAL_FIFO_OUT(&prGlueInfo->rTxMsduRetFifo, prMsduInfo)) {
+			if (!prMsduInfo) {
+				DBGLOG(RX, ERROR, "prMsduInfo null\n");
+				break;
+			}
+			nicTxFreePacket(prGlueInfo->prAdapter, prMsduInfo,
+				FALSE);
+			nicTxReturnMsduInfo(prGlueInfo->prAdapter, prMsduInfo);
+		}
+		kalMemFree(prGlueInfo->prTxMsduRetFifoBuf, VIR_MEM_TYPE,
+			prGlueInfo->u4TxMsduRetFifoLen);
+		prGlueInfo->prTxMsduRetFifoBuf = NULL;
+		prGlueInfo->u4TxMsduRetFifoLen = 0;
+	}
+}
+#endif /* CFG_SUPPORT_TASKLET_FREE_MSDU */
+
+static void glTaskletInit(struct GLUE_INFO *prGlueInfo)
+{
+#if CFG_SUPPORT_TASKLET_FREE_MSDU
+	glTaskletResInit(prGlueInfo);
+#endif /* CFG_SUPPORT_TASKLET_FREE_MSDU */
+
+	tasklet_init(&prGlueInfo->rRxTask, halRxTasklet,
+			(unsigned long)prGlueInfo);
+
+#if (CFG_SUPPORT_RETURN_TASK == 1)
+	tasklet_init(&prGlueInfo->rRxRfbRetTask,
+			wlanReturnPacketDelaySetupTasklet,
+			(unsigned long)prGlueInfo);
+#endif
+
+#if CFG_SUPPORT_TASKLET_FREE_MSDU
+	tasklet_init(&prGlueInfo->rTxMsduRetTask,
+			halWpdmaFreeMsduTasklet,
+			(unsigned long)prGlueInfo);
+#endif /* CFG_SUPPORT_TASKLET_FREE_MSDU */
+
+	tasklet_init(&prGlueInfo->rTxCompleteTask,
+			halTxCompleteTasklet,
+			(unsigned long)prGlueInfo);
+
+	GLUE_SET_REF_CNT(0, prGlueInfo->u4RxTaskScheduleCnt);
+
+}
+
+static void glTaskletUninit(struct GLUE_INFO *prGlueInfo)
+{
+	tasklet_kill(&prGlueInfo->rTxCompleteTask);
+
+#if CFG_SUPPORT_TASKLET_FREE_MSDU
+	tasklet_kill(&prGlueInfo->rTxMsduRetTask);
+#endif /* CFG_SUPPORT_TASKLET_FREE_MSDU */
+
+#if (CFG_SUPPORT_RETURN_TASK == 1)
+	tasklet_kill(&prGlueInfo->rRxRfbRetTask);
+#endif
+	tasklet_kill(&prGlueInfo->rRxTask);
+
+#if CFG_SUPPORT_TASKLET_FREE_MSDU
+	glTaskletResUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_TASKLET_FREE_MSDU */
+}
+
+static void glTxRxInit(struct GLUE_INFO *prGlueInfo)
+{
+	kalTxDirectInit(prGlueInfo);
+#if CFG_SUPPORT_CPU_STAT
+	CPU_STAT_RESET_ALL_CNTS(prGlueInfo);
+#endif /* CFG_SUPPORT_CPU_STAT */
+#if CFG_SUPPORT_PER_CPU_TX
+	kalPerCpuTxInit(prGlueInfo);
+#endif /* CFG_SUPPORT_PER_CPU_TX */
+#if CFG_SUPPORT_TX_WORK
+	kalTxWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_TX_WORK */
+#if CFG_SUPPORT_RX_NAPI_WORK
+	kalRxNapiWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_NAPI_WORK */
+#if CFG_SUPPORT_RX_WORK
+	kalRxWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_WORK */
+#if CFG_SUPPORT_RX_GRO
+	kalNapiInit(prGlueInfo);
+#if CFG_SUPPORT_RX_NAPI
+	kalNapiRxDirectInit(prGlueInfo);
+	kalNapiEnable(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_NAPI */
+#endif /* CFG_SUPPORT_RX_GRO */
+	glTaskletInit(prGlueInfo);
+#if CFG_SUPPORT_TX_FREE_MSDU_WORK
+	kalTxFreeMsduWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_TX_FREE_MSDU_WORK */
+#if CFG_SUPPORT_TX_FREE_SKB_WORK
+	kalTxFreeSkbWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_TX_FREE_SKB_WORK */
+#if CFG_SUPPORT_RETURN_WORK
+	kalRxRfbReturnWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_RETURN_WORK */
+#if CFG_SUPPORT_SKB_ALLOC_WORK
+	kalSkbAllocWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_SKB_ALLOC_WORK */
+#if CFG_SUPPORT_HIF_REG_WORK
+	kalHifRegWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_HIF_REG_WORK */
+#if CFG_SUPPORT_HIF_TX_NAPI
+	kalHifTxWorkInit(prGlueInfo);
+#endif /* CFG_SUPPORT_HIF_TX_NAPI */
+}
+
+static void glTxRxUninit(struct GLUE_INFO *prGlueInfo)
+{
+#if CFG_SUPPORT_PER_CPU_TX
+	kalPerCpuTxUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_PER_CPU_TX */
+#if CFG_SUPPORT_TX_WORK
+	kalTxWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_TX_WORK */
+#if CFG_SUPPORT_RX_NAPI_WORK
+	kalRxNapiWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_NAPI_WORK */
+#if CFG_SUPPORT_RX_WORK
+	kalRxWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_WORK */
+#if CFG_SUPPORT_TX_FREE_MSDU_WORK
+	kalTxFreeMsduWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_TX_FREE_MSDU_WORK */
+#if CFG_SUPPORT_TX_FREE_SKB_WORK
+	kalTxFreeSkbWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_TX_FREE_SKB_WORK */
+#if CFG_SUPPORT_RETURN_WORK
+	kalRxRfbReturnWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_RETURN_WORK */
+#if CFG_SUPPORT_SKB_ALLOC_WORK
+	kalSkbAllocWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_SKB_ALLOC_WORK */
+	glTaskletUninit(prGlueInfo);
+#if CFG_SUPPORT_RX_GRO
+#if CFG_SUPPORT_RX_NAPI
+	kalNapiDisable(prGlueInfo);
+	kalNapiRxDirectUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_NAPI */
+	kalNapiUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_RX_GRO */
+	kalTxDirectUninit(prGlueInfo);
+#if CFG_SUPPORT_HIF_REG_WORK
+	kalHifRegWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_HIF_REG_WORK */
+#if CFG_SUPPORT_HIF_TX_NAPI
+	kalHifTxWorkUninit(prGlueInfo);
+#endif /* CFG_SUPPORT_HIF_TX_NAPI */
+}
+
+static void wlanFreeNetDev(struct net_device *prNetDev)
 {
 	uint32_t u4Idx = 0;
+	struct net_device *dev;
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct wireless_dev **pprWdev = NULL;
+
+	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
+	if (!prGlueInfo) {
+		DBGLOG(INIT, ERROR, "prGlueInfo is NULL\n");
+		return;
+	}
+
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+	if (!pprWdev) {
+		DBGLOG(INIT, ERROR, "pprWdev is NULL\n");
+		return;
+	}
 
 	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		if (gprWdev[u4Idx] && gprWdev[u4Idx]->netdev) {
-			DBGLOG(INIT, INFO, "free_netdev wlan%d netdev start.\n",
-					u4Idx);
-			free_netdev(gprWdev[u4Idx]->netdev);
-			DBGLOG(INIT, INFO, "free_netdev wlan%d netdev end.\n",
-					u4Idx);
+		if (!pprWdev[u4Idx] || !pprWdev[u4Idx]->netdev)
+			continue;
+
+		dev = pprWdev[u4Idx]->netdev;
+		pprWdev[u4Idx]->netdev = NULL;
+		if (dev->reg_state == NETREG_UNREGISTERING) {
+			if (rtnl_is_locked())
+				DBGLOG(INIT, DEBUG,
+					"%s[%p] should free in net device destructor later\n",
+					dev->name, dev);
+			else
+				DBGLOG(INIT, WARN,
+					"free %s[%p], unregistering but rtnl not locked!\n",
+					dev->name, dev);
+		} else {
+			DBGLOG(INIT, DEBUG, "free %s[%p] state[%d]\n",
+				dev->name, dev, dev->reg_state);
+			free_netdev(dev);
 		}
 	}
 }
 
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Search prDev from wlandev_array
+ *
+ * \param[in] prDev  Pointer to struct device
+ *
+ * \retval != 0xFF   The device number.
+ * \retval == 0xFF   Fail to get index.
+ */
+/*----------------------------------------------------------------------------*/
+uint32_t wlanSearchDevIdx(struct device *prDev)
+{
+	uint32_t u4Idx;
+	struct GLUE_INFO *prGlueInfo;
+
+	if (!prDev)
+		return 0xFF;
+
+	for (u4Idx = 0; u4Idx < CFG_MAX_WLAN_DEVICES; u4Idx++) {
+		if (!arWlanDevInfo[u4Idx].prDev)
+			continue;
+
+		prGlueInfo = *((struct GLUE_INFO **)
+			netdev_priv(arWlanDevInfo[u4Idx].prDev));
+
+		if (prGlueInfo && prGlueInfo->prDev == prDev)
+			break;
+	}
+
+	return (u4Idx >= CFG_MAX_WLAN_DEVICES) ? 0xFF : u4Idx;
+}				/* end of wlanSearchDevIdx() */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1686,7 +3307,7 @@ static void wlanClearDevIdx(struct net_device *prDev)
  * \retval -1        Fail to get index.
  */
 /*----------------------------------------------------------------------------*/
-static int wlanGetDevIdx(struct net_device *prDev)
+int wlanGetDevIdx(struct net_device *prDev)
 {
 	int i;
 
@@ -1701,14 +3322,67 @@ static int wlanGetDevIdx(struct net_device *prDev)
 			u4WlanDevNum++;
 			return i;
 		}
-#if CFG_SUPPORT_PERSIST_NETDEV
 		else if (arWlanDevInfo[i].prDev == prDev)
 			return i;
-#endif
 	}
 
 	return -1;
 }				/* end of wlanGetDevIdx() */
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Get glue info from wlandev_array
+ *
+ * \param[in] prDev  Pointer to struct device
+ *
+ * \retval != NULL   The address of glue info.
+ * \retval == NULL   The glue info not found.
+ */
+/*----------------------------------------------------------------------------*/
+struct GLUE_INFO *wlanDevGetGlueInfo(struct device *prDev)
+{
+	uint32_t u4Idx = 0;
+	struct GLUE_INFO *prGlueInfo = NULL;
+
+	u4Idx = wlanSearchDevIdx(prDev);
+
+	if (u4Idx >= CFG_MAX_WLAN_DEVICES)
+		return NULL;
+
+	prGlueInfo = *((struct GLUE_INFO **)
+		netdev_priv(arWlanDevInfo[u4Idx].prDev));
+
+	return prGlueInfo;
+}				/* end of wlanDevGetGlueInfo() */
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief Get glue info by Dev Num
+ *
+ * \param[in] u4DevNum  The glue info number
+ *
+ * \retval != NULL   The address of glue info.
+ * \retval == NULL   The glue info not found.
+ */
+/*----------------------------------------------------------------------------*/
+struct GLUE_INFO *wlanGetGlueInfoByNum(uint32_t u4DevNum)
+{
+	struct GLUE_INFO *prGlueInfo = NULL;
+	uint8_t i = 0;
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	prGlueInfo = aprGlueInfo[i];
+#else
+	for (i = 0; i < CFG_MAX_WLAN_DEVICES; i++) {
+		if (u4DevNum == aprGlueInfo[i]->u4DevNum) {
+			prGlueInfo = aprGlueInfo[i];
+			break;
+		}
+	}
+#endif
+
+	return prGlueInfo;
+}				/* end of wlanGetGlueInfoByNum() */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1768,6 +3442,13 @@ int wlanDoIOCTL(struct net_device *prDev,
 #endif /* CFG_ANDROID_AOSP_PRIV_CMD */
 	}  else if (i4Cmd == SIOCDEVPRIVATE + 2) {
 		ret = priv_support_ioctl(prDev, prIfReq, i4Cmd);
+	} else if (i4Cmd == SIOCDEVPRIVATE + 3) {
+		/* For mDNS offload template. */
+#if CFG_WOW_SUPPORT
+#if (CFG_SUPPORT_MDNS_OFFLOAD && CFG_SUPPORT_MDNS_OFFLOAD_TV)
+		ret = priv_support_mdns_offload(prDev, prIfReq, i4Cmd);
+#endif
+#endif
 	} else {
 		DBGLOG(INIT, WARN, "Unexpected ioctl command: 0x%04x\n",
 		       i4Cmd);
@@ -1776,6 +3457,14 @@ int wlanDoIOCTL(struct net_device *prDev,
 
 	return ret;
 }				/* end of wlanDoIOCTL() */
+
+#if KERNEL_VERSION(5, 15, 0) <= CFG80211_VERSION_CODE
+int wlanDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
+		void __user *prData, int i4Cmd)
+{
+	return wlanDoIOCTL(prDev, prIfReq, i4Cmd);
+}
+#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -1806,6 +3495,31 @@ struct GLUE_INFO *wlanGetGlueInfo(void)
 
 /*----------------------------------------------------------------------------*/
 /*!
+ * \brief Export wlan GLUE_INFO_T pointer to p2p module by wiphy data
+ *
+ * \param[in]  wiphy Pointer to struct wiphy
+ * \param[out]  prGlueInfo Pointer to struct GLUE_INFO_T
+ *
+ * \return TRUE: get GlueInfo pointer successfully
+ *            FALSE: wlan is not started yet
+ */
+/*---------------------------------------------------------------------------*/
+struct GLUE_INFO *wlanGetGlueInfoByWiphy(struct wiphy *wiphy)
+{
+	struct GLUE_INFO *prGlueInfo = NULL;
+
+	if (!wiphy) {
+		DBGLOG(INIT, ERROR, "wiphy is NULL\n");
+		return NULL;
+	}
+
+	WIPHY_PRIV(wiphy, prGlueInfo);
+
+	return prGlueInfo;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
  * \brief This function is to set multicast list and set rx mode.
  *
  * \param[in] prDev  Pointer to struct net_device
@@ -1814,12 +3528,10 @@ struct GLUE_INFO *wlanGetGlueInfo(void)
  */
 /*----------------------------------------------------------------------------*/
 
-static struct delayed_work workq;
-struct net_device *gPrDev;
-
 static void wlanSetMulticastList(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
 
 	if (!prDev)
 		return;
@@ -1831,11 +3543,24 @@ static void wlanSetMulticastList(struct net_device *prDev)
 		return;
 	}
 
+	prNetDevPrivate
+			= (struct NETDEV_PRIVATE_GLUE_INFO *)
+			netdev_priv(prDev);
+
+	if (!prNetDevPrivate || !prGlueInfo->prNetDevice) {
+		DBGLOG(REQ, WARN, "prNetDevPrivate is NULL\n");
+		return;
+	}
+
+	DBGLOG(INIT, TRACE,
+		       "Bss[%d] set multicast list.\n",
+		       prNetDevPrivate->ucBssIdx);
+
 	/* Allow to receive all multicast for WOW */
 	DBGLOG(INIT, TRACE, "flags: 0x%x\n", prDev->flags);
 	prDev->flags |= (IFF_MULTICAST | IFF_ALLMULTI);
-	gPrDev = prDev;
-	queue_delayed_work(system_power_efficient_wq, &workq, 0);
+	prGlueInfo->prNetDevice = prDev;
+	schedule_work(&(prNetDevPrivate->workq));
 }
 
 /* FIXME: Since we cannot sleep in the wlanSetMulticastList, we arrange
@@ -1846,44 +3571,60 @@ static void wlanSetMulticastList(struct net_device *prDev)
 static void wlanSetMulticastListWorkQueue(
 	struct work_struct *work)
 {
-
+	struct NETDEV_PRIVATE_GLUE_INFO *ifp =
+		CONTAINER_OF(work, struct NETDEV_PRIVATE_GLUE_INFO, workq);
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint32_t u4PacketFilter = 0;
 	uint32_t u4SetInfoLen;
-	struct net_device *prDev = gPrDev;
+	struct net_device *prDev;
 	uint8_t ucBssIndex = 0;
+	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
-	ucBssIndex = wlanGetBssIdx(prDev);
-	if (!IS_BSS_INDEX_VALID(ucBssIndex))
-		return;
+	if (!ifp) {
+		DBGLOG(INIT, DEBUG,
+			"Can't find container of work.\n");
+			return;
+	}
 
-	down(&g_halt_sem);
-	if (g_u4HaltFlag) {
-		up(&g_halt_sem);
+	ucBssIndex = ifp->ucBssIdx;
+
+	if (!IS_BSS_INDEX_VALID(ucBssIndex)) {
+		DBGLOG(INIT, DEBUG,
+			"Invalid  Bss index:%d\n", ucBssIndex);
 		return;
 	}
 
-	prGlueInfo = (prDev != NULL) ? *((struct GLUE_INFO **)
-					 netdev_priv(prDev)) : NULL;
-	ASSERT(prDev);
-	ASSERT(prGlueInfo);
-	if (!prDev || !prGlueInfo) {
-		DBGLOG(INIT, WARN,
-		       "abnormal dev or skb: prDev(0x%p), prGlueInfo(0x%p)\n",
-		       prDev, prGlueInfo);
-		up(&g_halt_sem);
+	prGlueInfo = ifp->prGlueInfo;
+
+	if (!prGlueInfo) {
+		DBGLOG(REQ, WARN, "prGlueInfo is NULL\n");
+		return;
+	}
+
+	down(&prGlueInfo->halt_sem);
+	if (prGlueInfo->u4HaltFlag) {
+		up(&prGlueInfo->halt_sem);
 		return;
 	}
 
 	if (!prGlueInfo->u4ReadyFlag) {
 		DBGLOG(REQ, WARN, "driver is not ready\n");
-		up(&g_halt_sem);
+		up(&prGlueInfo->halt_sem);
+		return;
+	}
+
+	prDev = wlanGetNetDev(prGlueInfo, ucBssIndex);
+
+	if (!prDev) {
+		DBGLOG(INIT, WARN,
+			"prDev for Bss%d not exist.\n", ucBssIndex);
+			up(&prGlueInfo->halt_sem);
 		return;
 	}
 
 	DBGLOG(INIT, TRACE,
-	       "wlanSetMulticastListWorkQueue prDev->flags:0x%x\n",
-	       prDev->flags);
+	       "Bss index:%d prDev->flags:0x%x\n",
+	       ucBssIndex, prDev->flags);
 
 	if (prDev->flags & IFF_PROMISC)
 		u4PacketFilter |= PARAM_PACKET_FILTER_PROMISCUOUS;
@@ -1899,12 +3640,10 @@ static void wlanSetMulticastListWorkQueue(
 			u4PacketFilter |= PARAM_PACKET_FILTER_MULTICAST;
 	}
 
-	up(&g_halt_sem);
+	up(&prGlueInfo->halt_sem);
 
-	if (kalIoctl(prGlueInfo,
-		     wlanoidSetCurrentPacketFilter,
-		     &u4PacketFilter,
-		     sizeof(u4PacketFilter), FALSE, FALSE, TRUE,
+	if (kalIoctl(prGlueInfo, wlanoidSetCurrentPacketFilter,
+		     &u4PacketFilter, sizeof(u4PacketFilter),
 		     &u4SetInfoLen) != WLAN_STATUS_SUCCESS) {
 		return;
 	}
@@ -1912,20 +3651,15 @@ static void wlanSetMulticastListWorkQueue(
 	if (u4PacketFilter & PARAM_PACKET_FILTER_MULTICAST) {
 		/* Prepare multicast address list */
 		struct netdev_hw_addr *ha;
-		uint8_t *prMCAddrList = NULL;
 		uint32_t i = 0;
+		struct PARAM_MULTICAST_LIST rMcAddrList;
 
-		down(&g_halt_sem);
-		if (g_u4HaltFlag) {
-			up(&g_halt_sem);
-			return;
-		}
+		kalMemZero(&rMcAddrList,
+				sizeof(struct PARAM_MULTICAST_LIST));
 
-		prMCAddrList = kalMemAlloc(MAX_NUM_GROUP_ADDR * ETH_ALEN,
-					   VIR_MEM_TYPE);
-		if (!prMCAddrList) {
-			DBGLOG(INIT, WARN, "prMCAddrList memory alloc fail!\n");
-			up(&g_halt_sem);
+		down(&prGlueInfo->halt_sem);
+		if (prGlueInfo->u4HaltFlag) {
+			up(&prGlueInfo->halt_sem);
 			return;
 		}
 
@@ -1934,25 +3668,50 @@ static void wlanSetMulticastListWorkQueue(
 
 		netdev_for_each_mc_addr(ha, prDev) {
 			if (i < MAX_NUM_GROUP_ADDR) {
-				kalMemCopy((prMCAddrList + i * ETH_ALEN),
-					   GET_ADDR(ha), ETH_ALEN);
+				COPY_MAC_ADDR(
+					&rMcAddrList.aucMcAddrList[i],
+					GET_ADDR(ha));
+				DBGLOG(INIT, LOUD, "%u MAC: "MACSTR"\n",
+					i, MAC2STR(GET_ADDR(ha)));
 				i++;
 			}
 		}
 
 		netif_addr_unlock_bh(prDev);
 
-		up(&g_halt_sem);
+		up(&prGlueInfo->halt_sem);
 
-		kalIoctlByBssIdx(prGlueInfo,
-			 wlanoidSetMulticastList, prMCAddrList, (i * ETH_ALEN),
-			 FALSE, FALSE, TRUE, &u4SetInfoLen,
-			 ucBssIndex);
+		rMcAddrList.ucBssIdx = ucBssIndex;
+		rMcAddrList.ucAddrNum = i;
+		rMcAddrList.fgIsOid = TRUE;
 
-		kalMemFree(prMCAddrList, VIR_MEM_TYPE,
-			   MAX_NUM_GROUP_ADDR * ETH_ALEN);
+		rStatus = kalIoctlByBssIdx(prGlueInfo,
+			wlanoidSetMulticastList,
+			&rMcAddrList,
+			sizeof(struct PARAM_MULTICAST_LIST),
+			&u4SetInfoLen,
+			ucBssIndex);
+	} else if (u4PacketFilter & PARAM_PACKET_FILTER_ALL_MULTICAST) {
+		struct PARAM_MULTICAST_LIST rMcAddrList;
+
+		kalMemZero(&rMcAddrList,
+				sizeof(struct PARAM_MULTICAST_LIST));
+
+		rMcAddrList.ucBssIdx = ucBssIndex;
+		rMcAddrList.ucAddrNum = 0;
+		rMcAddrList.fgIsOid = TRUE;
+
+		DBGLOG(INIT, TRACE,
+			"Clear previous MAR settings to rx all mc pkt\n");
+		rStatus = kalIoctlByBssIdx(prGlueInfo,
+				wlanoidSetMulticastList,
+				&rMcAddrList,
+				sizeof(struct PARAM_MULTICAST_LIST),
+				&u4SetInfoLen, ucBssIndex);
 	}
-
+	if (rStatus != WLAN_STATUS_SUCCESS)
+		DBGLOG(REQ, ERROR,
+		"SetMulticastList fail 0x%x\n", rStatus);
 }				/* end of wlanSetMulticastList() */
 
 /*----------------------------------------------------------------------------*/
@@ -1969,11 +3728,11 @@ static void wlanSetMulticastListWorkQueue(
 void wlanSchedScanStoppedWorkQueue(struct work_struct *work)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
-	struct net_device *prDev = gPrDev;
 
 	DBGLOG(SCN, INFO, "wlanSchedScanStoppedWorkQueue\n");
-	prGlueInfo = (prDev != NULL) ? *((struct GLUE_INFO **)
-					 netdev_priv(prDev)) : NULL;
+
+	prGlueInfo = CONTAINER_OF(work, struct GLUE_INFO, sched_workq.work);
+
 	if (!prGlueInfo) {
 		DBGLOG(SCN, INFO, "prGlueInfo == NULL unexpected\n");
 		return;
@@ -1984,37 +3743,15 @@ void wlanSchedScanStoppedWorkQueue(struct work_struct *work)
 	 * sched_scan_mtx dead lock issue
 	 */
 #if KERNEL_VERSION(4, 12, 0) <= CFG80211_VERSION_CODE
-	cfg80211_sched_scan_stopped(wlanGetWiphy(), 0);
+	cfg80211_sched_scan_stopped(GLUE_GET_WIPHY(prGlueInfo), 0);
 #else
-	cfg80211_sched_scan_stopped(wlanGetWiphy());
+	cfg80211_sched_scan_stopped(GLUE_GET_WIPHY(prGlueInfo));
 #endif
 	DBGLOG(SCN, INFO,
 	       "cfg80211_sched_scan_stopped event send done WorkQueue thread return from wlanSchedScanStoppedWorkQueue\n");
 	return;
 
 }
-
-/* FIXME: Since we cannot sleep in the wlanSetMulticastList, we arrange
- * another workqueue for sleeping. We don't want to block
- * main_thread, so we can't let tx_thread to do this
- */
-
-void p2pSetMulticastListWorkQueueWrapper(struct GLUE_INFO
-		*prGlueInfo)
-{
-
-
-	if (!prGlueInfo) {
-		DBGLOG(INIT, WARN,
-		       "abnormal dev or skb: prGlueInfo(0x%p)\n", prGlueInfo);
-		return;
-	}
-#if CFG_ENABLE_WIFI_DIRECT
-	if (prGlueInfo->prAdapter->fgIsP2PRegistered)
-		mtk_p2p_wext_set_Multicastlist(prGlueInfo);
-#endif
-
-} /* end of p2pSetMulticastListWorkQueueWrapper() */
 
 /*----------------------------------------------------------------------------*/
 /*
@@ -2063,7 +3800,8 @@ netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb,
 #endif /* CFG_SUPPORT_PASSPOINT */
 
 #if CFG_CHIP_RESET_SUPPORT
-	if (!wlanIsDriverReady(prGlueInfo)) {
+	if (!wlanIsDriverReady(prGlueInfo,
+		(WLAN_DRV_READY_CHECK_RESET | WLAN_DRV_READY_CHECK_WLAN_ON))) {
 		DBGLOG(INIT, WARN,
 		"u4ReadyFlag:%u, kalIsResetting():%d, dropping the packet\n",
 		prGlueInfo->u4ReadyFlag, kalIsResetting());
@@ -2074,7 +3812,6 @@ netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb,
 	kalResetPacket(prGlueInfo, (void *) prSkb);
 	if (kalHardStartXmit(prSkb, prDev, prGlueInfo,
 			     ucBssIndex) == WLAN_STATUS_SUCCESS) {
-		/* Successfully enqueue to Tx queue */
 		/* Successfully enqueue to Tx queue */
 		if (netif_carrier_ok(prDev))
 			kalPerMonStart(prGlueInfo);
@@ -2100,7 +3837,7 @@ netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb,
  * \return net_device_stats buffer pointer.
  */
 /*----------------------------------------------------------------------------*/
-struct net_device_stats *wlanGetStats(IN struct net_device
+struct net_device_stats *wlanGetStats(struct net_device
 				      *prDev)
 {
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate;
@@ -2118,42 +3855,27 @@ struct net_device_stats *wlanGetStats(IN struct net_device
 
 void wlanDebugInit(void)
 {
+	uint32_t u4DbgMask = DBG_LOG_LEVEL_DEFAULT;
+
 	/* Set the initial debug level of each module */
 #if DBG
 	/* enable all */
-	wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX, DBG_CLASS_MASK);
+	u4DbgMask = DBG_CLASS_MASK;
 #else
 #ifdef CFG_DEFAULT_DBG_LEVEL
-	wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX,
-			      CFG_DEFAULT_DBG_LEVEL);
+	u4DbgMask = CFG_DEFAULT_DBG_LEVEL;
 #else
-	wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX,
-			      DBG_LOG_LEVEL_DEFAULT);
+#if (CFG_SUPPORT_UV == 1)
+	wlanGetDbgMaskForUvTestMode(&u4DbgMask);
+#endif
 #endif
 #endif /* DBG */
+	wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX, u4DbgMask);
 
-	LOG_FUNC("Reset ALL DBG module log level to DEFAULT!");
+	LOG_FUNC("Reset ALL DBG module log level to DEFAULT[0x%03x]!",
+		u4DbgMask);
 
 }
-
-#if CFG_SUPPORT_RX_GRO
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief A method of callback function for napi struct
- *
- * It just return false because driver indicate Rx packet directly.
- *
- * \param[in] napi      Pointer to struct napi_struct.
- * \param[in] budget    Polling time interval.
- *
- * \return false
- */
-/*----------------------------------------------------------------------------*/
-static int kal_napi_poll(struct napi_struct *napi, int budget)
-{
-	return 0;
-}
-#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -2168,18 +3890,24 @@ static int kal_napi_poll(struct napi_struct *napi, int budget)
 static int wlanInit(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
-#if CFG_SUPPORT_RX_GRO
-	uint8_t ucBssIndex;
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
-#endif
+
 	if (!prDev)
 		return -ENXIO;
 
+	prNetDevPrivate
+			= (struct NETDEV_PRIVATE_GLUE_INFO *)
+			netdev_priv(prDev);
+
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
-	INIT_DELAYED_WORK(&workq, wlanSetMulticastListWorkQueue);
+
+	if (!prNetDevPrivate || !prGlueInfo)
+		return -ENXIO;
+
+	INIT_WORK(&(prNetDevPrivate->workq), wlanSetMulticastListWorkQueue);
 
 	/* 20150205 work queue for sched_scan */
-	INIT_DELAYED_WORK(&sched_workq,
+	INIT_DELAYED_WORK(&prGlueInfo->sched_workq,
 			  wlanSchedScanStoppedWorkQueue);
 
 	/* 20161024 init wow port setting */
@@ -2188,19 +3916,8 @@ static int wlanInit(struct net_device *prDev)
 #endif
 
 #if CFG_SUPPORT_RX_GRO
-	/* Register GRO function to kernel */
-	ucBssIndex = wlanGetBssIdx(prDev);
-	prDev->features |= NETIF_F_GRO;
-	prDev->hw_features |= NETIF_F_GRO;
-	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
-		netdev_priv(prDev);
-	spin_lock_init(&prNetDevPrivate->napi_spinlock);
-	prNetDevPrivate->napi.dev = prDev;
-	netif_napi_add(prNetDevPrivate->napi.dev,
-		&prNetDevPrivate->napi, kal_napi_poll);
-	DBGLOG(INIT, INFO,
-		"GRO interface added successfully:%p\n", prDev);
-#endif
+	kalRxGroInit(prDev);
+#endif /* CFG_SUPPORT_RX_GRO */
 	return 0;		/* success */
 }				/* end of wlanInit() */
 
@@ -2215,6 +3932,18 @@ static int wlanInit(struct net_device *prDev)
 /*----------------------------------------------------------------------------*/
 static void wlanUninit(struct net_device *prDev)
 {
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
+
+	prNetDevPrivate
+			= (struct NETDEV_PRIVATE_GLUE_INFO *)
+			netdev_priv(prDev);
+
+	if (!prNetDevPrivate) {
+		DBGLOG(REQ, WARN, "prNetDevPrivate is NULL\n");
+		return;
+	}
+
+	cancel_work_sync(&(prNetDevPrivate->workq));
 }				/* end of wlanUninit() */
 
 /*----------------------------------------------------------------------------*/
@@ -2235,7 +3964,10 @@ static int wlanSetMacAddress(struct net_device *ndev, void *addr)
 	struct ADAPTER *prAdapter = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct sockaddr *sa = NULL;
-	struct BSS_INFO *prAisBssInfo = NULL;
+	struct AIS_FSM_INFO *prAisFsmInfo = NULL;
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+	u8 _addr[MAC_ADDR_LEN];
+#endif
 
 	/**********************************************************************
 	 * Check if kernel passes valid data to us                            *
@@ -2263,15 +3995,18 @@ static int wlanSetMacAddress(struct net_device *ndev, void *addr)
 	}
 
 	prAdapter = prGlueInfo->prAdapter;
-	prAisBssInfo = aisGetAisBssInfo(prAdapter,
-		wlanGetBssIdx(ndev));
+	prAisFsmInfo = aisGetAisFsmInfo(prAdapter, wlanGetBssIdx(ndev));
 
-	COPY_MAC_ADDR(prAisBssInfo->aucOwnMacAddr, sa->sa_data);
-	eth_hw_addr_set(ndev, sa->sa_data);
-	DBGLOG(INIT, INFO,
-		"[wlan%d] Set connect random macaddr to " MACSTR ".\n",
-		prAisBssInfo->ucBssIndex,
-		MAC2STR(prAisBssInfo->aucOwnMacAddr));
+	if (aisUpdateInterfaceAddr(prAdapter, prAisFsmInfo,
+				   sa->sa_data) == FALSE)
+		DBGLOG(INIT, ERROR, "[%s] Set mac failed.\n", ndev->name);
+
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+	ether_addr_copy(_addr, sa->sa_data);
+	eth_hw_addr_set(ndev, _addr);
+#else
+	COPY_MAC_ADDR(ndev->dev_addr, sa->sa_data);
+#endif
 
 	return WLAN_STATUS_SUCCESS;
 }				/* end of wlanSetMacAddr() */
@@ -2289,16 +4024,34 @@ static int wlanSetMacAddress(struct net_device *ndev, void *addr)
 static int wlanOpen(struct net_device *prDev)
 {
 /* fos_change begin */
-#if CFG_SUPPORT_EXCEPTION_STATISTICS || CFG_SUPPORT_WAKEUP_STATISTICS
+#if CFG_SUPPORT_EXCEPTION_STATISTICS || CFG_SUPPORT_WAKEUP_STATISTICS || \
+CFG_SUPPORT_WED_PROXY
 	struct GLUE_INFO *prGlueInfo = NULL;
 #endif /* fos_change end */
+#if CFG_SUPPORT_WED_PROXY
+	uint32_t u4BufLen = 0;
+#endif
 	ASSERT(prDev);
 
 /* fos_change begin */
-#if CFG_SUPPORT_EXCEPTION_STATISTICS || CFG_SUPPORT_WAKEUP_STATISTICS
+#if CFG_SUPPORT_EXCEPTION_STATISTICS || CFG_SUPPORT_WAKEUP_STATISTICS || \
+CFG_SUPPORT_WED_PROXY
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	ASSERT(prGlueInfo);
 #endif /* fos_change begin */
+
+#if CFG_SUPPORT_WED_PROXY
+	kalIoctlByBssIdx(prGlueInfo, wlanoidWedAttachWarp, prDev,
+		sizeof(struct net_device *), &u4BufLen, wlanGetBssIdx(prDev));
+#endif
+
+#if CFG_TX_GSO
+	kalTxGsoInit(prDev);
+#endif /* CFG_TX_GSO */
+
+#if CFG_SW_TSO
+	kalTxTsoSwInit(prDev);
+#endif /* CFG_SW_TSO */
 
 	netif_tx_start_all_queues(prDev);
 /* fos_change begin */
@@ -2347,6 +4100,7 @@ static int wlanOpen(struct net_device *prDev)
 /*----------------------------------------------------------------------------*/
 static int wlanStop(struct net_device *prDev)
 {
+	uint32_t u4SetInfoLen = 0, rStatus;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint8_t fgNeedAbortScan = FALSE;
 
@@ -2360,25 +4114,49 @@ static int wlanStop(struct net_device *prDev)
 		DBGLOG(INIT, WARN, "driver is not ready, prGlueInfo is NULL\n");
 	} else if (prGlueInfo->u4ReadyFlag == 0) {
 		DBGLOG(INIT, WARN, "driver is not ready, u4ReadyFlag = 0\n");
-		prGlueInfo->prScanRequest = NULL;
+		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+		if (prGlueInfo->prScanRequest) {
+			kalCfg80211ScanDone(prGlueInfo->prScanRequest, TRUE);
+			prGlueInfo->prScanRequest = NULL;
+		}
+		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 	} else {
 		/* CFG80211 down, report to kernel directly and run normal
 		*  scan abort procedure
 		*/
 		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 		if (prGlueInfo->prScanRequest) {
-			DBGLOG(INIT, INFO, "wlanStop abort scan!\n");
+			DBGLOG(INIT, DEBUG, "%s abort scan!\n", __func__);
 			kalCfg80211ScanDone(prGlueInfo->prScanRequest, TRUE);
 			prGlueInfo->prScanRequest = NULL;
 			fgNeedAbortScan = TRUE;
 		}
 		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
-		if (fgNeedAbortScan)
-			aisFsmStateAbort_SCAN(prGlueInfo->prAdapter,
-							wlanGetBssIdx(prDev));
+		if (fgNeedAbortScan) {
+			rStatus = kalIoctlByBssIdx(prGlueInfo,
+						wlanoidAbortScan,
+						NULL, 1, &u4SetInfoLen,
+						wlanGetBssIdx(prDev));
+			if (rStatus != WLAN_STATUS_SUCCESS)
+				DBGLOG(REQ, ERROR,
+				"wlanoidAbortScan fail 0x%x\n", rStatus);
+		}
 	}
 
 	netif_tx_stop_all_queues(prDev);
+#if CFG_SUPPORT_WED_PROXY
+	if (!prGlueInfo) {
+		DBGLOG(INIT, WARN, "driver is not ready, prGlueInfo is NULL\n");
+		return 0;
+	}
+	if (kalIsHalted(prGlueInfo) == FALSE)
+		kalIoctlByBssIdx(prGlueInfo, wlanoidWedDetachWarp, prDev,
+			sizeof(struct net_device *), &u4SetInfoLen,
+			wlanGetBssIdx(prDev));
+	else
+		wlanoidWedDetachWarp(prGlueInfo->prAdapter, prDev,
+			sizeof(struct net_device *), &u4SetInfoLen);
+#endif
 
 	return 0;		/* success */
 }				/* end of wlanStop() */
@@ -2422,10 +4200,11 @@ void wlanUpdateChannelFlagByBand(struct GLUE_INFO *prGlueInfo,
 					mtk_5ghz_channels[j].orig_flags &=
 						~IEEE80211_CHAN_DISABLED;
 					mtk_5ghz_channels[j].dfs_state =
-					    (aucChannelList[i].eDFS
+						((enum nl80211_dfs_state)
+						aucChannelList[i].fgDFS
 						!= NL80211_DFS_USABLE) ?
-					     NL80211_DFS_USABLE :
-					     NL80211_DFS_UNAVAILABLE;
+						 NL80211_DFS_USABLE :
+						 NL80211_DFS_UNAVAILABLE;
 
 					if (mtk_5ghz_channels[j].dfs_state ==
 						NL80211_DFS_USABLE)
@@ -2499,118 +4278,42 @@ void wlanUpdateChannelTable(struct GLUE_INFO *prGlueInfo)
 		wlanUpdateChannelFlagByBand(prGlueInfo, ucBandIdx);
 }
 
-#if CFG_SUPPORT_SAP_DFS_CHANNEL
-static u_int8_t wlanIsAdjacentChnl(struct GL_P2P_INFO *prGlueP2pInfo,
-		uint32_t u4CenterFreq, uint8_t ucBandWidth,
-		enum ENUM_CHNL_EXT eBssSCO, uint8_t ucAdjacentChannel,
-		enum ENUM_BAND eBand)
+static void wlanUpdateDfsChannelTable(struct ADAPTER *prAdapter,
+	uint8_t aucDfsList[], uint32_t u4DfsListNum)
 {
-	uint32_t u4AdjacentFreq = 0;
-	uint32_t u4BandWidth = 20;
-	uint32_t u4StartFreq, u4EndFreq;
-	struct ieee80211_channel *chnl = NULL;
-
-	u4AdjacentFreq = nicChannelNum2Freq(ucAdjacentChannel, eBand) / 1000;
-
-	DBGLOG(INIT, TRACE,
-		"p2p: %p, center_freq: %d, bw: %d, sco: %d, ad_freq: %d",
-		prGlueP2pInfo, u4CenterFreq, ucBandWidth, eBssSCO,
-		u4AdjacentFreq);
-
-	if (!prGlueP2pInfo)
-		return FALSE;
-
-	if (ucBandWidth == VHT_OP_CHANNEL_WIDTH_20_40 &&
-			eBssSCO == CHNL_EXT_SCN)
-		return FALSE;
-
-	if (!u4CenterFreq)
-		return FALSE;
-
-	if (!u4AdjacentFreq)
-		return FALSE;
-
-	switch (ucBandWidth) {
-	case VHT_OP_CHANNEL_WIDTH_20_40:
-		u4BandWidth = 40;
-		break;
-	case VHT_OP_CHANNEL_WIDTH_80:
-		u4BandWidth = 80;
-		break;
-	case VHT_OP_CHANNEL_WIDTH_160:
-		u4BandWidth = 160;
-		break;
-	case VHT_OP_CHANNEL_WIDTH_320:
-		u4BandWidth = 320;
-		break;
-	default:
-		DBGLOG(INIT, WARN, "unsupported bandwidth: %d", ucBandWidth);
-		return FALSE;
-	}
-	u4StartFreq = u4CenterFreq - u4BandWidth / 2 + 10;
-	u4EndFreq = u4CenterFreq + u4BandWidth / 2 - 10;
-	DBGLOG(INIT, TRACE, "bw: %d, s_freq: %d, e_freq: %d",
-			u4BandWidth, u4StartFreq, u4EndFreq);
-	if (u4AdjacentFreq < u4StartFreq || u4AdjacentFreq > u4EndFreq)
-		return FALSE;
-
-	/* check valid channel */
-	chnl = ieee80211_get_channel(prGlueP2pInfo->prWdev->wiphy,
-			u4AdjacentFreq);
-	if (!chnl) {
-		DBGLOG(INIT, WARN, "invalid channel for freq: %d",
-				u4AdjacentFreq);
-		return FALSE;
-	}
-	return TRUE;
-}
-
-void wlanUpdateDfsChannelTable(struct GLUE_INFO *prGlueInfo,
-		uint8_t ucRoleIdx, uint8_t ucChannel, uint8_t ucBandWidth,
-		enum ENUM_CHNL_EXT eBssSCO, uint32_t u4CenterFreq,
-		enum ENUM_BAND eBand)
-{
-	struct GL_P2P_INFO *prGlueP2pInfo = NULL;
-	uint8_t i, j;
-	uint8_t ucNumOfChannel;
+	uint8_t i, j, k, ucNumOfChannel;
 	struct RF_CHANNEL_INFO aucChannelList[
 			ARRAY_SIZE(mtk_5ghz_channels)] = {};
 
-	DBGLOG(INIT, INFO, "r: %d, chnl %u, b: %d, s: %d, freq: %d\n",
-			ucRoleIdx, ucChannel, ucBandWidth, eBssSCO,
-			u4CenterFreq);
-
 	/* 1. Get current domain DFS channel list */
-	rlmDomainGetDfsChnls(prGlueInfo->prAdapter,
-		ARRAY_SIZE(mtk_5ghz_channels),
-		&ucNumOfChannel, aucChannelList);
-
-	if (ucRoleIdx < KAL_P2P_NUM)
-		prGlueP2pInfo = prGlueInfo->prP2PInfo[ucRoleIdx];
-	else
-		prGlueP2pInfo = prGlueInfo->prP2PInfo[0];
+	rlmDomainGetDfsChnls(prAdapter, ARRAY_SIZE(mtk_5ghz_channels),
+			     &ucNumOfChannel, aucChannelList);
 
 	/* 2. Enable specific channel based on domain channel list */
 	for (i = 0; i < ucNumOfChannel; i++) {
 		for (j = 0; j < ARRAY_SIZE(mtk_5ghz_channels); j++) {
+			u_int8_t fgEnableDfsChnl = FALSE;
+
 			if (aucChannelList[i].ucChannelNum !=
 				mtk_5ghz_channels[j].hw_value)
 				continue;
 
-			if ((aucChannelList[i].ucChannelNum == ucChannel) ||
-				wlanIsAdjacentChnl(prGlueP2pInfo,
-					u4CenterFreq,
-					ucBandWidth,
-					eBssSCO,
-					aucChannelList[i].ucChannelNum,
-					eBand)) {
+			for (k = 0; k < u4DfsListNum; k++) {
+				if (aucChannelList[i].ucChannelNum ==
+				    aucDfsList[k]) {
+					fgEnableDfsChnl = TRUE;
+					break;
+				}
+			}
+
+			if (fgEnableDfsChnl) {
 				mtk_5ghz_channels[j].dfs_state
 					= NL80211_DFS_AVAILABLE;
 				mtk_5ghz_channels[j].flags &=
 					~IEEE80211_CHAN_RADAR;
 				mtk_5ghz_channels[j].orig_flags &=
 					~IEEE80211_CHAN_RADAR;
-				DBGLOG(INIT, INFO,
+				DBGLOG(INIT, DEBUG,
 					"ch (%d), force NL80211_DFS_AVAILABLE.\n",
 					aucChannelList[i].ucChannelNum);
 			} else {
@@ -2627,7 +4330,613 @@ void wlanUpdateDfsChannelTable(struct GLUE_INFO *prGlueInfo,
 		}
 	}
 }
+
+static void __wlanDfsChannelsReqMerge(struct ADAPTER *prAdapter,
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntries, uint32_t u4EntriesNum,
+	uint8_t aucChannels[], uint32_t u4MaxSize, uint32_t *pu4Size)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+	uint8_t i = 0;
+	struct wiphy *wiphy = NULL;
+
+#if (CFG_MTK_ANDROID_WMT || CFG_MTK_MDDP_SUPPORT) && \
+	(CFG_SUPPORT_MULTI_CARD == 0)
+	wiphy = wlanGetWiphy();
+#else
+	struct wireless_dev **pprOrigWdev = NULL;
+
+	pprOrigWdev = wlanGetWirelessDevice(prAdapter->prGlueInfo);
+	wiphy = wlanGetWiphyByWdev(*pprOrigWdev);
 #endif
+
+	if (wiphy == NULL) {
+		DBGLOG(INIT, INFO, "failed to get wiphy\n");
+		return;
+	}
+
+	for (i = 0; i < u4EntriesNum; i++) {
+		uint32_t u4Freq, u4StartFreq = 0, u4EndFreq = 0,
+			u4BandWidth = 0;
+
+		prEntry = &prEntries[i];
+
+		if (!prEntry->fgValid)
+			continue;
+
+		switch (prEntry->rRfChnlInfo.ucChnlBw) {
+		case MAX_BW_20MHZ:
+			u4BandWidth = 20;
+			break;
+		case MAX_BW_40MHZ:
+			u4BandWidth = 40;
+			break;
+		case MAX_BW_80MHZ:
+		case MAX_BW_80_80_MHZ:
+			u4BandWidth = 80;
+			break;
+		case MAX_BW_160MHZ:
+			u4BandWidth = 160;
+			break;
+		case MAX_BW_320_1MHZ:
+		case MAX_BW_320_2MHZ:
+			u4BandWidth = 320;
+			break;
+		default:
+			DBGLOG(INIT, WARN, "unsupported bandwidth: %d",
+				prEntry->rRfChnlInfo.ucChnlBw);
+			u4BandWidth = 20;
+			break;
+		}
+
+		if (prEntry->rRfChnlInfo.ucChnlBw <= MAX_BW_20MHZ) {
+			u4StartFreq = prEntry->rRfChnlInfo.u4CenterFreq1;
+			u4EndFreq = prEntry->rRfChnlInfo.u4CenterFreq1;
+		} else {
+			u4StartFreq = prEntry->rRfChnlInfo.u4CenterFreq1 -
+				u4BandWidth / 2 + 10;
+			u4EndFreq = prEntry->rRfChnlInfo.u4CenterFreq1 +
+				u4BandWidth / 2 - 10;
+		}
+
+		for (u4Freq = u4StartFreq; u4Freq <= u4EndFreq; u4Freq += 20) {
+			struct ieee80211_channel *channel;
+
+			channel = ieee80211_get_channel(wiphy, u4Freq);
+			if (!channel)
+				continue;
+
+			aucChannels[*pu4Size] = channel->hw_value;
+			(*pu4Size)++;
+
+			if (*pu4Size >= u4MaxSize) {
+				DBGLOG(INIT, WARN, "exceed max size(%u %u)\n",
+					*pu4Size, u4MaxSize);
+				return;
+			}
+		}
+	}
+}
+
+static void wlanDfsChannelsReqMerge(struct ADAPTER *prAdapter,
+	uint8_t aucChannels[], uint32_t u4MaxSize, uint32_t *pu4Size)
+{
+	__wlanDfsChannelsReqMerge(prAdapter,
+		prAdapter->aucDfsAisChnlReqEntries,
+		ARRAY_SIZE(prAdapter->aucDfsAisChnlReqEntries),
+		aucChannels,
+		u4MaxSize,
+		pu4Size);
+
+	__wlanDfsChannelsReqMerge(prAdapter,
+		prAdapter->aucDfsChnlReqEntries,
+		ARRAY_SIZE(prAdapter->aucDfsChnlReqEntries),
+		aucChannels,
+		u4MaxSize,
+		pu4Size);
+}
+
+uint32_t wlanDfsChannelsReqInit(struct ADAPTER *prAdapter)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+	uint8_t i = 0;
+
+	for (i = 0; i < ARRAY_SIZE(prAdapter->aucDfsAisChnlReqEntries);
+		i++){
+		prEntry = &prAdapter->aucDfsAisChnlReqEntries[i];
+
+		prEntry->fgValid = FALSE;
+		prEntry->eSource = DFS_CHANNEL_CTRL_SOURCE_STA;
+		kalMemZero(&prEntry->rRfChnlInfo,
+			   sizeof(prEntry->rRfChnlInfo));
+	}
+
+	for (i = 0; i < ARRAY_SIZE(prAdapter->aucDfsChnlReqEntries); i++) {
+		prEntry = &prAdapter->aucDfsChnlReqEntries[i];
+
+		prEntry->fgValid = FALSE;
+		prEntry->eSource = DFS_CHANNEL_CTRL_SOURCE_NUM;
+		kalMemZero(&prEntry->rRfChnlInfo,
+			   sizeof(prEntry->rRfChnlInfo));
+	}
+
+	return WLAN_STATUS_SUCCESS;
+}
+
+void wlanDfsChannelsReqDeInit(struct ADAPTER *prAdapter)
+{
+	DBGLOG(INIT, INFO, "\n");
+
+	kalMemZero(prAdapter->aucDfsAisChnlReqEntries,
+		sizeof(prAdapter->aucDfsAisChnlReqEntries));
+	kalMemZero(prAdapter->aucDfsChnlReqEntries,
+		sizeof(prAdapter->aucDfsChnlReqEntries));
+}
+
+void wlanDfsChannelsReqDump(struct ADAPTER *prAdapter)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+	uint8_t i = 0;
+
+	DBGLOG(INIT, TRACE, "Dump for ais entries\n");
+	for (i = 0; i < ARRAY_SIZE(prAdapter->aucDfsAisChnlReqEntries); i++) {
+		prEntry = &prAdapter->aucDfsAisChnlReqEntries[i];
+
+		DBGLOG(INIT, TRACE,
+			"\t[%u] valid=%d, source=%d, channel=[%u %u %u %u %u %u]\n",
+			i, prEntry->fgValid, prEntry->eSource,
+			prEntry->rRfChnlInfo.eBand,
+			prEntry->rRfChnlInfo.ucChannelNum,
+			prEntry->rRfChnlInfo.u2PriChnlFreq,
+			prEntry->rRfChnlInfo.u4CenterFreq1,
+			prEntry->rRfChnlInfo.u4CenterFreq2,
+			prEntry->rRfChnlInfo.ucChnlBw);
+	}
+
+	DBGLOG(INIT, TRACE, "Dump for other entries\n");
+	for (i = 0; i < ARRAY_SIZE(prAdapter->aucDfsChnlReqEntries); i++) {
+		prEntry = &prAdapter->aucDfsChnlReqEntries[i];
+
+		DBGLOG(INIT, TRACE,
+			"\t[%u] valid=%d, source=%d, channel=[%u %u %u %u %u %u]\n",
+			i, prEntry->fgValid, prEntry->eSource,
+			prEntry->rRfChnlInfo.eBand,
+			prEntry->rRfChnlInfo.ucChannelNum,
+			prEntry->rRfChnlInfo.u2PriChnlFreq,
+			prEntry->rRfChnlInfo.u4CenterFreq1,
+			prEntry->rRfChnlInfo.u4CenterFreq2,
+			prEntry->rRfChnlInfo.ucChnlBw);
+	}
+}
+
+static u_int8_t wlanIsChannelInDfsRange(struct ADAPTER *prAdapter,
+	uint8_t ucChannel, uint8_t ucBandWidth,
+	enum ENUM_CHNL_EXT eBssSCO, uint32_t u4CenterFreq,
+	enum ENUM_BAND eBand)
+{
+	uint32_t u4StartFreq, u4EndFreq, u4Freq;
+	uint32_t u4Bw;
+	u_int8_t fgInDfsRange = FALSE;
+	enum ENUM_MAX_BANDWIDTH_SETTING eBw;
+
+	eBw = rlmVhtBw2OpBw(ucBandWidth, eBssSCO);
+	switch (eBw) {
+	case MAX_BW_20MHZ:
+		u4Bw = 20;
+		break;
+	case MAX_BW_40MHZ:
+		u4Bw = 40;
+		break;
+	case MAX_BW_80MHZ:
+	case MAX_BW_80_80_MHZ:
+		u4Bw = 80;
+		break;
+	case MAX_BW_160MHZ:
+		u4Bw = 160;
+		break;
+	case MAX_BW_320_1MHZ:
+	case MAX_BW_320_2MHZ:
+		u4Bw = 320;
+		break;
+	default:
+		DBGLOG(INIT, WARN, "unsupported bandwidth: %d",
+			ucBandWidth);
+		u4Bw = 20;
+		break;
+	}
+
+	if (eBw <= MAX_BW_20MHZ) {
+		u4StartFreq = u4CenterFreq;
+		u4EndFreq = u4CenterFreq;
+	} else {
+		u4StartFreq = u4CenterFreq - u4Bw / 2 + 10;
+		u4EndFreq = u4CenterFreq + u4Bw / 2 - 10;
+	}
+
+	for (u4Freq = u4StartFreq; u4Freq <= u4EndFreq; u4Freq += 20) {
+		uint32_t u4ChannelNum = nicFreq2ChannelNum(u4Freq * 1000);
+
+		if (u4ChannelNum == 0)
+			continue;
+
+		if (rlmDomainIsDfsChnls(prAdapter, u4ChannelNum)) {
+			fgInDfsRange = TRUE;
+			break;
+		}
+	}
+
+	return fgInDfsRange;
+}
+
+static void wlanDfsChannelsReqMergeNUpdate(struct ADAPTER *prAdapter)
+{
+	uint8_t aucChannels[MAX_5G_BAND_CHN_NUM] = { 0 };
+	uint32_t u4Channels = 0;
+
+	wlanDfsChannelsReqMerge(prAdapter, aucChannels,
+				ARRAY_SIZE(aucChannels),
+				&u4Channels);
+
+	wlanDfsChannelsReqDump(prAdapter);
+
+	wlanUpdateDfsChannelTable(prAdapter, aucChannels, u4Channels);
+}
+
+uint32_t wlanDfsChannelsReqAdd(struct ADAPTER *prAdapter,
+	enum DFS_CHANNEL_CTRL_SOURCE eSource,
+	uint8_t ucChannel, uint8_t ucBandWidth,
+	enum ENUM_CHNL_EXT eBssSCO, uint32_t u4CenterFreq,
+	enum ENUM_BAND eBand)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+
+	if (!prAdapter)
+		return WLAN_STATUS_INVALID_DATA;
+
+	if (eSource >= DFS_CHANNEL_CTRL_SOURCE_NUM)
+		return WLAN_STATUS_INVALID_DATA;
+
+	DBGLOG(INIT, INFO, "source=%d, channel=[%d %u %u %u %u]\n",
+		eSource,
+		eBand,
+		ucChannel,
+		u4CenterFreq,
+		ucBandWidth,
+		eBssSCO);
+
+	prEntry = &prAdapter->aucDfsChnlReqEntries[eSource];
+
+	if (prEntry->fgValid) {
+		DBGLOG(INIT, WARN,
+			"Remove previous req.\n");
+		wlanDfsChannelsReqDel(prAdapter, eSource);
+	}
+
+	if (wlanIsChannelInDfsRange(prAdapter, ucChannel, ucBandWidth,
+				    eBssSCO, u4CenterFreq, eBand) == FALSE)
+		return WLAN_STATUS_SUCCESS;
+
+	prEntry->eSource = eSource;
+	prEntry->rRfChnlInfo.eBand = eBand;
+	prEntry->rRfChnlInfo.u4CenterFreq1 = u4CenterFreq;
+	prEntry->rRfChnlInfo.u4CenterFreq2 = 0;
+	prEntry->rRfChnlInfo.u2PriChnlFreq =
+		nicChannelNum2Freq(ucChannel, eBand) / 1000;
+	prEntry->rRfChnlInfo.ucChnlBw = rlmVhtBw2OpBw(ucBandWidth,
+						    eBssSCO);
+	prEntry->rRfChnlInfo.ucChannelNum = ucChannel;
+	prEntry->fgValid = TRUE;
+
+	wlanDfsChannelsReqMergeNUpdate(prAdapter);
+
+	return WLAN_STATUS_SUCCESS;
+}
+
+void wlanDfsChannelsReqDel(struct ADAPTER *prAdapter,
+	enum DFS_CHANNEL_CTRL_SOURCE eSource)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+
+	if (!prAdapter)
+		return;
+
+	if (eSource >= DFS_CHANNEL_CTRL_SOURCE_NUM)
+		return;
+
+	DBGLOG(INIT, INFO, "source=%d\n", eSource);
+
+	prEntry = &prAdapter->aucDfsChnlReqEntries[eSource];
+
+	prEntry->fgValid = FALSE;
+	prEntry->eSource = DFS_CHANNEL_CTRL_SOURCE_NUM;
+	kalMemZero(&prEntry->rRfChnlInfo,
+		   sizeof(prEntry->rRfChnlInfo));
+
+	wlanDfsChannelsReqMergeNUpdate(prAdapter);
+}
+
+u_int8_t wlanDfsChannelsAllowdBySta(struct ADAPTER *prAdapter,
+	struct RF_CHANNEL_INFO *prRfChnlInfo)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+	uint32_t u4StartFreq, u4EndFreq, u4Bw;
+	uint8_t i = 0;
+	u_int8_t fgValid = FALSE;
+
+	if (IS_STA_DFS_CHANNEL_ENABLED(prAdapter) == FALSE &&
+	    IS_STA_INDOOR_CHANNEL_ENABLED(prAdapter) == FALSE)
+		return FALSE;
+
+	if (prRfChnlInfo->eBand != BAND_5G)
+		return TRUE;
+
+	switch (prRfChnlInfo->ucChnlBw) {
+	case MAX_BW_20MHZ:
+		u4Bw = 20;
+		break;
+	case MAX_BW_40MHZ:
+		u4Bw = 40;
+		break;
+	case MAX_BW_80MHZ:
+	case MAX_BW_80_80_MHZ:
+		u4Bw = 80;
+		break;
+	case MAX_BW_160MHZ:
+		u4Bw = 160;
+		break;
+	case MAX_BW_320_1MHZ:
+	case MAX_BW_320_2MHZ:
+		u4Bw = 320;
+		break;
+	default:
+		DBGLOG(INIT, WARN, "unsupported bandwidth: %d",
+			prRfChnlInfo->ucChnlBw);
+		u4Bw = 20;
+		break;
+	}
+
+	if (prRfChnlInfo->ucChnlBw <= MAX_BW_20MHZ) {
+		u4StartFreq = prRfChnlInfo->u4CenterFreq1;
+		u4EndFreq = prRfChnlInfo->u4CenterFreq1;
+	} else {
+		u4StartFreq = prRfChnlInfo->u4CenterFreq1 - u4Bw / 2 + 10;
+		u4EndFreq = prRfChnlInfo->u4CenterFreq1 + u4Bw / 2 - 10;
+	}
+
+	for (i = 0;
+	     i < ARRAY_SIZE(prAdapter->aucDfsAisChnlReqEntries);
+	     i++) {
+		uint32_t u4StaStartFreq, u4StaEndFreq, u4StaBw;
+
+		prEntry = &prAdapter->aucDfsAisChnlReqEntries[i];
+
+		if (!prEntry->fgValid)
+			continue;
+
+		switch (prEntry->rRfChnlInfo.ucChnlBw) {
+		case MAX_BW_20MHZ:
+			u4StaBw = 20;
+			break;
+		case MAX_BW_40MHZ:
+			u4StaBw = 40;
+			break;
+		case MAX_BW_80MHZ:
+		case MAX_BW_80_80_MHZ:
+			u4StaBw = 80;
+			break;
+		case MAX_BW_160MHZ:
+			u4StaBw = 160;
+			break;
+		case MAX_BW_320_1MHZ:
+		case MAX_BW_320_2MHZ:
+			u4StaBw = 320;
+			break;
+		default:
+			DBGLOG(INIT, WARN, "unsupported bandwidth: %d",
+				prEntry->rRfChnlInfo.ucChnlBw);
+			u4StaBw = 20;
+			break;
+		}
+
+		if (prEntry->rRfChnlInfo.ucChnlBw <= MAX_BW_20MHZ) {
+			u4StaStartFreq = prEntry->rRfChnlInfo.u4CenterFreq1;
+			u4StaEndFreq = prEntry->rRfChnlInfo.u4CenterFreq1;
+		} else {
+			u4StaStartFreq = prEntry->rRfChnlInfo.u4CenterFreq1 -
+				u4StaBw / 2 + 10;
+			u4StaEndFreq = prEntry->rRfChnlInfo.u4CenterFreq1 +
+				u4StaBw / 2 - 10;
+		}
+
+		if (u4StaStartFreq <= u4StartFreq &&
+		    u4StaEndFreq >= u4EndFreq) {
+			fgValid = TRUE;
+			break;
+		}
+	}
+
+	return fgValid;
+}
+
+uint32_t wlanDfsChannelsNotifyStaConnected(struct ADAPTER *prAdapter,
+	uint8_t ucAisIndex)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	struct MLD_BSS_INFO *prMldBss;
+	uint8_t ucVhtChannelWidth;
+#endif
+	struct BSS_INFO *prBssInfo;
+	uint32_t u4CenterFreq;
+	uint8_t ucS1;
+
+	if (!prAdapter)
+		return WLAN_STATUS_INVALID_DATA;
+
+	if (ucAisIndex >= KAL_AIS_NUM)
+		return WLAN_STATUS_INVALID_DATA;
+
+	if (IS_STA_DFS_CHANNEL_ENABLED(prAdapter) == FALSE &&
+	    IS_STA_INDOOR_CHANNEL_ENABLED(prAdapter) == FALSE)
+		return FALSE;
+
+	prEntry = &prAdapter->aucDfsAisChnlReqEntries[ucAisIndex];
+	prBssInfo = AIS_MAIN_BSS_INFO(prAdapter, ucAisIndex);
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	prMldBss = mldBssGetByBss(prAdapter, prBssInfo);
+	if (prMldBss) {
+		LINK_FOR_EACH_ENTRY(prBssInfo, &prMldBss->rBssList,
+				    rLinkEntryMld, struct BSS_INFO) {
+			u4CenterFreq = nicChannelNum2Freq(
+				prBssInfo->ucVhtChannelFrequencyS1,
+				prBssInfo->eBand) / 1000;
+			if (u4CenterFreq == 0) {
+				ucS1 = nicGetS1(prBssInfo->eBand,
+					prBssInfo->ucPrimaryChannel,
+					prBssInfo->eBssSCO,
+					prBssInfo->ucVhtChannelWidth);
+				u4CenterFreq = nicChannelNum2Freq(ucS1,
+					prBssInfo->eBand) / 1000;
+				DBGLOG(INIT, WARN,
+					"ucAisIndex %d, u4CenterFreq == 0, calculate to %d\n",
+					ucAisIndex, u4CenterFreq);
+			}
+			ucVhtChannelWidth = prBssInfo->ucVhtChannelWidth;
+			if (wlanIsChannelInDfsRange(prAdapter,
+						    prBssInfo->ucPrimaryChannel,
+						    ucVhtChannelWidth,
+						    prBssInfo->eBssSCO,
+						    u4CenterFreq,
+						    prBssInfo->eBand) ==
+			    FALSE)
+				continue;
+
+			prEntry->eSource = DFS_CHANNEL_CTRL_SOURCE_STA;
+			prEntry->rRfChnlInfo.eBand = prBssInfo->eBand;
+			prEntry->rRfChnlInfo.u4CenterFreq1 = u4CenterFreq;
+			prEntry->rRfChnlInfo.u4CenterFreq2 = 0;
+			prEntry->rRfChnlInfo.u2PriChnlFreq =
+				nicChannelNum2Freq(prBssInfo->ucPrimaryChannel,
+						   prBssInfo->eBand) / 1000;
+			prEntry->rRfChnlInfo.ucChnlBw =
+				rlmVhtBw2OpBw(prBssInfo->ucVhtChannelWidth,
+					    prBssInfo->eBssSCO);
+			prEntry->rRfChnlInfo.ucChannelNum =
+				prBssInfo->ucPrimaryChannel;
+			prEntry->fgValid = TRUE;
+
+			DBGLOG(INIT, TRACE,
+				"ucAisIndex %d [%u] channel=[%u %u %u %u %u %u]\n",
+				ucAisIndex,
+				prBssInfo->ucBssIndex,
+				prEntry->rRfChnlInfo.eBand,
+				prEntry->rRfChnlInfo.ucChannelNum,
+				prEntry->rRfChnlInfo.u2PriChnlFreq,
+				prEntry->rRfChnlInfo.u4CenterFreq1,
+				prEntry->rRfChnlInfo.u4CenterFreq2,
+				prEntry->rRfChnlInfo.ucChnlBw);
+
+			break;
+		}
+	}
+#else
+	u4CenterFreq = nicChannelNum2Freq(
+		prBssInfo->ucVhtChannelFrequencyS1,
+		prBssInfo->eBand) / 1000;
+	if (u4CenterFreq == 0) {
+		ucS1 = nicGetS1(prBssInfo->eBand,
+			prBssInfo->ucPrimaryChannel,
+			prBssInfo->eBssSCO,
+			prBssInfo->ucVhtChannelWidth);
+		u4CenterFreq = nicChannelNum2Freq(ucS1,
+			prBssInfo->eBand) / 1000;
+		DBGLOG(INIT, WARN,
+			"ucAisIndex %d, u4CenterFreq == 0, calculate to %d\n",
+			ucAisIndex, u4CenterFreq);
+	}
+	if (wlanIsChannelInDfsRange(prAdapter,
+				    prBssInfo->ucPrimaryChannel,
+				    prBssInfo->ucVhtChannelWidth,
+				    prBssInfo->eBssSCO,
+				    u4CenterFreq,
+				    prBssInfo->eBand) ==
+	    TRUE) {
+		prEntry->eSource = DFS_CHANNEL_CTRL_SOURCE_STA;
+		prEntry->rRfChnlInfo.eBand = prBssInfo->eBand;
+		prEntry->rRfChnlInfo.u4CenterFreq1 = u4CenterFreq;
+		prEntry->rRfChnlInfo.u4CenterFreq2 = 0;
+		prEntry->rRfChnlInfo.u2PriChnlFreq =
+			nicChannelNum2Freq(prBssInfo->ucPrimaryChannel,
+					   prBssInfo->eBand) / 1000;
+		prEntry->rRfChnlInfo.ucChnlBw =
+			rlmVhtBw2OpBw(prBssInfo->ucVhtChannelWidth,
+				    prBssInfo->eBssSCO);
+		prEntry->rRfChnlInfo.ucChannelNum =
+			prBssInfo->ucPrimaryChannel;
+		prEntry->fgValid = TRUE;
+
+		DBGLOG(INIT, TRACE,
+			"ucAisIndex %d [%u] channel=[%u %u %u %u %u %u]\n",
+			ucAisIndex,
+			prBssInfo->ucBssIndex,
+			prEntry->rRfChnlInfo.eBand,
+			prEntry->rRfChnlInfo.ucChannelNum,
+			prEntry->rRfChnlInfo.u2PriChnlFreq,
+			prEntry->rRfChnlInfo.u4CenterFreq1,
+			prEntry->rRfChnlInfo.u4CenterFreq2,
+			prEntry->rRfChnlInfo.ucChnlBw);
+	}
+#endif
+
+	wlanDfsChannelsReqMergeNUpdate(prAdapter);
+
+	return WLAN_STATUS_SUCCESS;
+}
+
+void wlanDfsChannelsNotifyStaDisconnected(struct ADAPTER *prAdapter,
+	uint8_t ucAisIndex)
+{
+	struct WLAN_DFS_CHANNEL_REQ_ENTRY *prEntry;
+
+	if (!prAdapter)
+		return;
+
+	if (ucAisIndex >= KAL_AIS_NUM)
+		return;
+
+	if (IS_STA_DFS_CHANNEL_ENABLED(prAdapter) == FALSE &&
+	    IS_STA_INDOOR_CHANNEL_ENABLED(prAdapter) == FALSE)
+		return;
+
+	DBGLOG(INIT, INFO, "ucAisIndex=%d\n", ucAisIndex);
+
+	prEntry = &prAdapter->aucDfsAisChnlReqEntries[ucAisIndex];
+	prEntry->fgValid = FALSE;
+	prEntry->eSource = DFS_CHANNEL_CTRL_SOURCE_STA;
+	kalMemZero(prEntry, sizeof(*prEntry));
+
+	wlanDfsChannelsReqMergeNUpdate(prAdapter);
+}
+
+static void mtk_vif_destructor(struct net_device *dev)
+{
+	struct wireless_dev *prWdev = NULL;
+
+	if (dev) {
+		DBGLOG(AIS, INFO, "netdev=%p, wdev=%p\n",
+			dev, dev->ieee80211_ptr);
+		prWdev = dev->ieee80211_ptr;
+		if (prWdev)
+			prWdev->netdev = NULL;
+
+		if (u4WlanDevNum > 0 &&
+		    u4WlanDevNum <= ARRAY_SIZE(arWlanDevInfo) &&
+		    arWlanDevInfo[u4WlanDevNum - 1].prDev == dev)
+			arWlanDevInfo[u4WlanDevNum - 1].prDev = NULL;
+
+		free_netdev(dev);
+		DBGLOG(AIS, INFO, "free_netdev done\n");
+	}
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -2642,11 +4951,9 @@ void wlanUpdateDfsChannelTable(struct GLUE_INFO *prGlueInfo,
 static int32_t wlanNetRegister(struct wireless_dev *prWdev)
 {
 	struct GLUE_INFO *prGlueInfo;
+	int32_t i4Ret = WLAN_STATUS_SUCCESS;
 	int32_t i4DevIdx = -1;
-	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate =
-		(struct NETDEV_PRIVATE_GLUE_INFO *) NULL;
 	struct ADAPTER *prAdapter = NULL;
-	uint32_t u4Idx = 0;
 
 	ASSERT(prWdev);
 
@@ -2666,55 +4973,25 @@ static int32_t wlanNetRegister(struct wireless_dev *prWdev)
 			kalInitDevWakeup(prGlueInfo->prAdapter,
 				wiphy_dev(prWdev->wiphy));
 
-		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
-				netdev_priv(gprWdev[u4Idx]->netdev);
-			ASSERT(prNetDevPrivate->prGlueInfo == prGlueInfo);
-			prNetDevPrivate->ucBssIdx = u4Idx;
-#if CFG_ENABLE_UNIFY_WIPHY
-			prNetDevPrivate->ucIsP2p = FALSE;
+		if (prWdev->netdev->reg_state == NETREG_UNINITIALIZED) {
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+			if (g_fgWlanOnOffHoldRtnlLock)
+				i4Ret = register_netdevice(prWdev->netdev);
+			else
 #endif
-#if CFG_MTK_MDDP_SUPPORT
-			/* support both wlan0 and wlan1 */
-			prNetDevPrivate->ucMddpSupport = TRUE;
-#else
-			prNetDevPrivate->ucMddpSupport = FALSE;
-#endif
-			wlanBindBssIdxToNetInterface(prGlueInfo,
-				     u4Idx,
-				     (void *)gprWdev[u4Idx]->netdev);
-#if CFG_SUPPORT_PERSIST_NETDEV
-			if (gprNetdev[u4Idx]->reg_state == NETREG_REGISTERED)
-				continue;
-#endif
-			if (register_netdev(gprWdev[u4Idx]->netdev)
-				< 0) {
-				DBGLOG(INIT, ERROR,
-					"Register net_device %d failed\n",
-					u4Idx);
-				wlanClearDevIdx(
-					gprWdev[u4Idx]->netdev);
-				i4DevIdx = -1;
-				break;
-			}
+				i4Ret = register_netdev(prWdev->netdev);
 		}
 
-		if (i4DevIdx != -1)
-			prGlueInfo->fgIsRegistered = TRUE;
-		else {
-			/* Unregister the registered netdev if one of netdev
-			 * registered fail
-			 */
-			for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-				if (!gprWdev[u4Idx] || !gprWdev[u4Idx]->netdev)
-					continue;
-				if (gprWdev[u4Idx]->netdev->reg_state !=
-						NETREG_REGISTERED)
-					continue;
-				wlanClearDevIdx(gprWdev[u4Idx]->netdev);
-				unregister_netdev(gprWdev[u4Idx]->netdev);
-			}
+		if (i4Ret < 0) {
+			DBGLOG(INIT, ERROR,
+				"Register net_device %d %p failed\n",
+				i4DevIdx, prWdev->netdev);
+			wlanClearDevIdx(prWdev->netdev);
+			i4DevIdx = -1;
+			break;
 		}
+
+		prGlueInfo->fgIsRegistered = TRUE;
 	} while (FALSE);
 
 	return i4DevIdx;	/* success */
@@ -2725,14 +5002,14 @@ static int32_t wlanNetRegister(struct wireless_dev *prWdev)
 /*!
  * \brief Unregister the device from the kernel
  *
- * \param[in] prWdev      Pointer to struct net_device.
+ * \param[in] prWdev      Pointer to struct wireless_dev.
  *
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
 static void wlanNetUnregister(struct wireless_dev *prWdev)
 {
-	struct GLUE_INFO *prGlueInfo;
+	struct GLUE_INFO *prGlueInfo = NULL;
 
 	if (!prWdev) {
 		DBGLOG(INIT, ERROR, "The device context is NULL\n");
@@ -2740,15 +5017,37 @@ static void wlanNetUnregister(struct wireless_dev *prWdev)
 	}
 
 	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
+	if (!prGlueInfo) {
+		DBGLOG(INIT, ERROR, "prGlueInfo is NULL.\n");
+		return;
+	}
+
+	if (!prGlueInfo->prDevHandler) {
+		DBGLOG(INIT, ERROR, "prDevHandler is NULL.\n");
+		return;
+	}
+
+	if (netif_carrier_ok(prGlueInfo->prDevHandler))
+		netif_carrier_off(prGlueInfo->prDevHandler);
+	netif_tx_stop_all_queues(prGlueInfo->prDevHandler);
+	netif_tx_disable(prGlueInfo->prDevHandler);
 
 #if !CFG_SUPPORT_PERSIST_NETDEV
 	{
 		uint32_t u4Idx = 0;
 
 		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			if (gprWdev[u4Idx] && gprWdev[u4Idx]->netdev) {
-				wlanClearDevIdx(gprWdev[u4Idx]->netdev);
-				unregister_netdev(gprWdev[u4Idx]->netdev);
+			struct net_device *ndev =
+				wlanGetAisNetDev(prGlueInfo, u4Idx);
+
+			if (ndev && ndev->reg_state == NETREG_REGISTERED) {
+				wlanClearDevIdx(ndev);
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+				if (g_fgWlanOnOffHoldRtnlLock)
+					unregister_netdevice(ndev);
+				else
+#endif
+					unregister_netdev(ndev);
 			}
 		}
 
@@ -2757,12 +5056,15 @@ static void wlanNetUnregister(struct wireless_dev *prWdev)
 #endif
 }				/* end of wlanNetUnregister() */
 
-static const struct net_device_ops wlan_netdev_ops = {
+const struct net_device_ops wlan_netdev_ops = {
 	.ndo_open = wlanOpen,
 	.ndo_stop = wlanStop,
 	.ndo_set_rx_mode = wlanSetMulticastList,
 	.ndo_get_stats = wlanGetStats,
 	.ndo_do_ioctl = wlanDoIOCTL,
+#if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
+	.ndo_siocdevprivate = wlanDoPrivIOCTL,
+#endif
 	.ndo_start_xmit = wlanHardStartXmit,
 	.ndo_init = wlanInit,
 	.ndo_uninit = wlanUninit,
@@ -2770,12 +5072,10 @@ static const struct net_device_ops wlan_netdev_ops = {
 	.ndo_set_mac_address = wlanSetMacAddress,
 };
 
-#if CFG_ENABLE_UNIFY_WIPHY
 const struct net_device_ops *wlanGetNdevOps(void)
 {
 	return &wlan_netdev_ops;
 }
-#endif
 void wlanNvramSetState(enum ENUM_NVRAM_STATE state)
 {
 	g_NvramFsm = state;
@@ -2805,6 +5105,15 @@ static void wlanNvramUpdateOnTestMode(void)
 			   "prGlueInfo invalid!!\n");
 		return;
 	}
+	if (kalIsHalted(prGlueInfo)) {
+		DBGLOG(INIT, WARN, "device not ready return");
+		return;
+	}
+	if (!wlanIsDriverReady(prGlueInfo,
+	WLAN_DRV_READY_CHECK_WLAN_ON | WLAN_DRV_READY_CHECK_HIF_SUSPEND)) {
+		DBGLOG(REQ, WARN, "driver is not ready\n");
+		return;
+	}
 	prAdapter = prGlueInfo->prAdapter;
 	if (prAdapter == NULL) {
 		DBGLOG(INIT, WARN,
@@ -2819,7 +5128,7 @@ static void wlanNvramUpdateOnTestMode(void)
 	}
 
 	if (prAdapter->fgTestMode == FALSE) {
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			   "by-pass on Normal mode\n");
 		return;
 	}
@@ -2827,7 +5136,7 @@ static void wlanNvramUpdateOnTestMode(void)
 	nvrmState = wlanNvramGetState();
 
 	if (nvrmState == NVRAM_STATE_READY) {
-		DBGLOG(RFTEST, INFO,
+		DBGLOG(RFTEST, DEBUG,
 		"update nvram to fw on test mode!\n");
 
 		if (kalIsConfigurationExist(prGlueInfo) == TRUE)
@@ -2841,12 +5150,12 @@ static uint8_t wlanNvramBufHandler(void *ctx,
 			const char *buf,
 			uint16_t length)
 {
-	DBGLOG(INIT, INFO, "buf = %p, length = %u\n", buf, length);
+	DBGLOG(INIT, DEBUG, "buf = %p, length = %u\n", buf, length);
 	if (buf == NULL || length <= 0)
 		return -EFAULT;
 
 	if (length > sizeof(g_aucNvram)) {
-		DBGLOG(INIT, ERROR, "is over nvrm size %d\n",
+		DBGLOG(INIT, ERROR, "is over nvrm size %zu\n",
 			sizeof(g_aucNvram));
 		return -EINVAL;
 	}
@@ -2860,6 +5169,14 @@ static uint8_t wlanNvramBufHandler(void *ctx,
 	}
 
 	g_NvramFsm = NVRAM_STATE_READY;
+	DBGLOG(INIT, DEBUG, "Set NVRAM state[%d]\n", g_NvramFsm);
+#if CFG_MTK_ANDROID_WMT
+	if (!g_IsPlatCbsRegistered) {
+		register_plat_connsys_cbs();
+		g_IsPlatCbsRegistered = TRUE;
+	}
+#endif
+
 
 	/*do nvram update on test mode then driver sent new NVRAM to FW*/
 	wlanNvramUpdateOnTestMode();
@@ -2867,34 +5184,171 @@ static uint8_t wlanNvramBufHandler(void *ctx,
 	return 0;
 }
 
+static uint8_t wlanXonvBufHandler(void *ctx,
+			const char *buf,
+			uint16_t length)
+{
+#if CFG_SUPPORT_XONVRAM
+	DBGLOG(INIT, DEBUG, "buf = %p, length = %u\n", buf, length);
+	if (buf == NULL || length <= 0)
+		return -EFAULT;
+
+	if (length > sizeof(g_rXonvCfg.aucData)) {
+		DBGLOG(INIT, ERROR, "is over nvrm size %zu\n",
+			sizeof(g_rXonvCfg.aucData));
+		return -EINVAL;
+	}
+
+	kalMemZero(&g_rXonvCfg.aucData, sizeof(g_rXonvCfg.aucData));
+	if (copy_from_user(g_rXonvCfg.aucData, buf, length)) {
+		DBGLOG(INIT, ERROR, "copy xo nvram fail\n");
+		return -EINVAL;
+	}
+	g_rXonvCfg.u2DataLen = length;
+
+	DBGLOG(INIT, DEBUG, "Copy %d bytes from xo nvram\n", length);
+#endif
+	return 0;
+}
+
 #endif
 
-static void wlanCreateWirelessDevice(void)
+#if (CFG_SUPPORT_CONNFEM == 1 && CFG_CONNFEM_DEFAULT == 1)
+uint32_t wlanConnFemGetId(void)
+{
+	return gu4ConnfemId;
+}
+#endif
+
+static void wlanResetGlueInfo(struct GLUE_INFO *prGlueInfo, uint8_t fgNeedRsvd)
+{
+	uint8_t *prResetAddr = NULL;
+	uint32_t u4WlanFbLen = 0;
+	uint32_t u4RsvdStart, u4RsvdEnd;
+
+	if (!prGlueInfo)
+		return;
+
+	if (fgNeedRsvd) {
+		u4RsvdStart = OFFSET_OF(struct GLUE_INFO, reserved_start);
+		u4RsvdEnd = OFFSET_OF(struct GLUE_INFO, reserved_end);
+
+		prResetAddr = (u_int8_t *) prGlueInfo;
+		kalMemZero(prResetAddr, u4RsvdStart);
+
+		prResetAddr = (u_int8_t *) prGlueInfo + u4RsvdEnd +
+			sizeof(prGlueInfo->reserved_end);
+		kalMemZero(prResetAddr, sizeof(struct GLUE_INFO) - u4RsvdEnd -
+			sizeof(prGlueInfo->reserved_end));
+
+		return;
+	}
+
+	kalMemSet(prGlueInfo, 0, sizeof(struct GLUE_INFO));
+
+	/* initialize semaphore for halt control */
+	sema_init(&prGlueInfo->halt_sem, 1);
+
+#if CFG_FORCE_ENABLE_PERF_MONITOR
+	prGlueInfo->wlan_perf_monitor_force_enable = TRUE;
+#else
+	prGlueInfo->wlan_perf_monitor_force_enable = FALSE;
+#endif /* CFG_FORCE_ENABLE_PERF_MONITOR */
+
+	prGlueInfo->i4NextDriverReadLen = 0;
+#if CFG_SUPPORT_CSI
+	prGlueInfo->ucCSIBandIdx = ENUM_BAND_0;
+#endif
+	kalMemSet(&prGlueInfo->eco_info, 0xFF, sizeof(struct ECO_INFO));
+
+#if CFG_SUPPORT_SINGLE_SKU
+	prGlueInfo->rMtkRegdControl.en = FALSE;
+	prGlueInfo->rMtkRegdControl.state = REGD_STATE_UNDEFINED;
+#endif
+
+	if ((kalStrLen("wlan_fb_notifier") + 1) <
+			(sizeof(prGlueInfo->aucFbName) - 1))
+		u4WlanFbLen = kalStrLen("wlan_fb_notifier") + 1;
+	else
+		u4WlanFbLen = sizeof(prGlueInfo->aucFbName) - 1;
+
+	kalStrnCpy(prGlueInfo->aucFbName, "wlan_fb_notifier", u4WlanFbLen);
+
+	prGlueInfo->fgDriverHalt = TRUE;
+}
+
+#if CFG_SUPPORT_MULTI_CARD
+static uint8_t wlanResetSupportedBand(
+			struct ieee80211_supported_band *prBand,
+			uint8_t eBand)
+{
+	struct ieee80211_supported_band *prSrcBand = NULL;
+	struct ieee80211_channel *prSrcChannel = NULL;
+	uint16_t channelSize = 0;
+
+	switch (eBand) {
+	case KAL_BAND_2GHZ:
+		prSrcBand = &mtk_band_2ghz;
+		prSrcChannel = mtk_2ghz_channels;
+		channelSize = sizeof(mtk_2ghz_channels);
+		break;
+
+	case KAL_BAND_5GHZ:
+		prSrcBand = &mtk_band_5ghz;
+		prSrcChannel = mtk_5ghz_channels;
+		channelSize = sizeof(mtk_5ghz_channels);
+		break;
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	case KAL_BAND_6GHZ:
+		prSrcBand = &mtk_band_6ghz;
+		prSrcChannel = mtk_6ghz_channels;
+		channelSize = sizeof(mtk_6ghz_channels);
+		break;
+#endif
+
+	default:
+		break;
+	}
+
+	if (prSrcBand && prSrcChannel) {
+		kalMemCopy(prBand, prSrcBand, sizeof(*prSrcBand));
+
+		prBand->channels = kalMemAlloc(channelSize, VIR_MEM_TYPE);
+		if (!prBand->channels)
+			return -EINVAL;
+
+		kalMemCopy(prBand->channels, prSrcChannel, channelSize);
+	} else
+		return -EINVAL;
+
+	return 0;
+}
+#endif /* CFG_SUPPORT_MULTI_CARD */
+
+static struct wireless_dev *wlanCreateWirelessDevice(void)
 {
 	struct wiphy *prWiphy = NULL;
 	struct wireless_dev *prWdev[KAL_AIS_NUM] = {NULL};
 	unsigned int u4SupportSchedScanFlag = 0;
 	uint32_t u4Idx = 0;
 	struct GLUE_INFO *prGlueInfo = NULL;
-
-	/* 4 <1.1> Create wireless_dev */
-	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		prWdev[u4Idx] = kzalloc(sizeof(struct wireless_dev),
-			GFP_KERNEL);
-		if (!prWdev[u4Idx]) {
-			DBGLOG(INIT, ERROR,
-				"Allocating memory to wireless_dev context failed\n");
-			return;
-		}
-		prWdev[u4Idx]->iftype = NL80211_IFTYPE_STATION;
-	}
-	/* 4 <1.2> Create wiphy */
-#if CFG_ENABLE_UNIFY_WIPHY
-	prWiphy = wiphy_new(&mtk_cfg_ops, sizeof(struct GLUE_INFO *));
-#else
-	prWiphy = wiphy_new(&mtk_wlan_ops,
-			    sizeof(struct GLUE_INFO *));
+	uint32_t u4GlueIdx = 0;
+#if CFG_SUPPORT_MULTI_CARD
+	struct ieee80211_supported_band *prBand = NULL;
 #endif
+
+	/* 4 <1.1> Create wireless_dev for wlan0 only */
+	prWdev[u4Idx] = kzalloc(sizeof(struct wireless_dev), GFP_KERNEL);
+	if (!prWdev[u4Idx]) {
+		DBGLOG(INIT, ERROR,
+			"Allocating memory to wireless_dev context failed\n");
+		return NULL;
+	}
+	prWdev[u4Idx]->iftype = NL80211_IFTYPE_STATION;
+
+	/* 4 <1.2> Create wiphy */
+	prWiphy = wiphy_new(&mtk_cfg_ops, sizeof(struct GLUE_INFO *));
 
 	if (!prWiphy) {
 		DBGLOG(INIT, ERROR,
@@ -2909,14 +5363,55 @@ static void wlanCreateWirelessDevice(void)
 		       "Allocating memory to GLUE_INFO failed\n");
 		goto free_wiphy;
 	}
-	kalMemSet(prGlueInfo, 0, sizeof(struct GLUE_INFO));
+	wlanResetGlueInfo(prGlueInfo, FALSE);
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	prGlueInfo->u4DevNum = u4GlueIdx;
+	aprGlueInfo[u4GlueIdx] = prGlueInfo;
+#else
+	for (u4GlueIdx = 0; u4GlueIdx < CFG_MAX_WLAN_DEVICES; u4GlueIdx++) {
+		if (!aprGlueInfo[u4GlueIdx]) {
+			aprGlueInfo[u4GlueIdx] = prGlueInfo;
+			prGlueInfo->u4DevNum = u4GlueIdx;
+			break;
+		}
+	}
+	if (u4GlueIdx >= CFG_MAX_WLAN_DEVICES) {
+		DBGLOG(INIT, ERROR, "GLUE_INFO memory is full\n");
+		goto free_glue_info;
+	}
+
+	kalSnprintf(prGlueInfo->aucFbName, sizeof(prGlueInfo->aucFbName),
+		"wlan_fb_notifier%d", prGlueInfo->u4DevNum);
+
+	if (wlanResetSupportedBand(&prGlueInfo->mtk_band_2ghz, KAL_BAND_2GHZ)) {
+		DBGLOG(INIT, ERROR,
+		       "Allocating memory to 2G channel failed\n");
+		goto free_all;
+	}
+
+	if (wlanResetSupportedBand(&prGlueInfo->mtk_band_5ghz, KAL_BAND_5GHZ)) {
+		DBGLOG(INIT, ERROR,
+		       "Allocating memory to 5G channel failed\n");
+		goto free_all;
+	}
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (wlanResetSupportedBand(&prGlueInfo->mtk_band_6ghz, KAL_BAND_6GHZ)) {
+		DBGLOG(INIT, ERROR,
+		       "Allocating memory to 6G channel failed\n");
+		goto free_all;
+	}
+#endif
+
+	kalMemSet(prGlueInfo->aucDevCfgPath, 0x00,
+					sizeof(prGlueInfo->aucDevCfgPath));
+#endif /* CFG_SUPPORT_MULTI_CARD */
+
 	*((struct GLUE_INFO **) wiphy_priv(prWiphy)) = prGlueInfo;
 
 	/* 4 <1.3> configure wireless_dev & wiphy */
-	prWiphy->iface_combinations = p_mtk_iface_combinations_sta;
-	prWiphy->n_iface_combinations =
-		mtk_iface_combinations_sta_num;
-	prWiphy->max_scan_ssids = SCN_SSID_MAX_NUM +
+	prWiphy->max_scan_ssids = CFG_SCAN_SSID_MAX_NUM +
 				  1; /* include one wildcard ssid */
 	prWiphy->max_scan_ie_len = 512;
 #if CFG_SUPPORT_SCHED_SCAN
@@ -2935,16 +5430,32 @@ static void wlanCreateWirelessDevice(void)
 		WIPHY_FLAG_SUPPORTS_SCHED_SCAN;
 #endif
 #endif /* CFG_SUPPORT_SCHED_SCAN */
-	prWiphy->interface_modes = BIT(NL80211_IFTYPE_STATION) |
-				   BIT(NL80211_IFTYPE_ADHOC);
-	prWiphy->bands[KAL_BAND_2GHZ] = &mtk_band_2ghz;
+
+	prWiphy->interface_modes = BIT(NL80211_IFTYPE_STATION);
+
+	prWiphy->bands[KAL_BAND_2GHZ] = &(WLAN_GET_DATA(mtk_band_2ghz));
 	/* always assign 5Ghz bands here, if the chip is not support 5Ghz,
 	 *  bands[KAL_BAND_5GHZ] will be assign to NULL
 	 */
-	prWiphy->bands[KAL_BAND_5GHZ] = &mtk_band_5ghz;
+	prWiphy->bands[KAL_BAND_5GHZ] = &(WLAN_GET_DATA(mtk_band_5ghz));
 #if (CFG_SUPPORT_WIFI_6G == 1)
-	prWiphy->bands[KAL_BAND_6GHZ] = &mtk_band_6ghz;
-	DBGLOG(INIT, INFO, "Support 6G\n");
+#if CFG_EXT_FEATURE
+#if (CFG_SUPPORT_802_11BE == 1)
+#if ((CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE))
+	/* Customized request: if not support WiFi7, do not fill in EHT cap */
+	if (glIsWiFi7CfgFile() == FALSE) {
+		kalMemZero(&mtk_cap_6g[0].eht_cap,
+			sizeof(mtk_cap_6g[0].eht_cap));
+		kalMemZero(&mtk_cap_6g[1].eht_cap,
+			sizeof(mtk_cap_6g[1].eht_cap));
+		DBGLOG(INIT, INFO, "Not support WF7.\n");
+	}
+#endif
+#endif
+#endif
+	prWiphy->bands[KAL_BAND_6GHZ] = &(WLAN_GET_DATA(mtk_band_6ghz));
+	DBGLOG(INIT, DEBUG, "Support 6G\n");
 #endif
 	prWiphy->signal_type = CFG80211_SIGNAL_TYPE_MBM;
 	prWiphy->cipher_suites = (const u32 *)mtk_cipher_suites;
@@ -2952,14 +5463,21 @@ static void wlanCreateWirelessDevice(void)
 	prWiphy->flags = WIPHY_FLAG_HAS_REMAIN_ON_CHANNEL
 			| u4SupportSchedScanFlag;
 
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE)
+	prWiphy->max_num_akm_suites = RSN_MAX_NR_AKN_SUITES;
+#endif
+
 #if (CFG_SUPPORT_ROAMING == 1)
 	prWiphy->flags |= WIPHY_FLAG_SUPPORTS_FW_ROAM;
 #endif /* CFG_SUPPORT_ROAMING */
 
-#if KERNEL_VERSION(3, 14, 0) > CFG80211_VERSION_CODE
-	prWiphy->flags |= WIPHY_FLAG_CUSTOM_REGULATORY;
-#else
-	prWiphy->regulatory_flags |= REGULATORY_CUSTOM_REG;
+#if (CFG_ADVANCED_80211_MLO == 1) || \
+	(KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_802_11BE_MLO == 1)
+	prWiphy->flags |= WIPHY_FLAG_SUPPORTS_MLO;
+#endif
+
+#if KERNEL_VERSION(3, 14, 0) <= CFG80211_VERSION_CODE
 #if (CFG_SUPPORT_DFS_MASTER == 1)
 	prWiphy->flags |= WIPHY_FLAG_HAS_CHANNEL_SWITCH;
 #if KERNEL_VERSION(3, 16, 0) <= CFG80211_VERSION_CODE
@@ -2968,14 +5486,18 @@ static void wlanCreateWirelessDevice(void)
 #endif /* CFG_SUPPORT_DFS_MASTER */
 #endif
 
+#if CFG_ENABLE_WIFI_DIRECT
 #if KERNEL_VERSION(3, 14, 0) < CFG80211_VERSION_CODE
 	prWiphy->max_ap_assoc_sta = P2P_MAXIMUM_CLIENT_COUNT;
 #endif
-
+#endif
 	cfg80211_regd_set_wiphy(prWiphy);
 
 #if (CFG_SUPPORT_TDLS == 1)
 	TDLSEX_WIPHY_FLAGS_INIT(prWiphy->flags);
+#if CFG_SUPPORT_TDLS_OFFCHANNEL
+	prWiphy->features |= NL80211_FEATURE_TDLS_CHANNEL_SWITCH;
+#endif
 #endif /* CFG_SUPPORT_TDLS */
 	prWiphy->max_remain_on_channel_duration = 5000;
 	prWiphy->mgmt_stypes = mtk_cfg80211_ais_default_mgmt_stypes;
@@ -2997,11 +5519,59 @@ static void wlanCreateWirelessDevice(void)
 	wiphy_ext_feature_set(prWiphy,
 		NL80211_EXT_FEATURE_OCE_PROBE_REQ_DEFERRAL_SUPPRESSION);
 #endif
+
+#if KERNEL_VERSION(5, 15, 0) < CFG80211_VERSION_CODE
+#if CFG_SUPPORT_PASN
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_SECURE_LTF);
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_SECURE_RTT);
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_PROT_RANGE_NEGO_AND_MEASURE);
+#endif /* CFG_SUPPORT_PASN */
+#endif
+
+#if (CFG_SUPPORT_BCN_PROT == 1) && \
+	((KERNEL_VERSION(5, 8, 0) <= CFG80211_VERSION_CODE) || \
+	(CFG_ADVANCED_80211_BCN_PROT == 1))
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_BEACON_PROTECTION_CLIENT);
+#endif
+
+#if (CFG_SUPPORT_SAP_BCN_PROT == 1) && \
+	((KERNEL_VERSION(5, 7, 0) <= CFG80211_VERSION_CODE) || \
+	(CFG_ADVANCED_80211_BCN_PROT == 1))
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_BEACON_PROTECTION);
+#endif
+
 	prWiphy->features |= NL80211_FEATURE_INACTIVITY_TIMER;
 
 #if CFG_SUPPORT_WPA3
 	prWiphy->features |= NL80211_FEATURE_SAE;
 #endif
+
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+	wiphy_ext_feature_set(prWiphy, NL80211_EXT_FEATURE_FILS_SK_OFFLOAD);
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
+
+#if KERNEL_VERSION(5, 10, 0) <= CFG80211_VERSION_CODE
+	wiphy_ext_feature_set(prWiphy,
+			      NL80211_EXT_FEATURE_FILS_DISCOVERY);
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	wiphy_ext_feature_set(prWiphy,
+			      NL80211_EXT_FEATURE_UNSOL_BCAST_PROBE_RESP);
+#endif
+#if CFG_SUPPORT_MGMT_TX_RANDOM_TA
+	wiphy_ext_feature_set(prWiphy, NL80211_EXT_FEATURE_MGMT_TX_RANDOM_TA);
+#endif
+#endif
+
+#if KERNEL_VERSION(6, 3, 0) <= CFG80211_VERSION_CODE && \
+	(CFG_SUPPORT_SAP_PUNCTURE == 1)
+	wiphy_ext_feature_set(prWiphy, NL80211_EXT_FEATURE_PUNCT);
+#endif
+
 #if KERNEL_VERSION(3, 18, 0) <= CFG80211_VERSION_CODE
 	prWiphy->vendor_commands = mtk_wlan_vendor_ops;
 	prWiphy->n_vendor_commands = sizeof(mtk_wlan_vendor_ops) /
@@ -3022,17 +5592,10 @@ static void wlanCreateWirelessDevice(void)
 
 #ifdef CONFIG_CFG80211_WEXT
 	/* 4 <1.5> Use wireless extension to replace IOCTL */
-
-#if CFG_ENABLE_UNIFY_WIPHY
 	prWiphy->wext = NULL;
-#else
-	prWiphy->wext = &wext_handler_def;
 #endif
-#endif
-	/* initialize semaphore for halt control */
-	sema_init(&g_halt_sem, 1);
 
-#if CFG_ENABLE_UNIFY_WIPHY
+#if CFG_ENABLE_WIFI_DIRECT
 	prWiphy->iface_combinations = p_mtk_iface_combinations_p2p;
 	prWiphy->n_iface_combinations =
 		mtk_iface_combinations_p2p_num;
@@ -3048,7 +5611,7 @@ static void wlanCreateWirelessDevice(void)
 	prWiphy->flags |= WIPHY_FLAG_HAS_REMAIN_ON_CHANNEL;
 	prWiphy->flags |= WIPHY_FLAG_HAVE_AP_SME;
 	prWiphy->ap_sme_capa = 1;
-#endif
+#endif /* CFG_ENABLE_WIFI_DIRECT */
 
 #if CFG_ENABLE_OFFCHANNEL_TX
 	prWiphy->flags |= WIPHY_FLAG_OFFCHAN_TX;
@@ -3062,28 +5625,71 @@ static void wlanCreateWirelessDevice(void)
 	prWiphy->features |= NL80211_FEATURE_QUIET;
 #endif
 
+#if KERNEL_VERSION(5, 1, 0) <= CFG80211_VERSION_CODE
+	prWiphy->n_akm_suites = ARRAY_SIZE(mtk_akm_suites);
+	prWiphy->akm_suites = mtk_akm_suites;
+#endif
+
+#if (CFG_SUPPORT_DFS_MASTER == 1)
+#if KERNEL_VERSION(4, 17, 0) <= CFG80211_VERSION_CODE
+	wiphy_ext_feature_set(prWiphy, NL80211_EXT_FEATURE_DFS_OFFLOAD);
+#endif
+#endif
+
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_CONTROL_PORT_OVER_NL80211 == 1)
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_CONTROL_PORT_OVER_NL80211);
+	wiphy_ext_feature_set(prWiphy,
+		NL80211_EXT_FEATURE_CONTROL_PORT_OVER_NL80211_TX_STATUS);
+#endif
+
 	if (wiphy_register(prWiphy) < 0) {
 		DBGLOG(INIT, ERROR, "wiphy_register error\n");
-		goto free_glue_info;
+		goto free_all;
 	}
-	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		prWdev[u4Idx]->wiphy = prWiphy;
-		gprWdev[u4Idx] = prWdev[u4Idx];
-	}
+	prWdev[u4Idx]->wiphy = prWiphy;
+#if CFG_SUPPORT_MULTI_CARD
+	prGlueInfo->prWdev[u4Idx] = prWdev[u4Idx];
+#else
+	gprWdev[u4Idx] = prWdev[u4Idx];
+#endif
+
 #if CFG_WLAN_ASSISTANT_NVRAM
+	register_file_buf_handler(wlanXonvBufHandler, (void *)NULL,
+			ENUM_BUF_TYPE_XONV);
 	register_file_buf_handler(wlanNvramBufHandler, (void *)NULL,
 			ENUM_BUF_TYPE_NVRAM);
 #endif
-	DBGLOG(INIT, INFO, "Create wireless device success\n");
-	return;
 
+#if ((CFG_MTK_ANDROID_WMT) && (CFG_TESTMODE_WMT_WIFI_ON_SUPPORT))
+	register_is_wifi_in_test_mode_handler(glIsWifiInTestMode);
+#endif
+
+	DBGLOG(INIT, DEBUG, "Create wireless device success\n");
+	return prWdev[u4Idx];
+
+free_all:
+#if CFG_SUPPORT_MULTI_CARD
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	prBand = &prGlueInfo->mtk_band_6ghz;
+	kalMemFree(prBand->channels, VIR_MEM_TYPE,
+			prBand->n_channels * sizeof(struct ieee80211_channel));
+#endif /* CFG_SUPPORT_WIFI_6G */
+	prBand = &prGlueInfo->mtk_band_5ghz;
+	kalMemFree(prBand->channels, VIR_MEM_TYPE,
+			prBand->n_channels * sizeof(struct ieee80211_channel));
+	prBand = &prGlueInfo->mtk_band_2ghz;
+	kalMemFree(prBand->channels, VIR_MEM_TYPE,
+			prBand->n_channels * sizeof(struct ieee80211_channel));
 free_glue_info:
+#endif /* CFG_SUPPORT_MULTI_CARD */
 	kalMemFree(prGlueInfo, VIR_MEM_TYPE, sizeof(struct GLUE_INFO));
 free_wiphy:
 	wiphy_free(prWiphy);
 free_wdev:
-	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++)
-		kfree(prWdev[u4Idx]);
+	kfree(prWdev[u4Idx]);
+	return NULL;
 }
 
 /*----------------------------------------------------------------------------*/
@@ -3096,92 +5702,94 @@ free_wdev:
  *
  */
 /*----------------------------------------------------------------------------*/
-static void wlanDestroyAllWdev(void)
+static void wlanDestroyAllWdev(struct GLUE_INFO *prGlueInfo)
 {
-	struct GLUE_INFO *prGlueInfo = NULL;
-#if CFG_ENABLE_UNIFY_WIPHY
 	/* There is only one wiphy, avoid that double free the wiphy */
 	struct wiphy *wiphy = NULL;
+	struct wireless_dev **pprWdev = NULL;
+	struct wireless_dev **pprP2pRoleWdev = NULL;
+	struct wireless_dev **pprP2pWdev = NULL;
+#if CFG_SUPPORT_MULTI_CARD
+	struct ieee80211_supported_band *prBand = NULL;
 #endif
-#if CFG_ENABLE_WIFI_DIRECT
 	int i = 0;
-#endif
 
-	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
-	kalMemFree(prGlueInfo, VIR_MEM_TYPE, sizeof(struct GLUE_INFO));
+	if (!prGlueInfo)
+		return;
+
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+	pprP2pRoleWdev = prGlueInfo->prP2pRoleWdev;
+	pprP2pWdev = prGlueInfo->prP2pWdev;
+
+#if CFG_SUPPORT_MULTI_CARD
+	prBand = &prGlueInfo->mtk_band_2ghz;
+	kalMemFree(prBand->channels, VIR_MEM_TYPE,
+			prBand->n_channels * sizeof(struct ieee80211_channel));
+
+	prBand = &prGlueInfo->mtk_band_5ghz;
+	kalMemFree(prBand->channels, VIR_MEM_TYPE,
+			prBand->n_channels * sizeof(struct ieee80211_channel));
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	prBand = &prGlueInfo->mtk_band_6ghz;
+	kalMemFree(prBand->channels, VIR_MEM_TYPE,
+			prBand->n_channels * sizeof(struct ieee80211_channel));
+#endif
+#endif /* CFG_SUPPORT_MULTI_CARD */
 
 #if CFG_ENABLE_WIFI_DIRECT
 	/* free P2P wdev */
 	for (i = 0; i < KAL_P2P_NUM; i++) {
-		if (gprP2pRoleWdev[i] == NULL)
+		if (!pprP2pRoleWdev || pprP2pRoleWdev[i] == NULL)
 			continue;
-#if CFG_ENABLE_UNIFY_WIPHY
-		if (wlanIsAisDev(gprP2pRoleWdev[i]->netdev)) {
+		if (wlanIsAisDev(pprP2pRoleWdev[i]->netdev)) {
 			/* This is AIS/AP Interface */
-			gprP2pRoleWdev[i] = NULL;
+			pprP2pRoleWdev[i] = NULL;
 			continue;
 		}
-#endif
+
 		/* Do wiphy_unregister here. Take care the case that the
-		 * gprP2pRoleWdev[i] is created by the cfg80211 add iface ops,
-		 * And the base P2P dev is in the gprP2pWdev.
-		 * Expect that new created gprP2pRoleWdev[i] is freed in
-		 * unregister_netdev/mtk_vif_destructor. And gprP2pRoleWdev[i]
-		 * is reset as gprP2pWdev in mtk_vif_destructor.
+		 * pprP2pRoleWdev[i] is created by the cfg80211 add iface ops,
+		 * And the base P2P dev is in the pprP2pWdev.
+		 * Expect that new created pprP2pRoleWdev[i] is freed in
+		 * unregister_netdev/mtk_vif_destructor. And pprP2pRoleWdev[i]
+		 * is reset as pprP2pWdev in mtk_vif_destructor.
 		 */
-		if (gprP2pRoleWdev[i] == gprP2pWdev[i])
-			gprP2pWdev[i] = NULL;
+		if (pprP2pRoleWdev[i] == pprP2pWdev[i])
+			pprP2pWdev[i] = NULL;
 
-#if CFG_ENABLE_UNIFY_WIPHY
-		wiphy = gprP2pRoleWdev[i]->wiphy;
-#else
-		set_wiphy_dev(gprP2pRoleWdev[i]->wiphy, NULL);
-		wiphy_unregister(gprP2pRoleWdev[i]->wiphy);
-		wiphy_free(gprP2pRoleWdev[i]->wiphy);
-#endif
+		wiphy = pprP2pRoleWdev[i]->wiphy;
 
-		kfree(gprP2pRoleWdev[i]);
-		gprP2pRoleWdev[i] = NULL;
+		kfree(pprP2pRoleWdev[i]);
+		pprP2pRoleWdev[i] = NULL;
 	}
 
-	/* This case is that gprP2pWdev isn't equal to gprP2pRoleWdev[0]
-	 * . The gprP2pRoleWdev[0] is created in the p2p cfg80211 add
+	/* This case is that pprP2pWdev isn't equal to pprP2pRoleWdev[0]
+	 * . The pprP2pRoleWdev[0] is created in the p2p cfg80211 add
 	 * iface ops. The two wdev use the same wiphy. Don't double
 	 * free the same wiphy.
 	 * This part isn't expect occur. Because p2pNetUnregister should
-	 * unregister_netdev the new created wdev, and gprP2pRoleWdev[0]
-	 * is reset as gprP2pWdev.
+	 * unregister_netdev the new created wdev, and pprP2pRoleWdev[0]
+	 * is reset as pprP2pWdev.
 	 */
 	for (i = 0; i < KAL_P2P_NUM; i++) {
-		if (gprP2pWdev[i] != NULL) {
-#if CFG_ENABLE_UNIFY_WIPHY
-			wiphy = gprP2pWdev[i]->wiphy;
-#endif
-
-			kfree(gprP2pWdev[i]);
-			gprP2pWdev[i] = NULL;
+		if (pprP2pWdev && pprP2pWdev[i] != NULL) {
+			wiphy = pprP2pWdev[i]->wiphy;
+			kfree(pprP2pWdev[i]);
+			pprP2pWdev[i] = NULL;
 		}
 	}
 #endif	/* CFG_ENABLE_WIFI_DIRECT */
 
 	/* free AIS wdev */
-	if (gprWdev[0]) {
-#if CFG_ENABLE_UNIFY_WIPHY
-		wiphy = wlanGetWiphy();
-#else
-		/* trunk doesn't do set_wiphy_dev, but trunk-ce1 does. */
-		/* set_wiphy_dev(gprWdev->wiphy, NULL); */
-		wiphy_unregister(gprWdev[0]->wiphy);
-		wiphy_free(gprWdev[0]->wiphy);
-#endif
-
+	if (pprWdev && pprWdev[0]) {
+		wiphy = wlanGetWiphyByWdev(pprWdev[0]);
 		for (i = 0; i < KAL_AIS_NUM; i++) {
-			kfree(gprWdev[i]);
-			gprWdev[i] = NULL;
+			kfree(pprWdev[i]);
+			pprWdev[i] = NULL;
 		}
 	}
 
-#if CFG_ENABLE_UNIFY_WIPHY
 	/* unregister & free wiphy */
 	if (wiphy) {
 		/* set_wiphy_dev(wiphy, NULL): set the wiphy->dev->parent = NULL
@@ -3191,22 +5799,48 @@ static void wlanDestroyAllWdev(void)
 		wiphy_unregister(wiphy);
 		wiphy_free(wiphy);
 	}
-#endif
+
+	for (i = 0; i < CFG_MAX_WLAN_DEVICES; i++) {
+		if (aprGlueInfo[i] == prGlueInfo)
+			aprGlueInfo[i] = NULL;
+	}
+
+	kalMemFree(prGlueInfo, VIR_MEM_TYPE, sizeof(struct GLUE_INFO));
 }
 
 void wlanWakeLockInit(struct GLUE_INFO *prGlueInfo)
 {
-#ifdef CONFIG_ANDROID
+#if CFG_ENABLE_WAKE_LOCK
 	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->rIntrWakeLock,
 			   "WLAN interrupt");
 	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->rTimeoutWakeLock,
 			   "WLAN timeout");
+#if CFG_SUPPORT_RX_WORK
+	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->rRxWorkerLock,
+			   "Rx Worker");
+#endif
+#if CFG_SUPPORT_HIF_TX_NAPI
+	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->rHifTxWorkerLock,
+			   "Hif Tx Worker");
+#endif
+#if (CFG_WIFI_PCIE_L2_SUPPORT == 1)
+	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->prDrvOwnWakeLock,
+			   "WLAN Drv Own");
+#endif
+#if CFG_SUPPORT_HRTIMER
+	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->prHrtimerWakeLock,
+			   "Hrtimer");
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	KAL_WAKE_LOCK_INIT(NULL, prGlueInfo->prAlarmTimerWakeLock,
+			   "Alarmtimer");
+#endif
 #endif
 }
 
 void wlanWakeLockUninit(struct GLUE_INFO *prGlueInfo)
 {
-#if defined(CONFIG_ANDROID) && (CFG_ENABLE_WAKE_LOCK)
+#if CFG_ENABLE_WAKE_LOCK
 	if (KAL_WAKE_LOCK_ACTIVE(NULL, prGlueInfo->rIntrWakeLock))
 		KAL_WAKE_UNLOCK(NULL, prGlueInfo->rIntrWakeLock);
 	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->rIntrWakeLock);
@@ -3215,6 +5849,38 @@ void wlanWakeLockUninit(struct GLUE_INFO *prGlueInfo)
 				 prGlueInfo->rTimeoutWakeLock))
 		KAL_WAKE_UNLOCK(NULL, prGlueInfo->rTimeoutWakeLock);
 	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->rTimeoutWakeLock);
+
+#if CFG_SUPPORT_RX_WORK
+	if (KAL_WAKE_LOCK_ACTIVE(NULL,
+				 prGlueInfo->rRxWorkerLock))
+		KAL_WAKE_UNLOCK(NULL, prGlueInfo->rRxWorkerLock);
+	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->rRxWorkerLock);
+#endif
+#if CFG_SUPPORT_HIF_TX_NAPI
+	if (KAL_WAKE_LOCK_ACTIVE(NULL,
+				 prGlueInfo->rHifTxWorkerLock))
+		KAL_WAKE_UNLOCK(NULL, prGlueInfo->rHifTxWorkerLock);
+	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->rHifTxWorkerLock);
+#endif
+#if (CFG_WIFI_PCIE_L2_SUPPORT == 1)
+	if (KAL_WAKE_LOCK_ACTIVE(NULL,
+				 prGlueInfo->prDrvOwnWakeLock))
+		KAL_WAKE_UNLOCK(NULL, prGlueInfo->prDrvOwnWakeLock);
+	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->prDrvOwnWakeLock);
+#endif
+
+#if CFG_SUPPORT_HRTIMER
+	if (KAL_WAKE_LOCK_ACTIVE(NULL,
+				 prGlueInfo->prHrtimerWakeLock))
+		KAL_WAKE_UNLOCK(NULL, prGlueInfo->prHrtimerWakeLock);
+	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->prHrtimerWakeLock);
+#endif
+#if CFG_SUPPORT_ALARMTIMER
+	if (KAL_WAKE_LOCK_ACTIVE(NULL,
+				 prGlueInfo->prAlarmTimerWakeLock))
+		KAL_WAKE_UNLOCK(NULL, prGlueInfo->prAlarmTimerWakeLock);
+	KAL_WAKE_LOCK_DESTROY(NULL, prGlueInfo->prAlarmTimerWakeLock);
+#endif
 #endif
 }
 
@@ -3231,46 +5897,65 @@ void wlanWakeLockUninit(struct GLUE_INFO *prGlueInfo)
  * \retval NULL          Fail to create wireless_dev object
  */
 /*----------------------------------------------------------------------------*/
-static struct lock_class_key rSpinKey[SPIN_LOCK_NUM];
-struct wireless_dev *wlanNetCreate(void *pvData,
+static struct lock_class_key rSpinKey[CFG_MAX_WLAN_DEVICES][SPIN_LOCK_NUM];
+static struct lock_class_key rMutexKey[CFG_MAX_WLAN_DEVICES][MUTEX_NUM];
+#if CFG_SUPPORT_RX_PAGE_POOL
+static struct lock_class_key
+	rMutexPagePoolKey[CFG_MAX_WLAN_DEVICES][PAGE_POOL_NUM];
+#endif
+struct wireless_dev *wlanNetCreate(struct wireless_dev *prWdev,
+		void *pvData,
 		void *pvDriverData)
 {
-	struct wireless_dev *prWdev = gprWdev[0];
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
 	uint32_t i;
+	void *pvDev;
 	struct device *prDev;
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate =
 		(struct NETDEV_PRIVATE_GLUE_INFO *) NULL;
 	struct mt66xx_chip_info *prChipInfo;
-#if CFG_ENABLE_UNIFY_WIPHY
 	struct wiphy *prWiphy = NULL;
-#endif
+	struct net_device *prDevHandler;
+	struct wireless_dev **pprWdev = NULL;
 
 	uint8_t *prInfName = NULL;
 
-	if (prWdev == NULL) {
+	if (!prWdev || !prWdev->wiphy) {
 		DBGLOG(INIT, ERROR,
 		       "No wireless dev exist, abort power on\n");
 		return NULL;
 	}
 
-#if CFG_ENABLE_UNIFY_WIPHY
+	/* Get GlueInfo structure */
+	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
+	if (!prGlueInfo) {
+		DBGLOG(INIT, ERROR,
+		       "No prGlueInfo exist, abort power on\n");
+		return NULL;
+	}
+
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+	if (!pprWdev) {
+		DBGLOG(INIT, ERROR,
+		       "No wireless dev exist, abort power on\n");
+		return NULL;
+	}
+
 	/* The gprWdev is created at initWlan() and isn't reset when the
 	 * disconnection occur. That cause some issue.
 	 */
 	prWiphy = prWdev->wiphy;
-	for (i = 0; i < KAL_AIS_NUM; i++) {
-		if (gprWdev[i]
+	if (pprWdev[0]
 #if CFG_SUPPORT_PERSIST_NETDEV
-			&& !gprNetdev[i]
+		&& !pprWdev[0]->netdev
 #endif
-			) {
-			memset(gprWdev[i], 0, sizeof(struct wireless_dev));
-			gprWdev[i]->wiphy = prWiphy;
-			gprWdev[i]->iftype = NL80211_IFTYPE_STATION;
-		}
+		) {
+		memset(pprWdev[0], 0, sizeof(struct wireless_dev));
+		pprWdev[0]->wiphy = prWiphy;
+		pprWdev[0]->iftype = NL80211_IFTYPE_STATION;
 	}
+
 
 #if (CFG_SUPPORT_SINGLE_SKU == 1)
 	/* XXX: ref from cfg80211_regd_set_wiphy().
@@ -3278,15 +5963,15 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 	 * scan correctly (FW doesn't do scan). The usb_probe message:
 	 * "mtk_reg_notify:(RLM ERROR) Invalid REG state happened. state = 0x6".
 	 */
-	if (rlmDomainGetCtrlState() == REGD_STATE_INVALID)
-		rlmDomainResetCtrlInfo(TRUE);
+	if (rlmDomainGetCtrlState(prGlueInfo) == REGD_STATE_INVALID)
+		rlmDomainResetCtrlInfo(prGlueInfo, TRUE);
 #endif
-#endif	/* CFG_ENABLE_UNIFY_WIPHY */
 
 	/* 4 <1.3> co-relate wiphy & prDev */
-	glGetDev(pvData, &prDev);
-	if (!prDev)
+	glGetDev(pvData, &pvDev);
+	if (!pvDev)
 		DBGLOG(INIT, ERROR, "unable to get struct dev for wlan\n");
+	prDev = (struct device *)pvDev;
 	/* Some kernel API (ex: cfg80211_get_drvinfo) will use wiphy_dev().
 	 * Without set_wiphy_dev(prWdev->wiphy, prDev), those API will crash.
 	 */
@@ -3294,7 +5979,13 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 
 	/* 4 <2> Create Glue structure */
 	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
-	kalMemZero(prGlueInfo, sizeof(struct GLUE_INFO));
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	/* In Multi-Card architecture, the GlueInfo will be initialized every
+	 * time when the wlanProbe() -> wlanCreateWirelessDevice() is run,
+	 * so we don't need to initialize it here.
+	 */
+	wlanResetGlueInfo(prGlueInfo, TRUE);
+#endif
 
 	/* 4 <2.1> Create Adapter structure */
 	prAdapter = (struct ADAPTER *) wlanAdapterCreate(
@@ -3307,7 +5998,7 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 		return NULL;
 	}
 
-	DBGLOG(INIT, INFO, "Adapter allocated: %px\n",
+	DBGLOG(INIT, DEBUG, "Adapter allocated: %px\n",
 			prAdapter);
 	if (prGlueInfo->prAdapter)
 		DBGLOG(INIT, WARN, "Adapter is not null: %px\n",
@@ -3333,23 +6024,10 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 #endif /* CFG_DRIVER_INF_NAME_CHANGE */
 		prInfName = NIC_INF_NAME;
 
-	for (i = 0; i < KAL_AIS_NUM; i++) {
-		struct net_device *prDevHandler;
+
 
 #if CFG_SUPPORT_PERSIST_NETDEV
-		if (!gprNetdev[i]) {
-			prDevHandler = alloc_netdev_mq(
-				sizeof(struct NETDEV_PRIVATE_GLUE_INFO),
-				prInfName,
-#if KERNEL_VERSION(3, 18, 0) <= CFG80211_VERSION_CODE
-				NET_NAME_PREDICTABLE,
-#endif
-				ether_setup,
-				CFG_MAX_TXQ_NUM);
-			gprNetdev[i] = prDevHandler;
-		} else
-			prDevHandler = gprNetdev[i];
-#else
+	if (!pprWdev[0]->netdev) {
 		prDevHandler = alloc_netdev_mq(
 			sizeof(struct NETDEV_PRIVATE_GLUE_INFO),
 			prInfName,
@@ -3358,57 +6036,66 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 #endif
 			ether_setup,
 			CFG_MAX_TXQ_NUM);
+	} else
+		prDevHandler = pprWdev[0]->netdev;
+#else
+	prDevHandler = alloc_netdev_mq(
+		sizeof(struct NETDEV_PRIVATE_GLUE_INFO),
+		prInfName,
+#if KERNEL_VERSION(3, 18, 0) <= CFG80211_VERSION_CODE
+		NET_NAME_PREDICTABLE,
+#endif
+		ether_setup,
+		CFG_MAX_TXQ_NUM);
 #endif /* end of CFG_SUPPORT_PERSIST_NETDEV */
 
-		if (!prDevHandler) {
-			DBGLOG(INIT, ERROR,
-				"Allocating memory to net_device context failed\n");
-			goto netcreate_err;
-		}
-
-		/* Device can help us to save at most 3000 packets,
-		 * after we stopped queue
-		 */
-		prDevHandler->tx_queue_len = 3000;
-		DBGLOG(INIT, TRACE, "net_device prDev(0x%p) allocated\n",
-			prDevHandler);
-
-		/* 4 <3.1.1> Initialize net device varaiables */
-		prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
-			netdev_priv(prDevHandler);
-		prNetDevPrivate->prGlueInfo = prGlueInfo;
-
-		prDevHandler->needed_headroom =
-			NIC_TX_DESC_AND_PADDING_LENGTH +
-			prChipInfo->txd_append_size;
-		prDevHandler->netdev_ops = &wlan_netdev_ops;
-#ifdef CONFIG_WIRELESS_EXT
-		prDevHandler->wireless_handlers =
-			&wext_handler_def;
-#endif
-		netif_carrier_off(prDevHandler);
-		netif_tx_stop_all_queues(prDevHandler);
-		kalResetStats(prDevHandler);
-
-		/* 4 <3.1.2> co-relate with wiphy bi-directionally */
-		prDevHandler->ieee80211_ptr = gprWdev[i];
-
-		gprWdev[i]->netdev = prDevHandler;
-
-		/* 4 <3.1.3> co-relate net device & prDev */
-		SET_NETDEV_DEV(prDevHandler,
-				wiphy_dev(prWdev->wiphy));
-
-		/* 4 <3.1.4> set device to glue */
-		prGlueInfo->prDev = prDev;
-
-		/* 4 <3.2> Initialize glue variables */
-		kalSetMediaStateIndicated(prGlueInfo,
-			MEDIA_STATE_DISCONNECTED,
-			i);
+	if (!prDevHandler) {
+		DBGLOG(INIT, ERROR,
+			"Allocating memory to net_device context failed\n");
+		goto netcreate_err;
 	}
 
-	prGlueInfo->prDevHandler = gprWdev[0]->netdev;
+#if KERNEL_VERSION(4, 14, 0) <= CFG80211_VERSION_CODE
+	prDevHandler->priv_destructor = mtk_vif_destructor;
+#else
+	prDevHandler->destructor = mtk_vif_destructor;
+#endif
+
+	/* Device can help us to save at most 3000 packets,
+	 * after we stopped queue
+	 */
+	prDevHandler->tx_queue_len = 3000;
+	DBGLOG(INIT, TRACE, "net_device prDev(0x%p) allocated\n",
+		prDevHandler);
+
+	/* 4 <3.1.1> Initialize net device varaiables */
+	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
+		netdev_priv(prDevHandler);
+	prNetDevPrivate->prGlueInfo = prGlueInfo;
+
+	prDevHandler->needed_headroom = wlanGetTxNeededHeadRoom(prAdapter);
+	prDevHandler->netdev_ops = &wlan_netdev_ops;
+#ifdef CONFIG_WIRELESS_EXT
+	prDevHandler->wireless_handlers = &wext_handler_def;
+#endif
+	netif_carrier_off(prDevHandler);
+	netif_tx_stop_all_queues(prDevHandler);
+	kalResetStats(prDevHandler);
+
+	/* 4 <3.1.2> co-relate with wiphy bi-directionally */
+	prDevHandler->ieee80211_ptr = pprWdev[0];
+
+	pprWdev[0]->netdev = prDevHandler;
+
+	/* 4 <3.1.3> co-relate net device & prDev */
+	SET_NETDEV_DEV(prDevHandler,
+			wiphy_dev(prWdev->wiphy));
+	prGlueInfo->fgIsInSuspend = 0;
+
+	/* 4 <3.1.4> set device to glue */
+	prGlueInfo->prDev = prDev;
+
+	prGlueInfo->prDevHandler = pprWdev[0]->netdev;
 	prGlueInfo->ePowerState = ParamDeviceStateD0;
 #if !CFG_SUPPORT_PERSIST_NETDEV
 	prGlueInfo->fgIsRegistered = FALSE;
@@ -3433,7 +6120,13 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 	init_completion(&prGlueInfo->rHifHaltComp);
 	init_completion(&prGlueInfo->rRxHaltComp);
 #endif
-
+#if CFG_SUPPORT_NAN
+	init_completion(&prGlueInfo->rNanHaltComp);
+	init_completion(&prGlueInfo->rNanDissolveComp);
+#endif
+#if (CFG_SUPPORT_MLO_STA_NAN_FALLBACK == 1)
+	init_completion(&prGlueInfo->rNanAisComp);
+#endif
 #if CFG_SUPPORT_NCHO
 	init_completion(&prGlueInfo->rAisChGrntComp);
 #endif
@@ -3441,17 +6134,39 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 	/* initialize timer for OID timeout checker */
 	kalOsTimerInitialize(prGlueInfo, kalTimeoutHandler);
 
-	for (i = 0; i < SPIN_LOCK_NUM; i++) {
-		spin_lock_init(&prGlueInfo->rSpinLock[i]);
-		lockdep_set_class(&prGlueInfo->rSpinLock[i], &rSpinKey[i]);
+	if (prGlueInfo->u4DevNum >= CFG_MAX_WLAN_DEVICES) {
+		DBGLOG(INIT, ERROR, "prGlueInfo missing\n");
+		goto netcreate_err;
 	}
 
-	for (i = 0; i < MUTEX_NUM; i++)
+	for (i = 0; i < SPIN_LOCK_NUM; i++) {
+		spin_lock_init(&prGlueInfo->rSpinLock[i]);
+		lockdep_set_class(
+			&prGlueInfo->rSpinLock[i],
+			&rSpinKey[prGlueInfo->u4DevNum][i]);
+	}
+
+	for (i = 0; i < MUTEX_NUM; i++) {
 		mutex_init(&prGlueInfo->arMutex[i]);
+		lockdep_set_class(
+			&prGlueInfo->arMutex[i],
+			&rMutexKey[prGlueInfo->u4DevNum][i]);
+	}
+
+#if CFG_SUPPORT_RX_PAGE_POOL
+	for (i = 0; i < PAGE_POOL_NUM; i++) {
+		mutex_init(&prGlueInfo->arMutexPagePool[i]);
+		lockdep_set_class(
+			&prGlueInfo->arMutexPagePool[i],
+			&rMutexPagePoolKey[prGlueInfo->u4DevNum][i]);
+	}
+#endif
 
 	/* initialize semaphore for ioctl */
 	sema_init(&prGlueInfo->ioctl_sem, 1);
-
+#if (CFG_WIFI_PCIE_L2_SUPPORT == 1)
+	sema_init(&prGlueInfo->rSuspendSem, 1);
+#endif
 #if CFG_SUPPORT_SDIO_READ_WRITE_PATTERN
 	/* initialize SDIO read-write pattern control */
 	prGlueInfo->fgEnSdioTestPattern = FALSE;
@@ -3464,7 +6179,9 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 	prGlueInfo->i4TxPendingCmdNum = 0;
 	QUEUE_INITIALIZE(&prGlueInfo->rTxQueue);
 	glSetHifInfo(prGlueInfo, (unsigned long) pvData);
-
+#if (CFG_SUPPORT_MBRAIN_WIFI_WKUP_HOST == 1)
+	QUEUE_INITIALIZE(&prAdapter->rMbrWiFiWkUpRsnQueue);
+#endif
 	/* Init wakelock */
 	wlanWakeLockInit(prGlueInfo);
 
@@ -3476,6 +6193,15 @@ struct wireless_dev *wlanNetCreate(void *pvData,
 	prGlueInfo->u4TxThreadPid = 0xffffffff;
 	prGlueInfo->u4RxThreadPid = 0xffffffff;
 	prGlueInfo->u4HifThreadPid = 0xffffffff;
+#endif
+
+#if (CFG_CE_ASSERT_DUMP == 1)
+	init_waitqueue_head(&(prGlueInfo->waitq_coredump));
+	skb_queue_head_init(&(prGlueInfo->rCoreDumpSkbQueue));
+#endif
+
+#if CFG_WIFI_TESTMODE_FW_REDOWNLOAD
+	init_waitqueue_head(&prGlueInfo->waitQTestFwDl);
 #endif
 
 	return prWdev;
@@ -3502,6 +6228,7 @@ netcreate_err:
 void wlanNetDestroy(struct wireless_dev *prWdev)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
+	struct ADAPTER *prAdapter;
 
 	ASSERT(prWdev);
 
@@ -3513,6 +6240,15 @@ void wlanNetDestroy(struct wireless_dev *prWdev)
 	/* prGlueInfo is allocated with net_device */
 	WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
 	ASSERT(prGlueInfo);
+	if (prGlueInfo->prAdapter)
+		DBGLOG(INIT, DEBUG, "Prepare to Destroy Adapter: %px\n",
+			prGlueInfo->prAdapter);
+	else
+		DBGLOG(INIT, WARN, "Adapter is null\n");
+
+#if (CFG_CE_ASSERT_DUMP == 1)
+	skb_queue_purge(&(prGlueInfo->rCoreDumpSkbQueue));
+#endif
 
 	/* prWdev: base AIS dev
 	 * Because the interface dev (ex: usb_device) would be free
@@ -3531,13 +6267,9 @@ void wlanNetDestroy(struct wireless_dev *prWdev)
 
 	glClearHifInfo(prGlueInfo);
 
-	if (prGlueInfo->prAdapter)
-		DBGLOG(INIT, INFO, "Destroy Adapter: %px\n",
-			prGlueInfo->prAdapter);
-	else
-		DBGLOG(INIT, WARN, "Adapter is null\n");
-	wlanAdapterDestroy(prGlueInfo->prAdapter);
+	prAdapter = prGlueInfo->prAdapter;
 	prGlueInfo->prAdapter = NULL;
+	wlanAdapterDestroy(prAdapter);
 
 	/* Free net_device and private data, which are allocated by
 	 * alloc_netdev().
@@ -3548,25 +6280,180 @@ void wlanNetDestroy(struct wireless_dev *prWdev)
 		uint32_t u4Idx = 0;
 
 		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			if (gprWdev[u4Idx] && gprWdev[u4Idx]->netdev) {
-				rtnl_lock();
-				gprWdev[u4Idx]->netdev->wireless_handlers =
-					NULL;
-				rtnl_unlock();
+			struct net_device *ndev =
+				wlanGetAisNetDev(prGlueInfo, u4Idx);
+
+			if (ndev) {
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+				if (!g_fgWlanOnOffHoldRtnlLock)
+#endif
+					rtnl_lock();
+				ndev->wireless_handlers = NULL;
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+				if (!g_fgWlanOnOffHoldRtnlLock)
+#endif
+					rtnl_unlock();
 			}
 		}
 	}
 #endif
 #else
-	wlanFreeNetDev();
+	wlanFreeNetDev(prGlueInfo->prDevHandler);
 #endif
-	/* gPrDev is assigned by prGlueInfo->prDevHandler,
+	/* prNetDevice is assigned by prGlueInfo->prDevHandler,
 	 * set NULL to this global variable.
 	 */
-	gPrDev = NULL;
+	prGlueInfo->prNetDevice = NULL;
 
 }				/* end of wlanNetDestroy() */
 
+#if (CFG_SUPPORT_IGMP_OFLD == 1)
+
+#define IGMP_RESP_TYPE				0x22
+#define IGMP_RESP_PREFIX_SIZE			8
+#define IGMP_RESP_TYPE_OFFSET			0
+#define IGMP_RESP_GRP_ADDR_COUNT_OFFSET		6
+#define IGMP_RESP_GRP_TYPE_OFFSET		0
+#define IGMP_RESP_GRP_SRC_COUNT_OFFSET		2
+#define IGMP_RESP_GRP_MC_ADDR_OFFSET		4
+
+void wlanSetMcGroupList(struct GLUE_INFO *prGlueInfo,
+	struct net_device *prDev,
+	uint8_t fgEnable,
+	uint8_t *prNum,
+	struct PARAM_MULTICAST_LIST *prAddrList)
+{
+	uint16_t u2GroupAddrCount = 0, u2TotalLen = 0;
+	uint8_t *prOfldBuf = NULL, *prPos = NULL;
+	uint32_t u4SetInfoLen = 0;
+	struct PARAM_OFLD_INFO rInfo;
+
+	struct in_device *in_dev;
+	struct ip_mc_list *pmc = NULL;
+
+	uint8_t i;
+	uint8_t aucMcIpMask[IPV4_ADDR_LEN] = {255, 128, 0, 0};
+	uint8_t aucMcAddr[MAC_ADDR_LEN]	 = {
+			0x01, 0x00, 0x5E, 0x00, 0x00, 0x00};
+	uint8_t aucDstMcAddr[MAC_ADDR_LEN] = {
+			0x01, 0x00, 0x5E, 0x00, 0x00, 0x01};
+
+	kalMemZero(&rInfo, sizeof(struct PARAM_OFLD_INFO));
+	rInfo.ucType = PKT_OFLD_TYPE_IGMP;
+
+	if (fgEnable) {
+
+		down(&prGlueInfo->halt_sem);
+		if (prGlueInfo->u4HaltFlag) {
+			up(&prGlueInfo->halt_sem);
+			return;
+		}
+
+		in_dev = __in_dev_get_rtnl(prDev);
+
+		rInfo.ucOp = PKT_OFLD_OP_ENABLE;
+
+		for (pmc = rtnl_dereference(in_dev->mc_list);
+			pmc != NULL; pmc = rtnl_dereference(pmc->next_rcu)) {
+			uint8_t ucType = 0;
+			struct ip_sf_list *psf, *psf_next, **psf_list;
+
+			if (htonl(pmc->multiaddr) == 0xe0000001)
+				continue;
+
+			if (u2GroupAddrCount == 0) {
+				prOfldBuf = &rInfo.aucBuf[0];
+				kalMemZero(prOfldBuf, PKT_OFLD_BUF_SIZE);
+				prOfldBuf[IGMP_RESP_TYPE_OFFSET] =
+					IGMP_RESP_TYPE;
+				prPos = prOfldBuf + IGMP_RESP_PREFIX_SIZE;
+				u2TotalLen += IGMP_RESP_PREFIX_SIZE;
+			}
+			if (pmc->sfcount[MCAST_EXCLUDE])
+				ucType = IGMPV3_MODE_IS_EXCLUDE;
+			else
+				ucType = IGMPV3_MODE_IS_INCLUDE;
+
+			psf_list = &pmc->sources;
+
+			prPos[IGMP_RESP_GRP_TYPE_OFFSET] = ucType;
+			prPos += IGMP_RESP_GRP_MC_ADDR_OFFSET;
+			u2TotalLen += IGMP_RESP_GRP_MC_ADDR_OFFSET;
+			kalMemCopy(prPos, &pmc->multiaddr, IPV4_ADDR_LEN);
+			DBGLOG(INIT, TRACE, "Addr %d.%d.%d.%d.\n",
+				prPos[0], prPos[1], prPos[2], prPos[3]);
+
+			if (prAddrList &&
+					u2GroupAddrCount < MAX_NUM_GROUP_ADDR) {
+				kalMemCopy(
+				&prAddrList->aucMcAddrList[u2GroupAddrCount],
+				aucMcAddr, MAC_ADDR_LEN);
+
+				for (i = 0; i < IPV4_ADDR_LEN; i++) {
+					prAddrList->aucMcAddrList[
+					u2GroupAddrCount][i + 2]
+						|= prPos[i] & (~aucMcIpMask[i]);
+				}
+			}
+			prPos += IPV4_ADDR_LEN;
+			u2TotalLen += IPV4_ADDR_LEN;
+			if (*psf_list) {
+				uint16_t u2SrcCnt = 0;
+
+				for (psf = *psf_list; psf; psf = psf_next) {
+					psf_next = psf->sf_next;
+					kalMemCopy(prPos, &psf->sf_inaddr,
+							IPV4_ADDR_LEN);
+
+					DBGLOG(INIT, TRACE,
+						"Src Addr %d.%d.%d.%d.\n",
+						prPos[0], prPos[1],
+						prPos[2], prPos[3]);
+
+					prPos += IPV4_ADDR_LEN;
+					u2TotalLen += IPV4_ADDR_LEN;
+					u2SrcCnt++;
+				}
+
+				WLAN_SET_FIELD_BE16(
+					&prPos[IGMP_RESP_GRP_SRC_COUNT_OFFSET],
+					u2SrcCnt);
+			}
+			u2GroupAddrCount++;
+		}
+
+		up(&prGlueInfo->halt_sem);
+		if (u2GroupAddrCount > 0) {
+			if (prNum) {
+				kalMemCopy(
+				&prAddrList->aucMcAddrList[u2GroupAddrCount],
+				aucDstMcAddr, MAC_ADDR_LEN);
+				*prNum = u2GroupAddrCount + 1;
+			}
+
+			WLAN_SET_FIELD_BE16(
+				&prOfldBuf[IGMP_RESP_GRP_ADDR_COUNT_OFFSET],
+				u2GroupAddrCount);
+
+			rInfo.u4TotalLen = (prPos - prOfldBuf);
+			rInfo.u4BufLen = rInfo.u4TotalLen;
+
+			kalIoctl(prGlueInfo,
+				wlanoidSetOffloadInfo, &rInfo,
+				sizeof(struct PARAM_OFLD_INFO),
+				&u4SetInfoLen);
+		}
+	} else {
+		rInfo.ucOp = PKT_OFLD_OP_DISABLE;
+		kalIoctl(prGlueInfo,
+				wlanoidSetOffloadInfo, &rInfo,
+				sizeof(struct PARAM_OFLD_INFO),
+				&u4SetInfoLen);
+	}
+
+}
+
+#endif /* CFG_SUPPORT_IGMP_OFLD */
 void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 			u_int8_t fgEnable)
 {
@@ -3578,9 +6465,10 @@ void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 	if (!prGlueInfo)
 		return;
 
+	prGlueInfo->prAdapter->fgIsInSuspendMode = fgEnable;
 
 	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		prDev = wlanGetNetDev(prGlueInfo, u4Idx);
+		prDev = wlanGetAisNetDev(prGlueInfo, u4Idx);
 		if (!prDev)
 			continue;
 
@@ -3590,79 +6478,161 @@ void wlanSetSuspendMode(struct GLUE_INFO *prGlueInfo,
 			prGlueInfo->prAdapter->u4OsPacketFilter &
 			(~PARAM_PACKET_FILTER_P2P_MASK);
 #endif
-		if (kalIoctl(prGlueInfo,
-			wlanoidSetCurrentPacketFilter,
-			&u4PacketFilter,
-			sizeof(u4PacketFilter), FALSE, FALSE, TRUE,
+		if (kalIoctl(prGlueInfo, wlanoidSetCurrentPacketFilter,
+			&u4PacketFilter, sizeof(u4PacketFilter),
 			&u4SetInfoLen) != WLAN_STATUS_SUCCESS)
 			DBGLOG(INIT, ERROR, "set packet filter failed.\n");
 
-#if !CFG_SUPPORT_DROP_ALL_MC_PACKET
+#if (!CFG_SUPPORT_DROP_ALL_MC_PACKET && \
+	(!CFG_WOW_SUPPORT || CFG_SUPPORT_MDNS_ALLOWLIST == 1))
 		if (fgEnable) {
 			/* Prepare IPv6 RA packet when suspend */
-			uint8_t MC_address[ETH_ALEN] = {0x33, 0x33, 0, 0, 0, 1};
+			struct PARAM_MULTICAST_LIST rMcAddrList;
+			uint8_t ucNum = 0;
+			uint8_t aucDefaultAddr[MAC_ADDR_LEN] = {
+					0x33, 0x33, 0, 0, 0, 1};
 
+#if (CFG_SUPPORT_MDNS_ALLOWLIST == 1)
+			uint8_t aucMdnsIpv4Addr[MAC_ADDR_LEN] = {
+					0x01, 0x00, 0x5E, 0, 0, 0xFB};
+			uint8_t aucMdnsIpv6Addr[MAC_ADDR_LEN] = {
+					0x33, 0x33, 0, 0, 0, 0xFB};
+			uint8_t aucSsdpAddr[MAC_ADDR_LEN] = {
+				0x01, 0x00, 0x5E, 0x7F, 0xFF, 0xFA};
+#endif
+			kalMemZero(&rMcAddrList,
+					sizeof(struct PARAM_MULTICAST_LIST));
+
+#if (CFG_SUPPORT_IGMP_OFLD == 1)
+#ifdef DX5_TC10_TODO /* DX5 TC10 */
+			DBGLOG(INIT, WARN,
+					"Processing u4Idx %d\n", u4Idx);
+			wlanSetMcGroupList(prGlueInfo, prDev, TRUE,
+						&ucNum,
+						&rMcAddrList);
+#endif
+#endif
+			if (ucNum < MAX_NUM_GROUP_ADDR) {
+				COPY_MAC_ADDR(
+					&rMcAddrList.aucMcAddrList[ucNum],
+					aucDefaultAddr);
+				ucNum++;
+			}
+#if (CFG_SUPPORT_MDNS_ALLOWLIST == 1)
+			if (ucNum < MAX_NUM_GROUP_ADDR) {
+				COPY_MAC_ADDR(
+					&rMcAddrList.aucMcAddrList[ucNum],
+					aucMdnsIpv4Addr);
+				ucNum++;
+			}
+
+			if (ucNum < MAX_NUM_GROUP_ADDR) {
+				COPY_MAC_ADDR(
+					&rMcAddrList.aucMcAddrList[ucNum],
+					aucMdnsIpv6Addr);
+				ucNum++;
+			}
+
+			if (ucNum < MAX_NUM_GROUP_ADDR) {
+				COPY_MAC_ADDR(
+					&rMcAddrList.aucMcAddrList[ucNum],
+					aucSsdpAddr);
+				ucNum++;
+			}
+#endif
+			rMcAddrList.ucBssIdx = u4Idx;
+			rMcAddrList.ucAddrNum = ucNum;
+			rMcAddrList.fgIsOid = TRUE;
 			kalIoctl(prGlueInfo,
-				wlanoidSetMulticastList, MC_address, ETH_ALEN,
-				FALSE, FALSE, TRUE, &u4SetInfoLen);
+				wlanoidSetMulticastList, &rMcAddrList,
+				sizeof(struct PARAM_MULTICAST_LIST),
+				&u4SetInfoLen);
 		} else if (u4PacketFilter & PARAM_PACKET_FILTER_MULTICAST) {
 			/* Prepare multicast address list when resume */
 			struct netdev_hw_addr *ha;
-			uint8_t *prMCAddrList = NULL;
+			struct PARAM_MULTICAST_LIST rMcAddrList;
 			uint32_t i = 0;
 
-			down(&g_halt_sem);
-			if (g_u4HaltFlag) {
-				up(&g_halt_sem);
+			down(&prGlueInfo->halt_sem);
+			if (prGlueInfo->u4HaltFlag) {
+				up(&prGlueInfo->halt_sem);
 				return;
 			}
 
-			prMCAddrList = kalMemAlloc(
-				MAX_NUM_GROUP_ADDR * ETH_ALEN, VIR_MEM_TYPE);
-			if (!prMCAddrList) {
-				DBGLOG(INIT, WARN,
-					"prMCAddrList memory alloc fail!\n");
-				up(&g_halt_sem);
-				continue;
-			}
+			kalMemZero(&rMcAddrList,
+					sizeof(struct PARAM_MULTICAST_LIST));
 
 			/* Avoid race condition with kernel net subsystem */
 			netif_addr_lock_bh(prDev);
 
 			netdev_for_each_mc_addr(ha, prDev) {
 				if (i < MAX_NUM_GROUP_ADDR) {
-					kalMemCopy(
-						(prMCAddrList + i * ETH_ALEN),
-						ha->addr, ETH_ALEN);
+					COPY_MAC_ADDR(
+						&rMcAddrList.aucMcAddrList[i],
+						ha->addr);
 					i++;
 				}
 			}
 
 			netif_addr_unlock_bh(prDev);
 
-			up(&g_halt_sem);
+			up(&prGlueInfo->halt_sem);
 
+			rMcAddrList.ucBssIdx = u4Idx;
+			rMcAddrList.ucAddrNum = i;
+			rMcAddrList.fgIsOid = TRUE;
 			kalIoctl(prGlueInfo, wlanoidSetMulticastList,
-				prMCAddrList, (i * ETH_ALEN), FALSE, FALSE,
-				TRUE, &u4SetInfoLen);
+				&rMcAddrList,
+				sizeof(struct PARAM_MULTICAST_LIST),
+				 &u4SetInfoLen);
 
-			kalMemFree(prMCAddrList, VIR_MEM_TYPE,
-				MAX_NUM_GROUP_ADDR * ETH_ALEN);
+#if (CFG_SUPPORT_IGMP_OFLD == 1)
+			wlanSetMcGroupList(prGlueInfo, prDev, FALSE,
+						NULL, NULL);
+#endif /* CFG_SUPPORT_IGMP_OFLD */
+
 		}
 #endif
+
+#if (CFG_SUPPORT_SCREENON_OFLD == 1)
+		kalSetNetAddressFromInterface(prGlueInfo, prDev, TRUE);
+#else
 		kalSetNetAddressFromInterface(prGlueInfo, prDev, fgEnable);
+#endif
 		wlanNotifyFwSuspend(prGlueInfo, prDev, fgEnable);
 	}
+
+#ifdef CFG_SUPPORT_TWT_EXT
+	if (IS_FEATURE_ENABLED(
+			prGlueInfo->prAdapter->rWifiVar.ucTWTRequester)) {
+		if (fgEnable) {
+			twtPlannerCheckTeardownSuspend(prGlueInfo->prAdapter,
+				TRUE, FALSE, TEARDOWN_BY_OTHERS);
+		} else {
+			twtPlannerCheckResume(prGlueInfo->prAdapter);
+		}
+	}
+
+#endif
+
+#if CFG_SUPPORT_NAN
+	if (prGlueInfo->prAdapter->fgIsNANRegistered) {
+		if (fgEnable) {
+			DBGLOG(NAN, DEBUG,
+				"Enter suspend mode, SetDWInterval 8\n");
+			nanDevSetDWInterval(prGlueInfo->prAdapter, 8);
+		} else {
+			DBGLOG(NAN, DEBUG,
+				"Leave suspend mode, SetDWInterval 1\n");
+			nanDevSetDWInterval(prGlueInfo->prAdapter, 1);
+		}
+	}
+#endif
 }
 
 #if CFG_ENABLE_EARLY_SUSPEND
-static struct early_suspend wlan_early_suspend_desc = {
-	.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN,
-};
-
 static void wlan_early_suspend(struct early_suspend *h)
 {
-	struct net_device *prDev = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 
 	/* 4 <1> Sanity Check */
@@ -3673,18 +6643,17 @@ static void wlan_early_suspend(struct early_suspend *h)
 		return;
 	}
 
-	prDev = arWlanDevInfo[u4WlanDevNum - 1].prDev;
-	if (!prDev)
+	if (!h) {
+		DBGLOG(INIT, ERROR, "early_suspend is NULL\n");
 		return;
+	}
 
-	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
-	if (!prGlueInfo)
-		return;
+	prGlueInfo = CONTAINER_OF(h, struct GLUE_INFO, wlan_early_suspend_desc);
 
-	DBGLOG(INIT, INFO, "********<%s>********\n", __func__);
+	DBGLOG(INIT, DEBUG, "********<%s>********\n", __func__);
 
 	if (prGlueInfo->fgIsInSuspendMode == TRUE) {
-		DBGLOG(INIT, INFO, "%s: Already in suspend mode, SKIP!\n",
+		DBGLOG(INIT, DEBUG, "%s: Already in suspend mode, SKIP!\n",
 		       __func__);
 		return;
 	}
@@ -3697,7 +6666,6 @@ static void wlan_early_suspend(struct early_suspend *h)
 
 static void wlan_late_resume(struct early_suspend *h)
 {
-	struct net_device *prDev = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 
 	/* 4 <1> Sanity Check */
@@ -3708,18 +6676,17 @@ static void wlan_late_resume(struct early_suspend *h)
 		return;
 	}
 
-	prDev = arWlanDevInfo[u4WlanDevNum - 1].prDev;
-	if (!prDev)
+	if (!h) {
+		DBGLOG(INIT, ERROR, "early_suspend is NULL\n");
 		return;
+	}
 
-	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
-	if (!prGlueInfo)
-		return;
+	prGlueInfo = CONTAINER_OF(h, struct GLUE_INFO, wlan_early_suspend_desc);
 
-	DBGLOG(INIT, INFO, "********<%s>********\n", __func__);
+	DBGLOG(INIT, DEBUG, "********<%s>********\n", __func__);
 
 	if (prGlueInfo->fgIsInSuspendMode == FALSE) {
-		DBGLOG(INIT, INFO, "%s: Not in suspend mode, SKIP!\n",
+		DBGLOG(INIT, DEBUG, "%s: Not in suspend mode, SKIP!\n",
 		       __func__);
 		return;
 	}
@@ -3728,15 +6695,18 @@ static void wlan_late_resume(struct early_suspend *h)
 
 	/* 4 <2> Set suspend mode for each network */
 	wlanSetSuspendMode(prGlueInfo, FALSE);
+#if CFG_ENABLE_WIFI_DIRECT
 	p2pSetSuspendMode(prGlueInfo, FALSE);
+#endif
 }
 #endif
 
-#if (CFG_MTK_ANDROID_WMT || WLAN_INCLUDE_PROC)
+#if (CFG_MTK_ANDROID_WMT || WLAN_INCLUDE_PROC) && CFG_ENABLE_WIFI_DIRECT
 
-void reset_p2p_mode(struct GLUE_INFO *prGlueInfo)
+void reset_p2p_mode(struct GLUE_INFO *prGlueInfo,
+	uint8_t fgIsRtnlLockAcquired, u_int8_t fgIsWiphyLockHeld)
 {
-	struct PARAM_CUSTOM_P2P_SET_STRUCT rSetP2P;
+	struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT rSetP2P;
 	uint32_t rWlanStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
 
@@ -3745,27 +6715,49 @@ void reset_p2p_mode(struct GLUE_INFO *prGlueInfo)
 
 	rSetP2P.u4Enable = 0;
 	rSetP2P.u4Mode = 0;
+	rSetP2P.fgIsRtnlLockAcquired = fgIsRtnlLockAcquired;
 
-	p2pNetUnregister(prGlueInfo, FALSE);
+	p2pNetUnregister(prGlueInfo, fgIsRtnlLockAcquired, fgIsWiphyLockHeld);
 
 	rWlanStatus = kalIoctl(prGlueInfo, wlanoidSetP2pMode,
 			(void *) &rSetP2P,
-			sizeof(struct PARAM_CUSTOM_P2P_SET_STRUCT),
-			FALSE, FALSE, TRUE, &u4BufLen);
+			sizeof(struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT),
+			&u4BufLen);
 
 	if (rWlanStatus != WLAN_STATUS_SUCCESS)
-		p2pRemove(prGlueInfo);
+		p2pRemove(prGlueInfo, fgIsRtnlLockAcquired);
 
-	DBGLOG(INIT, INFO,
+	DBGLOG(INIT, DEBUG,
 			"ret = 0x%08x\n", (uint32_t) rWlanStatus);
 }
 
+int set_p2p_mode_handler_wrapper(struct net_device *netdev,
+		struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode)
+{
+	struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT rP2pmodeWithLock;
+	int ret;
+
+	DBGLOG(INIT, TRACE, "set p2p enable[%d], mode[%d]\n",
+		p2pmode.u4Enable, p2pmode.u4Mode);
+
+	rP2pmodeWithLock.u4Enable = p2pmode.u4Enable;
+	rP2pmodeWithLock.u4Mode = p2pmode.u4Mode;
+
+	rP2pmodeWithLock.fgIsRtnlLockAcquired = TRUE;
+	rP2pmodeWithLock.fgIsWiphyLockHeld = FALSE;
+	rtnl_lock();
+	ret = set_p2p_mode_handler(netdev, rP2pmodeWithLock);
+	rtnl_unlock();
+
+	return ret;
+}
+
 int set_p2p_mode_handler(struct net_device *netdev,
-			 struct PARAM_CUSTOM_P2P_SET_STRUCT p2pmode)
+			 struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT p2pmode)
 {
 	struct GLUE_INFO *prGlueInfo = *((struct GLUE_INFO **)
 					 netdev_priv(netdev));
-	struct PARAM_CUSTOM_P2P_SET_STRUCT rSetP2P;
+	struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT rSetP2P = {0};
 	uint32_t rWlanStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
 
@@ -3779,31 +6771,21 @@ int set_p2p_mode_handler(struct net_device *netdev,
 	}
 #endif /*CFG_MTK_ANDROID_WMT*/
 
+#if CFG_SUPPORT_NAN
+	if ((!rSetP2P.u4Enable) && (kalIsResetting() == FALSE)) {
+		struct ADAPTER *ad = prGlueInfo->prAdapter;
+
+		if (ad->rWifiVar.u4NanDissolveOffTimeout)
+			nanNdpDissolve(ad,
+				ad->rWifiVar.u4NanDissolveOffTimeout);
+	}
+#endif
+
 	/* Remember original ifindex for reset case */
-	if (kalIsResetting()) {
-		struct GL_P2P_INFO *prP2PInfo = NULL;
-		int i = 0;
-
-		for (i = 0 ; i < KAL_P2P_NUM; i++) {
-			prP2PInfo = prGlueInfo->prP2PInfo[i];
-
-			if (!prP2PInfo ||
-				!prP2PInfo->aprRoleHandler ||
-				!prP2PInfo->prWdev)
-				continue;
-
-			/* Only restore sap part */
-			if (prP2PInfo->prWdev->iftype != NL80211_IFTYPE_AP)
-				continue;
-
-			g_u4DevIdx[i] =
-				prP2PInfo->aprRoleHandler->ifindex;
-		}
-
-		if (prGlueInfo->prAdapter->rWifiVar.u4RegP2pIfAtProbe) {
-			DBGLOG(INIT, WARN, "Resetting p2p mode at probe\n");
-			return 0;
-		}
+	if (kalIsResetting() &&
+	    prGlueInfo->prAdapter->rWifiVar.u4RegP2pIfAtProbe) {
+		DBGLOG(INIT, INFO, "Resetting p2p mode at probe\n");
+		return 0;
 	}
 
 	/* Resetting p2p mode if registered to avoid launch KE */
@@ -3811,25 +6793,30 @@ int set_p2p_mode_handler(struct net_device *netdev,
 		&& prGlueInfo->prAdapter->fgIsP2PRegistered
 		&& !kalIsResetting()) {
 		DBGLOG(INIT, WARN, "Resetting p2p mode\n");
-		reset_p2p_mode(prGlueInfo);
+		reset_p2p_mode(prGlueInfo, p2pmode.fgIsRtnlLockAcquired,
+			       p2pmode.fgIsWiphyLockHeld);
 	}
 
 	rSetP2P.u4Enable = p2pmode.u4Enable;
 	rSetP2P.u4Mode = p2pmode.u4Mode;
+	rSetP2P.fgIsRtnlLockAcquired = p2pmode.fgIsRtnlLockAcquired;
 
 	if ((!rSetP2P.u4Enable) && (kalIsResetting() == FALSE))
-		p2pNetUnregister(prGlueInfo, FALSE);
+		p2pNetUnregister(prGlueInfo, p2pmode.fgIsRtnlLockAcquired,
+				 p2pmode.fgIsWiphyLockHeld);
 
 	rWlanStatus = kalIoctl(prGlueInfo, wlanoidSetP2pMode,
 			(void *) &rSetP2P,
-			sizeof(struct PARAM_CUSTOM_P2P_SET_STRUCT),
-			FALSE, FALSE, TRUE, &u4BufLen);
+			sizeof(struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT),
+			&u4BufLen);
 
-	DBGLOG(INIT, INFO,
-			"ret = 0x%08x, p2p reg = %d, resetting = %d\n",
-			(uint32_t) rWlanStatus,
-			prGlueInfo->prAdapter->fgIsP2PRegistered,
-			kalIsResetting());
+	DBGLOG(INIT, DEBUG,
+		"Mode%d: enable=%u, ret = 0x%08x, p2p reg = %d, resetting = %d\n",
+		rSetP2P.u4Mode,
+		rSetP2P.u4Enable,
+		(uint32_t) rWlanStatus,
+		prGlueInfo->prAdapter->fgIsP2PRegistered,
+		kalIsResetting());
 
 
 	/* Need to check fgIsP2PRegistered, in case of whole chip reset.
@@ -3839,7 +6826,7 @@ int set_p2p_mode_handler(struct net_device *netdev,
 	if ((rSetP2P.u4Enable)
 	    && (prGlueInfo->prAdapter->fgIsP2PRegistered)
 	    && (kalIsResetting() == FALSE))
-		p2pNetRegister(prGlueInfo, FALSE);
+		p2pNetRegister(prGlueInfo, p2pmode.fgIsRtnlLockAcquired);
 
 	return 0;
 }
@@ -3858,36 +6845,65 @@ int set_p2p_mode_handler(struct net_device *netdev,
 /*----------------------------------------------------------------------------*/
 void wlanGetParseConfig(struct ADAPTER *prAdapter)
 {
-	uint8_t *pucConfigBuf;
+	uint8_t *pucConfigBuf = NULL;
 	uint32_t u4ConfigReadLen;
 
 	wlanCfgInit(prAdapter, NULL, 0, 0);
-	pucConfigBuf = (uint8_t *) kalMemAlloc(
-			       WLAN_CFG_FILE_BUF_SIZE, VIR_MEM_TYPE);
-	kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 	u4ConfigReadLen = 0;
+
+	if (kalRequestFirmware("wifi_sigma.cfg", &pucConfigBuf,
+		   &u4ConfigReadLen, TRUE,
+		   prAdapter->prGlueInfo->prDev) == 0) {
+		/* ToDo:: Nothing */
+	} else if (kalRequestFirmware("wifi.cfg", &pucConfigBuf,
+		   &u4ConfigReadLen, TRUE,
+		   prAdapter->prGlueInfo->prDev) == 0) {
+		/* ToDo:: Nothing */
+	}
+
 	if (pucConfigBuf) {
-		if (kalRequestFirmware("wifi_sigma.cfg", pucConfigBuf,
-			   WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
-			   prAdapter->prGlueInfo->prDev) == 0) {
-			/* ToDo:: Nothing */
-		} else if (kalRequestFirmware("wifi.cfg", pucConfigBuf,
-			   WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
-			   prAdapter->prGlueInfo->prDev) == 0) {
-			/* ToDo:: Nothing */
-		}
-
-		if (pucConfigBuf[0] != '\0' && u4ConfigReadLen > 0)
-			wlanCfgParse(prAdapter, pucConfigBuf, u4ConfigReadLen,
-				     TRUE);
-
-		kalMemFree(pucConfigBuf, VIR_MEM_TYPE,
-			   WLAN_CFG_FILE_BUF_SIZE);
-	}			/* pucConfigBuf */
+		wlanCfgParse(prAdapter, pucConfigBuf, u4ConfigReadLen,
+			TRUE);
+		kalMemFree(pucConfigBuf, VIR_MEM_TYPE, u4ConfigReadLen);
+	}
 }
-
-
 #endif
+
+#if CFG_SUPPORT_MULTI_CARD
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief get hif info config from specified device hw path
+ *
+ * \param[in] prAdapter
+ *
+ * \retval VOID
+ */
+/*----------------------------------------------------------------------------*/
+uint32_t wlanGetDevConfig(struct ADAPTER *prAdapter)
+{
+#define WIFI_DEVCFG_FN       "wifidev.cfg"
+
+	uint8_t *pucConfigBuf = NULL;
+	uint32_t u4ConfigReadLen = 0;
+	uint32_t u4Status = WLAN_STATUS_SUCCESS;
+
+	if (kalRequestFirmware(WIFI_DEVCFG_FN, &pucConfigBuf,
+		   &u4ConfigReadLen, TRUE,
+		   prAdapter->prGlueInfo->prDev) == 0) {
+		/* Nothing */
+	}
+
+	if (pucConfigBuf) {
+		wlanDevCfgParse(prAdapter, pucConfigBuf, u4ConfigReadLen);
+		kalMemFree(pucConfigBuf, VIR_MEM_TYPE, u4ConfigReadLen);
+	} else {
+		/* wifidev.cfg not found, will use default config file */
+		u4Status = WLAN_STATUS_FAILURE;
+	}
+
+	return u4Status;
+}
+#endif /* CFG_SUPPORT_MULTI_CARD */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -3900,32 +6916,111 @@ void wlanGetParseConfig(struct ADAPTER *prAdapter)
 /*----------------------------------------------------------------------------*/
 void wlanGetConfig(struct ADAPTER *prAdapter)
 {
-	uint8_t *pucConfigBuf;
+#ifndef CFG_WIFI_CFG_FN
+#define WIFI_CFG_FN	"wifi.cfg"
+#else
+#define WIFI_CFG_FN	CFG_WIFI_CFG_FN
+#endif
+#define WIFI_CFG_FILE_LEN 64
+
+	const uint8_t *aStrCfgName[] = { "wifi_sigma.cfg",  WIFI_CFG_FN };
+	uint8_t *pucConfigBuf = NULL;
 	uint32_t u4ConfigReadLen;
+#if WLAN_INCLUDE_SYS
+	uint8_t *pucIniBuf = NULL;
+	uint32_t u4ConfigReadLen2 = 0;
+	uint8_t *pucMergedBuf = NULL;
+	uint32_t u4ConfigMergedLen;
+#endif
+	struct GLUE_INFO *prGlueInfo = NULL;
+	uint8_t aucFileName[WIFI_CFG_FILE_LEN];
+	uint32_t i, j;
+
+	if (!prAdapter || !prAdapter->prGlueInfo)
+		return;
 
 	wlanCfgInit(prAdapter, NULL, 0, 0);
-	pucConfigBuf = (uint8_t *) kalMemAlloc(
-			       WLAN_CFG_FILE_BUF_SIZE, VIR_MEM_TYPE);
-	kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 	u4ConfigReadLen = 0;
-	if (pucConfigBuf) {
-		if (kalRequestFirmware("wifi_sigma.cfg", pucConfigBuf,
-			   WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
-			   prAdapter->prGlueInfo->prDev) == 0) {
-			/* ToDo:: Nothing */
-		} else if (kalRequestFirmware("wifi.cfg", pucConfigBuf,
-			   WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
-			   prAdapter->prGlueInfo->prDev) == 0) {
-			/* ToDo:: Nothing */
+
+	prGlueInfo = prAdapter->prGlueInfo;
+	/*
+	 * case 0: Read wifi_sigma.cfg
+	 * case 1: Read wifi.cfg
+	 */
+	for (i = 0; i < ARRAY_SIZE(aStrCfgName); i++) {
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+		for (j = READ_DEFAULT_CFG; j < READ_CFG_TOTAL_NUM; j++) {
+#else
+		/*
+		 * case 0: Read ./wlanXXX/wifi_sigma.cfg -> ./wifi_sigma.cfg
+		 * case 1: Read ./wlanXXX/wifi.cfg -> ./wifi.cfg
+		 */
+		for (j = READ_DEV_CFG; j < READ_CFG_TOTAL_NUM; j++) {
+			if (j == READ_DEV_CFG &&
+				prGlueInfo->aucDevCfgPath[0] == '\0')
+				continue;
+#endif
+			kalMemZero(aucFileName, sizeof(aucFileName));
+
+			if (j == READ_DEV_CFG)
+				kalSnprintf(aucFileName, WIFI_CFG_FILE_LEN,
+					"%s/%s", prGlueInfo->aucDevCfgPath,
+					aStrCfgName[i]);
+			else
+				kalSnprintf(aucFileName, WIFI_CFG_FILE_LEN,
+					"%s", aStrCfgName[i]);
+
+			if (kalRequestFirmware(aucFileName, &pucConfigBuf,
+				&u4ConfigReadLen, TRUE,
+				prAdapter->prGlueInfo->prDev) == 0) {
+				/* ToDo:: Nothing */
+				break;
+			}
 		}
 
-		if (pucConfigBuf[0] != '\0' && u4ConfigReadLen > 0)
-			wlanCfgInit(prAdapter,
-				pucConfigBuf, u4ConfigReadLen, 0);
+		if (pucConfigBuf)
+			break;
+	}
 
-		kalMemFree(pucConfigBuf, VIR_MEM_TYPE,
-			   WLAN_CFG_FILE_BUF_SIZE);
-	}			/* pucConfigBuf */
+#if WLAN_INCLUDE_SYS
+	iniFileErrorCheck(prAdapter, &pucIniBuf, &u4ConfigReadLen2);
+
+	u4ConfigMergedLen = u4ConfigReadLen + u4ConfigReadLen2;
+	if (u4ConfigMergedLen > 0) {
+		pucMergedBuf = kalMemZAlloc(u4ConfigMergedLen, VIR_MEM_TYPE);
+		if (pucMergedBuf) {
+			if (pucConfigBuf) {
+				if (pucIniBuf)
+					pucConfigBuf[u4ConfigReadLen-1] = '\n';
+				kalMemCopy(pucMergedBuf, pucConfigBuf,
+					u4ConfigReadLen);
+				kalMemFree(pucConfigBuf, VIR_MEM_TYPE,
+					u4ConfigReadLen);
+			}
+			if (pucIniBuf) {
+				kalMemCopy(pucMergedBuf + u4ConfigReadLen,
+					pucIniBuf, u4ConfigReadLen2);
+				kalMemFree(pucIniBuf, VIR_MEM_TYPE,
+					u4ConfigReadLen2);
+			}
+
+			pucConfigBuf = pucMergedBuf;
+			pucMergedBuf = NULL;
+			u4ConfigReadLen = u4ConfigMergedLen;
+		} else {
+			if (pucIniBuf)
+				kalMemFree(pucIniBuf, VIR_MEM_TYPE,
+					u4ConfigReadLen2);
+			DBGLOG(INIT, WARN, "pucMergedBuf allocate fail\n");
+		}
+	}
+#endif
+
+	if (pucConfigBuf) {
+		wlanCfgInit(prAdapter, pucConfigBuf, u4ConfigReadLen,
+			0);
+		kalMemFree(pucConfigBuf, VIR_MEM_TYPE, u4ConfigReadLen);
+	}
 }
 
 
@@ -3952,16 +7047,23 @@ uint32_t wlanDownloadBufferBin(struct ADAPTER *prAdapter)
 	struct PARAM_CUSTOM_EFUSE_BUFFER_MODE *prSetEfuseBufModeInfo
 			= NULL;
 	uint32_t u4ContentLen;
+	uint32_t u4ReadLen;
 	uint8_t *pucConfigBuf = NULL;
 	struct mt66xx_chip_info *prChipInfo;
 	uint32_t chip_id;
 	uint8_t aucEeprom[32];
 	uint32_t retWlanStat = WLAN_STATUS_FAILURE;
 
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	uint32_t u4Efuse_addr = 0;
+	struct PARAM_CUSTOM_ACCESS_EFUSE *prAccessEfuseInfo
+			= NULL;
+#endif
+
 	if (prAdapter->fgIsSupportPowerOnSendBufferModeCMD ==
 	    TRUE) {
-		DBGLOG(INIT, INFO, "Start Efuse Buffer Mode ..\n");
-		DBGLOG(INIT, INFO, "ucEfuseBUfferModeCal is %x\n",
+		DBGLOG(INIT, DEBUG, "Start Efuse Buffer Mode ..\n");
+		DBGLOG(INIT, DEBUG, "ucEfuseBUfferModeCal is %x\n",
 		       prAdapter->rWifiVar.ucEfuseBufferModeCal);
 
 		prChipInfo = prAdapter->chip_info;
@@ -3982,19 +7084,47 @@ uint32_t wlanDownloadBufferBin(struct ADAPTER *prAdapter)
 		kalMemZero(prSetEfuseBufModeInfo,
 			   sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE));
 
-		if (prAdapter->rWifiVar.ucEfuseBufferModeCal == TRUE) {
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+		/* allocate memory for Access Efuse Info */
+		prAccessEfuseInfo =
+			(struct PARAM_CUSTOM_ACCESS_EFUSE *)
+			kalMemAlloc(sizeof(
+				    struct PARAM_CUSTOM_ACCESS_EFUSE),
+				    VIR_MEM_TYPE);
+		if (prAccessEfuseInfo == NULL)
+			goto label_exit;
+		kalMemZero(prAccessEfuseInfo,
+			   sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE));
+
+		if (prAdapter->rWifiVar.ucEfuseBufferModeCal == LOAD_AUTO) {
+			prAccessEfuseInfo->u4Address = (u4Efuse_addr /
+				EFUSE_BLOCK_SIZE) * EFUSE_BLOCK_SIZE;
+			rStatus = kalIoctl(prGlueInfo,
+				wlanoidQueryProcessAccessEfuseRead,
+				prAccessEfuseInfo,
+				sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE),
+				&u4BufLen);
+			if (prGlueInfo->prAdapter->aucEepromVaule[1]
+				== (chip_id>>8)) {
+				prAdapter->rWifiVar.ucEfuseBufferModeCal
+					= LOAD_EFUSE;
+				DBGLOG(INIT, STATE,
+					"[EFUSE AUTO] EFUSE Mode\n");
+			} else {
+				prAdapter->rWifiVar.ucEfuseBufferModeCal
+					= LOAD_EEPROM_BIN;
+				DBGLOG(INIT, STATE,
+					"[EFUSE AUTO] Buffer Mode\n");
+			}
+		}
+#endif
+		if (prAdapter->rWifiVar.ucEfuseBufferModeCal
+			== LOAD_EEPROM_BIN) {
 			int ret = 0;
 
 			/* Buffer mode */
 			/* Only in buffer mode need to access bin file */
 			/* 1 <1> Load bin file*/
-			pucConfigBuf = (uint8_t *) kalMemAlloc(
-					MAX_EEPROM_BUFFER_SIZE, VIR_MEM_TYPE);
-			if (pucConfigBuf == NULL)
-				goto label_exit;
-
-			kalMemZero(pucConfigBuf, MAX_EEPROM_BUFFER_SIZE);
-
 			/* 1 <2> Construct EEPROM binary name */
 			kalMemZero(aucEeprom, sizeof(aucEeprom));
 
@@ -4008,21 +7138,23 @@ uint32_t wlanDownloadBufferBin(struct ADAPTER *prAdapter)
 			}
 
 			/* 1 <3> Request buffer bin */
-			if (kalRequestFirmware(aucEeprom, pucConfigBuf,
-			    MAX_EEPROM_BUFFER_SIZE, &u4ContentLen,
+			if (kalRequestFirmware(aucEeprom, &pucConfigBuf,
+			    &u4ReadLen, FALSE,
 			    prGlueInfo->prDev) == 0) {
-				DBGLOG(INIT, INFO, "request file done\n");
+				DBGLOG(INIT, DEBUG, "request file done\n");
 			} else {
-				DBGLOG(INIT, INFO, "can't find file\n");
+				DBGLOG(INIT, DEBUG, "can't find file\n");
 				goto label_exit;
 			}
 
 			/* 1 <4> Send CMD with bin file content */
-			prGlueInfo = prAdapter->prGlueInfo;
+			if (u4ReadLen > MAX_EEPROM_BUFFER_SIZE)
+				goto label_exit;
 
 			/* Update contents in local table */
+			kalMemZero(uacEEPROMImage, MAX_EEPROM_BUFFER_SIZE);
 			kalMemCopy(uacEEPROMImage, pucConfigBuf,
-				   MAX_EEPROM_BUFFER_SIZE);
+				   u4ReadLen);
 
 			/* copy to the command buffer */
 #if (CFG_FW_Report_Efuse_Address)
@@ -4052,7 +7184,7 @@ uint32_t wlanDownloadBufferBin(struct ADAPTER *prAdapter)
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetEfusBufferMode,
 				(void *)prSetEfuseBufModeInfo,
 				sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE),
-				FALSE, TRUE, TRUE, &u4BufLen);
+				&u4BufLen);
 	}
 
 	retWlanStat = WLAN_STATUS_SUCCESS;
@@ -4065,8 +7197,13 @@ label_exit:
 			   sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE));
 
 	if (pucConfigBuf != NULL)
-		kalMemFree(pucConfigBuf, VIR_MEM_TYPE,
-			   MAX_EEPROM_BUFFER_SIZE);
+		kalMemFree(pucConfigBuf, VIR_MEM_TYPE, u4ReadLen);
+
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	if (prAccessEfuseInfo != NULL)
+		kalMemFree(prAccessEfuseInfo, VIR_MEM_TYPE,
+			sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE));
+#endif
 
 	return retWlanStat;
 }
@@ -4089,18 +7226,24 @@ uint32_t wlanConnacDownloadBufferBin(struct ADAPTER
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 	struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T
 		*prSetEfuseBufModeInfo = NULL;
-	uint32_t u4ContentLen;
+	uint32_t u4ReadLen;
 	uint8_t *pucConfigBuf = NULL;
 	struct mt66xx_chip_info *prChipInfo;
 	uint32_t chip_id;
 	uint8_t aucEeprom[32];
 	uint32_t retWlanStat = WLAN_STATUS_FAILURE;
 
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	uint32_t u4Efuse_addr = 0;
+	struct PARAM_CUSTOM_ACCESS_EFUSE *prAccessEfuseInfo
+			= NULL;
+#endif
+
 	if (prAdapter->fgIsSupportPowerOnSendBufferModeCMD == FALSE)
 		return WLAN_STATUS_SUCCESS;
 
-	DBGLOG(INIT, INFO, "Start Efuse Buffer Mode ..\n");
-	DBGLOG(INIT, INFO, "ucEfuseBUfferModeCal is %x\n",
+	DBGLOG(INIT, DEBUG, "Start Efuse Buffer Mode ..\n");
+	DBGLOG(INIT, DEBUG, "ucEfuseBUfferModeCal is %x\n",
 	       prAdapter->rWifiVar.ucEfuseBufferModeCal);
 
 	prChipInfo = prAdapter->chip_info;
@@ -4121,19 +7264,46 @@ uint32_t wlanConnacDownloadBufferBin(struct ADAPTER
 	kalMemZero(prSetEfuseBufModeInfo,
 		   sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
 
-	if (prAdapter->rWifiVar.ucEfuseBufferModeCal == TRUE) {
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	/* allocate memory for Access Efuse Info */
+	prAccessEfuseInfo =
+		(struct PARAM_CUSTOM_ACCESS_EFUSE *)
+			kalMemAlloc(sizeof(
+				struct PARAM_CUSTOM_ACCESS_EFUSE),
+					VIR_MEM_TYPE);
+	if (prAccessEfuseInfo == NULL)
+		goto label_exit;
+	kalMemZero(prAccessEfuseInfo,
+		sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE));
+
+	if (prAdapter->rWifiVar.ucEfuseBufferModeCal == LOAD_AUTO) {
+		prAccessEfuseInfo->u4Address = (u4Efuse_addr /
+			EFUSE_BLOCK_SIZE) * EFUSE_BLOCK_SIZE;
+		rStatus = kalIoctl(prGlueInfo,
+			wlanoidQueryProcessAccessEfuseRead, prAccessEfuseInfo,
+			sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE), &u4BufLen);
+		if (prGlueInfo->prAdapter->aucEepromVaule[1]
+			== (chip_id>>8)) {
+			prAdapter->rWifiVar.ucEfuseBufferModeCal
+				= LOAD_EFUSE;
+			DBGLOG(INIT, STATE,
+				"[EFUSE AUTO] EFUSE Mode\n");
+		} else {
+			prAdapter->rWifiVar.ucEfuseBufferModeCal
+				= LOAD_EEPROM_BIN;
+			DBGLOG(INIT, STATE,
+				"[EFUSE AUTO] Buffer Mode\n");
+		}
+	}
+#endif
+
+	if (prAdapter->rWifiVar.ucEfuseBufferModeCal
+		== LOAD_EEPROM_BIN) {
 		int ret = 0;
 
 		/* Buffer mode */
 		/* Only in buffer mode need to access bin file */
 		/* 1 <1> Load bin file*/
-		pucConfigBuf = (uint8_t *) kalMemAlloc(
-				       MAX_EEPROM_BUFFER_SIZE, VIR_MEM_TYPE);
-		if (pucConfigBuf == NULL)
-			goto label_exit;
-
-		kalMemZero(pucConfigBuf, MAX_EEPROM_BUFFER_SIZE);
-
 		/* 1 <2> Construct EEPROM binary name */
 		kalMemZero(aucEeprom, sizeof(aucEeprom));
 
@@ -4147,28 +7317,30 @@ uint32_t wlanConnacDownloadBufferBin(struct ADAPTER
 		}
 
 		/* 1 <3> Request buffer bin */
-		if (kalRequestFirmware(aucEeprom, pucConfigBuf,
-		    MAX_EEPROM_BUFFER_SIZE, &u4ContentLen, prGlueInfo->prDev)
+		if (kalRequestFirmware(aucEeprom, &pucConfigBuf,
+		    &u4ReadLen, FALSE, prGlueInfo->prDev)
 		    == 0) {
-			DBGLOG(INIT, INFO, "request file done\n");
+			DBGLOG(INIT, DEBUG, "request file done\n");
 		} else {
-			DBGLOG(INIT, INFO, "can't find file\n");
+			DBGLOG(INIT, DEBUG, "can't find file\n");
 			goto label_exit;
 		}
-		DBGLOG(INIT, INFO, "u4ContentLen = %d\n", u4ContentLen);
+		DBGLOG(INIT, DEBUG,
+			"u4ReadLen = %d,MAX_EEPROM_BUFFER_SIZE = %d\n",
+			u4ReadLen, MAX_EEPROM_BUFFER_SIZE);
 
 		/* 1 <4> Send CMD with bin file content */
 		prGlueInfo = prAdapter->prGlueInfo;
 
-		/* Update contents in local table */
-		kalMemCopy(uacEEPROMImage, pucConfigBuf,
-			   MAX_EEPROM_BUFFER_SIZE);
-
-		if (u4ContentLen > MAX_EEPROM_BUFFER_SIZE)
+		if (u4ReadLen > BUFFER_BIN_PAGE_SIZE)
 			goto label_exit;
 
+		/* Update contents in local table */
+		kalMemZero(uacEEPROMImage, MAX_EEPROM_BUFFER_SIZE);
+		kalMemCopy(uacEEPROMImage, pucConfigBuf, u4ReadLen);
+
 		kalMemCopy(prSetEfuseBufModeInfo->aBinContent, pucConfigBuf,
-			   u4ContentLen);
+			   u4ReadLen);
 
 		prSetEfuseBufModeInfo->ucSourceMode = 1;
 	} else {
@@ -4177,17 +7349,16 @@ uint32_t wlanConnacDownloadBufferBin(struct ADAPTER
 		 * from efuse
 		 */
 		prSetEfuseBufModeInfo->ucSourceMode = 0;
-		u4ContentLen = 0;
+		u4ReadLen = 0;
 	}
 	prSetEfuseBufModeInfo->ucContentFormat = 0x1 |
 			(prAdapter->rWifiVar.ucCalTimingCtrl << 4);
-	prSetEfuseBufModeInfo->u2Count = u4ContentLen;
+	prSetEfuseBufModeInfo->u2Count = u4ReadLen;
 
 	rStatus = kalIoctl(prGlueInfo, wlanoidConnacSetEfusBufferMode,
 		(void *)prSetEfuseBufModeInfo,
 		OFFSET_OF(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T,
-		aBinContent) + u4ContentLen,
-		FALSE, TRUE, TRUE, &u4BufLen);
+		aBinContent) + u4ReadLen, &u4BufLen);
 
 	retWlanStat = WLAN_STATUS_SUCCESS;
 
@@ -4200,18 +7371,509 @@ label_exit:
 
 	if (pucConfigBuf != NULL)
 		kalMemFree(pucConfigBuf, VIR_MEM_TYPE,
-			   MAX_EEPROM_BUFFER_SIZE);
+			   u4ReadLen);
+
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	if (prAccessEfuseInfo != NULL)
+		kalMemFree(prAccessEfuseInfo, VIR_MEM_TYPE,
+			sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE));
+#endif
 
 	return retWlanStat;
 }
+
+uint32_t wlanConnac2XDownloadBufferBin(struct ADAPTER *prAdapter)
+{
+	struct mt66xx_chip_info *prChipInfo = NULL;
+	uint32_t chip_id = 0;
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T
+		*prSetEfuseBufModeInfo = NULL;
+	uint8_t *pucConfigBuf = NULL;
+	uint8_t aucEeprom[32];
+	uint32_t u4ContentLen = 0;
+	uint32_t u4ReadLen;
+	uint8_t uTotalPage = 0;
+	uint8_t uPageIdx = 0;
+	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+	uint32_t u4BufLen = 0;
+	uint32_t retWlanStat = WLAN_STATUS_FAILURE;
+
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	uint32_t u4Efuse_addr = 0;
+	struct PARAM_CUSTOM_ACCESS_EFUSE *prAccessEfuseInfo
+			= NULL;
+#endif
+
+	if (prAdapter->fgIsSupportPowerOnSendBufferModeCMD == FALSE
+#if defined(UEFI_WORKAROUND)
+		|| 1
+#endif /* UEFI_WORKAROUND */
+		)
+		return WLAN_STATUS_SUCCESS;
+
+	DBGLOG(INIT, DEBUG, "Start Efuse Buffer Mode ..\n");
+	DBGLOG(INIT, DEBUG, "ucEfuseBUfferModeCal is %x\n",
+		prAdapter->rWifiVar.ucEfuseBufferModeCal);
+
+	prChipInfo = prAdapter->chip_info;
+	chip_id = prChipInfo->chip_id;
+	prGlueInfo = prAdapter->prGlueInfo;
+	if (prGlueInfo == NULL || prGlueInfo->prDev == NULL)
+		goto label_exit;
+
+	/* allocate memory for buffer mode info */
+	prSetEfuseBufModeInfo =
+		(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T *)
+		kalMemAlloc(sizeof(
+			struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T),
+			VIR_MEM_TYPE);
+	if (prSetEfuseBufModeInfo == NULL)
+		goto label_exit;
+	kalMemZero(prSetEfuseBufModeInfo,
+		sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
+
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+		/* allocate memory for Access Efuse Info */
+		prAccessEfuseInfo =
+			(struct PARAM_CUSTOM_ACCESS_EFUSE *)
+			kalMemAlloc(sizeof(
+				    struct PARAM_CUSTOM_ACCESS_EFUSE),
+				    VIR_MEM_TYPE);
+		if (prAccessEfuseInfo == NULL)
+			goto label_exit;
+		kalMemZero(prAccessEfuseInfo,
+			   sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE));
+
+		if (prAdapter->rWifiVar.ucEfuseBufferModeCal == LOAD_AUTO) {
+			prAccessEfuseInfo->u4Address = (u4Efuse_addr /
+				EFUSE_BLOCK_SIZE) * EFUSE_BLOCK_SIZE;
+			rStatus = kalIoctl(prGlueInfo,
+				wlanoidQueryProcessAccessEfuseRead,
+				prAccessEfuseInfo,
+				sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE),
+				&u4BufLen);
+			if (prGlueInfo->prAdapter->aucEepromVaule[1]
+				== (chip_id>>8)) {
+				prAdapter->rWifiVar.ucEfuseBufferModeCal
+					= LOAD_EFUSE;
+				DBGLOG(INIT, STATE,
+					"[EFUSE AUTO] EFUSE Mode\n");
+			} else {
+				prAdapter->rWifiVar.ucEfuseBufferModeCal
+					= LOAD_EEPROM_BIN;
+				DBGLOG(INIT, STATE,
+					"[EFUSE AUTO] Buffer Mode\n");
+			}
+		}
+#endif
+
+	if (prAdapter->rWifiVar.ucEfuseBufferModeCal
+		== LOAD_EEPROM_BIN) {
+		/* Buffer mode */
+		/* Only in buffer mode need to access bin file */
+		/* 1 <1> Load bin file*/
+		/* 1 <2> Construct EEPROM binary name */
+		kalMemZero(aucEeprom, sizeof(aucEeprom));
+		if (prChipInfo->constructBufferBinFileName == NULL) {
+			if (snprintf(aucEeprom, 32, "%s%x.bin",
+				 apucEepromName[0], chip_id) < 0) {
+				DBGLOG(INIT, ERROR, "gen BIN file name fail\n");
+				goto label_exit;
+			}
+		} else {
+			if (prChipInfo->constructBufferBinFileName(
+			    prAdapter, aucEeprom) != WLAN_STATUS_SUCCESS) {
+				DBGLOG(INIT, ERROR, "gen BIN file name fail\n");
+				goto label_exit;
+			}
+		}
+
+		/* 1 <3> Request buffer bin */
+		if (kalRequestFirmware(aucEeprom, &pucConfigBuf,
+				&u4ReadLen, FALSE,
+				prGlueInfo->prDev) == 0) {
+			DBGLOG(INIT, DEBUG, "request file done\n");
+		} else {
+			DBGLOG(INIT, DEBUG, "can't find file\n");
+			goto label_exit;
+		}
+
+		DBGLOG(INIT, DEBUG,
+			"u4ReadLen = %d,MAX_EEPROM_BUFFER_SIZE = %d\n",
+			u4ReadLen, MAX_EEPROM_BUFFER_SIZE);
+
+		/* 1 <4> Send CMD with bin file content */
+		if (u4ReadLen == 0 || u4ReadLen > MAX_EEPROM_BUFFER_SIZE)
+			goto label_exit;
+
+		/* Update contents in local table */
+		kalMemZero(uacEEPROMImage, MAX_EEPROM_BUFFER_SIZE);
+		kalMemCopy(uacEEPROMImage, pucConfigBuf, u4ReadLen);
+
+		uTotalPage = u4ReadLen / BUFFER_BIN_PAGE_SIZE;
+		if ((u4ReadLen % BUFFER_BIN_PAGE_SIZE) == 0)
+			uTotalPage--;
+
+		prSetEfuseBufModeInfo->ucSourceMode = 1;
+	} else {
+		/* eFuse mode */
+		/* Only need to tell FW the content from, contents are directly
+		 * from efuse
+		 */
+		prSetEfuseBufModeInfo->ucSourceMode = 0;
+		u4ReadLen = 0;
+		uTotalPage = 0;
+	}
+
+	u4ContentLen = u4ReadLen;
+	for (uPageIdx = 0; uPageIdx <= uTotalPage; uPageIdx++) {
+		/* set format */
+		prSetEfuseBufModeInfo->ucContentFormat = (
+			CONTENT_FORMAT_WHOLE_CONTENT |
+			((uTotalPage << BUFFER_BIN_TOTAL_PAGE_SHIFT)
+				& BUFFER_BIN_TOTAL_PAGE_MASK) |
+			((uPageIdx << BUFFER_BIN_PAGE_INDEX_SHIFT)
+				& BUFFER_BIN_PAGE_INDEX_MASK)
+		);
+		/* set buffer size */
+		prSetEfuseBufModeInfo->u2Count =
+			(u4ContentLen < BUFFER_BIN_PAGE_SIZE ?
+				u4ContentLen : BUFFER_BIN_PAGE_SIZE);
+		/* set buffer */
+		kalMemZero(prSetEfuseBufModeInfo->aBinContent,
+			BUFFER_BIN_PAGE_SIZE);
+		if (prSetEfuseBufModeInfo->u2Count != 0)
+			kalMemCopy(prSetEfuseBufModeInfo->aBinContent,
+				pucConfigBuf + uPageIdx * BUFFER_BIN_PAGE_SIZE,
+				prSetEfuseBufModeInfo->u2Count);
+		/* send buffer */
+		DBGLOG(INIT, DEBUG, "[%d/%d] load buffer size: 0x%x\n",
+			uPageIdx, uTotalPage, prSetEfuseBufModeInfo->u2Count);
+		rStatus = kalIoctl(prGlueInfo, wlanoidConnacSetEfusBufferMode,
+			(void *) prSetEfuseBufModeInfo, OFFSET_OF(
+				struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T,
+				aBinContent) + prSetEfuseBufModeInfo->u2Count,
+				&u4BufLen);
+
+		if (rStatus != WLAN_STATUS_SUCCESS) {
+			DBGLOG(INIT, ERROR,
+			       "kalIoctl EXT_CMD_ID_EFUSE_BUFFER_MODE 0x%X\n",
+			       rStatus);
+			goto label_exit;
+		}
+		/* update remain size */
+		u4ContentLen -= prSetEfuseBufModeInfo->u2Count;
+	}
+	retWlanStat = WLAN_STATUS_SUCCESS;
+
+label_exit:
+	/* free memory */
+	if (prSetEfuseBufModeInfo != NULL)
+		kalMemFree(prSetEfuseBufModeInfo, VIR_MEM_TYPE,
+			sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
+	if (pucConfigBuf != NULL)
+		kalMemFree(pucConfigBuf, VIR_MEM_TYPE, u4ReadLen);
+
+#if CFG_EFUSE_AUTO_MODE_SUPPORT
+	if (prAccessEfuseInfo != NULL)
+		kalMemFree(prAccessEfuseInfo, VIR_MEM_TYPE,
+			sizeof(struct PARAM_CUSTOM_ACCESS_EFUSE));
+#endif
+
+	return retWlanStat;
+}
+
+#if (CFG_SUPPORT_CONNAC3X == 1)
+uint32_t wlanConnac3XDownloadBufferBin(struct ADAPTER *prAdapter)
+{
+	struct mt66xx_chip_info *prChipInfo = NULL;
+	uint32_t chip_id = 0;
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T
+		*prSetEfuseBufModeInfo = NULL;
+	uint8_t *pucConfigBuf = NULL;
+	uint8_t aucEeprom[32];
+	uint32_t u4ContentLen = 0;
+	uint32_t u4ReadLen;
+	uint8_t uTotalPage = 0;
+	uint8_t uPageIdx = 0;
+	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+	uint32_t u4BufLen = 0;
+	uint32_t retWlanStat = WLAN_STATUS_FAILURE;
+#if CFG_SUPPORT_MULTI_CARD
+	uint8_t aucDevEeprom[52];
+#endif
+
+	if (prAdapter->fgIsSupportPowerOnSendBufferModeCMD == FALSE
+#if defined(UEFI_WORKAROUND)
+		|| 1
+#endif /* UEFI_WORKAROUND */
+		)
+		return WLAN_STATUS_SUCCESS;
+
+	DBGLOG(INIT, DEBUG, "Start Efuse Buffer Mode ..\n");
+	DBGLOG(INIT, DEBUG, "ucEfuseBUfferModeCal is %x\n",
+		prAdapter->rWifiVar.ucEfuseBufferModeCal);
+
+	prChipInfo = prAdapter->chip_info;
+	chip_id = prChipInfo->chip_id;
+
+	prGlueInfo = prAdapter->prGlueInfo;
+	if (prGlueInfo == NULL || prGlueInfo->prDev == NULL)
+		goto label_exit;
+
+	/* allocate memory for buffer mode info */
+	prSetEfuseBufModeInfo =
+		(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T *)
+		kalMemAlloc(sizeof(
+			struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T),
+			VIR_MEM_TYPE);
+
+	if (prSetEfuseBufModeInfo == NULL)
+		goto label_exit;
+	kalMemZero(prSetEfuseBufModeInfo,
+		sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
+
+	if (prAdapter->rWifiVar.ucEfuseBufferModeCal
+		== LOAD_EEPROM_BIN) {
+		/* Buffer mode */
+		/* Only in buffer mode need to access bin file */
+		/* 1 <1> Load bin file*/
+		/* 1 <2> Construct EEPROM binary name */
+		kalMemZero(aucEeprom, sizeof(aucEeprom));
+
+		if (prChipInfo->constructBufferBinFileName == NULL) {
+			if (snprintf(aucEeprom, 32, "%s%x.bin",
+				 apucEepromName[0], chip_id) < 0) {  //EEPROM_MT7903.bin
+				DBGLOG(INIT, ERROR, "gen BIN file name '%s%x.bin' fail\n"
+					, apucEepromName[0], chip_id);
+				goto label_exit;
+			}
+			if(strcmp(aucEeprom, (uint8_t*) "EEPROM_MT7903.bin") == 0)
+				strscpy(aucEeprom, (uint8_t*) "BELLWETHER_EEPROM.bin", 32);
+
+			DBGLOG(INIT, DEBUG,
+			       "gen BIN file name '%s' success\n", aucEeprom);
+		} else if (prChipInfo->constructBufferBinFileName(
+		    prAdapter, aucEeprom) != WLAN_STATUS_SUCCESS) {
+			DBGLOG(INIT, ERROR, "gen BIN file name fail\n");
+			goto label_exit;
+		}
+
+#if CFG_SUPPORT_MULTI_CARD
+		kalMemZero(aucDevEeprom, sizeof(aucDevEeprom));
+
+		if (prAdapter->prGlueInfo->aucDevCfgPath[0])
+			kalSnprintf(aucDevEeprom, sizeof(aucDevEeprom),
+				"%s/%s",
+				prGlueInfo->aucDevCfgPath, aucEeprom);
+
+		/* 1 <3> Request buffer bin */
+		if (aucDevEeprom[0] &&
+			kalRequestFirmware(aucDevEeprom, &pucConfigBuf,
+				&u4ReadLen, FALSE,
+				prGlueInfo->prDev) == 0) {
+			DBGLOG(INIT, DEBUG, "request file done\n");
+		} else
+#endif
+		{
+			if (kalRequestFirmware(aucEeprom, &pucConfigBuf,
+				&u4ReadLen, FALSE,
+				prGlueInfo->prDev) == 0) {
+				DBGLOG(INIT, DEBUG, "request file done\n");
+			} else {
+				DBGLOG(INIT, DEBUG, "can't find file\n");
+				goto label_exit;
+			}
+		}
+
+		DBGLOG(INIT, DEBUG,
+			"u4ReadLen = %d,MAX_EEPROM_BUFFER_SIZE = %d\n",
+			u4ReadLen, MAX_EEPROM_BUFFER_SIZE);
+
+		/* 1 <4> Send CMD with bin file content */
+		if (u4ReadLen == 0 || u4ReadLen > MAX_EEPROM_BUFFER_SIZE)
+			goto label_exit;
+
+		/* Update contents in local table */
+		kalMemZero(uacEEPROMImage, MAX_EEPROM_BUFFER_SIZE);
+		kalMemCopy(uacEEPROMImage, pucConfigBuf, u4ReadLen);
+
+		uTotalPage = u4ReadLen / BUFFER_BIN_PAGE_SIZE;
+		if ((u4ReadLen % BUFFER_BIN_PAGE_SIZE) == 0)
+			uTotalPage--;
+
+		prSetEfuseBufModeInfo->ucSourceMode = 1;
+	} else {
+		/* eFuse mode */
+		/* Only need to tell FW the content from, contents are directly
+		 * from efuse
+		 */
+		prSetEfuseBufModeInfo->ucSourceMode = 0;
+		u4ReadLen = 0;
+		uTotalPage = 0;
+	}
+
+	u4ContentLen = u4ReadLen;
+	for (uPageIdx = 0; uPageIdx <= uTotalPage; uPageIdx++) {
+		/* set format */
+		prSetEfuseBufModeInfo->ucContentFormat = (
+			CONTENT_FORMAT_WHOLE_CONTENT |
+			((uTotalPage << BUFFER_BIN_TOTAL_PAGE_SHIFT)
+				& BUFFER_BIN_TOTAL_PAGE_MASK) |
+			((uPageIdx << BUFFER_BIN_PAGE_INDEX_SHIFT)
+				& BUFFER_BIN_PAGE_INDEX_MASK)
+		);
+		/* set buffer size */
+		prSetEfuseBufModeInfo->u2Count =
+			(u4ContentLen < BUFFER_BIN_PAGE_SIZE ?
+				u4ContentLen : BUFFER_BIN_PAGE_SIZE);
+		/* set buffer */
+		kalMemZero(prSetEfuseBufModeInfo->aBinContent,
+			BUFFER_BIN_PAGE_SIZE);
+		if (prSetEfuseBufModeInfo->u2Count != 0)
+			kalMemCopy(prSetEfuseBufModeInfo->aBinContent,
+				pucConfigBuf + uPageIdx * BUFFER_BIN_PAGE_SIZE,
+				prSetEfuseBufModeInfo->u2Count);
+
+		DBGLOG(INIT, DEBUG,
+		       "%s[%d] ucSourceMode = %d, ucContentFormat = 0x%x, u2Count = %d\n",
+		       __func__, __LINE__,
+		       prSetEfuseBufModeInfo->ucSourceMode,
+		       prSetEfuseBufModeInfo->ucContentFormat,
+		       prSetEfuseBufModeInfo->u2Count);
+
+		/* send buffer */
+		DBGLOG(INIT, DEBUG, "[%d/%d] load buffer size: 0x%x\n",
+			uPageIdx, uTotalPage, prSetEfuseBufModeInfo->u2Count);
+		rStatus = kalIoctl(prGlueInfo, wlanoidConnacSetEfusBufferMode,
+			(void *) prSetEfuseBufModeInfo, OFFSET_OF(
+				struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T,
+				aBinContent) + prSetEfuseBufModeInfo->u2Count,
+				&u4BufLen);
+
+		/* update remain size */
+		u4ContentLen -= prSetEfuseBufModeInfo->u2Count;
+	}
+	retWlanStat = WLAN_STATUS_SUCCESS;
+
+label_exit:
+	/* free memory */
+	if (prSetEfuseBufModeInfo != NULL)
+		kalMemFree(prSetEfuseBufModeInfo, VIR_MEM_TYPE,
+			sizeof(struct PARAM_CUSTOM_EFUSE_BUFFER_MODE_CONNAC_T));
+	if (pucConfigBuf != NULL)
+		kalMemFree(pucConfigBuf, VIR_MEM_TYPE, u4ReadLen);
+	return retWlanStat;
+}
+#endif
+
 #if (CONFIG_WLAN_SERVICE == 1)
+static uint32_t wlanServiceAllocInfo(struct GLUE_INFO *prGlueInfo)
+{
+	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+	struct service_test *prServiceTest = NULL;
+
+	if (!prGlueInfo)
+		return WLAN_STATUS_FAILURE;
+
+	if (!prGlueInfo->prServiceTest) {
+		prServiceTest =
+			kalMemAlloc(sizeof(struct service_test),
+				VIR_MEM_TYPE);
+		if (prServiceTest == NULL) {
+			DBGLOG(INIT, DEBUG, "prServiceTest malloc fail\n");
+			return WLAN_STATUS_FAILURE;
+		}
+
+		prServiceTest->test_winfo
+			= kalMemAlloc(sizeof(struct test_wlan_info),
+				VIR_MEM_TYPE);
+		if (prServiceTest->test_winfo == NULL) {
+			DBGLOG(INIT, DEBUG,
+				"prServiceTest->test_winfo malloc fail\n");
+			goto label_exit;
+		}
+
+		prServiceTest->test_op
+			= kalMemAlloc(sizeof(struct test_operation),
+				VIR_MEM_TYPE);
+		if (prServiceTest->test_op == NULL) {
+			DBGLOG(INIT, DEBUG,
+				"prServiceTest->test_op malloc fail\n");
+			goto label_exit;
+		}
+	} else {
+		DBGLOG(INIT, DEBUG, "prServiceTest has been malloc\n");
+		prServiceTest = prGlueInfo->prServiceTest;
+	}
+
+	prGlueInfo->prServiceTest = prServiceTest;
+	prGlueInfo->rService.serv_handle = prGlueInfo->prServiceTest;
+	return rStatus;
+
+label_exit:
+	/* free memory */
+	if (prServiceTest != NULL) {
+
+		if (prServiceTest->test_winfo != NULL)
+			kalMemFree(prServiceTest->test_winfo, VIR_MEM_TYPE,
+				   sizeof(struct test_wlan_info));
+
+		if (prServiceTest->test_op != NULL)
+			kalMemFree(prServiceTest->test_op, VIR_MEM_TYPE,
+				   sizeof(struct test_operation));
+
+		kalMemFree(prServiceTest, VIR_MEM_TYPE,
+			sizeof(struct service_test));
+	}
+
+	return WLAN_STATUS_FAILURE;
+}
+
+static uint32_t wlanServiceFreeInfo(struct GLUE_INFO *prGlueInfo)
+{
+	struct service_test *prServiceTest = NULL;
+	uint32_t rStatus = WLAN_STATUS_SUCCESS;
+
+	if (!prGlueInfo || !prGlueInfo->prServiceTest)
+		return rStatus;
+
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+	if (get_wifi_in_switch_mode() == true)
+		return rStatus;
+#endif
+
+	prServiceTest = prGlueInfo->prServiceTest;
+
+	KAL_ACQUIRE_MUTEX(prGlueInfo->prAdapter, MUTEX_HQA_TEST);
+	if (prServiceTest->test_winfo)
+		kalMemFree(prServiceTest->test_winfo, VIR_MEM_TYPE,
+			sizeof(struct test_wlan_info));
+
+	if (prServiceTest->test_op)
+		kalMemFree(prServiceTest->test_op, VIR_MEM_TYPE,
+			sizeof(struct test_operation));
+
+	kalMemFree(prServiceTest, VIR_MEM_TYPE,
+		sizeof(struct service_test));
+
+	prGlueInfo->prServiceTest = NULL;
+	KAL_RELEASE_MUTEX(prGlueInfo->prAdapter, MUTEX_HQA_TEST);
+
+	return rStatus;
+}
+
 uint32_t wlanServiceInit(struct GLUE_INFO *prGlueInfo)
 {
 
 	struct service_test *prServiceTest;
 	struct test_wlan_info *winfos;
 	struct mt66xx_chip_info *prChipInfo;
+#if CFG_SUPPORT_QA_TOOL
 	struct ATE_OPS_T *prAteOps = NULL;
+#endif
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
 
 	DBGLOG(INIT, TRACE, "%s enter!\n", __func__);
@@ -4221,25 +7883,16 @@ uint32_t wlanServiceInit(struct GLUE_INFO *prGlueInfo)
 
 	prChipInfo = prGlueInfo->prAdapter->chip_info;
 	prGlueInfo->rService.serv_id = SERV_HANDLE_TEST;
-	prGlueInfo->rService.serv_handle
-		= kalMemAlloc(sizeof(struct service_test), VIR_MEM_TYPE);
-	if (prGlueInfo->rService.serv_handle == NULL) {
-		DBGLOG(INIT, WARN,
-			"prGlueInfo->rService.serv_handle memory alloc fail!\n");
-			return WLAN_STATUS_FAILURE;
-	}
+
+	rStatus = wlanServiceAllocInfo(prGlueInfo);
+	if (rStatus == WLAN_STATUS_FAILURE)
+		return rStatus;
 
 	prServiceTest = (struct service_test *)prGlueInfo->rService.serv_handle;
-	prServiceTest->test_winfo
-		= kalMemAlloc(sizeof(struct test_wlan_info), VIR_MEM_TYPE);
-	if (prServiceTest->test_winfo == NULL) {
-		DBGLOG(INIT, WARN,
-			"prServiceTest->test_winfo memory alloc fail!\n");
-			goto label_exit;
-	}
+
 	winfos = prServiceTest->test_winfo;
 
-	prServiceTest->test_winfo->net_dev = gPrDev;
+	prServiceTest->test_winfo->net_dev = prGlueInfo->prNetDevice;
 
 	if (prChipInfo->asicGetChipID)
 		prServiceTest->test_winfo->chip_id =
@@ -4251,26 +7904,23 @@ uint32_t wlanServiceInit(struct GLUE_INFO *prGlueInfo)
 			"%s chip_id = 0x%x\n", __func__,
 			prServiceTest->test_winfo->chip_id);
 
-	if (prServiceTest->test_winfo->chip_id == 0x37)	/* 6637 */
+	prServiceTest->test_winfo->chip_cap.support_6g = FALSE;
+
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	if (prGlueInfo->prAdapter->fgIsHwSupport6G)
 		prServiceTest->test_winfo->chip_cap.support_6g = TRUE;
-	else
-		prServiceTest->test_winfo->chip_cap.support_6g = FALSE;
+#endif
 
 #if (CFG_MTK_ANDROID_EMI == 1)
-	prServiceTest->test_winfo->emi_phy_base = gConEmiPhyBaseFinal;
-	prServiceTest->test_winfo->emi_phy_size = gConEmiSizeFinal;
+	prServiceTest->test_winfo->emi_phy_base =
+		emi_mem_get_phy_base(prGlueInfo->prAdapter->chip_info);
+	prServiceTest->test_winfo->emi_phy_size =
+		emi_mem_get_size(prGlueInfo->prAdapter->chip_info);
 #else
 	DBGLOG(RFTEST, WARN, "Platform doesn't support EMI address\n");
 #endif
 
-	prServiceTest->test_op
-		= kalMemAlloc(sizeof(struct test_operation), VIR_MEM_TYPE);
-	if (prServiceTest->test_op == NULL) {
-		DBGLOG(INIT, WARN,
-			"prServiceTest->test_op memory alloc fail!\n");
-			goto label_exit;
-	}
-
+#if CFG_SUPPORT_QA_TOOL
 	/* icap setting */
 	prAteOps = prChipInfo->prAteOps;
 	if (prAteOps != NULL) {
@@ -4295,7 +7945,7 @@ uint32_t wlanServiceInit(struct GLUE_INFO *prGlueInfo)
 	} else {
 		DBGLOG(INIT, WARN, "prAteOps is null!\n");
 	}
-
+#endif
 	prServiceTest->engine_offload = true;
 	winfos->oid_funcptr = (wlan_oid_handler_t) ServiceWlanOid;
 
@@ -4304,30 +7954,11 @@ uint32_t wlanServiceInit(struct GLUE_INFO *prGlueInfo)
 		DBGLOG(INIT, WARN, "%s init fail err:%d\n", __func__, rStatus);
 
 	return rStatus;
-
-label_exit:
-
-	/* free memory */
-	if (prGlueInfo->rService.serv_handle != NULL) {
-
-		if (prServiceTest->test_winfo != NULL)
-			kalMemFree(prServiceTest->test_winfo, VIR_MEM_TYPE,
-				   sizeof(struct test_wlan_info));
-
-		if (prServiceTest->test_op != NULL)
-			kalMemFree(prServiceTest->test_op, VIR_MEM_TYPE,
-				   sizeof(struct test_operation));
-
-		kalMemFree(prGlueInfo->rService.serv_handle, VIR_MEM_TYPE,
-			sizeof(struct service_test));
-	}
-
-	return WLAN_STATUS_FAILURE;
 }
+
 uint32_t wlanServiceExit(struct GLUE_INFO *prGlueInfo)
 {
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
-	struct service_test *prServiceTest;
 
 	DBGLOG(INIT, TRACE, "%s enter\n", __func__);
 
@@ -4336,45 +7967,17 @@ uint32_t wlanServiceExit(struct GLUE_INFO *prGlueInfo)
 
 	rStatus = mt_agent_exit_service(&prGlueInfo->rService);
 
-	prServiceTest = (struct service_test *)prGlueInfo->rService.serv_handle;
-
 	if (rStatus != WLAN_STATUS_SUCCESS)
 		DBGLOG(INIT, WARN, "wlanServiceExit fail err:%d\n", rStatus);
 
-	if (prGlueInfo->rService.serv_handle) {
-		if (prServiceTest->test_winfo)
-			kalMemFree(prServiceTest->test_winfo,
-			VIR_MEM_TYPE, sizeof(struct test_wlan_info));
-
-		if (prServiceTest->test_op)
-			kalMemFree(prServiceTest->test_op,
-			VIR_MEM_TYPE, sizeof(struct test_operation));
-
-		kalMemFree(prGlueInfo->rService.serv_handle,
-		VIR_MEM_TYPE, sizeof(struct service_test));
-	}
+	wlanServiceFreeInfo(prGlueInfo);
 
 	prGlueInfo->rService.serv_id = 0;
-
 	return rStatus;
 }
 #endif
 
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-
-#if (CFG_SUPPORT_ICS == 1)
-#define ICS_LOG_CMD_ON_OFF        0
-#define ICS_LOG_CMD_SET_LEVEL     1
-
-enum ENUM_ICS_LOG_LEVEL_T {
-	ENUM_ICS_LOG_LEVEL_DISABLE,
-	ENUM_ICS_LOG_LEVEL_MAC,
-};
-
-static uint32_t u4IcsLogOnOffCache;
-static uint32_t u4IcsLogLevelCache = ENUM_ICS_LOG_LEVEL_DISABLE;
-#endif /* CFG_SUPPORT_ICS */
-
+#ifdef CFG_MTK_CONNSYS_DEDICATED_LOG_PATH
 static uint32_t u4LogOnOffCache;
 static uint32_t u4LogLevelCache = -1;
 
@@ -4434,8 +8037,9 @@ connsysFwLogControl(struct ADAPTER *prAdapter, void *pvSetBuffer,
 		kalMemZero(rCmd_v1.itemValue, MAX_CMD_VALUE_MAX_LENGTH);
 		kalMemCopy(rCmd_v1.itemValue, &onoff, 1);
 
-		DBGLOG(INIT, INFO, "Send key word (%s) WITH (%s) to firmware\n",
-				rCmd_v1.itemString, rCmd_v1.itemValue);
+		DBGLOG(INIT, TRACE,
+		       "Send key word (%s) WITH (%s) to firmware\n",
+		       rCmd_v1.itemString, rCmd_v1.itemValue);
 
 		kalMemCopy(((struct CMD_FORMAT_V1 *)rCmdV1Header.buffer),
 				&rCmd_v1,  sizeof(struct CMD_FORMAT_V1));
@@ -4473,14 +8077,15 @@ connsysFwLogControl(struct ADAPTER *prAdapter, void *pvSetBuffer,
 		if (rStatus != WLAN_STATUS_FAILURE)
 			prAdapter->fgSetLogOnOff = true;
 		else
-			DBGLOG(INIT, INFO, "Log On/Off setting fail!\n");
+			DBGLOG(INIT, DEBUG, "Log On/Off setting fail!\n");
 	} else if (prCmd->fgCmd == FW_LOG_CMD_SET_LEVEL) {
 		/*ENG_LOAD_OFFSET 1*/
 		/*USERDEBUG_LOAD_OFFSET 2 */
 		/*USER_LOAD_OFFSET 3 */
-		int32_t u4LogLevel = ENUM_WIFI_LOG_LEVEL_DEFAULT;
+		uint32_t u4LogLevel = ENUM_WIFI_LOG_LEVEL_DEFAULT;
 
-		DBGLOG(INIT, INFO, "FW_LOG_CMD_SET_LEVEL %d\n", prCmd->fgValue);
+		DBGLOG(INIT, DEBUG,
+		       "FW_LOG_CMD_SET_LEVEL %d\n", prCmd->fgValue);
 		switch (prCmd->fgValue) {
 		case 0:
 			u4LogLevel = ENUM_WIFI_LOG_LEVEL_DEFAULT;
@@ -4491,10 +8096,20 @@ connsysFwLogControl(struct ADAPTER *prAdapter, void *pvSetBuffer,
 		case 2:
 			u4LogLevel = ENUM_WIFI_LOG_LEVEL_EXTREME;
 			break;
+#if (CFG_SUPPORT_UV == 1)
+		case 3:
+			u4LogLevel = ENUM_WIFI_LOG_LEVEL_UV;
+			break;
+#endif
 		default:
 			u4LogLevel = ENUM_WIFI_LOG_LEVEL_DEFAULT;
 			break;
 		}
+
+#if (CFG_SUPPORT_UV == 1)
+		wlanUpdateLogLevelByUvTestMode(prAdapter, &u4LogLevel,
+			prCmd->fgEarlySet);
+#endif
 
 		if (prCmd->fgEarlySet) {
 			wlanDbgSetLogLevel(prAdapter,
@@ -4509,141 +8124,58 @@ connsysFwLogControl(struct ADAPTER *prAdapter, void *pvSetBuffer,
 		}
 
 		/* keep in cache */
-		u4LogLevelCache = prCmd->fgValue;
+		u4LogLevelCache = u4LogLevel;
 	} else {
-		DBGLOG(INIT, INFO, "command can not parse\n");
+		DBGLOG(INIT, DEBUG, "command can not parse\n");
 	}
 	return WLAN_STATUS_SUCCESS;
 }
-
-#if (CFG_SUPPORT_ICS == 1)
-static void ics_log_event_notification(int cmd, int value)
-{
-	struct net_device *prDev = gPrDev;
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	struct PARAM_CUSTOM_ICS_SNIFFER_INFO_STRUCT rSniffer;
-	uint32_t u4BufLen = 0;
-	uint32_t rStatus = WLAN_STATUS_FAILURE;
-
-	DBGLOG(INIT, INFO, "gPrDev=%p, cmd=%d, value=%d\n",
-		gPrDev, cmd, value);
-
-	/*
-	 * Special code that matches App behavior:
-	 * 1. set ics log level
-	 * 2. set on/off (if fwlog on, then icslog also get on)
-	 */
-	if (cmd == ICS_LOG_CMD_ON_OFF) {
-		u4IcsLogOnOffCache = value;
-		if (u4IcsLogOnOffCache == 1 &&
-			u4IcsLogLevelCache == ENUM_ICS_LOG_LEVEL_DISABLE) {
-			DBGLOG(INIT, WARN, "IcsLv is disable!!!\n");
-			u4IcsLogOnOffCache = 0;
-		}
-	} else if (cmd == ICS_LOG_CMD_SET_LEVEL) {
-		u4IcsLogLevelCache = value;
-		if (u4IcsLogLevelCache == ENUM_ICS_LOG_LEVEL_DISABLE) {
-			DBGLOG(INIT, INFO, "IcsLv set to disable.\n");
-			u4IcsLogOnOffCache = 0;
-		} else {
-			DBGLOG(INIT, INFO, "IcsLv set to MAC ICS.\n");
-			u4IcsLogOnOffCache = 1;
-		}
-	}
-
-	if (kalIsHalted() || !prDev) {
-		DBGLOG(INIT, INFO, "device not ready return");
-		return;
-	}
-
-	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
-	if (!prGlueInfo) {
-		DBGLOG(INIT, INFO, "prGlueInfo is NULL return");
-		return;
-	}
-
-	prAdapter = prGlueInfo->prAdapter;
-	if (!prAdapter) {
-		DBGLOG(INIT, INFO, "prAdapter is NULL return");
-		return;
-	}
-
-	if (cmd == ICS_LOG_CMD_ON_OFF || cmd == ICS_LOG_CMD_SET_LEVEL) {
-		kalMemZero(&rSniffer, sizeof(
-			struct PARAM_CUSTOM_ICS_SNIFFER_INFO_STRUCT));
-		rSniffer.ucModule = 2;
-		rSniffer.ucAction = u4IcsLogOnOffCache;
-		rSniffer.ucFilter = 0;
-		rSniffer.ucOperation = 0;
-		rSniffer.ucCondition[0] = 2;
-		rSniffer.ucCondition[1] = 0;
-		rSniffer.ucCondition[2] = 0;
-		rSniffer.ucCondition[3] = 0;
-		rSniffer.ucCondition[4] = 0;
-		rSniffer.ucCondition[5] = 0;
-
-		rStatus = kalIoctl(prGlueInfo,
-			wlanoidSetIcsSniffer,
-			&rSniffer, sizeof(rSniffer),
-			FALSE, FALSE, TRUE, &u4BufLen);
-		if (rStatus != WLAN_STATUS_SUCCESS)
-			DBGLOG(INIT, INFO, "wlanoidSetIcsSniffer failed");
-		DBGLOG(INIT, INFO, "IcsLog[Lv:OnOff]=[%d:%d]\n",
-			u4IcsLogLevelCache, u4IcsLogOnOffCache);
-	} else {
-		DBGLOG(INIT, INFO, "unknown cmd %d\n", cmd);
-	}
-}
-#endif /* CFG_SUPPORT_ICS */
 
 static void consys_log_event_notification(int cmd, int value)
 {
 	struct CMD_CONNSYS_FW_LOG rFwLogCmd;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
-	struct net_device *prDev = gPrDev;
 	uint32_t rStatus = WLAN_STATUS_FAILURE;
 	uint32_t u4BufLen;
+	u_int8_t fgRetrieveLog = FALSE;
 
-	DBGLOG(INIT, INFO, "gPrDev=%p, cmd=%d, value=%d\n",
-		gPrDev, cmd, value);
+	DBGLOG(INIT, DEBUG, "cmd=%d, value=%d\n", cmd, value);
 
-	if (cmd == FW_LOG_CMD_ON_OFF) {
+	switch (cmd) {
+	case FW_LOG_CMD_ON_OFF:
+		if (value < 0 || value > 1)
+			return;
 		u4LogOnOffCache = value;
-
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-#if (CFG_SUPPORT_CONNINFRA == 1)
-		if (u4LogOnOffCache == 0) {
-			fw_log_wifi_irq_handler();
-			DBGLOG(INIT, TRACE, "Stopping logs...\n");
-		}
-#endif
-#endif
-	}
-	if (cmd == FW_LOG_CMD_SET_LEVEL)
+		if (u4LogOnOffCache == 0)
+			fgRetrieveLog = TRUE;
+		break;
+	case FW_LOG_CMD_SET_LEVEL:
+		if (value < 0 || value > 2)
+			return;
 		u4LogLevelCache = value;
+		break;
+	default:
+		break;
+	}
 
-	if (kalIsHalted()) { /* power-off */
-		DBGLOG(INIT, INFO,
-			"Power off return, u4LogOnOffCache=%d\n",
+	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
+	if (!prGlueInfo) {
+		DBGLOG(INIT, DEBUG,
+			"prGlueInfo == NULL return, u4LogOnOffCache=%d\n",
 				u4LogOnOffCache);
 		return;
 	}
-
-	prGlueInfo = (prDev != NULL) ?
-		*((struct GLUE_INFO **) netdev_priv(prDev)) : NULL;
-	DBGLOG(INIT, TRACE, "prGlueInfo=%p\n", prGlueInfo);
-	if (!prGlueInfo) {
-		DBGLOG(INIT, INFO,
-			"prGlueInfo == NULL return, u4LogOnOffCache=%d\n",
+	if (kalIsHalted(prGlueInfo)) { /* power-off */
+		DBGLOG(INIT, DEBUG,
+			"Power off return, u4LogOnOffCache=%d\n",
 				u4LogOnOffCache);
 		return;
 	}
 	prAdapter = prGlueInfo->prAdapter;
 	DBGLOG(INIT, TRACE, "prAdapter=%p\n", prAdapter);
 	if (!prAdapter) {
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"prAdapter == NULL return, u4LogOnOffCache=%d\n",
 				u4LogOnOffCache);
 		return;
@@ -4654,12 +8186,15 @@ static void consys_log_event_notification(int cmd, int value)
 	rFwLogCmd.fgValue = value;
 	rFwLogCmd.fgEarlySet = FALSE;
 
-	rStatus = kalIoctl(prGlueInfo,
-				   connsysFwLogControl,
-				   &rFwLogCmd,
-				   sizeof(struct CMD_CONNSYS_FW_LOG),
-				   FALSE, FALSE, FALSE,
-				   &u4BufLen);
+	rStatus = kalIoctl(prGlueInfo, connsysFwLogControl, &rFwLogCmd,
+			sizeof(struct CMD_CONNSYS_FW_LOG), &u4BufLen);
+
+	if (cmd == FW_LOG_CMD_ON_OFF)
+		fw_log_set_enabled(prAdapter,
+				   value == 1 ? TRUE : FALSE);
+
+	if (fgRetrieveLog)
+		fw_log_handler();
 }
 #endif
 
@@ -4669,24 +8204,25 @@ int connsys_power_event_notification(
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
-	struct net_device *prDev = gPrDev;
 	uint32_t *prLevel;
 	struct conn_pwr_event_max_temp *prTempInfo;
 	int ret = -1;
 
-	prGlueInfo = (prDev != NULL) ?
-		*((struct GLUE_INFO **) netdev_priv(prDev)) : NULL;
-	DBGLOG(INIT, TRACE, "prGlueInfo=%p\n", prGlueInfo);
+	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
 	if (!prGlueInfo) {
-		DBGLOG(INIT, INFO,
-			"prGlueInfo == NULL return\n");
+		DBGLOG(INIT, DEBUG, "prGlueInfo is NULL return");
+		return ret;
+	}
+
+	if (prGlueInfo->u4ReadyFlag == 0) {
+		DBGLOG(INIT, DEBUG, "driver is not ready\n");
 		return ret;
 	}
 
 	prAdapter = prGlueInfo->prAdapter;
 	DBGLOG(INIT, TRACE, "prAdapter=%p\n", prAdapter);
 	if (!prAdapter) {
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 			"prAdapter == NULL return\n");
 		return ret;
 	}
@@ -4696,7 +8232,7 @@ int connsys_power_event_notification(
 		prLevel = (int *)data;
 		prAdapter->u4PwrLevel = *prLevel;
 
-		DBGLOG(INIT, INFO, "New power level: %d\n",
+		DBGLOG(INIT, DEBUG, "New power level: %d\n",
 					prAdapter->u4PwrLevel);
 
 		set_bit(GLUE_FLAG_CNS_PWR_LEVEL_BIT, &prGlueInfo->ulFlag);
@@ -4711,7 +8247,7 @@ int connsys_power_event_notification(
 		(prAdapter->rTempInfo).recovery_temp =
 						prTempInfo->recovery_temp;
 
-		DBGLOG(INIT, INFO, "New max temp: %d/New recovery temp: %d",
+		DBGLOG(INIT, DEBUG, "New max temp: %d/New recovery temp: %d",
 					(prAdapter->rTempInfo).max_temp,
 					(prAdapter->rTempInfo).recovery_temp);
 
@@ -4728,17 +8264,47 @@ int connsys_power_event_notification(
 
 	return 0;
 }
+
+void power_throttling_start(void)
+{
+	conn_pwr_register_event_cb(CONN_PWR_DRV_WIFI,
+		(CONN_PWR_EVENT_CB)connsys_power_event_notification);
+}
+
+void power_throttling_stop(void)
+{
+	conn_pwr_register_event_cb(CONN_PWR_DRV_WIFI, NULL);
+}
+
+void power_throttling_pre_start(void)
+{
+	struct mt66xx_hif_driver_data *prDriverData =
+		get_platform_driver_data();
+
+	/* Notify CONN_PWR wifi will be on, and it can calculate new level. */
+	conn_pwr_drv_pre_on(CONN_PWR_DRV_WIFI, &prDriverData->u4PwrLevel);
+	conn_pwr_send_msg(CONN_PWR_DRV_WIFI, CONN_PWR_MSG_GET_TEMP,
+			&prDriverData->rTempInfo);
+}
+
+void power_throttling_post_stop(void)
+{
+	/* Notify CONN_PWR wifi is off, and it can calculate new level */
+	conn_pwr_drv_post_off(CONN_PWR_DRV_WIFI);
+}
 #endif
 
 static
 void wlanOnPreAdapterStart(struct GLUE_INFO *prGlueInfo,
 	struct ADAPTER *prAdapter,
 	struct REG_INFO **pprRegInfo,
-	struct mt66xx_chip_info **pprChipInfo)
+	struct mt66xx_chip_info *prChipInfo)
 {
-	uint32_t u4Idx = 0;
 #if CFG_WMT_WIFI_PATH_SUPPORT
 	int32_t i4RetVal = 0;
+#endif
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+	uint8_t ucBssIdx = 0;
 #endif
 
 	DBGLOG(INIT, TRACE, "start.\n");
@@ -4751,14 +8317,22 @@ void wlanOnPreAdapterStart(struct GLUE_INFO *prGlueInfo,
 	prAdapter->u4CSUMFlags = CSUM_OFFLOAD_EN_ALL;
 #endif
 
+#if CFG_SUPPORT_MULTI_CARD
+	wlanGetDevConfig(prAdapter);
+#endif
+
 #if CFG_SUPPORT_CFG_FILE
 	wlanGetConfig(prAdapter);
 #endif
 
+	prAdapter->CurNoResSeqID = 0;
+
+	/* Initialize Feature Options */
+	wlanInitFeatureOption(prAdapter);
+
 	/* Init Chip Capability */
-	*pprChipInfo = prAdapter->chip_info;
-	if ((*pprChipInfo)->asicCapInit)
-		(*pprChipInfo)->asicCapInit(prAdapter);
+	if (prChipInfo->asicCapInit)
+		prChipInfo->asicCapInit(prAdapter);
 
 	/* Default support 2.4/5G MIMO */
 	prAdapter->rWifiFemCfg.u2WifiPath = (
@@ -4777,7 +8351,7 @@ void wlanOnPreAdapterStart(struct GLUE_INFO *prGlueInfo,
 	if (i4RetVal)
 		DBGLOG(INIT, ERROR, "Get WifiPath from WMT drv fail\n");
 	else
-		DBGLOG(INIT, INFO,
+		DBGLOG(INIT, DEBUG,
 		       "Get WifiPath from WMT drv success, WifiPath=0x%x\n",
 		       prAdapter->rWifiFemCfg.u2WifiPath);
 #endif
@@ -4792,8 +8366,6 @@ void wlanOnPreAdapterStart(struct GLUE_INFO *prGlueInfo,
 	/* Trigger the action of switching Pwr state to drv_own */
 	prAdapter->fgIsFwOwn = TRUE;
 
-	nicpmWakeUpWiFi(prAdapter);
-
 	/* Load NVRAM content to REG_INFO_T */
 	glLoadNvram(prGlueInfo, *pprRegInfo);
 
@@ -4806,38 +8378,28 @@ void wlanOnPreAdapterStart(struct GLUE_INFO *prGlueInfo,
 		prRegInfo->fgEnArpFilter = TRUE;
 #endif
 
-	/* The Init value of u4WpaVersion/u4AuthAlg shall be
-	 * DISABLE/OPEN, not zero!
-	 */
-	/* The Init value of u4CipherGroup/u4CipherPairwise shall be
-	 * NONE, not zero!
-	 */
-	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		struct GL_WPA_INFO *prWpaInfo =
-			aisGetWpaInfo(prAdapter, u4Idx);
-
-		if (!prWpaInfo)
-			continue;
-
-		prWpaInfo->u4WpaVersion =
-			IW_AUTH_WPA_VERSION_DISABLED;
-		prWpaInfo->u4AuthAlg = IW_AUTH_ALG_OPEN_SYSTEM;
-		prWpaInfo->u4CipherGroup = IW_AUTH_CIPHER_NONE;
-		prWpaInfo->u4CipherPairwise = IW_AUTH_CIPHER_NONE;
-	}
-
-	tasklet_init(&prGlueInfo->rRxTask, halRxTasklet,
-			(unsigned long)prGlueInfo);
-	tasklet_init(&prGlueInfo->rTxCompleteTask,
-			halTxCompleteTasklet,
-			(unsigned long)prGlueInfo);
-
 #if CFG_SUPPORT_NAN
 	prAdapter->fgIsNANfromHAL = TRUE;
-	prAdapter->ucNanPubNum = 0;
-	prAdapter->ucNanSubNum = 0;
+	prAdapter->rPublishInfo.ucNanPubNum = 0;
+	prAdapter->rSubscribeInfo.ucNanSubNum = 0;
+	prAdapter->rNanDiscType = NAN_UNINIT_DISC;
 	DBGLOG(INIT, WARN, "NAN fgIsNANfromHAL init %u\n",
 	       prAdapter->fgIsNANfromHAL);
+#endif
+
+#if CFG_SUPPORT_TDLS
+	prAdapter->u4TdlsLinkCount = 0;
+#endif
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+	for (ucBssIdx = 0; ucBssIdx < MAX_BSSID_NUM; ucBssIdx++)
+		prAdapter->e6GPwrMode[ucBssIdx] = PWR_MODE_6G_LPI;
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+	prAdapter->e6GPwrModeCurr = PWR_MODE_6G_LPI;
+#endif /* CFG_SUPPORT_CE_6G_PWR_REGULATIONS */
+#endif /* CFG_SUPPORT_WIFI_6G_PWR_MODE == 1 */
+
+#if CFG_SUPPORT_WED_PROXY
+	wedInitAdapterInfo(prAdapter);
 #endif
 }
 
@@ -4846,35 +8408,6 @@ void wlanOnPostAdapterStart(struct ADAPTER *prAdapter,
 	struct GLUE_INFO *prGlueInfo)
 {
 	DBGLOG(INIT, TRACE, "start.\n");
-	if (HAL_IS_TX_DIRECT(prAdapter)) {
-		if (!prAdapter->fgTxDirectInited) {
-			skb_queue_head_init(
-					&prAdapter->rTxDirectSkbQueue);
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
-			timer_setup(&prAdapter->rTxDirectSkbTimer,
-					nicTxDirectTimerCheckSkbQ, 0);
-			timer_setup(&prAdapter->rTxDirectHifTimer,
-					nicTxDirectTimerCheckHifQ, 0);
-#else
-			init_timer(&prAdapter->rTxDirectSkbTimer);
-			prAdapter->rTxDirectSkbTimer.data =
-					(unsigned long)prGlueInfo;
-			prAdapter->rTxDirectSkbTimer.function =
-					nicTxDirectTimerCheckSkbQ;
-
-			init_timer(&prAdapter->rTxDirectHifTimer);
-			prAdapter->rTxDirectHifTimer.data =
-					(unsigned long)prGlueInfo;
-			prAdapter->rTxDirectHifTimer.function =
-				nicTxDirectTimerCheckHifQ;
-#endif
-			prAdapter->fgTxDirectInited = TRUE;
-		}
-	}
-
-#if CFG_SUPPORT_RX_GRO
-	kalGROTimerInit(prAdapter);
-#endif /* CFG_SUPPORT_RX_GRO */
 }
 
 static int32_t wlanOnPreNetRegister(struct GLUE_INFO *prGlueInfo,
@@ -4884,72 +8417,50 @@ static int32_t wlanOnPreNetRegister(struct GLUE_INFO *prGlueInfo,
 	const u_int8_t bAtResetFlow)
 {
 	uint32_t i;
+	struct wireless_dev **pprWdev = wlanGetWirelessDevice(prGlueInfo);
 
 	DBGLOG(INIT, TRACE, "start.\n");
 
 	if (!bAtResetFlow) {
 		/* change net device mtu from feature option */
 		if (prWifiVar->u4MTU > 0 && prWifiVar->u4MTU <= ETH_DATA_LEN) {
-			for (i = 0; i < KAL_AIS_NUM; i++)
-				gprWdev[i]->netdev->mtu = prWifiVar->u4MTU;
+			for (i = 0; i < KAL_AIS_NUM; i++) {
+				struct net_device *ndev =
+					wlanGetAisNetDev(prGlueInfo, i);
+
+				if (ndev)
+					ndev->mtu = prWifiVar->u4MTU;
+			}
 		}
 		INIT_DELAYED_WORK(&prGlueInfo->rRxPktDeAggWork,
 				halDeAggRxPktWorker);
 	}
-	INIT_WORK(&prGlueInfo->rTxMsduFreeWork, kalFreeTxMsduWorker);
 
 	prGlueInfo->main_thread = kthread_run(main_thread,
-			prGlueInfo->prDevHandler, "main_thread");
+		prGlueInfo->prDevHandler, "main_thread");
 #if CFG_SUPPORT_MULTITHREAD
+	INIT_WORK(&prGlueInfo->rTxMsduFreeWork, kalFreeTxMsduWorker);
 	prGlueInfo->hif_thread = kthread_run(hif_thread,
 			prGlueInfo->prDevHandler, "hif_thread");
 	prGlueInfo->rx_thread = kthread_run(rx_thread,
 			prGlueInfo->prDevHandler, "rx_thread");
 #endif
-	/* TODO the change schedule API shall be provided by OS glue
-	 * layer
-	 */
-	/* Switch the Wi-Fi task priority to higher priority and change
-	 * the scheduling method
-	 */
-	if (prGlueInfo->prAdapter->rWifiVar.ucThreadPriority > 0) {
-#if KERNEL_VERSION(4, 19, 0) >= LINUX_VERSION_CODE
-		struct sched_param param = {
-			.sched_priority = prGlueInfo->prAdapter
-			->rWifiVar.ucThreadPriority
-		};
-		sched_setscheduler(prGlueInfo->main_thread,
-				   prGlueInfo->prAdapter->rWifiVar
-				   .ucThreadScheduling, &param);
-#if CFG_SUPPORT_MULTITHREAD
-		sched_setscheduler(prGlueInfo->hif_thread,
-					prGlueInfo->prAdapter->rWifiVar
-					.ucThreadScheduling, &param);
-		sched_setscheduler(prGlueInfo->rx_thread,
-					prGlueInfo->prAdapter->rWifiVar
-					.ucThreadScheduling, &param);
-#endif
-#endif
-		DBGLOG(INIT, INFO,
-		       "Set pri = %d, sched = %d\n",
-		       prGlueInfo->prAdapter->rWifiVar.ucThreadPriority,
-		       prGlueInfo->prAdapter->rWifiVar
-		       .ucThreadScheduling);
-	}
+	prGlueInfo->fgRxTaskReady = TRUE;
 
-	if (!bAtResetFlow) {
-		g_u4HaltFlag = 0;
+	/* do schedule for the first time */
+	if (HAL_IS_RX_DIRECT(prGlueInfo->prAdapter))
+		kalRxTaskSchedule(prGlueInfo);
 
-#if CFG_SUPPORT_BUFFER_MODE
-#if (CFG_EFUSE_BUFFER_MODE_DELAY_CAL == 1)
-		if (prChipInfo->downloadBufferBin) {
-			if (prChipInfo->downloadBufferBin(prAdapter) !=
-					WLAN_STATUS_SUCCESS)
-				return -1;
-		}
+	if (!bAtResetFlow)
+		prGlueInfo->u4HaltFlag = 0;
+
+#if CFG_SUPPORT_BUFFER_MODE && (CFG_EFUSE_BUFFER_MODE_DELAY_CAL == 1)
+
+	if (prChipInfo->downloadBufferBin &&
+	    (prChipInfo->downloadBufferBin(prAdapter) != WLAN_STATUS_SUCCESS))
+		return -1;
+
 #endif
-#endif
-	}
 
 #if CFG_SUPPORT_NAN
 	if (!bAtResetFlow)
@@ -4964,43 +8475,48 @@ static int32_t wlanOnPreNetRegister(struct GLUE_INFO *prGlueInfo,
 	/* send regulatory information to firmware */
 	rlmDomainSendInfoToFirmware(prAdapter);
 
+#if CFG_SUPPORT_CRYPTO
+	g_prAdapter = prAdapter;
+#endif
+
 	/* set MAC address */
 	if (!bAtResetFlow) {
+		uint8_t i;
 		uint32_t rStatus = WLAN_STATUS_FAILURE;
 		struct sockaddr MacAddr = {0};
 		uint32_t u4SetInfoLen = 0;
-		struct net_device *prDevHandler;
-
-		rStatus = kalIoctl(prGlueInfo, wlanoidQueryCurrentAddr,
-				&MacAddr.sa_data, PARAM_MAC_ADDR_LEN,
-				TRUE, TRUE, TRUE, &u4SetInfoLen);
-
-		if (rStatus != WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, WARN, "set MAC addr fail 0x%x\n",
-							rStatus);
-		} else {
-			eth_hw_addr_set(prGlueInfo->prDevHandler, (const u8 *)&MacAddr.sa_data);
-			ether_addr_copy(prGlueInfo->prDevHandler->perm_addr,
-					prGlueInfo->prDevHandler->dev_addr);
-
-#if CFG_SHOW_MACADDR_SOURCE
-			DBGLOG(INIT, INFO, "MAC address: " MACSTR,
-			MAC2STR(prAdapter->rWifiVar.aucMacAddress));
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+		u8 addr[ETH_ALEN];
 #endif
-		}
 
-		/* wlan1 */
-		if (KAL_AIS_NUM > 1) {
-			prDevHandler = wlanGetNetDev(prGlueInfo, 1);
-			if (prDevHandler) {
-				eth_hw_addr_set(prDevHandler,
-					prAdapter->rWifiVar.aucMacAddress1);
-				ether_addr_copy(prDevHandler->perm_addr,
-					prDevHandler->dev_addr);
+		for (i = 0; i < KAL_AIS_NUM; i++) {
+			struct net_device *ndev =
+				wlanGetAisNetDev(prGlueInfo, i);
+
+			if (!ndev)
+				continue;
+
+			u4SetInfoLen = i;
+			rStatus = kalIoctl(prGlueInfo, wlanoidQueryCurrentAddr,
+					&MacAddr.sa_data, PARAM_MAC_ADDR_LEN,
+					&u4SetInfoLen);
+
+			if (rStatus != WLAN_STATUS_SUCCESS) {
+				DBGLOG(INIT, WARN, "set MAC%d addr fail 0x%x\n",
+								i, rStatus);
+			} else {
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+				ether_addr_copy(addr, MacAddr.sa_data);
+				eth_hw_addr_set(ndev, addr);
+#else
+				kalMemCopy(ndev->dev_addr,
+					&MacAddr.sa_data, ETH_ALEN);
+#endif
+				kalMemCopy(ndev->perm_addr,
+					ndev->dev_addr,	ETH_ALEN);
 #if CFG_SHOW_MACADDR_SOURCE
-				DBGLOG(INIT, INFO,
-					"MAC1 address: " MACSTR,
-					MAC2STR(prDevHandler->dev_addr));
+				DBGLOG(INIT, DEBUG, "MAC%d address: " MACSTR
+				"\n", i, MAC2STR(&MacAddr.sa_data));
 #endif
 			}
 		}
@@ -5009,21 +8525,22 @@ static int32_t wlanOnPreNetRegister(struct GLUE_INFO *prGlueInfo,
 #if CFG_TCP_IP_CHKSUM_OFFLOAD
 	/* set HW checksum offload */
 	if (!bAtResetFlow && prAdapter->fgIsSupportCsumOffload) {
-		uint32_t rStatus = WLAN_STATUS_FAILURE;
+		uint32_t rStatus;
 		uint32_t u4CSUMFlags = CSUM_OFFLOAD_EN_ALL;
 		uint32_t u4SetInfoLen = 0;
 
 		rStatus = kalIoctl(prGlueInfo, wlanoidSetCSUMOffload,
 				   (void *) &u4CSUMFlags,
-				   sizeof(uint32_t),
-				   FALSE, FALSE, TRUE, &u4SetInfoLen);
+				   sizeof(uint32_t), &u4SetInfoLen);
 
 		if (rStatus == WLAN_STATUS_SUCCESS) {
-			for (i = 0; i < KAL_AIS_NUM; i++)
-				gprWdev[i]->netdev->features |=
-					NETIF_F_IP_CSUM |
-					NETIF_F_IPV6_CSUM |
-					NETIF_F_RXCSUM;
+			for (i = 0; i < KAL_AIS_NUM; i++) {
+				if (pprWdev[i] && pprWdev[i]->netdev)
+					pprWdev[i]->netdev->features |=
+						NETIF_F_IP_CSUM |
+						NETIF_F_IPV6_CSUM |
+						NETIF_F_RXCSUM;
+			}
 		} else {
 			DBGLOG(INIT, WARN,
 			       "set HW checksum offload fail 0x%x\n",
@@ -5032,64 +8549,52 @@ static int32_t wlanOnPreNetRegister(struct GLUE_INFO *prGlueInfo,
 		}
 	}
 #endif
-#if CFG_SUPPORT_802_11K
-	{
-		uint32_t u4Idx = 0;
-
-		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			uint32_t rStatus = WLAN_STATUS_FAILURE;
-			uint32_t u4SetInfoLen = 0;
-
-			rStatus = kalIoctlByBssIdx(prGlueInfo,
-					wlanoidSync11kCapabilities, NULL, 0,
-					FALSE, FALSE, TRUE, &u4SetInfoLen,
-					u4Idx);
-			if (rStatus != WLAN_STATUS_SUCCESS)
-				DBGLOG(INIT, WARN,
-					"[%d] Set 11k Capabilities fail 0x%x\n",
-					u4Idx, rStatus);
-		}
-	}
-#endif
 	return 0;
 }
 
-static void wlanOnPostNetRegister(void)
+static void wlanOnPostNetRegister(struct GLUE_INFO *prGlueInfo)
 {
 	DBGLOG(INIT, TRACE, "start.\n");
 	/* 4 <4> Register early suspend callback */
 #if CFG_ENABLE_EARLY_SUSPEND
-	glRegisterEarlySuspend(&wlan_early_suspend_desc,
+	glRegisterEarlySuspend(&prGlueInfo->wlan_early_suspend_desc,
 			       wlan_early_suspend, wlan_late_resume);
 #endif
 	/* 4 <5> Register Notifier callback */
-	wlanRegisterInetAddrNotifier();
+	wlanRegisterInetAddrNotifier(prGlueInfo);
 }
 
 static
 void wlanOnP2pRegistration(struct GLUE_INFO *prGlueInfo,
 	struct ADAPTER *prAdapter,
-	struct wireless_dev *prWdev)
+	struct wireless_dev *prWdev,
+	uint8_t fgIsRtnlLockAcquired)
 {
 	DBGLOG(INIT, TRACE, "start.\n");
 
+#if CFG_EXT_FEATURE
+	kalMemCopy(prGlueInfo->rRegInfo.aucMacAddr,
+		prAdapter->rWifiVar.aucMacAddress,
+		PARAM_MAC_ADDR_LEN*sizeof(uint8_t));
+	DBGLOG(INIT, DEBUG, "prGlueInfo->rRegInfo.aucMacAddr:" MACSTR "\n",
+		MAC2STR(prGlueInfo->rRegInfo.aucMacAddr));
+#endif
+
 #if (CFG_ENABLE_WIFI_DIRECT && CFG_MTK_ANDROID_WMT)
-	register_set_p2p_mode_handler(set_p2p_mode_handler);
+	register_set_p2p_mode_handler(set_p2p_mode_handler_wrapper);
 #endif
 
 #if CFG_ENABLE_WIFI_DIRECT
 	if (prAdapter->rWifiVar.u4RegP2pIfAtProbe) {
-		struct PARAM_CUSTOM_P2P_SET_STRUCT rSetP2P;
+		struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT rSetP2P;
 
 		rSetP2P.u4Enable = 1;
+		rSetP2P.u4Mode = prAdapter->rWifiVar.ucRegP2pMode;
+		rSetP2P.fgIsRtnlLockAcquired = fgIsRtnlLockAcquired;
+		rSetP2P.fgIsWiphyLockHeld = FALSE;
 
-#ifdef CFG_DRIVER_INITIAL_RUNNING_MODE
-		rSetP2P.u4Mode = CFG_DRIVER_INITIAL_RUNNING_MODE;
-#else
-		rSetP2P.u4Mode = RUNNING_P2P_MODE;
-#endif /* CFG_DRIVER_RUNNING_MODE */
 		if (set_p2p_mode_handler(prWdev->netdev, rSetP2P) == 0)
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 				"%s: p2p device registered\n",
 				__func__);
 		else
@@ -5105,172 +8610,215 @@ int32_t wlanOnWhenProbeSuccess(struct GLUE_INFO *prGlueInfo,
 	struct ADAPTER *prAdapter,
 	const u_int8_t bAtResetFlow)
 {
+	struct wireless_dev **pprWdev = NULL;
 #if CFG_SUPPORT_PERSIST_NETDEV
 	uint8_t i;
 #endif
 
 	DBGLOG(INIT, TRACE, "start.\n");
 
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
 #if CFG_SUPPORT_EASY_DEBUG
 	/* move before reading file
 	 * wlanLoadDefaultCustomerSetting(prAdapter);
 	 */
-	wlanFeatureToFw(prGlueInfo->prAdapter, WLAN_CFG_DEFAULT);
+	wlanFeatureToFw(prGlueInfo->prAdapter, WLAN_CFG_DEFAULT, NULL);
 
 	/*if driver backup Engineer Mode CFG setting before*/
 	wlanResoreEmCfgSetting(prGlueInfo->prAdapter);
-	wlanFeatureToFw(prGlueInfo->prAdapter, WLAN_CFG_EM);
+	wlanFeatureToFw(prGlueInfo->prAdapter, WLAN_CFG_EM, NULL);
 #endif
 
-#if CFG_SUPPORT_IOT_AP_BLACKLIST
+#if CFG_SUPPORT_IOT_AP_BLOCKLIST
 	wlanCfgLoadIotApRule(prAdapter);
 	wlanCfgDumpIotApRule(prAdapter);
 #endif
 	if (!bAtResetFlow) {
-#if CFG_SUPPORT_AGPS_ASSIST
-		kalIndicateAgpsNotify(prAdapter, AGPS_EVENT_WLAN_ON, NULL,
-				0);
-#endif
-
 		wlanCfgSetSwCtrl(prGlueInfo->prAdapter);
 		wlanCfgSetChip(prGlueInfo->prAdapter);
 		wlanCfgSetCountryCode(prGlueInfo->prAdapter);
 		kalPerMonInit(prGlueInfo);
-#if CFG_MET_TAG_SUPPORT
-		if (met_tag_init() != 0)
-			DBGLOG(INIT, ERROR, "MET_TAG_INIT error!\n");
-#endif
-
 #if CFG_SUPPORT_TPENHANCE_MODE
-		wlanTpeInit(prGlueInfo);
+		kalTpeInit(prGlueInfo);
 #endif /* CFG_SUPPORT_TPENHANCE_MODE */
 	}
 
-#if CFG_SUPPORT_CAL_RESULT_BACKUP_TO_HOST
-	/* Calibration Backup Flow */
-	if (!g_fgIsCalDataBackuped) {
-		if (rlmTriggerCalBackup(prGlueInfo->prAdapter,
-		    g_fgIsCalDataBackuped) == WLAN_STATUS_FAILURE) {
-			DBGLOG(RFTEST, INFO,
-			       "Error : Boot Time Wi-Fi Enable Fail........\n");
-			return -1;
-		}
-
-		g_fgIsCalDataBackuped = TRUE;
-	} else {
-		if (rlmTriggerCalBackup(prGlueInfo->prAdapter,
-		    g_fgIsCalDataBackuped) == WLAN_STATUS_FAILURE) {
-			DBGLOG(RFTEST, INFO,
-			       "Error : Normal Wi-Fi Enable Fail........\n");
-			return -1;
-		}
-	}
+#if CFG_SUPPORT_THERMAL_QUERY
+	thermal_state_reset(prGlueInfo->prAdapter);
 #endif
 
 	/* card is ready */
 	prGlueInfo->u4ReadyFlag = 1;
 #if CFG_MTK_ANDROID_WMT
-		update_driver_loaded_status(prGlueInfo->u4ReadyFlag);
+	update_driver_loaded_status(prGlueInfo->u4ReadyFlag);
 #endif
-	kalSetHalted(FALSE);
+	kalSetHalted(prGlueInfo, FALSE);
 
 
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-#if (CFG_SUPPORT_ICS == 1)
-	ics_log_event_notification((int)ICS_LOG_CMD_ON_OFF,
-		u4IcsLogOnOffCache);
+#ifdef CFG_MTK_CONNSYS_DEDICATED_LOG_PATH
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+	ics_log_event_notification(prGlueInfo,
+		(int)ICS_LOG_CMD_ON_OFF,
+		ics_get_onoff(prGlueInfo),
+		TRUE);
+#if CFG_SUPPORT_ICS_TIMER
+	IcsTimerInit(prAdapter);
+#endif /* CFG_SUPPORT_ICS_TIMER */
 #endif
 #endif
 
-#if CFG_CHIP_RESET_HANG
-	if (fgIsResetHangState == SER_L0_HANG_RST_TRGING) {
-		DBGLOG(INIT, STATE, "[SER][L0] SET hang!\n");
-			fgIsResetHangState = SER_L0_HANG_RST_HANG;
-			fgIsResetting = TRUE;
-	}
-	DBGLOG(INIT, STATE, "[SER][L0] PASS!!\n");
-#endif
-
-#if CFG_SUPPORT_LOWLATENCY_MODE
-	wlanProbeSuccessForLowLatency(prAdapter);
-#endif
-
-#if (CFG_SUPPORT_CONNINFRA == 1)
-	if (prAdapter->chip_info->checkbushang) {
-		fw_log_bug_hang_register(prAdapter->chip_info->checkbushang);
-	}
-#endif
+	coredump_register_busNoAck_chk_cb(prAdapter->chip_info->checkbusNoAck);
 
 #if CFG_SUPPORT_PERSIST_NETDEV
-	for (i = 0; i < KAL_AIS_NUM; i++)
-		netif_device_attach(gprWdev[i]->netdev);
+	for (i = 0; i < KAL_AIS_NUM; i++) {
+		if (pprWdev[i] && pprWdev[i]->netdev)
+			netif_device_attach(pprWdev[i]->netdev);
+	}
 #endif
-
-	wlanOnP2pRegistration(prGlueInfo, prAdapter, gprWdev[0]);
-	if (prAdapter->u4HostStatusEmiOffset)
-		kalSetSuspendFlagToEMI(prAdapter, FALSE);
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+	wlanOnP2pRegistration(prGlueInfo, prAdapter, pprWdev[0],
+		g_fgWlanOnOffHoldRtnlLock);
+#else
+	wlanOnP2pRegistration(prGlueInfo, prAdapter, pprWdev[0],
+		FALSE);
+#endif
+	halSetSuspendFlagToFw(prAdapter, FALSE);
 #if CFG_MODIFY_TX_POWER_BY_BAT_VOLT
-	if (wlan_bat_volt == 3550) {
+	if (wlan_bat_volt == BACKOFF_VOLT) {
 		kalEnableTxPwrBackoffByBattVolt(prAdapter, TRUE);
 		kalSetTxPwrBackoffByBattVolt(prAdapter, TRUE);
 		fgIsTxPowerDecreased = TRUE;
-	} else if (wlan_bat_volt == 3650) {
+	} else if (wlan_bat_volt == RESTORE_VOLT) {
 		kalEnableTxPwrBackoffByBattVolt(prAdapter, TRUE);
 		kalSetTxPwrBackoffByBattVolt(prAdapter, FALSE);
 		fgIsTxPowerDecreased = FALSE;
 	}
 #endif
 
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+	rlmDomainAntGainInit(prAdapter);
+#endif  /*CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1*/
+
+#if (CFG_SUPPORT_TAS_HOST_CONTROL == 1)
+	tasarInit(prAdapter);
+#endif /* CFG_SUPPORT_TAS_HOST_CONTROL == 1 */
+
+#if (CFG_VOLT_INFO == 1)
+	kalVnfInit(prAdapter);
+	kalVnfActive(prAdapter);
+#endif
+
+#if CFG_SUPPORT_LOGGER
+	logger_work_init(prGlueInfo);
+#endif
+
+#if CFG_SUPPORT_CABLE_DETECT
+	cable_detect_gpio_parse();
+#endif
 	return 0;
 }
 
 #if CFG_SUPPORT_NAN
-int set_nan_handler(struct net_device *netdev, uint32_t ucEnable)
+int set_nan_handler(struct net_device *netdev, uint32_t ucEnable,
+	uint8_t fgIsHoldRtnlLock)
 {
 	struct GLUE_INFO *prGlueInfo =
 		*((struct GLUE_INFO **)netdev_priv(netdev));
 	uint32_t rWlanStatus = WLAN_STATUS_SUCCESS;
 	uint32_t u4BufLen = 0;
+#ifdef CFG_DRIVER_INITIAL_RUNNING_MODE
+#define NAN_DISABLE_P2P_MODE \
+	(CFG_DRIVER_INITIAL_RUNNING_MODE <= RUNNING_DUAL_P2P_MODE)
+#else
+#define NAN_DISABLE_P2P_MODE (0)
+#endif
+#if (NAN_DISABLE_P2P_MODE == 1)
+	struct wireless_dev **pprWdev = wlanGetWirelessDevice(prGlueInfo);
+#endif /* NAN_DISABLE_P2P_MODE */
 
 	if (kalIsResetting())
 		return 0;
 
+	if (prGlueInfo->prAdapter->fgIsNANRegistered && ucEnable)
+		return 0;
+	else if ((!prGlueInfo->prAdapter->fgIsNANRegistered) && (!ucEnable))
+		return 0;
+
+#if (NAN_DISABLE_P2P_MODE == 1)
+	/* Disable p2p */
+	if ((!ucEnable) && (kalIsResetting() == FALSE)) {
+		nanNetUnregister(prGlueInfo, fgIsHoldRtnlLock);
+	}
 	if (ucEnable) {
-		struct PARAM_CUSTOM_P2P_SET_STRUCT rSetP2P;
+		struct PARAM_CUSTOM_P2P_SET_WITH_LOCK_STRUCT rSetP2P;
 
 		rSetP2P.u4Mode = 0;
 		rSetP2P.u4Enable = 0;
+		rSetP2P.fgIsRtnlLockAcquired = fgIsHoldRtnlLock;
+		rSetP2P.fgIsWiphyLockHeld = TRUE;
 		set_p2p_mode_handler(netdev, rSetP2P);
 	}
-
+#else
 	if (!ucEnable)
-		nanNetUnregister(prGlueInfo, FALSE);
+		nanNetUnregister(prGlueInfo, fgIsHoldRtnlLock);
+#endif
+
+#ifdef CFG_SUPPORT_TWT_EXT
+	if (ucEnable) {
+		if (IS_FEATURE_ENABLED(
+			prGlueInfo->prAdapter->rWifiVar.ucTWTRequester))
+			twtPlannerCheckTeardownSuspend(prGlueInfo->prAdapter,
+				TRUE, TRUE, TEARDOWN_BY_MLCONNECT);
+	} else {
+		if (IS_FEATURE_ENABLED(
+			prGlueInfo->prAdapter->rWifiVar.ucTWTRequester))
+			twtEventNotify(prGlueInfo->prAdapter, 0, 0, NULL,
+				ENUM_TWT_EVENT_NOTIFICATION,
+				0, NOTIFI_READY, 0);
+	}
+#endif
 
 	rWlanStatus = kalIoctl(prGlueInfo, wlanoidSetNANMode, (void *)&ucEnable,
-			       sizeof(uint32_t), FALSE, FALSE, TRUE, &u4BufLen);
+			       sizeof(uint32_t), &u4BufLen);
 
-	DBGLOG(INIT, INFO, "set_nan_handler ret = 0x%08lx\n",
+	DBGLOG(NAN, DEBUG, "ret = 0x%08x\n",
 	       (uint32_t)rWlanStatus);
 
 	/* Need to check fgIsNANRegistered, in case of whole chip reset.
 	 * in this case, kalIOCTL return success always,
 	 * and prGlueInfo->prP2PInfo[0] may be NULL
 	 */
-	if ((ucEnable) && (prGlueInfo->prAdapter->fgIsNANRegistered))
-		nanNetRegister(prGlueInfo, FALSE); /* Fixme: error handling */
+	/* Fixme: error handling */
+	if ((ucEnable) && (prGlueInfo->prAdapter->fgIsNANRegistered) &&
+		(kalIsResetting() == FALSE))
+		nanNetRegister(prGlueInfo, fgIsHoldRtnlLock);
 
-	if (!ucEnable)
+#if (NAN_DISABLE_P2P_MODE == 1)
+	/* Disable p2p */
+	if ((!ucEnable) && (kalIsResetting() == FALSE)) {
 		wlanOnP2pRegistration(prGlueInfo,
-			prGlueInfo->prAdapter, gprWdev[0]);
+			prGlueInfo->prAdapter, pprWdev[0], fgIsHoldRtnlLock);
+	}
+#endif
 
 	return 0;
 }
 #endif
 
-void wlanOffWaitWlanThreads(IN struct completion *prComp,
-		IN struct task_struct *prThread)
+void wlanOffWaitWlanThreads(struct completion *prComp,
+		struct task_struct *prThread)
 {
 	uint32_t waitRet = 0;
+	uint64_t u8EntryUs, u8NowUs;
+	uint64_t u8Timeout = SEC_TO_USEC(10);
+	u_int8_t fgIsTimeout = FALSE;
+
+	if (!prThread) {
+		DBGLOG(INIT, DEBUG, "thread already stop");
+		return;
+	}
+	u8EntryUs = kalGetBootTime();
 
 	while (TRUE) {
 		waitRet = wait_for_completion_interruptible_timeout(
@@ -5278,15 +8826,28 @@ void wlanOffWaitWlanThreads(IN struct completion *prComp,
 		if (waitRet > 0)
 			return;
 		DBGLOG(INIT, WARN,
-			"WlanThread not complete for 1 second.\n");
+			"WlanThread not complete for 1 second:%s[%d]\n",
+			prThread->comm, prThread->pid);
 		kal_show_stack(NULL, prThread, NULL);
+
+		if (fgIsTimeout)
+			continue;
+
+		u8NowUs = kalGetBootTime();
+		if (CHECK_FOR_TIMEOUT64(u8NowUs, u8EntryUs, u8Timeout)) {
+			kalSendAeeWarning("WLAN",
+				"off wait threads from %llu, now %llu\n",
+				u8EntryUs, u8NowUs);
+			fgIsTimeout = TRUE;
+		}
 	}
 }
 
-void wlanOffStopWlanThreads(IN struct GLUE_INFO *prGlueInfo)
+void wlanOffStopWlanThreads(struct GLUE_INFO *prGlueInfo)
 {
 	DBGLOG(INIT, TRACE, "start.\n");
 
+	prGlueInfo->fgRxTaskReady = FALSE;
 #if CFG_SUPPORT_MULTITHREAD
 	wake_up_interruptible(&prGlueInfo->waitq_hif);
 	wlanOffWaitWlanThreads(&prGlueInfo->rHifHaltComp,
@@ -5302,18 +8863,7 @@ void wlanOffStopWlanThreads(IN struct GLUE_INFO *prGlueInfo)
 	wlanOffWaitWlanThreads(&prGlueInfo->rHaltComp,
 			prGlueInfo->main_thread);
 
-	DBGLOG(INIT, INFO, "wlan thread stopped\n");
-
-	if (test_and_clear_bit(GLUE_FLAG_OID_BIT, &prGlueInfo->ulFlag) &&
-			!completion_done(&prGlueInfo->rPendComp)) {
-		struct GL_IO_REQ *prIoReq;
-
-		DBGLOG(INIT, INFO, "Complete on-going ioctl as failure.\n");
-		prIoReq = &(prGlueInfo->OidEntry);
-		prIoReq->rStatus = WLAN_STATUS_FAILURE;
-		DBGLOG(NIC, TRACE, "rPendComp=%p", &prGlueInfo->rPendComp);
-		complete(&prGlueInfo->rPendComp);
-	}
+	DBGLOG(INIT, DEBUG, "wlan thread stopped\n");
 }
 
 
@@ -5327,37 +8877,40 @@ void wlanOffStopWlanThreads(IN struct GLUE_INFO *prGlueInfo)
  * WLAN_STATUS_SUCCESS - reset off success
  */
 /*----------------------------------------------------------------------------*/
-static int32_t wlanOffAtReset(void)
+int32_t wlanOffAtReset(struct net_device *prDev)
 {
 	struct ADAPTER *prAdapter = NULL;
-	struct net_device *prDev = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct BUS_INFO *prBusInfo = NULL;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
 #if CFG_SUPPORT_PERSIST_NETDEV
 	uint8_t i;
 #endif
+#if CFG_SUPPORT_PERSIST_NETDEV
+	struct wireless_dev **pprWdev = NULL;
+#endif
 
-	DBGLOG(INIT, INFO, "Driver Off during Reset\n");
-
-	if (u4WlanDevNum > 0
-		&& u4WlanDevNum <= CFG_MAX_WLAN_DEVICES) {
-		prDev = arWlanDevInfo[u4WlanDevNum - 1].prDev;
-	}
+	DBGLOG(INIT, STATE, "[SER] Driver Off during Reset\n");
 
 	if (prDev == NULL) {
 		DBGLOG(INIT, ERROR, "prDev is NULL\n");
 		return WLAN_STATUS_FAILURE;
 	}
 
-#if CFG_SUPPORT_PERSIST_NETDEV
-	for (i = 0; i < KAL_AIS_NUM; i++)
-		netif_device_detach(gprWdev[i]->netdev);
-#endif
-
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
+#if CFG_SUPPORT_PERSIST_NETDEV
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+	if (pprWdev) {
+		for (i = 0; i < KAL_AIS_NUM; i++) {
+			if (pprWdev[i] && pprWdev[i]->netdev)
+				netif_device_detach(pprWdev[i]->netdev);
+		}
+	}
+#endif
 	if (prGlueInfo == NULL) {
-		DBGLOG(INIT, INFO, "prGlueInfo is NULL\n");
-		wlanFreeNetDev();
+		DBGLOG(INIT, DEBUG, "prGlueInfo is NULL\n");
+		wlanFreeNetDev(prDev);
 		return WLAN_STATUS_FAILURE;
 	}
 
@@ -5369,43 +8922,63 @@ static int32_t wlanOffAtReset(void)
 
 	prAdapter = prGlueInfo->prAdapter;
 	if (prAdapter == NULL) {
-		DBGLOG(INIT, INFO, "prAdapter is NULL\n");
-		wlanFreeNetDev();
+		DBGLOG(INIT, DEBUG, "prAdapter is NULL\n");
+		wlanFreeNetDev(prDev);
 		return WLAN_STATUS_FAILURE;
 	}
-
+#if (CFG_VOLT_INFO == 1)
+	/* Uninit volt info mechanism */
+	kalVnfUninit();
+#endif
 	kalPerMonDestroy(prGlueInfo);
+
+	/* Auto abort test mode at wifi off*/
+	if (prAdapter->fgTestMode == TRUE) {
+		wlanSetRFTestModeCMD(prGlueInfo, 0);
+		/*reset NVRAM State to ready for the next wifi-on*/
+		if (g_NvramFsm == NVRAM_STATE_SEND_TO_FW)
+			g_NvramFsm = NVRAM_STATE_READY;
+	}
 
 	/* complete possible pending oid, which may block wlanRemove some time
 	 * and then whole chip reset may failed
 	 */
 	wlanReleasePendingOid(prGlueInfo->prAdapter, 1);
 
-	flush_delayed_work(&workq);
+	prNetDevPrivate
+			= (struct NETDEV_PRIVATE_GLUE_INFO *)
+			netdev_priv(prDev);
 
-	flush_delayed_work(&sched_workq);
+	if (!prNetDevPrivate)
+		DBGLOG(REQ, WARN, "prNetDevPrivate is NULL\n");
+	else
+		cancel_work_sync(&(prNetDevPrivate->workq));
+
+	flush_delayed_work(&prGlueInfo->sched_workq);
 
 	/* 4 <2> Mark HALT, notify main thread to stop, and clean up queued
 	 *	 requests
 	 */
 	set_bit(GLUE_FLAG_HALT_BIT, &prGlueInfo->ulFlag);
-
+#if CFG_SUPPORT_MULTITHREAD
 	/* Stop works */
 	flush_work(&prGlueInfo->rTxMsduFreeWork);
-
+#endif
 	wlanOffStopWlanThreads(prGlueInfo);
 
-#if CFG_SUPPORT_RX_GRO
-	kalGROTimerUninit(prAdapter);
-#endif /* CFG_SUPPORT_RX_GRO */
+	glTxRxUninit(prGlueInfo);
 
 	wlanAdapterStop(prAdapter, TRUE);
+
+	kalWlanUeventDeinit(prGlueInfo);
 
 	/* 4 <x> Stopping handling interrupt and free IRQ */
 	prBusInfo = prAdapter->chip_info->bus_info;
 	nicDisableInterrupt(prAdapter);
+#if defined(_HIF_PCIE) || defined(_HIF_AXI)
 	if (prBusInfo->disableSwInterrupt)
 		prBusInfo->disableSwInterrupt(prAdapter);
+#endif
 	glBusFreeIrq(prDev, prGlueInfo);
 
 #if (CFG_SUPPORT_TRACE_TC4 == 1)
@@ -5413,8 +8986,16 @@ static int32_t wlanOffAtReset(void)
 #endif
 
 #if (CFG_SUPPORT_STATISTICS == 1)
-	wlanWakeStaticsUninit();
+	wlanWakeStaticsUninit(prGlueInfo);
 #endif
+
+#if (CFG_MTK_SUPPORT_LIGHT_MDDP == 1)
+	if (prAdapter->chip_info->coexpccifoff)
+		prAdapter->chip_info->coexpccifoff(prAdapter);
+#else /* CFG_MTK_SUPPORT_LIGHT_MDDP */
+	if (prAdapter->chip_info->fw_dl_ops->mcu_deinit)
+		prAdapter->chip_info->fw_dl_ops->mcu_deinit(prAdapter);
+#endif /* CFG_MTK_SUPPORT_LIGHT_MDDP */
 
 	fgSimplifyResetFlow = TRUE;
 
@@ -5430,9 +9011,8 @@ static int32_t wlanOffAtReset(void)
  * WLAN_STATUS_SUCCESS - reset on success
  */
 /*----------------------------------------------------------------------------*/
-static int32_t wlanOnAtReset(void)
+int32_t wlanOnAtReset(struct net_device *prDev)
 {
-	struct net_device *prDev = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
 	uint32_t rStatus = WLAN_STATUS_SUCCESS;
@@ -5450,12 +9030,16 @@ static int32_t wlanOnAtReset(void)
 		FAIL_REASON_NUM
 	} eFailReason = FAIL_REASON_NUM;
 
-	DBGLOG(INIT, INFO, "Driver On during Reset\n");
+#if CFG_SUPPORT_PCIE_GEN_SWITCH
+	struct mt66xx_chip_info *prChipInfo;
+	struct BUS_INFO *prBusInfo;
+#endif
 
-	if (u4WlanDevNum > 0
-		&& u4WlanDevNum <= CFG_MAX_WLAN_DEVICES) {
-		prDev = arWlanDevInfo[u4WlanDevNum - 1].prDev;
-	}
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+	uint8_t ucBssIdx = 0;
+#endif
+
+	DBGLOG(INIT, STATE, "[SER] Driver On during Reset\n");
 
 	if (prDev == NULL) {
 		DBGLOG(INIT, ERROR, "prDev is NULL\n");
@@ -5464,29 +9048,51 @@ static int32_t wlanOnAtReset(void)
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	if (prGlueInfo == NULL) {
-		DBGLOG(INIT, INFO, "prGlueInfo is NULL\n");
-		wlanFreeNetDev();
+		DBGLOG(INIT, DEBUG, "prGlueInfo is NULL\n");
+		wlanFreeNetDev(prDev);
 		return WLAN_STATUS_FAILURE;
 	}
 
 	prAdapter = prGlueInfo->prAdapter;
 	if (prAdapter == NULL) {
-		DBGLOG(INIT, INFO, "prAdapter is NULL\n");
+		DBGLOG(INIT, DEBUG, "prAdapter is NULL\n");
 		return WLAN_STATUS_FAILURE;
 	}
 
+#if (CFG_MTK_SUPPORT_LIGHT_MDDP == 1)
+	if (prAdapter->chip_info->coexpccifon)
+		prAdapter->chip_info->coexpccifon(prAdapter);
+#else /* CFG_MTK_SUPPORT_LIGHT_MDDP */
+	if (prAdapter->chip_info->fw_dl_ops->mcu_init)
+		prAdapter->chip_info->fw_dl_ops->mcu_init(prAdapter);
+#endif /* CFG_MTK_SUPPORT_LIGHT_MDDP */
+
 	prGlueInfo->ulFlag = 0;
 	fgSimplifyResetFlow = FALSE;
+
+#if CFG_SUPPORT_PCIE_GEN_SWITCH
+	prChipInfo = prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
+	prBusInfo->pcie_current_speed = PCIE_GEN3;
+#endif
+
 	do {
 #if (CFG_SUPPORT_TRACE_TC4 == 1)
 		wlanDebugTC4Init();
 #endif
 #if (CFG_SUPPORT_STATISTICS == 1)
-		wlanWakeStaticsInit();
+		wlanWakeStaticsInit(prGlueInfo);
 #endif
 
+		DBGLOG(INIT, DEBUG, "reinit thread's completion\n");
+#if (CFG_SUPPORT_MULTITHREAD == 1)
+		reinit_completion(&prGlueInfo->rHifHaltComp);
+		reinit_completion(&prGlueInfo->rRxHaltComp);
+#endif
+		reinit_completion(&prGlueInfo->rHaltComp);
+
 		if (prGlueInfo->i4TxPendingCmdNum != 0) {
-			DBGLOG(INIT, INFO, "wlanOnReset clear %d command\n",
+			DBGLOG(INIT, DEBUG, "wlanOnReset clear %d command\n",
 				prGlueInfo->i4TxPendingCmdNum);
 
 			kalClearCommandQueue(prAdapter->prGlueInfo, FALSE);
@@ -5496,6 +9102,14 @@ static int32_t wlanOnAtReset(void)
 		QUEUE_INITIALIZE(&prGlueInfo->rCmdQueue);
 		prGlueInfo->i4TxPendingCmdNum = 0;
 		QUEUE_INITIALIZE(&prGlueInfo->rTxQueue);
+
+		glResetHifInfo(prGlueInfo);
+
+		/*
+		 * interrupt may come in after setup irq
+		 * we need to make sure that rx is ready before it
+		 */
+		glTxRxInit(prGlueInfo);
 
 		rStatus = glBusSetIrq(prDev, NULL, prGlueInfo);
 		if (rStatus != WLAN_STATUS_SUCCESS) {
@@ -5507,6 +9121,22 @@ static int32_t wlanOnAtReset(void)
 		/* Trigger the action of switching Pwr state to drv_own */
 		prAdapter->fgIsFwOwn = TRUE;
 
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+		for (ucBssIdx = 0; ucBssIdx < MAX_BSSID_NUM; ucBssIdx++)
+			prAdapter->e6GPwrMode[ucBssIdx] = PWR_MODE_6G_LPI;
+#if (CFG_SUPPORT_CE_6G_PWR_REGULATIONS == 1)
+		prAdapter->e6GPwrModeCurr = PWR_MODE_6G_LPI;
+#endif /* CFG_SUPPORT_CE_6G_PWR_REGULATIONS */
+#endif /* CFG_SUPPORT_WIFI_6G_PWR_MODE == 1 */
+
+		/* Need re-init rPendComp.done = 0, due to racing issue
+		 * between main_thread & kernel thread(kalIoctlByBssIdx)
+		 * when process pending OID CMD, duplicate call completion
+		 * result rPendComp.done = 1 in the next round begin
+		 * ==> next round 1st OID cmd fail.
+		 */
+		kal_reinit_completion(&prGlueInfo->rPendComp);
+
 		/* wlanAdapterStart Section Start */
 		rStatus = wlanAdapterStart(prAdapter,
 					   &prGlueInfo->rRegInfo,
@@ -5516,10 +9146,16 @@ static int32_t wlanOnAtReset(void)
 			break;
 		}
 
-		wlanOnPreNetRegister(prGlueInfo, prAdapter,
-			prAdapter->chip_info,
-			&prAdapter->rWifiVar,
-			TRUE);
+		kalWlanUeventInit(prGlueInfo);
+
+		if (wlanOnPreNetRegister(prGlueInfo, prAdapter,
+					 prAdapter->chip_info,
+					 &prAdapter->rWifiVar,
+					 TRUE)) {
+			rStatus = WLAN_STATUS_FAILURE;
+			eFailReason = NET_REGISTER_FAIL;
+			break;
+		}
 
 		/* Resend schedule scan */
 		prAdapter->rWifiVar.rScanInfo.fgSchedScanning = FALSE;
@@ -5528,48 +9164,59 @@ static int32_t wlanOnAtReset(void)
 			rStatus = kalIoctl(prGlueInfo, wlanoidSetStartSchedScan,
 					prGlueInfo->prSchedScanRequest,
 					sizeof(struct PARAM_SCHED_SCAN_REQUEST),
-					false, FALSE, TRUE, &u4BufLen);
+					&u4BufLen);
 			if (rStatus != WLAN_STATUS_SUCCESS)
 				DBGLOG(INIT, WARN,
 				"SCN: Start sched scan failed after chip reset 0x%x\n",
 					rStatus);
 		}
 #endif
-
-		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			struct FT_IES *prFtIEs =
-				aisGetFtIe(prAdapter, u4Idx);
-			struct CONNECTION_SETTINGS *prConnSettings =
-				aisGetConnSettings(prAdapter, u4Idx);
-
-			kalMemZero(prFtIEs,
-				sizeof(*prFtIEs));
-			prConnSettings->fgIsScanReqIssued = FALSE;
-		}
-
 	} while (FALSE);
 
 	if (rStatus == WLAN_STATUS_SUCCESS) {
 		wlanOnWhenProbeSuccess(prGlueInfo, prAdapter, TRUE);
-		DBGLOG(INIT, INFO, "reset success\n");
+		DBGLOG(INIT, DEBUG, "reset success\n");
+
+		/* Clear pending request (SCAN). */
+		scnFreeAllPendingScanRquests(prAdapter);
 
 		/* Send disconnect */
 		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
+
+			if (!AIS_MAIN_BSS_INFO(prAdapter, u4Idx))
+				continue;
+
+			/* Abort the pending scan req to prevent scan fail
+			 * (scan state back to IDLE).
+			 */
+			rStatus = kalIoctlByBssIdx(prGlueInfo,
+				wlanoidAbortScan,
+				NULL, 1, &u4BufLen,
+				u4Idx);
+
+			if (rStatus != WLAN_STATUS_SUCCESS)
+				DBGLOG(REQ, ERROR,
+				"wlanoidAbortScan fail 0x%x\n", rStatus);
+
+			/* Clear pending request (AIS). */
+			aisFsmFlushRequest(prAdapter, u4Idx);
+
 			rStatus = kalIoctlByBssIdx(prGlueInfo,
 				wlanoidSetDisassociate,
 				&u4DisconnectReason,
-				0, FALSE, FALSE, TRUE, &u4BufLen,
-				u4Idx);
+				0, &u4BufLen,
+				AIS_MAIN_BSS_INDEX(prAdapter, u4Idx));
 
 			if (rStatus != WLAN_STATUS_SUCCESS) {
 				DBGLOG(REQ, WARN,
 					"disassociate error:%x\n", rStatus);
 				continue;
 			}
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 				"%d inform disconnected\n", u4Idx);
 		}
 	} else {
+		glTxRxUninit(prGlueInfo);
 		prAdapter->u4HifDbgFlag |= DEG_HIF_DEFAULT_DUMP;
 		halPrintHifDbgInfo(prAdapter);
 		DBGLOG(INIT, WARN, "Fail reason: %d\n", eFailReason);
@@ -5580,6 +9227,15 @@ static int32_t wlanOnAtReset(void)
 		 * If WMT being removed in the future, you should invoke
 		 * wlanRemove directly from here
 		 */
+		kalSendAeeWarning("WFSYS", "wlanOnAtReset fail\n");
+#if CFG_WMT_RESET_API_SUPPORT
+#if defined(_HIF_PCIE)
+		wlanRemove((void *) prGlueInfo->prDev);
+#else
+		wlanRemove();
+#endif
+#endif
+
 #if 0
 		switch (eFailReason) {
 		case ADAPTER_START_FAIL:
@@ -5596,9 +9252,20 @@ static int32_t wlanOnAtReset(void)
 		}
 #endif
 	}
+
 	return rStatus;
 }
 #endif
+
+u_int8_t wlanIsProbing(void)
+{
+	return GLUE_GET_REF_CNT(g_wlanProbing) ? TRUE : FALSE;
+}
+
+u_int8_t wlanIsRemoving(void)
+{
+	return GLUE_GET_REF_CNT(g_wlanRemoving) ? TRUE : FALSE;
+}
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -5619,6 +9286,7 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 		BUS_INIT_FAIL,
 		NET_CREATE_FAIL,
 		BUS_SET_IRQ_FAIL,
+		ROM_DL_FAIL,
 		ADAPTER_START_FAIL,
 		NET_REGISTER_FAIL,
 		PROC_INIT_FAIL,
@@ -5626,56 +9294,105 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 		FAIL_BY_RESET,
 		FAIL_REASON_NUM
 	} eFailReason;
-	struct WLANDEV_INFO *prWlandevInfo = NULL;
 	int32_t i4DevIdx = 0;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
 	int32_t i4Status = 0;
 	u_int8_t bRet = FALSE;
-	u_int8_t i = 0;
 	struct REG_INFO *prRegInfo;
-	struct mt66xx_chip_info *prChipInfo;
+	struct mt66xx_chip_info *prChipInfo = NULL;
 	struct WIFI_VAR *prWifiVar;
-	uint32_t u4Idx = 0;
 #if (CFG_SUPPORT_POWER_THROTTLING == 1)
 	struct mt66xx_hif_driver_data *prHifDriverData;
 #endif
+#if CFG_SUPPORT_PCIE_GEN_SWITCH
+	struct BUS_INFO *prBusInfo;
+#endif
+#if CFG_CHIP_RESET_SUPPORT
+	struct device *prDev;
+	u_int32_t u4Idx;
+#endif
+	struct ieee80211_supported_band *prGHzBand = NULL;
 
-#if CFG_MTK_MDDP_SUPPORT
-	mddpNotifyWifiOnStart();
+	if (GLUE_GET_REF_CNT(g_wlanProbing)) {
+		DBGLOG(INIT, ERROR, "%s in process\n", __func__);
+		return 0;
+	}
+	GLUE_SET_REF_CNT(1, g_wlanProbing);
+
+#if CFG_CHIP_RESET_KO_SUPPORT
+	send_reset_event(RESET_MODULE_TYPE_WIFI, RFSM_EVENT_PROBE_START);
 #endif
 
 #if CFG_CHIP_RESET_SUPPORT
 	if (fgSimplifyResetFlow) {
-		i4Status = wlanOnAtReset();
+		glGetDev(pvData, (void *) &prDev);
+		u4Idx = wlanSearchDevIdx(prDev);
+
+		if (u4Idx < CFG_MAX_WLAN_DEVICES)
+			i4Status = wlanOnAtReset(arWlanDevInfo[u4Idx].prDev);
 #if CFG_MTK_MDDP_SUPPORT
 		if (i4Status == WLAN_STATUS_SUCCESS)
-			mddpNotifyWifiOnEnd();
+			mddpNotifyWifiOnEnd(FALSE);
 #endif
-		return i4Status;
+		goto WLAN_PROBE_RETURN;
 	}
-	fgIsResetting = FALSE;
-#if (CFG_SUPPORT_CONNINFRA == 1)
-	update_driver_reset_status(fgIsResetting);
-#endif
-#endif
-
-#if 0
-	uint8_t *pucConfigBuf = NULL, pucCfgBuf = NULL;
-	uint32_t u4ConfigReadLen = 0;
+	glResetUpdateFlag(FALSE);
 #endif
 
 	eFailReason = FAIL_REASON_NUM;
 	do {
+#if CFG_SUPPORT_MULTI_CARD
+		prWdev = wlanCreateWirelessDevice();
+		if (prWdev == NULL) {
+			i4Status = -ENOMEM;
+			break;
+		}
+
+		WIPHY_PRIV(wlanGetWiphyByWdev(prWdev), prGlueInfo);
+#if CFG_ENABLE_WIFI_DIRECT
+		if (prWdev)
+			glP2pCreateWirelessDevice(prGlueInfo);
+#endif
+		prGlueInfo->prNetDevice = NULL;
+
+		wlanRegisterNetdevNotifier(prGlueInfo);
+
+#if (CFG_CHIP_RESET_SUPPORT)
+		glResetInit(prGlueInfo);
+#endif
+		kalFbNotifierReg(prGlueInfo);
+
+#if CFG_POWER_OFF_CTRL_SUPPORT
+		wlanRegisterRebootNotifier(prGlueInfo);
+#endif
+#if CFG_SUPPORT_IDC_RIL_BRIDGE_NOTIFY
+		kalIdcRegisterRilNotifier(prGlueInfo);
+#endif
+#else /* CFG_SUPPORT_MULTI_CARD */
+		prWdev = gprWdev[0];
+		if (!prWdev || !prWdev->wiphy) {
+			DBGLOG(INIT, ERROR,
+				   "No wireless dev exist, abort power on\n");
+			i4Status = -ENOMEM;
+			break;
+		}
+
+		/* Get GlueInfo structure */
+		WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
+#endif /* CFG_SUPPORT_MULTI_CARD */
+
 		/* 4 <1> Initialize the IO port of the interface */
 		/*  GeorgeKuo: pData has different meaning for _HIF_XXX:
 		 * _HIF_EHPI: pointer to memory base variable, which will be
 		 *      initialized by glBusInit().
 		 * _HIF_SDIO: bus driver handle
 		 */
+		TRACE_FUNC(INIT, DEBUG, "enter %s\n");
 
-		DBGLOG(INIT, INFO, "enter wlanProbe\n");
-
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+		fgIsCurrentInTestMode = FALSE;
+#endif
 		bRet = glBusInit(pvData);
 
 #if (CFG_SUPPORT_TRACE_TC4 == 1)
@@ -5683,7 +9400,7 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 #endif
 
 #if (CFG_SUPPORT_STATISTICS == 1)
-		wlanWakeStaticsInit();
+		wlanWakeStaticsInit(prGlueInfo);
 #endif
 		/* Cannot get IO address from interface */
 		if (bRet == FALSE) {
@@ -5695,7 +9412,7 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 		/* 4 <2> Create network device, Adapter, KalInfo,
 		 *       prDevHandler(netdev)
 		 */
-		prWdev = wlanNetCreate(pvData, pvDriverData);
+		prWdev = wlanNetCreate(prWdev, pvData, pvDriverData);
 		if (prWdev == NULL) {
 			DBGLOG(INIT, ERROR,
 			       "wlanProbe: No memory for dev and its private\n");
@@ -5705,18 +9422,54 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 		}
 		/* 4 <2.5> Set the ioaddr to HIF Info */
 		WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
-		gPrDev = prGlueInfo->prDevHandler;
+
+		prGlueInfo->prNetDevice = prGlueInfo->prDevHandler;
 
 		/* 4 <4> Setup IRQ */
-		prWlandevInfo = &arWlanDevInfo[i4DevIdx];
+		prGlueInfo->i4DevIdx = i4DevIdx;
+		prAdapter = prGlueInfo->prAdapter;
+		prWifiVar = &prAdapter->rWifiVar;
+		prChipInfo = prAdapter->chip_info;
+
+#if CFG_SUPPORT_MULTI_CARD
+		if (!prChipInfo)
+			DBGLOG(HAL, ERROR, "NULL chip info.\n");
+		else
+			wlan_pinctrl_action(prChipInfo,
+				WLAN_PINCTRL_MSG_FUNC_PTA_UART_INIT);
+#endif /* CFG_SUPPORT_MULTI_CARD */
+
+		if (prChipInfo && prChipInfo->clear_sw_interrupt_status)
+			prChipInfo->clear_sw_interrupt_status(prAdapter);
 
 		i4Status = glBusSetIrq(prWdev->netdev, NULL, prGlueInfo);
-
 		if (i4Status != WLAN_STATUS_SUCCESS) {
-			DBGLOG(INIT, ERROR, "wlanProbe: Set IRQ error\n");
+			DBGLOG(INIT, ERROR, "Set IRQ error\n");
 			eFailReason = BUS_SET_IRQ_FAIL;
 			break;
 		}
+
+#if (CFG_MTK_SUPPORT_LIGHT_MDDP == 1)
+		if (prAdapter->chip_info->coexpccifon)
+			prAdapter->chip_info->coexpccifon(prAdapter);
+#else /* CFG_MTK_SUPPORT_LIGHT_MDDP */
+		if (prChipInfo->fw_dl_ops->mcu_init)
+			i4Status = prChipInfo->fw_dl_ops->mcu_init(prAdapter);
+#endif /* CFG_MTK_SUPPORT_LIGHT_MDDP */
+		if (i4Status != WLAN_STATUS_SUCCESS) {
+			DBGLOG(INIT, ERROR, "WF MCU init failed.\n");
+			eFailReason = ROM_DL_FAIL;
+			break;
+		}
+
+#if CFG_WMT_RESET_API_SUPPORT
+		prAdapter->fgIsSkipFWL05 = TRUE;
+#endif
+		/*
+		 * interrupt may come in after setup irq
+		 * we need to make sure that rx is ready before it
+		 */
+		glTxRxInit(prGlueInfo);
 
 		prGlueInfo->i4DevIdx = i4DevIdx;
 
@@ -5726,7 +9479,16 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 		wlanOnPreAdapterStart(prGlueInfo,
 			prAdapter,
 			&prRegInfo,
-			&prChipInfo);
+			prChipInfo);
+
+#if CFG_TC10_FEATURE
+		if (prGlueInfo->fgNvramAvailable == FALSE) {
+			i4Status = -EIO;
+			DBGLOG(INIT, ERROR, "Nvram load failed\n");
+			eFailReason = ADAPTER_START_FAIL;
+			break;
+		}
+#endif
 
 		if (wlanAdapterStart(prAdapter,
 				     prRegInfo, FALSE) != WLAN_STATUS_SUCCESS)
@@ -5741,19 +9503,23 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 			break;
 		}
 
-		wlanOnPreNetRegister(prGlueInfo, prAdapter, prChipInfo,
-			prWifiVar, FALSE);
+#if CFG_MTK_MDDP_SUPPORT
+		if (IS_FEATURE_ENABLED(prWifiVar->fgMddpSupport))
+			mddpEnableMddpSupport();
+		else
+			mddpDisableMddpSupport();
 
-#if (CFG_SUPPORT_POWER_THROTTLING == 1)
-		prHifDriverData = (struct mt66xx_hif_driver_data *)pvDriverData;
-		prAdapter->u4PwrLevel = prHifDriverData->u4PwrLevel;
-		kalMemCopy(&prAdapter->rTempInfo, &prHifDriverData->rTempInfo,
-				sizeof(struct conn_pwr_event_max_temp));
-		connsys_power_event_notification(CONN_PWR_EVENT_LEVEL,
-				&(prAdapter->u4PwrLevel));
-		connsys_power_event_notification(CONN_PWR_EVENT_MAX_TEMP,
-				&prAdapter->rTempInfo);
+		mddpNotifyWifiOnStart(FALSE);
 #endif
+		/* FW might send Uevent on start running */
+		kalWlanUeventInit(prGlueInfo);
+
+		if (wlanOnPreNetRegister(prGlueInfo, prAdapter, prChipInfo,
+					 prWifiVar, FALSE)) {
+			i4Status = -EIO;
+			eFailReason = NET_REGISTER_FAIL;
+			break;
+		}
 
 		/* 4 <3> Register the card */
 		i4DevIdx = wlanNetRegister(prWdev);
@@ -5765,7 +9531,22 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 			break;
 		}
 
-		wlanOnPostNetRegister();
+		wlanOnPostNetRegister(prGlueInfo);
+
+#if CFG_SUPPORT_NETEVENT_NOTIFY
+		wlanRegisterNeteventNotifier(prGlueInfo);
+#endif
+
+#if (CFG_SUPPORT_POWER_THROTTLING == 1)
+		prHifDriverData = (struct mt66xx_hif_driver_data *)pvDriverData;
+		prAdapter->u4PwrLevel = prHifDriverData->u4PwrLevel;
+		kalMemCopy(&prAdapter->rTempInfo, &prHifDriverData->rTempInfo,
+				sizeof(struct conn_pwr_event_max_temp));
+		connsys_power_event_notification(CONN_PWR_EVENT_LEVEL,
+				&(prAdapter->u4PwrLevel));
+
+		power_throttling_start();
+#endif
 
 		/* 4 <6> Initialize /proc filesystem */
 #if WLAN_INCLUDE_PROC
@@ -5787,71 +9568,42 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 
 #ifdef CFG_SUPPORT_SNIFFER_RADIOTAP
 		prGlueInfo->fgIsEnableMon = FALSE;
-		prGlueInfo->ucBandIdx = 0;
-		prGlueInfo->fgDropFcsErrorFrame = TRUE;
-		prGlueInfo->u2Aid = 1;
+		sysCreateMonDbgFs(prGlueInfo);
 #endif
 
-#if CFG_MET_PACKET_TRACE_SUPPORT
-	kalMetInit(prGlueInfo);
+#if CFG_SUPPORT_CSI
+		glCsiSupportInit(prGlueInfo);
 #endif
 
-		kalWlanUeventInit();
-
-#if CFG_ENABLE_BT_OVER_WIFI
-	prGlueInfo->rBowInfo.fgIsNetRegistered = FALSE;
-	prGlueInfo->rBowInfo.fgIsRegistered = FALSE;
-	glRegisterAmpc(prGlueInfo);
+#if CFG_SUPPORT_DYNAMIC_PWR_LIMIT
+		/* dynamic tx power control load configuration */
+		/* note: call this API after loading NVRAM */
+		/* note: call this API after main thread is start */
+		txPwrCtrlLoadConfig(prAdapter);
 #endif
 
 #if (CONFIG_WLAN_SERVICE == 1)
-	wlanServiceInit(prGlueInfo);
+		wlanServiceInit(prGlueInfo);
 #endif
 
-		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			struct FT_IES *prFtIEs =
-				aisGetFtIe(prAdapter, u4Idx);
-
-			kalMemZero(prFtIEs,
-				sizeof(*prFtIEs));
-		}
+#if CFG_SUPPORT_MBRAIN
+		glRegCbsToMbraink(prAdapter);
+#endif
 
 		/* Configure 5G band for registered wiphy */
+		prGHzBand = &(WLAN_GET_DATA(mtk_band_5ghz));
 		if (prAdapter->fgEnable5GBand)
-			prWdev->wiphy->bands[KAL_BAND_5GHZ] = &mtk_band_5ghz;
+			prWdev->wiphy->bands[KAL_BAND_5GHZ] = prGHzBand;
 		else
 			prWdev->wiphy->bands[KAL_BAND_5GHZ] = NULL;
 
-		for (i = 0 ; i < KAL_P2P_NUM; i++) {
-			if (gprP2pRoleWdev[i] == NULL)
-				continue;
-
-			if (prAdapter->fgEnable5GBand)
-				gprP2pRoleWdev[i]->wiphy->bands[KAL_BAND_5GHZ] =
-				&mtk_band_5ghz;
-			else
-				gprP2pRoleWdev[i]->wiphy->bands[KAL_BAND_5GHZ] =
-				NULL;
-		}
-
 #if (CFG_SUPPORT_WIFI_6G == 1)
 		/* Configure 6G band for registered wiphy */
+		prGHzBand = &(WLAN_GET_DATA(mtk_band_6ghz));
 		if (prAdapter->fgIsHwSupport6G)
-			prWdev->wiphy->bands[KAL_BAND_6GHZ] = &mtk_band_6ghz;
+			prWdev->wiphy->bands[KAL_BAND_6GHZ] = prGHzBand;
 		else
 			prWdev->wiphy->bands[KAL_BAND_6GHZ] = NULL;
-
-		for (i = 0 ; i < KAL_P2P_NUM; i++) {
-			if (gprP2pRoleWdev[i] == NULL)
-				continue;
-
-			if (prAdapter->fgIsHwSupport6G)
-				gprP2pRoleWdev[i]->wiphy->bands[KAL_BAND_6GHZ] =
-				&mtk_band_6ghz;
-			else
-				gprP2pRoleWdev[i]->wiphy->bands[KAL_BAND_6GHZ] =
-				NULL;
-		}
 #endif
 	} while (FALSE);
 
@@ -5863,23 +9615,42 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 
 	if (i4Status == 0) {
 		wlanOnWhenProbeSuccess(prGlueInfo, prAdapter, FALSE);
-		DBGLOG(INIT, INFO,
+
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+		/* After switch test mode FW, auto send enter test mode CMD */
+		if (get_wifi_test_mode_fwdl() == 1)
+			wlanSetRFTestModeCMD(prGlueInfo, 1);
+#endif
+
+		DBGLOG(INIT, DEBUG,
 		       "wlanProbe: probe success, feature set: 0x%llx, persistNetdev: %d\n",
 		       wlanGetSupportedFeatureSet(prGlueInfo),
 		       CFG_SUPPORT_PERSIST_NETDEV);
 #if CFG_MTK_MDDP_SUPPORT
-		mddpNotifyWifiOnEnd();
+		mddpNotifyWifiOnEnd(FALSE);
 #endif
 	} else {
 		DBGLOG(INIT, ERROR, "wlanProbe: probe failed, reason:%d\n",
 		       eFailReason);
 		switch (eFailReason) {
 		case FAIL_BY_RESET:
+#if CFG_SUPPORT_MBRAIN
+			glUnregCbsToMbraink();
+#endif
+			procRemoveProcfs(prGlueInfo);
+			kal_fallthrough;
 			/* fallthrough */
 		case PROC_INIT_FAIL:
+#if (CFG_SUPPORT_POWER_THROTTLING == 1)
+			power_throttling_stop();
+#endif
+#if CFG_SUPPORT_NETEVENT_NOTIFY
+			wlanUnregisterNeteventNotifier(prGlueInfo);
+#endif
 			wlanNetUnregister(prWdev);
 			/* Unregister notifier callback */
-			wlanUnregisterInetAddrNotifier();
+			wlanUnregisterInetAddrNotifier(prGlueInfo);
+			kal_fallthrough;
 		case NET_REGISTER_FAIL:
 			set_bit(GLUE_FLAG_HALT_BIT, &prGlueInfo->ulFlag);
 #if CFG_SUPPORT_MULTITHREAD
@@ -5896,15 +9667,21 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 			wait_for_completion_interruptible(
 							&prGlueInfo->rHaltComp);
 			wlanAdapterStop(prAdapter, FALSE);
-		/* fallthrough */
+			kalWlanUeventDeinit(prGlueInfo);
+		kal_fallthrough;
 		case ADAPTER_START_FAIL:
-			/*reset NVRAM State to ready for the next wifi-no*/
+			/*reset NVRAM State to ready for the next wifi-on*/
 			if (g_NvramFsm == NVRAM_STATE_SEND_TO_FW)
 				g_NvramFsm = NVRAM_STATE_READY;
+			glTxRxUninit(prGlueInfo);
+			if (prChipInfo && prChipInfo->fw_dl_ops->mcu_deinit)
+				prChipInfo->fw_dl_ops->mcu_deinit(prAdapter);
+		kal_fallthrough;
+		case ROM_DL_FAIL:
 			glBusFreeIrq(prWdev->netdev,
 				*((struct GLUE_INFO **)
 						netdev_priv(prWdev->netdev)));
-		/* fallthrough */
+		kal_fallthrough;
 		case BUS_SET_IRQ_FAIL:
 			wlanWakeLockUninit(prGlueInfo);
 			wlanNetDestroy(prWdev);
@@ -5913,20 +9690,38 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
 			 */
 			/* Set NULL value for local prAdapter as well */
 			prAdapter = NULL;
-			break;
+		kal_fallthrough;
 		case NET_CREATE_FAIL:
-			break;
+		kal_fallthrough;
 		case BUS_INIT_FAIL:
+#if (CFG_SUPPORT_STATISTICS == 1)
+			wlanWakeStaticsUninit(prGlueInfo);
+#endif
+#if (CFG_SUPPORT_TRACE_TC4 == 1)
+			wlanDebugTC4Uninit();
+#endif
 			break;
 		default:
 			break;
 		}
 	}
+
+#if CFG_SUPPORT_PCIE_GEN_SWITCH
+	if (prChipInfo && prChipInfo->bus_info) {
+		prBusInfo = prChipInfo->bus_info;
+		prBusInfo->pcie_current_speed = PCIE_GEN3;
+	}
+#endif
+
+WLAN_PROBE_RETURN:
+	glReseProbeRemoveDone(prGlueInfo, i4Status, TRUE);
+	GLUE_SET_REF_CNT(0, g_wlanProbing);
+
 	return i4Status;
 }				/* end of wlanProbe() */
 
 void
-wlanOffNotifyCfg80211Disconnect(IN struct GLUE_INFO *prGlueInfo)
+wlanOffNotifyCfg80211Disconnect(struct GLUE_INFO *prGlueInfo)
 {
 	uint32_t u4Idx = 0;
 	u_int8_t bNotify = FALSE;
@@ -5934,13 +9729,16 @@ wlanOffNotifyCfg80211Disconnect(IN struct GLUE_INFO *prGlueInfo)
 	DBGLOG(INIT, TRACE, "start.\n");
 
 	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		if (kalGetMediaStateIndicated(prGlueInfo,
-			u4Idx) ==
+		struct net_device *prDevHandler =
+			wlanGetAisNetDev(prGlueInfo, u4Idx);
+		uint8_t ucBssIndex = 0;
+
+		if (!prDevHandler)
+			continue;
+
+		ucBssIndex = AIS_MAIN_BSS_INDEX(prGlueInfo->prAdapter, u4Idx);
+ 		if (kalGetMediaStateIndicated(prGlueInfo, ucBssIndex) ==
 		    MEDIA_STATE_CONNECTED) {
-			struct net_device *prDevHandler =
-				wlanGetNetDev(prGlueInfo, u4Idx);
-			if (!prDevHandler)
-				continue;
 #if CFG_WPS_DISCONNECT || (KERNEL_VERSION(4, 2, 0) <= CFG80211_VERSION_CODE)
 			cfg80211_disconnected(
 				prDevHandler, 0, NULL, 0,
@@ -5965,24 +9763,68 @@ wlanOffNotifyCfg80211Disconnect(IN struct GLUE_INFO *prGlueInfo)
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static void wlanRemove(void)
+#if defined(_HIF_PCIE)
+void wlanRemove(void *pvData)
+#else
+void wlanRemove(void)
+#endif
 {
 	struct net_device *prDev = NULL;
-	struct WLANDEV_INFO *prWlandevInfo = NULL;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
 	u_int8_t fgResult = FALSE;
 #if CFG_SUPPORT_PERSIST_NETDEV
 	uint8_t i;
 #endif
+#if CFG_SUPPORT_MULTI_CARD
+	struct device *prDevice = NULL;
+	u_int32_t u4DevIdx;
+#endif /* CFG_SUPPORT_MULTI_CARD */
+	struct wireless_dev **pprWdev = NULL;
 
-	DBGLOG(INIT, INFO, "Remove wlan!\n");
+	DBGLOG(INIT, DEBUG, "Remove wlan!\n");
 
-	kalSetHalted(TRUE);
+	if (GLUE_GET_REF_CNT(g_wlanRemoving)) {
+		DBGLOG(INIT, ERROR, "%s in process\n", __func__);
+		return;
+	}
+	GLUE_SET_REF_CNT(1, g_wlanRemoving);
+
+#if CFG_SUPPORT_MULTI_CARD
+#if defined(_HIF_PCIE)
+	prDevice = (struct device *) pvData;
+#endif
+	u4DevIdx = wlanSearchDevIdx(prDevice);
+
+	if (u4DevIdx >= CFG_MAX_WLAN_DEVICES) {
+		DBGLOG(INIT, ERROR, "Device not found\n");
+		return;
+	}
+	prDev = arWlanDevInfo[u4DevIdx].prDev;
+#else
+	if (u4WlanDevNum > 0 &&
+	    u4WlanDevNum <= CFG_MAX_WLAN_DEVICES)
+		prDev = arWlanDevInfo[u4WlanDevNum - 1].prDev;
+#endif /* CFG_SUPPORT_MULTI_CARD */
+
+	if (prDev == NULL) {
+		DBGLOG(INIT, ERROR, "prDev is NULL\n");
+		goto WLAN_REMOVE_RETURN;
+	}
+	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
+
+	kalSetHalted(prGlueInfo, TRUE);
 
 	/*reset NVRAM State to ready for the next wifi-no*/
 	if (g_NvramFsm == NVRAM_STATE_SEND_TO_FW)
 		g_NvramFsm = NVRAM_STATE_READY;
+
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+#if CFG_SUPPORT_MULTI_CARD
+	kalFbNotifierUnReg(prGlueInfo);
+#endif
 
 #if CFG_MTK_MDDP_SUPPORT
 	mddpNotifyWifiOffStart();
@@ -5993,11 +9835,11 @@ static void wlanRemove(void)
 	 * if anything goes wrong in wlanOffAtReset then goes to normal flow
 	 */
 	if (fgSimplifyResetFlow) {
-		if (wlanOffAtReset() == WLAN_STATUS_SUCCESS) {
+		if (wlanOffAtReset(prDev) == WLAN_STATUS_SUCCESS) {
 #if CFG_MTK_MDDP_SUPPORT
 			mddpNotifyWifiOffEnd();
 #endif
-			return;
+			goto WLAN_REMOVE_RETURN;
 		}
 	}
 #endif
@@ -6006,41 +9848,63 @@ static void wlanRemove(void)
 	ASSERT(u4WlanDevNum <= CFG_MAX_WLAN_DEVICES);
 	if (u4WlanDevNum == 0) {
 		DBGLOG(INIT, ERROR, "u4WlanDevNum = 0\n");
-		return;
+		goto WLAN_REMOVE_RETURN;
 	}
 #if (CFG_ENABLE_WIFI_DIRECT && CFG_MTK_ANDROID_WMT)
 	register_set_p2p_mode_handler(NULL);
 #endif
-	if (u4WlanDevNum > 0
-	    && u4WlanDevNum <= CFG_MAX_WLAN_DEVICES) {
-		prDev = arWlanDevInfo[u4WlanDevNum - 1].prDev;
-		prWlandevInfo = &arWlanDevInfo[u4WlanDevNum - 1];
-	}
 
 	ASSERT(prDev);
 	if (prDev == NULL) {
 		DBGLOG(INIT, ERROR, "prDev is NULL\n");
-		return;
+		goto WLAN_REMOVE_RETURN;
 	}
 
 #if CFG_SUPPORT_PERSIST_NETDEV
-	for (i = 0; i < KAL_AIS_NUM; i++)
-		netif_device_detach(gprWdev[i]->netdev);
+	for (i = 0; i < KAL_AIS_NUM; i++) {
+		if (pprWdev[i] && pprWdev[i]->netdev &&
+		    pprWdev[i]->netdev->reg_state == NETREG_REGISTERED) {
+			netif_device_detach(pprWdev[i]->netdev);
+			if (i != AIS_DEFAULT_INDEX) {
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+				if (!g_fgWlanOnOffHoldRtnlLock)
+#endif
+					rtnl_lock();
+				mtk_cfg80211_del_iface(pprWdev[i]->wiphy,
+						       pprWdev[i]);
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+				if (!g_fgWlanOnOffHoldRtnlLock)
+#endif
+					rtnl_unlock();
+			}
+		}
+	}
 #endif
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	ASSERT(prGlueInfo);
 	if (prGlueInfo == NULL) {
-		DBGLOG(INIT, INFO, "prGlueInfo is NULL\n");
-		wlanFreeNetDev();
-		return;
+		DBGLOG(INIT, DEBUG, "prGlueInfo is NULL\n");
+		wlanFreeNetDev(prDev);
+		goto WLAN_REMOVE_RETURN;
 	}
+	prAdapter = prGlueInfo->prAdapter;
+
+	coredump_register_busNoAck_chk_cb(NULL);
 
 	/* to avoid that wpa_supplicant/hostapd triogger new cfg80211 command */
 	prGlueInfo->u4ReadyFlag = 0;
 #if CFG_MTK_ANDROID_WMT
 	update_driver_loaded_status(prGlueInfo->u4ReadyFlag);
 #endif
+
+	/* Auto abort test mode at wifi off*/
+	if (prAdapter->fgTestMode == TRUE) {
+		wlanSetRFTestModeCMD(prGlueInfo, 0);
+		/*reset NVRAM State to ready for the next wifi-on*/
+		if (g_NvramFsm == NVRAM_STATE_SEND_TO_FW)
+			g_NvramFsm = NVRAM_STATE_READY;
+	}
 
 #if (CONFIG_WLAN_SERVICE == 1)
 	wlanServiceExit(prGlueInfo);
@@ -6050,25 +9914,37 @@ static void wlanRemove(void)
 	/* the P2P scan. Keep the original design that scan done in the	 */
 	/* p2pStop/wlanStop.						 */
 
+#if CFG_SUPPORT_MBRAIN
+	glUnregCbsToMbraink();
+#endif
+
 #if WLAN_INCLUDE_PROC
-	procRemoveProcfs();
+	procRemoveProcfs(prGlueInfo);
 #endif /* WLAN_INCLUDE_PROC */
 #if WLAN_INCLUDE_SYS
 	sysRemoveSysfs();
 #endif /* WLAN_INCLUDE_SYS */
-
-	prAdapter = prGlueInfo->prAdapter;
+#ifdef CFG_SUPPORT_SNIFFER_RADIOTAP
+	sysRemoveMonDbgFs(prGlueInfo);
+#endif
 	kalPerMonDestroy(prGlueInfo);
 
 	/* Unregister notifier callback */
-	wlanUnregisterInetAddrNotifier();
+	wlanUnregisterInetAddrNotifier(prGlueInfo);
 
 	/*backup EM mode cfg setting*/
 	wlanBackupEmCfgSetting(prAdapter);
 
 #if CFG_SUPPORT_TPENHANCE_MODE
-	wlanTpeUninit(prGlueInfo);
+	kalTpeUninit(prGlueInfo);
 #endif /* CFG_SUPPORT_TPENHANCE_MODE */
+
+	/* Need to get A-DIE ver anytime when device plug in,
+	 * or will fail on the case with insert different A-DIE card.
+	 */
+	prAdapter->chip_info->u4ADieVer = 0xFFFFFFFF;
+
+	prAdapter->CurNoResSeqID = 0;
 
 	/* complete possible pending oid, which may block wlanRemove some time
 	 * and then whole chip reset may failed
@@ -6076,25 +9952,31 @@ static void wlanRemove(void)
 	if (kalIsResetting())
 		wlanReleasePendingOid(prGlueInfo->prAdapter, 1);
 
-	nicSerDeInit(prGlueInfo->prAdapter);
-
-#if CFG_ENABLE_BT_OVER_WIFI
-	if (prGlueInfo->rBowInfo.fgIsNetRegistered) {
-		bowNotifyAllLinkDisconnected(prGlueInfo->prAdapter);
-		/* wait 300ms for BoW module to send deauth */
-		kalMsleep(300);
-	}
-#endif
-
 	wlanOffNotifyCfg80211Disconnect(prGlueInfo);
 
 	/* 20150205 work queue for sched_scan */
 
-	flush_delayed_work(&sched_workq);
+	flush_delayed_work(&prGlueInfo->sched_workq);
 
-	down(&g_halt_sem);
-	g_u4HaltFlag = 1;
-	up(&g_halt_sem);
+	prNetDevPrivate
+			= (struct NETDEV_PRIVATE_GLUE_INFO *)
+			netdev_priv(prDev);
+
+	if (!prNetDevPrivate)
+		DBGLOG(REQ, WARN, "prNetDevPrivate is NULL\n");
+	else
+		cancel_work_sync(&(prNetDevPrivate->workq));
+
+#if CFG_AP_80211KVR_INTERFACE
+#if CFG_SUPPORT_TRAFFIC_REPORT && CFG_WIFI_SUPPORT_NOISE_HISTOGRAM
+	cancel_delayed_work_sync(&prAdapter->prGlueInfo->rChanNoiseControlWork);
+	cancel_delayed_work_sync(&prAdapter->prGlueInfo->rChanNoiseGetInfoWork);
+#endif
+#endif
+
+	down(&prGlueInfo->halt_sem);
+	prGlueInfo->u4HaltFlag = 1;
+	up(&prGlueInfo->halt_sem);
 
 	/* 4 <2> Mark HALT, notify main thread to stop, and clean up queued
 	 *       requests
@@ -6102,39 +9984,58 @@ static void wlanRemove(void)
 	set_bit(GLUE_FLAG_HALT_BIT, &prGlueInfo->ulFlag);
 
 	/* Stop works */
+#if CFG_SUPPORT_MULTITHREAD
 	flush_work(&prGlueInfo->rTxMsduFreeWork);
+#endif
 	cancel_delayed_work_sync(&prGlueInfo->rRxPktDeAggWork);
+
+	nicSerDeInit(prGlueInfo->prAdapter);
 
 	wlanOffStopWlanThreads(prGlueInfo);
 
-	if (HAL_IS_TX_DIRECT(prAdapter)) {
-		if (prAdapter->fgTxDirectInited) {
-			timer_delete_sync(&prAdapter->rTxDirectSkbTimer);
-			timer_delete_sync(&prAdapter->rTxDirectHifTimer);
-		}
-	}
+	glTxRxUninit(prGlueInfo);
+
+#if (CFG_VOLT_INFO == 1)
+	/* Uninit volt info mechanis */
+	kalVnfUninit();
+#endif
+
+#if CFG_SUPPORT_LOGGER
+	logger_work_uninit(prGlueInfo);
+#endif
 
 	/* Destroy wakelock */
 	wlanWakeLockUninit(prGlueInfo);
 
-	kalMemSet(&(prGlueInfo->prAdapter->rWlanInfo), 0,
-		  sizeof(struct WLAN_INFO));
+	kalMemSet(&prAdapter->rWlanInfo, 0, sizeof(struct WLAN_INFO));
 
 #if CFG_ENABLE_WIFI_DIRECT
 	if (prGlueInfo->prAdapter->fgIsP2PRegistered) {
-		DBGLOG(INIT, INFO, "p2pNetUnregister...\n");
-		p2pNetUnregister(prGlueInfo, FALSE);
-		DBGLOG(INIT, INFO, "p2pRemove...\n");
+		DBGLOG(INIT, DEBUG, "p2pNetUnregister...\n");
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+		p2pNetUnregister(prGlueInfo, g_fgWlanOnOffHoldRtnlLock, FALSE);
+#else
+		p2pNetUnregister(prGlueInfo, FALSE, FALSE);
+#endif
+		DBGLOG(INIT, DEBUG, "p2pRemove...\n");
 		/*p2pRemove must before wlanAdapterStop */
-		p2pRemove(prGlueInfo);
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+		p2pRemove(prGlueInfo, g_fgWlanOnOffHoldRtnlLock);
+#else
+		p2pRemove(prGlueInfo, FALSE);
+#endif
 	}
 #endif
 
 #if CFG_SUPPORT_NAN
 	if (prGlueInfo->prAdapter->fgIsNANRegistered) {
-		DBGLOG(INIT, INFO, "NANNetUnregister...\n");
+		DBGLOG(INIT, DEBUG, "NANNetUnregister...\n");
+#if (CFG_TESTMODE_FWDL_SUPPORT == 1)
+		nanNetUnregister(prGlueInfo, g_fgWlanOnOffHoldRtnlLock);
+#else
 		nanNetUnregister(prGlueInfo, FALSE);
-		DBGLOG(INIT, INFO, "nanRemove...\n");
+#endif
+		DBGLOG(INIT, DEBUG, "nanRemove...\n");
 		/* nanRemove must before wlanAdapterStop */
 		nanRemove(prGlueInfo);
 	}
@@ -6145,29 +10046,17 @@ static void wlanRemove(void)
 	kalPwrLevelHdlrUnregisterAll(prAdapter);
 #endif
 
-#if CFG_ENABLE_BT_OVER_WIFI
-	if (prGlueInfo->rBowInfo.fgIsRegistered)
-		glUnregisterAmpc(prGlueInfo);
+#if CFG_SUPPORT_CSI
+	glCsiSupportDeinit(prGlueInfo);
 #endif
 
-#if CFG_MET_TAG_SUPPORT
-	if (GL_MET_TAG_UNINIT() != 0)
-		DBGLOG(INIT, ERROR, "MET_TAG_UNINIT error!\n");
+#if CFG_SUPPORT_MET_LOG
+	met_log_stop(prGlueInfo);
 #endif
 
 	/* 4 <4> wlanAdapterStop */
-#if CFG_SUPPORT_AGPS_ASSIST
-	kalIndicateAgpsNotify(prAdapter, AGPS_EVENT_WLAN_OFF, NULL,
-			      0);
-#endif
-
 	wlanAdapterStop(prAdapter, FALSE);
-
-	kalWlanUeventDeinit();
-
-	HAL_LP_OWN_SET(prAdapter, &fgResult);
-	DBGLOG(INIT, INFO, "HAL_LP_OWN_SET(%d)\n",
-	       (uint32_t) fgResult);
+	kalWlanUeventDeinit(prGlueInfo);
 
 	/* 4 <x> Stopping handling interrupt and free IRQ */
 	glBusFreeIrq(prDev, prGlueInfo);
@@ -6175,29 +10064,43 @@ static void wlanRemove(void)
 	/* 4 <5> Release the Bus */
 	glBusRelease(prDev);
 
+	HAL_LP_OWN_SET(prAdapter, &fgResult);
+	DBGLOG(INIT, DEBUG, "HAL_LP_OWN_SET(%d)\n",
+	       (uint32_t) fgResult);
+
 #if (CFG_SUPPORT_TRACE_TC4 == 1)
 	wlanDebugTC4Uninit();
 #endif
 
 #if (CFG_SUPPORT_STATISTICS == 1)
-	wlanWakeStaticsUninit();
+	wlanWakeStaticsUninit(prGlueInfo);
+#endif
+
+#if (CFG_SUPPORT_POWER_THROTTLING == 1)
+	power_throttling_stop();
+#endif
+#if CFG_SUPPORT_NETEVENT_NOTIFY
+	wlanUnregisterNeteventNotifier(prGlueInfo);
 #endif
 
 	/* 4 <6> Unregister the card */
-	wlanNetUnregister(prDev->ieee80211_ptr);
+	wlanNetUnregister(pprWdev[0]);
 
-	flush_delayed_work(&workq);
+#if (CFG_MTK_SUPPORT_LIGHT_MDDP == 1)
+	if (prAdapter->chip_info->coexpccifoff)
+		prAdapter->chip_info->coexpccifoff(prAdapter);
+#else /* CFG_MTK_SUPPORT_LIGHT_MDDP */
+	if (prAdapter->chip_info->fw_dl_ops->mcu_deinit)
+		prAdapter->chip_info->fw_dl_ops->mcu_deinit(prAdapter);
+#endif /* CFG_MTK_SUPPORT_LIGHT_MDDP */
 
 	/* 4 <7> Destroy the device */
-	wlanNetDestroy(prDev->ieee80211_ptr);
+	wlanNetDestroy(pprWdev[0]);
 	prDev = NULL;
-
-	tasklet_kill(&prGlueInfo->rTxCompleteTask);
-	tasklet_kill(&prGlueInfo->rRxTask);
 
 	/* 4 <8> Unregister early suspend callback */
 #if CFG_ENABLE_EARLY_SUSPEND
-	glUnregisterEarlySuspend(&wlan_early_suspend_desc);
+	glUnregisterEarlySuspend(&prGlueInfo->wlan_early_suspend_desc);
 #endif
 
 #if !CFG_SUPPORT_PERSIST_NETDEV
@@ -6205,23 +10108,247 @@ static void wlanRemove(void)
 		uint32_t u4Idx = 0;
 
 		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-			if (gprWdev[u4Idx] && gprWdev[u4Idx]->netdev)
-				gprWdev[u4Idx]->netdev = NULL;
+			if (pprWdev[u4Idx] && pprWdev[u4Idx]->netdev)
+				pprWdev[u4Idx]->netdev = NULL;
 		}
 	}
 #endif
 
-#if CFG_CHIP_RESET_SUPPORT
-	fgIsResetting = FALSE;
-#if (CFG_SUPPORT_CONNINFRA == 1)
-	update_driver_reset_status(fgIsResetting);
+#if CFG_SUPPORT_MULTI_CARD
+	wlanUnregisterNetdevNotifier(prGlueInfo);
+#if CFG_POWER_OFF_CTRL_SUPPORT
+	wlanUnregisterRebootNotifier(prGlueInfo);
 #endif
+#if CFG_SUPPORT_IDC_RIL_BRIDGE_NOTIFY
+	kalIdcUnregisterRilNotifier(prGlueInfo);
 #endif
+#endif /* CFG_SUPPORT_MULTI_CARD */
 
+WLAN_REMOVE_RETURN:
+#if CFG_CHIP_RESET_SUPPORT
+	glResetUpdateFlag(FALSE);
+	glResetUpdateFwAsserted(FALSE);
+#endif
 #if CFG_MTK_MDDP_SUPPORT
 	mddpNotifyWifiOffEnd();
 #endif
+	glReseProbeRemoveDone(prGlueInfo, 0, FALSE);
+#if CFG_SUPPORT_MULTI_CARD && (CFG_SUPPORT_PERSIST_NETDEV == 0)
+	wlanDestroyAllWdev(prGlueInfo);
+#endif
+	GLUE_SET_REF_CNT(0, g_wlanRemoving);
 }				/* end of wlanRemove() */
+
+/*----------------------------------------------------------------------------*/
+/*!
+ * \brief A method to stop driver operation and release all resources. Following
+ *        this call, no frame should go up or down through this interface.
+ *
+ * \return (none)
+ */
+/*----------------------------------------------------------------------------*/
+#if CFG_MTK_ANDROID_WMT
+uint8_t kalGetShutdownState(void)
+{
+	return uShutdownState;
+}
+#endif
+
+#if CFG_MTK_ANDROID_WMT && CFG_WIFI_PLAT_SHUTDOWN_SUPPORT
+void wlanShutdown(void)
+{
+	uint32_t u4RetryCount;
+
+	/* there are two shutdown entry,
+	 * one is pre_fmd and another is platform
+	 */
+	if (kalGetShutdownState()) {
+		DBGLOG(REQ, DEBUG, "shutdown is ongoing\n");
+		goto exit;
+	}
+
+	u4RetryCount = 0;
+	uShutdownState = SHUTDOWN_STATE_ONGOING;
+	while (kalIsResetOnEnd()) {
+		DBGLOG(REQ, WARN, "wifi driver is resetting\n");
+		kalMsleep(1000);
+
+		u4RetryCount++;
+		if (u4RetryCount > 30) {
+			DBGLOG(REQ, ERROR,
+				"Reset not finished more than 30s.\n");
+			goto exit;
+		}
+	}
+
+	/* wifi is off */
+	if ((!get_wifi_powered_status() && get_wifi_process_status() == 0)) {
+		DBGLOG(REQ, WARN, "wifi already off\n");
+		goto exit;
+	}
+
+	DBGLOG(INIT, DEBUG, "do wifi off\n");
+	wlanFuncOff();
+
+exit:
+	DBGLOG(REQ, DEBUG, "wifi shutdown finished\n");
+	uShutdownState = SHUTDOWN_STATE_DONE;
+}
+#endif
+
+#if CFG_MTK_WIFI_DFD_DUMP_SUPPORT
+int wlanFuncPreOnImpl(void)
+{
+	struct mt66xx_chip_info *chip = NULL;
+
+	/* should be PRE_ON_PROCESS_DONE */
+	fgIsPreOnProcessing = TRUE;
+
+	glBusFuncOn();
+	glGetChipInfo((void **)&chip);
+	if (chip)
+		wlan_pinctrl_action(chip, WLAN_PINCTRL_MSG_FUNC_OFF);
+
+	fgIsPreOnProcessing = FALSE;
+	return 0;
+}
+#endif
+
+int wlanFuncOnImpl(void)
+{
+	struct mt66xx_chip_info *chip = NULL;
+	int ret = 0;
+
+#if CFG_MTK_ANDROID_WMT
+	/*
+	 * Initialize shutdown status to resolve reset-triggered failures
+	 * if no shutdown occurs after pre_fmd callback is done.
+	 */
+	if (uShutdownState == SHUTDOWN_STATE_DONE)
+		uShutdownState = SHUTDOWN_STATE_INIT;
+#endif
+
+#if CFG_ENABLE_WAKE_LOCK
+	if (!KAL_WAKE_LOCK_ACTIVE(NULL, prPwrWakeLock))
+		KAL_WAKE_LOCK(NULL, prPwrWakeLock);
+#endif /* CFG_ENABLE_WAKE_LOCK */
+
+#if (CFG_SUPPORT_POWER_THROTTLING == 1)
+	power_throttling_pre_start();
+#endif
+
+	ret = glBusFuncOn();
+	if (ret) {
+		DBGLOG(HAL, ERROR,
+			"glBusFuncOn failed, ret=%d\n",
+			ret);
+		goto power_throttling_post_stop;
+	}
+
+	goto exit;
+
+power_throttling_post_stop:
+#if (CFG_SUPPORT_POWER_THROTTLING == 1)
+	power_throttling_post_stop();
+#endif
+	glGetChipInfo((void **)&chip);
+	if (chip)
+		wlan_pinctrl_action(chip, WLAN_PINCTRL_MSG_FUNC_OFF);
+exit:
+#if CFG_ENABLE_WAKE_LOCK
+	if (KAL_WAKE_LOCK_ACTIVE(NULL, prPwrWakeLock))
+		KAL_WAKE_UNLOCK(NULL, prPwrWakeLock);
+#endif /* CFG_ENABLE_WAKE_LOCK */
+	return ret;
+}
+
+void wlanFuncOffImpl(void)
+{
+	struct mt66xx_chip_info *chip = NULL;
+
+#if CFG_ENABLE_WAKE_LOCK
+	if (!KAL_WAKE_LOCK_ACTIVE(NULL, prPwrWakeLock))
+		KAL_WAKE_LOCK(NULL, prPwrWakeLock);
+#endif /* CFG_ENABLE_WAKE_LOCK */
+	glBusFuncOff();
+#if (CFG_SUPPORT_POWER_THROTTLING == 1)
+	power_throttling_post_stop();
+#endif
+
+	glGetChipInfo((void **)&chip);
+	if (chip)
+		wlan_pinctrl_action(chip, WLAN_PINCTRL_MSG_FUNC_OFF);
+#if CFG_ENABLE_WAKE_LOCK
+	if (KAL_WAKE_LOCK_ACTIVE(NULL, prPwrWakeLock))
+		KAL_WAKE_UNLOCK(NULL, prPwrWakeLock);
+#endif /* CFG_ENABLE_WAKE_LOCK */
+}
+
+int wlanFuncOn(void)
+{
+	int ret = 0;
+
+	ret = connsys_power_on();
+	if (ret)
+		goto exit;
+
+	ret = wlanFuncOnImpl();
+	if (ret) {
+		DBGLOG(HAL, ERROR, "wlanFuncOnImpl failed, ret=%d\n",
+			ret);
+		goto connsys_pwr_off;
+	}
+
+	ret = connsys_power_done();
+	if (ret)
+		goto func_off;
+#if CFG_HDM_WIFI_SUPPORT
+	else
+		HdmWifi_SysfsUninit();
+#endif
+	goto exit;
+
+func_off:
+	wlanFuncOffImpl();
+connsys_pwr_off:
+	connsys_power_off();
+exit:
+	return ret;
+}
+
+int wlanFuncOff(void)
+{
+	wlanFuncOffImpl();
+	connsys_power_off();
+
+	return 0;
+}
+
+#if CFG_MTK_ANDROID_WMT
+static int wlanGetBootMode(void)
+{
+	struct device_node *dnode = NULL;
+	struct tag_bootmode *tag = NULL;
+
+	dnode = of_find_node_by_path("/chosen");
+	if (dnode == NULL)
+		dnode = of_find_node_by_path("/chosen@0");
+
+	if (dnode == NULL) {
+		DBGLOG(INIT, ERROR, "failed to get chosen node\n");
+		return -1;
+	}
+
+	tag = (struct tag_bootmode *)of_get_property(dnode, "atag,boot", NULL);
+	if (tag == NULL) {
+		DBGLOG(INIT, ERROR, "failed to get atag,boot\n");
+		return -1;
+	}
+	of_node_put(dnode);
+	DBGLOG(INIT, DEBUG, "bootmode: 0x%x\n", tag->bootmode);
+	return tag->bootmode;
+}
+#endif
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -6236,43 +10363,43 @@ static void wlanRemove(void)
 static int initWlan(void)
 {
 	int ret = 0;
+#if CFG_MTK_ANDROID_WMT || CFG_MTK_MDDP_SUPPORT
+	int bootmode = NORMAL_BOOT;
+#endif
 	struct GLUE_INFO *prGlueInfo = NULL;
+	struct mt66xx_chip_info *chip = NULL;
 
-#if defined(UT_TEST_MODE) && defined(CFG_BUILD_X86_PLATFORM)
-	/* Refer 6765 dts setting */
-	char *ptr = NULL;
+	TRACE_FUNC(INIT, DEBUG, "%s\n");
 
-	gConEmiSize = 0x400000;
-	ptr = kmalloc(gConEmiSize, GFP_KERNEL);
-	if (!ptr) {
-		DBGLOG(INIT, INFO,
-		       "initWlan try to allocate 0x%x bytes memory error\n",
-		       gConEmiSize);
-		return -EINVAL;
-	}
-	memset(ptr, 0, gConEmiSize);
-	gConEmiPhyBase = (phys_addr_t)ptr;
+#if CFG_MTK_ANDROID_WMT
+	/* Skip module init if bootmode is KPOC */
+	bootmode = wlanGetBootMode();
+	if (bootmode == KERNEL_POWER_OFF_CHARGING_BOOT)
+		return -1;
 #endif
 
-	gConEmiPhyBaseFinal = gConEmiPhyBase;
-	gConEmiSizeFinal = gConEmiSize;
+#if (CFG_CHIP_RESET_SUPPORT)
+#if CFG_CHIP_RESET_KO_SUPPORT
+	resetko_register_module(RESET_MODULE_TYPE_WIFI,
+				"wifi",
+				TRIGGER_RESET_TYPE_GPIO_API,
+				resetkoReset,
+				resetkoNotifyFunc);
+#endif  /* CFG_CHIP_RESET_KO_SUPPORT */
+#endif  /* CFG_CHIP_RESET_SUPPORT */
 
-#if (CFG_SUPPORT_CONNINFRA == 1)
-	conninfra_get_phy_addr(
-		&gConEmiPhyBaseFinal,
-		(unsigned int *)&gConEmiSizeFinal);
+#if CFG_SUPPORT_WED_PROXY
+	wedInitial();
 #endif
-
-	DBGLOG(INIT, INFO, "initWlan\n");
 
 #ifdef CFG_DRIVER_INF_NAME_CHANGE
-
 	if (kalStrLen(gprifnamesta) > CUSTOM_IFNAMESIZ ||
 	    kalStrLen(gprifnamep2p) > CUSTOM_IFNAMESIZ ||
 	    kalStrLen(gprifnameap) > CUSTOM_IFNAMESIZ) {
 		DBGLOG(INIT, ERROR, "custom infname len illegal > %d\n",
 		       CUSTOM_IFNAMESIZ);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto INIT_WLAN_RETURN;
 	}
 
 #endif /*  CFG_DRIVER_INF_NAME_CHANGE */
@@ -6286,65 +10413,174 @@ static int initWlan(void)
 	kalInitIOBuffer(FALSE);
 #endif
 
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	wlanRegisterNetdevNotifier(prGlueInfo);
 
+	wlanCreateWirelessDevice();
+	if (gprWdev[0] == NULL) {
+		ret = -ENOMEM;
+		goto INIT_WLAN_RETURN;
+	}
+
+	WIPHY_PRIV(wlanGetWiphyByWdev(gprWdev[0]), prGlueInfo);
+#endif /* (CFG_SUPPORT_MULTI_CARD == 0) */
 #if WLAN_INCLUDE_PROC
-	procInitFs();
+	procInitFs(prGlueInfo);
 #endif
 #if WLAN_INCLUDE_SYS
 	sysInitFs();
 #endif
-
-	wlanCreateWirelessDevice();
-	if (gprWdev[0] == NULL)
-		return -ENOMEM;
-
-	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+#if CFG_ENABLE_WIFI_DIRECT
 	if (gprWdev[0])
 		glP2pCreateWirelessDevice(prGlueInfo);
-
-	gPrDev = NULL;
-
-#if CFG_MTK_ANDROID_WMT && (CFG_SUPPORT_CONNINFRA == 0)
-	mtk_wcn_wmt_mpu_lock_aquire();
 #endif
+#endif /* (CFG_SUPPORT_MULTI_CARD == 0) */
+
+#if CFG_DC_USB_WOW_CALLBACK
+	/* register system DC wow enable/disable callback function */
+	do {
+		typedef void (*func_ptr) (int (*f) (void));
+		char *func_name = "WifiRegisterPdwncCallback";
+		func_ptr pFunc =
+			(func_ptr)GLUE_SYMBOL_GET(func_name);
+		char *func_name2 = "RegisterPdwncCallbackWifi";
+		func_ptr pFunc2 =
+			(func_ptr)GLUE_SYMBOL_GET(func_name2);
+
+		if (pFunc) {
+			DBGLOG(INIT, ERROR,
+			"Register Wow callback1 success\n");
+				pFunc(&kalDcSetWow);
+			GLUE_SYMBOL_PUT(func_name);
+		} else if (pFunc2) {
+			DBGLOG(INIT, ERROR,
+			"Register Wow callback2 success\n");
+			pFunc2(&kalDcSetWow);
+			GLUE_SYMBOL_PUT(func_name2);
+		} else
+			DBGLOG(INIT, ERROR,
+			"No Exported Func Found:%s\n",
+			func_name);
+	} while (0);
+#endif
+
+#ifdef CFG_MTK_CONNSYS_DEDICATED_LOG_PATH
+	fw_log_wifi_inf_init();
+#if WLAN_INCLUDE_SYS
+	sysFwLogInit();
+#endif
+#endif
+
+#if CFG_MTK_MDDP_SUPPORT
+	mddpInit(bootmode);
+#endif
+
+	kalPlatOpsInit();
+
+#if CFG_MTK_ANDROID_WMT && CFG_WIFI_PLAT_SHUTDOWN_SUPPORT
+	ret = ((glRegisterShutdownCB(wlanShutdown)
+		== WLAN_STATUS_SUCCESS) ? 0 : -EIO);
+	if (ret == -EIO)
+		goto INIT_WLAN_RETURN;
+#endif
+
 	ret = ((glRegisterBus(wlanProbe,
 			      wlanRemove) == WLAN_STATUS_SUCCESS) ? 0 : -EIO);
-#ifdef CONFIG_WLAN_MTK_EMI
-	/* Set WIFI EMI protection to consys permitted on system boot up */
-	kalSetEmiMpuProtection(gConEmiPhyBaseFinal, true);
-#endif
-#if CFG_MTK_ANDROID_WMT && (CFG_SUPPORT_CONNINFRA == 0)
-	mtk_wcn_wmt_mpu_lock_release();
-#endif
-
 	if (ret == -EIO) {
 		kalUninitIOBuffer();
-		return ret;
+		goto INIT_WLAN_RETURN;
 	}
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
 #if (CFG_CHIP_RESET_SUPPORT)
 	glResetInit(prGlueInfo);
 #endif
-	kalNotifierReg(prGlueInfo);
-	wlanRegisterNetdevNotifier();
+#endif /* (CFG_SUPPORT_MULTI_CARD == 0) */
+
+#if CFG_ENABLE_WAKE_LOCK
+	KAL_WAKE_LOCK_INIT(NULL, prPwrWakeLock, "WLAN_Power_Ctrl");
+#endif /* CFG_ENABLE_WAKE_LOCK */
+
+#if (!CFG_MTK_ANDROID_WMT)
+	ret = glBusFuncOn();
+	if (ret)
+		DBGLOG(INIT, ERROR, "glBusFuncOn failed.\n");
+#endif /* CFG_MTK_ANDROID_WMT */
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	kalFbNotifierReg(prGlueInfo);
+#endif /* (CFG_SUPPORT_MULTI_CARD == 0) */
 
 #if CFG_MODIFY_TX_POWER_BY_BAT_VOLT
 	kalBatNotifierReg(prGlueInfo);
 #endif
 
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
+#ifdef CFG_MTK_CONNSYS_DEDICATED_LOG_PATH
 	wifi_fwlog_event_func_register(consys_log_event_notification);
-	wifi_fwlog_get_fw_ver_register(wlanReadRamCodeReleaseManifest);
-#if (CFG_SUPPORT_ICS == 1)
-	wifi_ics_event_func_register(ics_log_event_notification);
+#endif
+
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+	ret = IcsInit();
+	if (ret < 0) {
+		DBGLOG(INIT, DEBUG, "ics log node init failed!");
+		goto INIT_WLAN_RETURN;
+	} else {
+		wifi_ics_event_func_register(ics_log_event_notification);
+	}
 #endif /* CFG_SUPPORT_ICS */
+#if (CFG_SUPPORT_SA_LOG == 1)
+	ret = SalogInit();
+	if (ret < 0) {
+		DBGLOG(INIT, DEBUG, "sa log node init failed!");
+		return ret;
+	}
+#endif /* CFG_SUPPORT_SA_LOG */
+#if CFG_SUPPORT_LOGGER
+	logger_init(prGlueInfo);
 #endif
-
-#if CFG_MTK_MDDP_SUPPORT
-	mddpInit();
+#if (CFG_SUPPORT_FW_IDX_LOG_SAVE == 1)
+	FwLogDevInit();
 #endif
-
+#if WLAN_INCLUDE_SYS
+	sysInitWifiVer();
+#endif
 	g_u4WlanInitFlag = 1;
-	DBGLOG(INIT, INFO, "initWlan::End\n");
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+#if CFG_POWER_OFF_CTRL_SUPPORT
+	wlanRegisterRebootNotifier(prGlueInfo);
+#endif
+#if CFG_SUPPORT_IDC_RIL_BRIDGE_NOTIFY
+	kalIdcRegisterRilNotifier(prGlueInfo);
+#endif
+#endif /* (CFG_SUPPORT_MULTI_CARD == 0) */
+
+#if CFG_AP_80211KVR_INTERFACE
+	nl_sk = netlink_kernel_create(&init_net, NETLINK_OSS_KERNEL, NULL);
+	if (!nl_sk) {
+		DBGLOG(INIT, ERROR, "netlink create failed!\n");
+		ret = -EBUSY;
+		goto INIT_WLAN_RETURN;
+	}
+#endif /* CFG_AP_80211KVR_INTERFACE */
+
+	glGetChipInfo((void **)&chip);
+
+	if (!chip)
+		DBGLOG(HAL, ERROR, "NULL chip info init Wlan.\n");
+	else
+		wlan_pinctrl_action(chip, WLAN_PINCTRL_MSG_FUNC_PTA_UART_INIT);
+
+	TRACE_FUNC(INIT, DEBUG, "%s::End\n");
+
+INIT_WLAN_RETURN:
+#if CFG_CHIP_RESET_SUPPORT
+#if CFG_CHIP_RESET_KO_SUPPORT
+	if (ret)
+		resetko_unregister_module(RESET_MODULE_TYPE_WIFI);
+#endif  /* CFG_CHIP_RESET_KO_SUPPORT */
+#endif  /* CFG_CHIP_RESET_SUPPORT */
 
 	return ret;
 }				/* end of initWlan() */
@@ -6361,76 +10597,580 @@ static int initWlan(void)
 /* 1 Module Leave Point */
 static void exitWlan(void)
 {
+	struct GLUE_INFO *prGlueInfo = NULL;
+	uint32_t u4DevIdx = 0;
 #if CFG_SUPPORT_PERSIST_NETDEV
 	uint32_t u4Idx = 0;
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct wiphy *wiphy = NULL;
+	struct wireless_dev **pprWdev = NULL;
+#endif /* CFG_SUPPORT_PERSIST_NETDEV */
 
-	wiphy = wlanGetWiphy();
-	WIPHY_PRIV(wiphy, prGlueInfo);
+	TRACE_FUNC(INIT, DEBUG, "%s::Start\n");
 
-	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
-		if (gprNetdev[u4Idx]) {
-			wlanClearDevIdx(gprWdev[u4Idx]->netdev);
-			DBGLOG(INIT, INFO, "Unregister wlan%d netdev start.\n",
-					u4Idx);
-			unregister_netdev(gprWdev[u4Idx]->netdev);
-			DBGLOG(INIT, INFO, "Unregister wlan%d netdev end.\n",
-					u4Idx);
-			gprWdev[u4Idx]->netdev = gprNetdev[u4Idx] = NULL;
-		}
-	}
+#if CFG_AP_80211KVR_INTERFACE
+	if (nl_sk != NULL)
+		netlink_kernel_release(nl_sk);
+#endif /* CFG_AP_80211KVR_INTERFACE */
 
-	prGlueInfo->fgIsRegistered = FALSE;
 
-	DBGLOG(INIT, INFO, "Free wlan device..\n");
-	wlanFreeNetDev();
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	kalFbNotifierUnReg(aprGlueInfo[0]);
 #endif
-	kalNotifierUnReg();
-	wlanUnregisterNetdevNotifier();
 
-	/* printk("remove %p\n", wlanRemove); */
 #if CFG_MODIFY_TX_POWER_BY_BAT_VOLT
 	kalBatNotifierUnReg();
 #endif
 
+#if CFG_ENABLE_WAKE_LOCK
+	if (KAL_WAKE_LOCK_ACTIVE(NULL, prPwrWakeLock))
+		KAL_WAKE_UNLOCK(NULL, prPwrWakeLock);
+	KAL_WAKE_LOCK_DESTROY(NULL, prPwrWakeLock);
+#endif /* CFG_ENABLE_WAKE_LOCK */
+
 #if CFG_CHIP_RESET_SUPPORT
+#if CFG_CHIP_RESET_KO_SUPPORT
+	resetko_unregister_module(RESET_MODULE_TYPE_WIFI);
+#endif
 	glResetUninit();
 #endif
 
+#if defined(_HIF_USB)
+	prGlueInfo = NULL;
+	for (u4DevIdx = 0; u4DevIdx < CFG_MAX_WLAN_DEVICES; u4DevIdx++) {
+		if (!aprGlueInfo[u4DevIdx])
+			continue;
+
+		prGlueInfo = aprGlueInfo[u4DevIdx];
+
+		/* for USB remove ko case, Power off Wifi CMD need to be DONE
+		 * before unregister bus, or connsys cannot enter deep sleep
+		 * after rmmod
+		 */
+		if (prGlueInfo->prAdapter != NULL)
+			wlanPowerOffWifi(prGlueInfo->prAdapter);
+	} /* for (u4DevIdx = 0; u4DevIdx < CFG_MAX_WLAN_DEVICES; ...) */
+#endif /* defined(_HIF_USB) */
+
+#if CFG_MTK_ANDROID_WMT
+	unregister_plat_connsys_cbs();
+	g_IsPlatCbsRegistered = FALSE;
+#else
+	glBusFuncOff();
+#endif /* CFG_MTK_ANDROID_WMT */
+
 	glUnregisterBus(wlanRemove);
 
-	/* free pre-allocated memory */
-	kalUninitIOBuffer();
-
-	/* For single wiphy case, it's hardly to free wdev & wiphy in 2 func.
-	 * So that, use wlanDestroyAllWdev to replace wlanDestroyWirelessDevice
-	 * and glP2pDestroyWirelessDevice.
-	 */
-	wlanDestroyAllWdev();
-
-#if WLAN_INCLUDE_PROC
-	procUninitProcFs();
-#endif
+#ifdef CFG_MTK_CONNSYS_DEDICATED_LOG_PATH
+	fw_log_wifi_inf_deinit();
 #if WLAN_INCLUDE_SYS
-	sysUninitSysFs();
+	sysFwLogUninit();
 #endif
-#if defined(UT_TEST_MODE) && defined(CFG_BUILD_X86_PLATFORM)
-	kfree((const void *)gConEmiPhyBase);
 #endif
 
-#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
-	wifi_fwlog_get_fw_ver_register(NULL);
-#endif
+#if CFG_SUPPORT_PERSIST_NETDEV
+
+	for (u4DevIdx = 0; u4DevIdx < CFG_MAX_WLAN_DEVICES; u4DevIdx++) {
+		prGlueInfo = aprGlueInfo[u4DevIdx];
+
+		if (!prGlueInfo)
+			continue;
+
+		pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
+			if (pprWdev[u4Idx] && pprWdev[u4Idx]->netdev &&
+				pprWdev[u4Idx]->netdev->reg_state ==
+					NETREG_REGISTERED) {
+				wlanClearDevIdx(pprWdev[u4Idx]->netdev);
+				DBGLOG(INIT, DEBUG,
+					   "Unregister wlan%d netdev start.\n",
+					   u4Idx);
+				unregister_netdev(pprWdev[u4Idx]->netdev);
+				DBGLOG(INIT, DEBUG,
+					   "Unregister wlan%d netdev end.\n",
+					   u4Idx);
+			}
+		}
+
+		prGlueInfo->fgIsRegistered = FALSE;
+
+		DBGLOG(INIT, DEBUG, "Free wlan device..\n");
+		wlanFreeNetDev(prGlueInfo->prDevHandler);
+	} /* for (u4DevIdx = 0; u4DevIdx < CFG_MAX_WLAN_DEVICES; ...) */
+
+	prGlueInfo = aprGlueInfo[0];
+#endif /* CFG_SUPPORT_PERSIST_NETDEV */
 
 #if CFG_MTK_MDDP_SUPPORT
 	mddpUninit();
 #endif
 
-	g_u4WlanInitFlag = 0;
-	DBGLOG(INIT, INFO, "exitWlan\n");
+#if CFG_DC_USB_WOW_CALLBACK
+	/*Unregister system DC wow enable/disable callback function */
+	do {
+		typedef void (*func_ptr) (int (*f) (void));
+		char *func_name = "WifiRegisterPdwncCallback";
+		func_ptr pFunc =
+			(func_ptr)GLUE_SYMBOL_GET(func_name);
+		char *func_name2 = "RegisterPdwncCallbackWifi";
+		func_ptr pFunc2 =
+			(func_ptr)GLUE_SYMBOL_GET(func_name2);
 
+		if (pFunc) {
+			DBGLOG(INIT, STATE,
+			"Unregister Wow callback1 success\n");
+			pFunc(NULL);
+			GLUE_SYMBOL_PUT(func_name);
+		} else if (pFunc2) {
+			DBGLOG(INIT, STATE,
+			"Unregister Wow callback2 success\n");
+			pFunc2(NULL);
+			GLUE_SYMBOL_PUT(func_name2);
+		} else
+			DBGLOG(INIT, ERROR,
+			"No Exported Func Found:%s\n",
+			func_name);
+		} while (0);
+#endif
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	wlanUnregisterNetdevNotifier(prGlueInfo);
+#endif
+
+	/* free pre-allocated memory */
+	kalUninitIOBuffer();
+
+#if WLAN_INCLUDE_SYS
+	sysUninitSysFs();
+#endif
+
+#if WLAN_INCLUDE_PROC
+	procUninitProcFs();
+#endif
+
+#if (CFG_SUPPORT_SA_LOG == 1)
+	SalogDeInit();
+#endif /* CFG_SUPPORT_SA_LOG */
+
+#if CFG_SUPPORT_LOGGER
+	logger_deinit(prGlueInfo);
+#endif
+
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+	IcsDeInitAll();
+#endif /* CFG_SUPPORT_ICS */
+#if (CFG_SUPPORT_FW_IDX_LOG_SAVE == 1)
+	FwLogDevUninit();
+#endif
+
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+#if CFG_POWER_OFF_CTRL_SUPPORT
+	wlanUnregisterRebootNotifier(prGlueInfo);
+#endif
+#if CFG_SUPPORT_IDC_RIL_BRIDGE_NOTIFY
+	kalIdcUnregisterRilNotifier(prGlueInfo);
+#endif
+#endif /* (CFG_SUPPORT_MULTI_CARD == 0) */
+
+#if CFG_SUPPORT_PERSIST_NETDEV || (CFG_SUPPORT_MULTI_CARD == 0)
+	for (u4DevIdx = 0; u4DevIdx < CFG_MAX_WLAN_DEVICES; u4DevIdx++) {
+		prGlueInfo = aprGlueInfo[u4DevIdx];
+
+		if (!prGlueInfo)
+			continue;
+
+		/* For single wiphy case, it's hardly to
+		 * free wdev & wiphy in 2 func.
+		 * So that, use wlanDestroyAllWdev
+		 * to replace wlanDestroyWirelessDevice
+		 * and glP2pDestroyWirelessDevice.
+		 */
+		wlanDestroyAllWdev(prGlueInfo);
+	} /* for (u4DevIdx = 0; u4DevIdx < CFG_MAX_WLAN_DEVICES; ...) */
+#endif /* CFG_SUPPORT_PERSIST_NETDEV || (CFG_SUPPORT_MULTI_CARD == 0) */
+
+	g_u4WlanInitFlag = 0;
+
+	TRACE_FUNC(INIT, DEBUG, "%s::End\n");
 }				/* end of exitWlan() */
+
+#if CFG_POWER_OFF_CTRL_SUPPORT
+static int wf_pdwnc_notify(struct notifier_block *nb,
+		unsigned long event, void *unused)
+{
+	struct GLUE_INFO *prGlueInfo = NULL;
+#if CFG_SUPPORT_PERSIST_NETDEV
+	uint32_t u4Idx = 0;
+	struct wireless_dev **pprWdev;
+#endif
+
+	if (!nb)
+		return 0;
+
+	prGlueInfo = CONTAINER_OF(nb,
+				struct GLUE_INFO, wf_pdwnc_notifier);
+
+	if (event == SYS_RESTART) {
+		DBGLOG(HAL, STATE, "wf_pdwnc_notify()\n");
+
+		wlanUnregisterNetdevNotifier(prGlueInfo);
+		kalFbNotifierUnReg(prGlueInfo);
+
+#if CFG_MODIFY_TX_POWER_BY_BAT_VOLT
+		kalBatNotifierUnReg(prGlueInfo);
+#endif
+
+#if CFG_CHIP_RESET_SUPPORT
+		glResetUninit();
+#endif
+
+#if defined(_HIF_USB)
+		/* for USB remove ko case, Power off Wifi CMD need to be DONE
+		* before unregister bus, or connsys cannot enter deep sleep
+		* after rmmod
+		*/
+		wlanPowerOffWifi(prGlueInfo->prAdapter);
+#endif
+
+#if (CFG_MTK_ANDROID_WMT == 0)
+		glBusFuncOff();
+#endif
+		glUnregisterBus(wlanRemove);
+#if CFG_SUPPORT_PERSIST_NETDEV
+		pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+		for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++) {
+			if (pprWdev[u4Idx] && pprWdev[u4Idx]->netdev) {
+				wlanClearDevIdx(pprWdev[u4Idx]->netdev);
+				DBGLOG(INIT, DEBUG,
+					"Unregister wlan%d netdev start.\n",
+					u4Idx);
+				unregister_netdev(pprWdev[u4Idx]->netdev);
+				DBGLOG(INIT, DEBUG,
+					"Unregister wlan%d netdev end.\n",
+					u4Idx);
+			}
+		}
+
+		prGlueInfo->fgIsRegistered = FALSE;
+
+		DBGLOG(INIT, DEBUG, "Free wlan device..\n");
+		wlanFreeNetDev(prGlueInfo->prDevHandler);
+#endif
+
+#if CFG_MTK_MDDP_SUPPORT
+		mddpUninit();
+#endif
+		/* free pre-allocated memory */
+		kalUninitIOBuffer();
+
+#if WLAN_INCLUDE_SYS
+		sysUninitSysFs();
+#endif
+
+#if WLAN_INCLUDE_PROC
+		procUninitProcFs();
+#endif
+
+#if ((CFG_SUPPORT_ICS == 1) || (CFG_SUPPORT_PHY_ICS == 1))
+		IcsDeInit(prGlueInfo);
+#endif /* CFG_SUPPORT_ICS */
+
+		/* For single wiphy case, it's hardly to
+		 * free wdev & wiphy in 2 func.
+		 * So that, use wlanDestroyAllWdev
+		 * to replace wlanDestroyWirelessDevice
+		 * and glP2pDestroyWirelessDevice.
+		 */
+		wlanDestroyAllWdev(prGlueInfo);
+
+		g_u4WlanInitFlag = 0;
+
+		DBGLOG(HAL, STATE, "wf_pdwnc_notify() done\n");
+	}
+
+	if (event == SYS_POWER_OFF || event == SYS_HALT) {
+		DBGLOG(HAL, STATE, "DC Set WoW\n");
+		kalDcSetWow();
+	}
+	return 0;
+}
+
+void wlanRegisterRebootNotifier(struct GLUE_INFO *prGlueInfo)
+{
+	prGlueInfo->wf_pdwnc_notifier.notifier_call = wf_pdwnc_notify;
+	prGlueInfo->wf_pdwnc_notifier.next = NULL;
+	prGlueInfo->wf_pdwnc_notifier.priority = 0;
+
+	DBGLOG(HAL, STATE, "wlanRegisterRebootNotifier()\n");
+	register_reboot_notifier(&prGlueInfo->wf_pdwnc_notifier);
+	DBGLOG(HAL, STATE, "wlanRegisterRebootNotifier() done\n");
+}
+
+void wlanUnregisterRebootNotifier(struct GLUE_INFO *prGlueInfo)
+{
+	DBGLOG(HAL, STATE, "wlanUnregisterRebootNotifier()\n");
+	unregister_reboot_notifier(&prGlueInfo->wf_pdwnc_notifier);
+	DBGLOG(HAL, STATE, "wlanUnregisterRebootNotifier() done\n");
+}
+
+#endif
+
+struct wireless_dev **wlanGetWirelessDevice(struct GLUE_INFO *prGlueInfo)
+{
+#if CFG_SUPPORT_MULTI_CARD
+	if (!prGlueInfo) {
+		DBGLOG(INIT, ERROR, "prGlueInfo is NULL\n");
+		return NULL;
+	}
+	return prGlueInfo->prWdev;
+#else
+	return gprWdev;
+#endif
+}
+
+#if (CFG_MTK_ANDROID_WMT || CFG_MTK_MDDP_SUPPORT) && \
+	(CFG_SUPPORT_MULTI_CARD == 0)
+/*
+ * wlanGetWiphy is only use for feature that no support multi-card case
+ * For the feature can support multi-card case, please use wlanGetWiphyByWdev
+ */
+struct wiphy *wlanGetWiphy(void)
+{
+	if (gprWdev[0])
+		return gprWdev[0]->wiphy;
+
+	return NULL;
+}
+#endif
+
+struct wiphy *wlanGetWiphyByWdev(struct wireless_dev *prWdev)
+{
+#if (CFG_SUPPORT_MULTI_CARD == 0)
+	prWdev = gprWdev[0];
+#endif
+	if (!prWdev) {
+		DBGLOG(INIT, ERROR, "prWdev is NULL\n");
+		return NULL;
+	}
+
+	return prWdev->wiphy;
+}
+
+struct net_device *wlanGetNetDev(struct GLUE_INFO *prGlueInfo,
+	uint8_t ucBssIndex)
+{
+	struct net_device *prNetDevice = NULL;
+	struct ADAPTER *prAdapter = NULL;
+	struct wireless_dev **pprWdev = NULL;
+	struct BSS_INFO *prBssInfo = (struct BSS_INFO *) NULL;
+#if CFG_ENABLE_WIFI_DIRECT
+	struct GL_P2P_INFO *prP2pInfo = (struct GL_P2P_INFO *) NULL;
+
+	GLUE_SPIN_LOCK_DECLARATION();
+#endif
+
+	if (!prGlueInfo)
+		return NULL;
+
+	prAdapter = prGlueInfo->prAdapter;
+	if (!prAdapter)
+		return NULL;
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo)
+		return NULL;
+
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+	/* AIS */
+	if (IS_BSS_INDEX_AIS(prGlueInfo->prAdapter, ucBssIndex)) {
+		struct AIS_FSM_INFO *ais =
+			aisGetAisFsmInfo(prGlueInfo->prAdapter, ucBssIndex);
+
+		if (ais && pprWdev[ais->ucAisIndex])
+			return pprWdev[ais->ucAisIndex]->netdev;
+	}
+	else if (IS_BSS_P2P(prBssInfo)) { /* P2P */
+#if CFG_ENABLE_WIFI_DIRECT
+		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+		if (prAdapter->rP2PNetRegState ==
+			ENUM_NET_REG_STATE_REGISTERED) {
+			prP2pInfo =
+				prGlueInfo->prP2PInfo[prBssInfo->u4PrivateData];
+
+			if (prP2pInfo) {
+				if ((prP2pInfo->aprRoleHandler != NULL) &&
+					(prP2pInfo->aprRoleHandler !=
+						prP2pInfo->prDevHandler))
+					prNetDevice = prP2pInfo->aprRoleHandler;
+				else
+					prNetDevice = prP2pInfo->prDevHandler;
+			}
+		}
+		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+#endif
+	} else if (IS_BSS_NAN(prBssInfo) && ucBssIndex < MAX_BSSID_NUM) {
+#if CFG_SUPPORT_NAN
+		prNetDevice = wlanGetNetInterfaceByBssIdx(prGlueInfo,
+							  ucBssIndex);
+#endif
+	}
+
+	if (prNetDevice == NULL)
+		DBGLOG(REQ, LOUD, "bssidx=%d has NULL netdev caller=%pS\n",
+			ucBssIndex, KAL_TRACE);
+
+	return prNetDevice;
+}
+
+struct net_device *wlanGetAisNetDev(struct GLUE_INFO *prGlueInfo,
+	uint8_t ucAisIndex)
+{
+	struct wireless_dev **pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+	if (ucAisIndex < KAL_AIS_NUM && pprWdev &&
+	    pprWdev[ucAisIndex] && pprWdev[ucAisIndex]->netdev)
+		return pprWdev[ucAisIndex]->netdev;
+
+	return NULL;
+}
+
+
+struct net_device *wlanGetP2pNetDev(struct GLUE_INFO *prGlueInfo,
+	uint8_t ucP2pIndex)
+{
+	struct wireless_dev **pprP2pRoleWdev;
+
+	pprP2pRoleWdev = prGlueInfo->prP2pRoleWdev;
+
+#if CFG_ENABLE_WIFI_DIRECT
+	if (pprP2pRoleWdev &&
+		pprP2pRoleWdev[ucP2pIndex] &&
+		pprP2pRoleWdev[ucP2pIndex]->netdev)
+		return pprP2pRoleWdev[ucP2pIndex]->netdev;
+#endif
+	return NULL;
+}
+
+
+uint8_t wlanGetBssIdx(struct net_device *ndev)
+{
+	if (ndev) {
+		struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate
+			= (struct NETDEV_PRIVATE_GLUE_INFO *)
+			netdev_priv(ndev);
+
+		DBGLOG(REQ, LOUD,
+			"ucBssIndex = %d, ndev(%p)\n",
+			prNetDevPrivate->ucBssIdx,
+			ndev);
+
+		return prNetDevPrivate->ucBssIdx;
+	}
+
+	DBGLOG(REQ, LOUD,
+		"ucBssIndex = 0xff, ndev(%p)\n",
+		ndev);
+
+	return 0xff;
+}
+
+u_int8_t wlanIsAisDev(struct net_device *prDev)
+{
+	uint32_t u4Idx = 0;
+	struct wireless_dev **pprWdev = NULL;
+	struct GLUE_INFO *prGlueInfo = NULL;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
+
+	if (!prDev)
+		return FALSE;
+
+	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
+		netdev_priv(prDev);
+
+	if (!prNetDevPrivate || !prNetDevPrivate->prGlueInfo)
+		return FALSE;
+
+	prGlueInfo = prNetDevPrivate->prGlueInfo;
+
+	pprWdev = wlanGetWirelessDevice(prGlueInfo);
+
+	for (u4Idx = 0; u4Idx < KAL_AIS_NUM; u4Idx++)
+		if (pprWdev[u4Idx] && prDev == pprWdev[u4Idx]->netdev)
+			return TRUE;
+
+	return FALSE;
+}
+
+void
+wlanNotifyFwSuspend(struct GLUE_INFO *prGlueInfo,
+		    struct net_device *prDev, u_int8_t fgSuspend)
+{
+	uint32_t rStatus;
+	uint32_t u4SetInfoLen;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate =
+		(struct NETDEV_PRIVATE_GLUE_INFO *) NULL;
+	struct CMD_SUSPEND_MODE_SETTING rSuspendCmd;
+
+	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
+			  netdev_priv(prDev);
+
+	if (prNetDevPrivate->prGlueInfo != prGlueInfo)
+		DBGLOG(REQ, WARN, "%s: unexpected prGlueInfo(0x%p)!\n",
+			   __func__, prNetDevPrivate->prGlueInfo);
+
+	rSuspendCmd.ucBssIndex = prNetDevPrivate->ucBssIdx;
+	rSuspendCmd.ucEnableSuspendMode = fgSuspend;
+
+#if CFG_WOW_SUPPORT
+	if (prGlueInfo->prAdapter->rWifiVar.ucWow
+		&& prGlueInfo->prAdapter->rWowCtrl.fgWowEnable) {
+		/* cfg enable + wow enable => Wow On mdtim*/
+		rSuspendCmd.ucMdtim =
+			prGlueInfo->prAdapter->rWifiVar.ucWowOnMdtim;
+		rSuspendCmd.ucWowSuspend = TRUE;
+		DBGLOG(REQ, TRACE, "mdtim [1]\n");
+	} else if (prGlueInfo->prAdapter->rWifiVar.ucWow
+		   && !prGlueInfo->prAdapter->rWowCtrl.fgWowEnable) {
+		if (prGlueInfo->prAdapter->rWifiVar.ucAdvPws) {
+			/* cfg enable + wow disable + adv pws enable
+			 * => Wow Off mdtim
+			 */
+			rSuspendCmd.ucMdtim =
+				prGlueInfo->prAdapter->rWifiVar.ucWowOffMdtim;
+			rSuspendCmd.ucWowSuspend = TRUE;
+			DBGLOG(REQ, TRACE, "mdtim [2]\n");
+		}
+	} else if (!prGlueInfo->prAdapter->rWifiVar.ucWow) {
+		if (prGlueInfo->prAdapter->rWifiVar.ucAdvPws) {
+			/* cfg disable + adv pws enable => MT6632 case
+			 * => Wow Off mdtim
+			 */
+			rSuspendCmd.ucMdtim =
+				prGlueInfo->prAdapter->rWifiVar.ucWowOffMdtim;
+			rSuspendCmd.ucWowSuspend = FALSE;
+			DBGLOG(REQ, TRACE, "mdtim [3]\n");
+		}
+	} else
+#endif
+	{
+		rSuspendCmd.ucMdtim = 1;
+		rSuspendCmd.ucWowSuspend = FALSE;
+	}
+
+	/* When FW receive command, it check connection state to decide apply
+	 * setting or not
+	 */
+
+	rStatus = kalIoctl(prGlueInfo,
+			   wlanoidNotifyFwSuspend,
+			   (void *)&rSuspendCmd,
+			   sizeof(rSuspendCmd),
+			   &u4SetInfoLen);
+
+	if (rStatus != WLAN_STATUS_SUCCESS)
+		DBGLOG(REQ, DEBUG, "%s fail\n", __func__);
+}
 
 #if ((MTK_WCN_HIF_SDIO == 1) && (CFG_BUILT_IN_DRIVER == 1)) || \
 	((MTK_WCN_HIF_AXI == 1) && (CFG_BUILT_IN_DRIVER == 1))
@@ -6457,3 +11197,9 @@ module_init(initWlan);
 module_exit(exitWlan);
 
 #endif
+
+void __weak wlanInitExtFeatureOptionImpl(struct ADAPTER *prAdapter,
+					 uint8_t *pucKey)
+{
+}
+

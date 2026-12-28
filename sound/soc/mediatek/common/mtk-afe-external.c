@@ -53,6 +53,7 @@ int notify_3way_semaphore_control(unsigned long module, void *v)
 }
 EXPORT_SYMBOL_GPL(notify_3way_semaphore_control);
 
+
 MODULE_DESCRIPTION("Mediatek afe external");
 MODULE_AUTHOR("Shane Chien <shane.chien@mediatek.com>");
 MODULE_LICENSE("GPL v2");

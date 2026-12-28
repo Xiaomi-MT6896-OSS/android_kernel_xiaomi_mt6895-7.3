@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright (c) 2020 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 /*! \file   soc7_0.c
 *    \brief  Internal driver stack will export
 *    the required procedures here for GLUE Layer.
@@ -15,6 +16,7 @@
 #include "precomp.h"
 #include "soc7_0.h"
 #include "coda/soc7_0/conn_host_csr_top.h"
+#include "coda/soc7_0/conn_infra_bus_cr_on.h"
 #include "coda/soc7_0/conn_infra_cfg.h"
 #include "coda/soc7_0/conn_infra_cfg_on.h"
 #include "coda/soc7_0/conn_infra_clkgen_top.h"
@@ -32,6 +34,7 @@
 #include "coda/soc7_0/wf_wfdma_host_dma0.h"
 #include "coda/soc7_0/ap2wf_conn_infra_on_ccif4.h"
 #include "coda/soc7_0/conn_semaphore.h"
+#include "coda/soc7_0/wf_top_rgu_on.h"
 #include "hal_dmashdl_soc7_0.h"
 
 #define CFG_SUPPORT_VCODE_VDFS 1
@@ -41,9 +44,7 @@
 
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
-#include <linux/sched/clock.h>
 #endif /*#ifndef CFG_SUPPORT_VCODE_VDFS*/
-
 
 /*******************************************************************************
 *                         C O M P I L E R   F L A G S
@@ -54,14 +55,6 @@
 *                                 M A C R O S
 ********************************************************************************
 */
-
-#define SOC7_0_FILE_NAME_TOTAL 8
-#define SOC7_0_FILE_NAME_MAX 64
-
-static uint8_t *soc7_0_apucFwName[] = {
-	(uint8_t *) CFG_FW_FILENAME "_MT",
-	NULL
-};
 
 /*******************************************************************************
 *                   F U N C T I O N   D E C L A R A T I O N S
@@ -75,6 +68,9 @@ static uint8_t *soc7_0_apucFwName[] = {
 static void soc7_0_ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 	uint8_t **apucNameTable, uint8_t **apucName,
 	uint8_t *pucNameIdx, uint8_t ucMaxNameIdx);
+static void soc7_0_ConstructRomName(struct GLUE_INFO *prGlueInfo,
+	enum ENUM_IMG_DL_IDX_T eDlIdx,
+	uint8_t **apucName, uint8_t *pucNameIdx);
 
 static uint8_t soc7_0SetRxRingHwAddr(struct RTMP_RX_RING *prRxRing,
 		struct BUS_INFO *prBusInfo, uint32_t u4SwRingIdx);
@@ -103,24 +99,40 @@ static void soc7_0configWfDmaIntMask(struct GLUE_INFO *prGlueInfo,
 	uint8_t ucType,
 	u_int8_t enable);
 
+static void soc7_0clearEvtRingTillCmdRingEmpty(
+	struct ADAPTER *prAdapter);
+
 static void soc7_0asicConnac2xWpdmaConfig(struct GLUE_INFO *prGlueInfo,
 		u_int8_t enable, bool fgResetHif);
 
 static void soc7_0EnableFwDlMode(struct ADAPTER *prAdapter);
 
-static int soc7_0_CheckBusHang(void *adapter, uint8_t ucWfResetEnable);
-static void soc7_0_DumpBusHangCr(struct ADAPTER *prAdapter);
+static int soc7_0_CheckBusNoAck(void *adapter, uint8_t ucWfResetEnable);
+static void soc7_0_DumpBusStatus(struct ADAPTER *prAdapter);
 
 #if (CFG_SUPPORT_CONNINFRA == 1)
-static int soc7_0_ConnacPccifon(void);
-static int soc7_0_ConnacPccifoff(void);
+static int soc7_0_ConnacPccifon(struct ADAPTER *prAdapter);
+static int soc7_0_ConnacPccifoff(struct ADAPTER *prAdapter);
 #endif
 
-static bool soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
+static u_int8_t soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
 	uint32_t *status);
 
-static int wf_pwr_on_consys_mcu(void);
-static int wf_pwr_off_consys_mcu(void);
+static void soc7_0_DumpWfsyscpupcr(struct ADAPTER *prAdapter);
+
+static uint32_t soc7_0_SetupRomEmi(struct ADAPTER *prAdapter);
+static void soc7_0_SetupFwDateInfo(struct ADAPTER *prAdapter,
+	enum ENUM_IMG_DL_IDX_T eDlIdx,
+	uint8_t *pucDate);
+static int wf_pwr_on_consys_mcu(struct ADAPTER *prAdapter);
+static int wf_pwr_off_consys_mcu(struct ADAPTER *prAdapter);
+static uint32_t soc7_0_McuInit(struct ADAPTER *prAdapter);
+static void soc7_0_McuDeInit(struct ADAPTER *prAdapter);
+
+static uint32_t soc7_0_ccif_get_interrupt_status(struct ADAPTER *ad);
+static void soc7_0_ccif_notify_utc_time_to_fw(struct ADAPTER *ad,
+	uint32_t sec,
+	uint32_t usec);
 
 /*******************************************************************************
 *                              F U N C T I O N S
@@ -204,13 +216,22 @@ struct PCIE_CHIP_CR_MAPPING soc7_0_bus2chip_cr_mapping[] = {
 	{0x80020000, 0xb0000, 0x10000}, /* WF_TOP_MISC_OFF */
 	{0x81020000, 0xc0000, 0x10000}, /* WF_TOP_MISC_ON */
 	{0x7c020000, 0xd0000, 0x10000}, /* CONN_INFRA, wfdma */
-	{0x7c500000, 0x50000, 0x10000}, /* CONN_INFRA, dyn mem map */
+	{0x7c500000, SOC7_0_PCIE2AP_REMAP_BASE_ADDR, 0x2000000}, /* remap */
 	{0x7c060000, 0xe0000, 0x10000}, /* CONN_INFRA, conn_host_csr_top */
 	{0x7c000000, 0xf0000, 0x10000}, /* CONN_INFRA */
 	{0x0, 0x0, 0x0} /* End */
 };
 #elif defined(_HIF_AXI)
+/*
+ * HIF only ioremap 700k range in axiCsrIoremap (refer to dts)
+ * The address we can use is 0x18000000 ~ 0x186FFFFF
+ */
 struct PCIE_CHIP_CR_MAPPING soc7_0_bus2chip_cr_mapping[] = {
+	/*
+	 * For example:
+	 * WF_MCU_BUS_CR_REMAP:
+	 *   {0x830c0000, 0x830c0FFF} => {0x18400000, 0x18400FFF}
+	 */
 	/* chip addr, bus addr, range */
 	{0x830c0000, 0x400000, 0x1000},    /* WF_MCU_BUS_CR_REMAP */
 	{0x54000000, 0x402000, 0x1000},    /* WFDMA PCIE0 MCU DMA0 */
@@ -263,26 +284,41 @@ struct PCIE_CHIP_CR_MAPPING soc7_0_bus2chip_cr_mapping[] = {
 	{0x80010000, 0x4d4000, 0x1000},    /* WF_AXIDMA */
 	{0x83010000, 0x4e0000, 0x10000},   /* WF_PHY_MAP4 */
 	{0x88000000, 0x4f0000, 0x10000},   /* WF_MCU_CFG_LS */
-	{0x7c000000, 0x000000, 0x1000000}, /* CONN_INFRA */
+	{0x7c000000, 0x000000, 0x100000},  /* CONN_INFRA */
+	{0x7c500000, 0x500000, 0x200000},  /* remap, for fwdl */
 	{0x0, 0x0, 0x0} /* End */
 };
 #endif
+
+struct pcie2ap_remap soc7_0_pcie2ap_remap = {
+	.reg_base = CONN_INFRA_BUS_CR_ON_PCIE2AP_REMAP_2_R_PCIE2AP_PUBLIC_REMAPPING_5_ADDR,
+	.reg_mask = CONN_INFRA_BUS_CR_ON_PCIE2AP_REMAP_2_R_PCIE2AP_PUBLIC_REMAPPING_5_MASK,
+	.reg_shift = CONN_INFRA_BUS_CR_ON_PCIE2AP_REMAP_2_R_PCIE2AP_PUBLIC_REMAPPING_5_SHFT,
+	.base_addr = SOC7_0_PCIE2AP_REMAP_BASE_ADDR
+};
+
+struct ap2wf_remap soc7_0_ap2wf_remap = {
+	.reg_base = WF_MCU_BUS_CR_AP2WF_REMAP_1_R_AP2WF_PUBLIC_REMAPPING_0_START_ADDRESS_ADDR,
+	.reg_mask = WF_MCU_BUS_CR_AP2WF_REMAP_1_R_AP2WF_PUBLIC_REMAPPING_0_START_ADDRESS_MASK,
+	.reg_shift = WF_MCU_BUS_CR_AP2WF_REMAP_1_R_AP2WF_PUBLIC_REMAPPING_0_START_ADDRESS_SHFT,
+	.base_addr = SOC7_0_REMAP_BASE_ADDR
+};
+
+struct PCIE_CHIP_CR_REMAPPING soc7_0_bus2chip_cr_remap = {
+	.pcie2ap = &soc7_0_pcie2ap_remap,
+	.ap2wf = &soc7_0_ap2wf_remap,
+};
 
 struct wfdma_group_info soc7_0_wfmda_host_tx_group[] = {
 	{"P0T0:AP DATA0", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING0_CTRL0_ADDR, true},
 	{"P0T1:AP DATA1", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING1_CTRL0_ADDR, true},
 	{"P0T2:AP DATA2", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING2_CTRL0_ADDR, true},
-#if CFG_TRI_TX_RING
-	{"P0T3:AP DATA3", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING3_CTRL0_ADDR, true},
-#endif
+	{"P0T3:AP MGMT", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING3_CTRL0_ADDR, true},
 	{"P0T15:AP CMD", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING15_CTRL0_ADDR, true},
 	{"P0T16:FWDL", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING16_CTRL0_ADDR, true},
 	{"P0T8:MD DATA0", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING8_CTRL0_ADDR},
 	{"P0T9:MD DATA1", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING9_CTRL0_ADDR},
 	{"P0T10:MD DATA2", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING10_CTRL0_ADDR},
-#if CFG_TRI_TX_RING
-	{"P0T11:MD DATA3", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING11_CTRL0_ADDR},
-#endif
 	{"P0T14:MD CMD", WF_WFDMA_HOST_DMA0_WPDMA_TX_RING14_CTRL0_ADDR},
 };
 
@@ -339,8 +375,12 @@ struct BUS_INFO soc7_0_bus_info = {
 	.host_int_status_addr = WF_WFDMA_HOST_DMA0_HOST_INT_STA_ADDR,
 
 	.host_int_txdone_bits =
-		(CONNAC2X_WFDMA_TX_DONE_INT0 | CONNAC2X_WFDMA_TX_DONE_INT1 |
-		CONNAC2X_WFDMA_TX_DONE_INT2 | CONNAC2X_WFDMA_TX_DONE_INT3 |
+		(
+#if (CFG_SUPPORT_DISABLE_DATA_DDONE_INTR == 0)
+		CONNAC2X_WFDMA_TX_DONE_INT0 | CONNAC2X_WFDMA_TX_DONE_INT1 |
+		CONNAC2X_WFDMA_TX_DONE_INT2 |
+#endif /* CFG_SUPPORT_DISABLE_DATA_DDONE_INTR == 0 */
+		CONNAC2X_WFDMA_TX_DONE_INT3 |
 		CONNAC2X_WFDMA_TX_DONE_INT16 | CONNAC2X_WFDMA_TX_DONE_INT17),
 	.host_int_rxdone_bits =
 		(CONNAC2X_WFDMA_RX_DONE_INT0 | CONNAC2X_WFDMA_RX_DONE_INT1 |
@@ -361,24 +401,23 @@ struct BUS_INFO soc7_0_bus_info = {
 	.host_rx_ring_cnt_addr = WF_WFDMA_HOST_DMA0_WPDMA_RX_RING0_CTRL1_ADDR,
 
 	.bus2chip = soc7_0_bus2chip_cr_mapping,
-	.max_static_map_addr = 0x000f0000,
+	.bus2chip_remap = &soc7_0_bus2chip_cr_remap,
+	.max_static_map_addr = 0x00100000,
 
 	.tx_ring_fwdl_idx = CONNAC2X_FWDL_TX_RING_IDX,
 	.tx_ring_cmd_idx = 15,
 	.tx_ring0_data_idx = 0,
 	.tx_ring1_data_idx = 1,
-	.tx_ring2_data_idx = 2,
-#if CFG_TRI_TX_RING
-	.tx_ring3_data_idx = 3,
-#endif
+	.tx_prio_data_idx = 2,
+	.rx_data_ring_num = 2,
+	.rx_evt_ring_num = 2,
+	.rx_data_ring_size = 1024,
+	.rx_evt_ring_size = 128,
+	.rx_data_ring_prealloc_size = 1024,
 	.fw_own_clear_addr = CONNAC2X_BN0_IRQ_STAT_ADDR,
 	.fw_own_clear_bit = PCIE_LPCR_FW_CLR_OWN,
 	.fgCheckDriverOwnInt = FALSE,
 	.u4DmaMask = 36,
-#if defined(_HIF_PCIE)
-	.pcie2ap_remap_2 = CONN_INFRA_CFG_PCIE2AP_REMAP_2_ADDR,
-#endif
-	.ap2wf_remap_1 = CONN_INFRA_CFG_AP2WF_REMAP_1_ADDR,
 	.wfmda_host_tx_group = soc7_0_wfmda_host_tx_group,
 	.wfmda_host_tx_group_len = ARRAY_SIZE(soc7_0_wfmda_host_tx_group),
 	.wfmda_host_rx_group = soc7_0_wfmda_host_rx_group,
@@ -396,7 +435,9 @@ struct BUS_INFO soc7_0_bus_info = {
 	.pdmaSetup = soc7_0asicConnac2xWpdmaConfig,
 	.enableInterrupt = asicConnac2xEnablePlatformIRQ,
 	.disableInterrupt = asicConnac2xDisablePlatformIRQ,
+#if defined(_HIF_AXI)
 	.disableSwInterrupt = asicConnac2xDisablePlatformSwIRQ,
+#endif
 	.processTxInterrupt = soc7_0asicConnac2xProcessTxInterrupt,
 	.processRxInterrupt = soc7_0asicConnac2xProcessRxInterrupt,
 	.tx_ring_ext_ctrl = asicConnac2xWfdmaTxRingExtCtrl,
@@ -410,13 +451,19 @@ struct BUS_INFO soc7_0_bus_info = {
 	.processSoftwareInterrupt = asicConnac2xProcessSoftwareInterrupt,
 	.softwareInterruptMcu = asicConnac2xSoftwareInterruptMcu,
 	.hifRst = asicConnac2xHifRst,
+#if defined(_HIF_PCIE)
 	.initPcieInt = NULL,
+#endif
 	.devReadIntStatus = soc7_0ReadIntStatus,
 	.DmaShdlInit = soc7_0DmashdlInit,
 	.setRxRingHwAddr = soc7_0SetRxRingHwAddr,
 	.wfdmaAllocRxRing = soc7_0WfdmaAllocRxRing,
 	.enableFwDlMode = soc7_0EnableFwDlMode,
+	.recordWFDMAIdx = asicConnac2xWfdmaRecord,
+	.checkIdxMismatch = asicConnac2xWfdmaChkIdxMisMatch,
 	.setDmaIntMask = soc7_0configWfDmaIntMask,
+	.clearEvtRingTillCmdRingEmpty =
+		soc7_0clearEvtRingTillCmdRingEmpty,
 #endif /*_HIF_PCIE || _HIF_AXI */
 };
 
@@ -425,7 +472,11 @@ struct FWDL_OPS_T soc7_0_fw_dl_ops = {
 	.constructFirmwarePrio = soc7_0_ConstructFirmwarePrio,
 	.constructPatchName = NULL,
 	.downloadPatch = NULL,
+#if CFG_WLAN_LK_FWDL_SUPPORT
+	.downloadFirmware = wlanFwImageDownload,
+#else
 	.downloadFirmware = wlanConnacFormatDownload,
+#endif
 #if (CFG_DOWNLOAD_DYN_MEMORY_MAP == 1)
 	.downloadByDynMemMap = downloadImgByDynMemMap,
 #else
@@ -438,6 +489,12 @@ struct FWDL_OPS_T soc7_0_fw_dl_ops = {
 #else
 	.phyAction = NULL,
 #endif
+	.downloadEMI = wlanDownloadEMISection,
+	.mcu_init = soc7_0_McuInit,
+	.mcu_deinit = soc7_0_McuDeInit,
+	.constructRomName = soc7_0_ConstructRomName,
+	.setup_date_info = soc7_0_SetupFwDateInfo,
+	.getFwVerInfo = wlanReadRamCodeReleaseManifest,
 };
 #endif /* CFG_ENABLE_FW_DOWNLOAD */
 
@@ -455,7 +512,8 @@ struct CHIP_DBG_OPS soc7_0_DebugOps = {
 	.showPleInfo = connac2x_show_ple_info,
 	.showTxdInfo = connac2x_show_txd_Info,
 	.showWtblInfo = connac2x_show_wtbl_info,
-	.showUmacFwtblInfo = connac2x_show_umac_wtbl_info,
+	.showUmacWtblInfo = connac2x_show_umac_wtbl_info,
+	.get_rssi_from_wtbl = connac2x_get_rssi_from_wtbl,
 	.showCsrInfo = NULL,
 	.showDmaschInfo = connac2x_show_dmashdl_info,
 	.getFwDebug = connac2x_get_ple_int,
@@ -470,13 +528,110 @@ struct CHIP_DBG_OPS soc7_0_DebugOps = {
 #endif
 	.show_wfdma_dbg_probe_info = soc7_0_show_wfdma_dbg_probe_info,
 	.show_wfdma_wrapper_info = soc7_0_show_wfdma_wrapper_info,
+	.dumpTxdInfo = connac2x_dump_tmac_info,
 #if CFG_SUPPORT_LLS
 	.get_rx_link_stats = soc7_0_get_rx_link_stats,
 #endif
+	.dumpwfsyscpupcr = soc7_0_DumpWfsyscpupcr,
+	.dumpBusStatus = soc7_0_DumpBusStatus,
 };
 
 
 #if CFG_SUPPORT_QA_TOOL
+#if (CONFIG_WLAN_SERVICE == 1)
+struct test_capability soc7_0_toolCapability = {
+	/* u_int32 version; */
+	8,
+	/* u_int32 tag_num; */
+	2,
+	/* struct test_capability_ph_cap ph_cap; */
+	{
+		/* GET_CAPABILITY_TAG_PHY */
+		1,	/* u_int32 tag; */
+
+		/* GET_CAPABILITY_TAG_PHY_LEN */
+		16,	/* u_int32 tag_len; */
+
+		/* BIT0: 11 a/b/g, BIT1: 11n, BIT2: 11ac, BIT3: 11ax */
+		0xF,	/* u_int32 protocol; */
+
+		/* 1:1x1, 2:2x2, ... */
+		2,	/* u_int32 max_ant_num; */
+
+		/* BIT0: DBDC support */
+		1,	/* u_int32 dbdc; */
+
+		/* BIT0: TxLDPC, BTI1: RxLDPC, BIT2: TxSTBC, BIT3: RxSTBC */
+		0xF,	/* u_int32 coding; */
+
+		/* BIT0: 2.4G, BIT1: 5G, BIT2: 6G */
+		0x7,	/* u_int32 channel_band; */
+
+		/* BIT0: BW20, BIT1: BW40, BIT2: BW80 */
+		/* BIT3: BW160C, BIT4: BW80+80(BW160NC) */
+		/* BIT5: BW320*/
+		0x1F,	/* u_int32 bandwidth; */
+
+		/* BIT[15:0]: Band0 2.4G, 0x1 */
+		/* BIT[31:16]: Band1 5G, 6G, 0x6 */
+		0x00060001,	/* u_int32 channel_band_dbdc;*/
+
+		/* BIT[15:0]: Band2 N/A, 0x0 */
+		/* BIT[31:16]: Band3 N/A, 0x0 */
+		0x00000000,	/* u_int32 channel_band_dbdc_ext */
+
+		/* BIT[7:0]: Support phy 0x1 (bitwise),
+		 *           phy0)
+		 */
+		/* BIT[15:8]: Support Adie 0x1 (bitwise)*/
+		0x0101,	/* u_int32 phy_adie_index; CFG_SUPPORT_CONNAC3X */
+
+		/* BIT[7:0]: Band0 TX path 2 */
+		/* BIT[15:8]: Band0 RX path 2 */
+		/* BIT[23:16]: Band1 TX path 2 */
+		/* BIT[31:24]: Band1 RX path 2 */
+		0x02020202,	/* u_int32 band_0_1_wf_path_num; */
+
+		/* BIT[7:0]: Band2 TX path 0 */
+		/* BIT[15:8]: Band2 RX path 0 */
+		/* BIT[23:16]: Band3 TX path 0 */
+		/* BIT[31:24]: Band3 RX path 0 */
+		0x00000000,	/* u_int32 band_2_3_wf_path_num; */
+
+		/* BIT[7:0]: Band0 BW40, 0x3 */
+		/* BIT[15:8]: Band1 BW160, 0x1F */
+		/* BIT[23:16]: Band2 N/A, 0x0 */
+		/* BIT[31:24]: Band3 N/A, 0x0 */
+		0x00001F03,	/* u_int32 band_bandwidth; */
+
+		{ 0, 0, 0, 0 }	/* u_int32 reserved[4]; */
+	},
+
+	/* struct test_capability_ext_cap ext_cap; */
+	{
+		/* GET_CAPABILITY_TAG_PHY_EXT */
+		2,	/* u_int32 tag; */
+		/* GET_CAPABILITY_TAG_PHY_EXT_LEN */
+		16,	/* u_int32 tag_len; */
+
+		/* BIT0: AntSwap 0 */
+		/* BIT1: HW TX support 1 */
+		/* BIT2: Little core support 0 */
+		/* BIT3: XTAL trim support 0 */
+		/* BIT4: DBDC/MIMO switch support 1 */
+		/* BIT5: eMLSR support 0 */
+		/* BIT6: MLR+, ALR support 0 */
+		/* BIT7: Bandwidth duplcate debug support 0 */
+		/* BIT8: dRU support 0 */
+		0x12,	/*u_int32 feature1; */
+
+		/* u_int32 reserved[15]; */
+		{ 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0 }
+	}
+};
+#endif
+
 struct ATE_OPS_T soc7_0_AteOps = {
 	/* ICapStart phase out , wlan_service instead */
 	.setICapStart = connacSetICapStart,
@@ -487,10 +642,20 @@ struct ATE_OPS_T soc7_0_AteOps = {
 	.getRbistDataDumpEvent = nicExtEventICapIQData,
 	.icapRiseVcoreClockRate = soc7_0_icapRiseVcoreClockRate,
 	.icapDownVcoreClockRate = soc7_0_icapDownVcoreClockRate,
+#if (CONFIG_WLAN_SERVICE == 1)
+	.tool_capability = &soc7_0_toolCapability,
+#endif
 };
 #endif /* CFG_SUPPORT_QA_TOOL */
 
+static struct CCIF_OPS soc7_0_ccif_ops = {
+	.get_interrupt_status = soc7_0_ccif_get_interrupt_status,
+	.notify_utc_time_to_fw = soc7_0_ccif_notify_utc_time_to_fw,
+};
 
+static struct FW_LOG_OPS soc7_0_fw_log_ops = {
+	.handler = fw_log_wifi_irq_handler,
+};
 
 struct mt66xx_chip_info mt66xx_chip_info_soc7_0 = {
 	.bus_info = &soc7_0_bus_info,
@@ -512,6 +677,7 @@ struct mt66xx_chip_info mt66xx_chip_info_soc7_0 = {
 	.patch_addr = SOC7_0_PATCH_START_ADDR,
 	.is_support_cr4 = FALSE,
 	.is_support_wacpu = FALSE,
+	.sw_sync_emi_info = NULL,
 	.txd_append_size = SOC7_0_TX_DESC_APPEND_LENGTH,
 	.rxd_size = SOC7_0_RX_DESC_LENGTH,
 	.init_evt_rxd_size = SOC7_0_RX_DESC_LENGTH,
@@ -540,28 +706,33 @@ struct mt66xx_chip_info mt66xx_chip_info_soc7_0 = {
 	.group5_size = sizeof(struct HW_MAC_RX_STS_GROUP_5),
 	.u4LmacWtblDUAddr = CONNAC2X_WIFI_LWTBL_BASE,
 	.u4UmacWtblDUAddr = CONNAC2X_WIFI_UWTBL_BASE,
-	.wmmcupwron = wf_pwr_on_consys_mcu,
-	.wmmcupwroff = wf_pwr_off_consys_mcu,
-#if (CFG_POWER_ON_DOWNLOAD_EMI_ROM_PATCH == 1)
-	.pwrondownload = soc7_0_wlanPowerOnDownload,
-#else
-	.pwrondownload = NULL,
-#endif
-	.triggerfwassert = soc7_0_Trigger_fw_assert,
+	.trigger_fw_assert = soc7_0_Trigger_fw_assert,
 #if (CFG_SUPPORT_CONNINFRA == 1)
 	.coexpccifon = soc7_0_ConnacPccifon,
 	.coexpccifoff = soc7_0_ConnacPccifoff,
 	.get_sw_interrupt_status = soc7_0_get_sw_interrupt_status,
 	.chip_capability = BIT(CHIP_CAPA_FW_LOG_TIME_SYNC),
 #endif
-	.checkbushang = soc7_0_CheckBusHang,
-	.dumpBusHangCr = soc7_0_DumpBusHangCr,
+	.checkbusNoAck = soc7_0_CheckBusNoAck,
 #if (CFG_SUPPORT_PRE_ON_PHY_ACTION == 1)
-	.getCalResult = wlanGetCalResult,
 	.calDebugCmd = wlanCalDebugCmd,
 #endif
 	.cmd_max_pkt_size = CFG_TX_MAX_PKT_SIZE, /* size 1600 */
-	.isSupportMddpAOR = true,
+#if CFG_SUPPORT_MDDP_AOR
+	.isSupportMddpAOR = TRUE,
+#endif
+#if CFG_SUPPORT_MDDP_SHM
+	.isSupportMddpSHM = TRUE,
+#endif
+	.ccif_ops = &soc7_0_ccif_ops,
+#if CFG_MTK_ANDROID_WMT
+	.rEmiInfo = {
+		.type = EMI_ALLOC_TYPE_CONNINFRA,
+	},
+#endif
+	.fw_log_info = {
+		.ops = &soc7_0_fw_log_ops,
+	},
 };
 
 struct mt66xx_hif_driver_data mt66xx_driver_data_soc7_0 = {
@@ -676,14 +847,15 @@ void soc7_0_icapDownVcoreClockRate(void)
 #endif  /*#ifndef CFG_BUILD_X86_PLATFORM*/
 }
 
-
 static void soc7_0_ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 	uint8_t **apucNameTable, uint8_t **apucName,
 	uint8_t *pucNameIdx, uint8_t ucMaxNameIdx)
 {
 	int ret = 0;
 	uint8_t ucIdx = 0;
-	const char *aucFlavor = kalGetFwFlavor();
+	uint8_t aucFlavor[CFG_FW_FLAVOR_MAX_LEN] = {0};
+
+	kalGetFwFlavorByGlue(prGlueInfo, &aucFlavor[0]);
 
 	for (ucIdx = 0; apucsoc7_0FwName[ucIdx]; ucIdx++) {
 		if ((*pucNameIdx + 3) >= ucMaxNameIdx) {
@@ -696,11 +868,10 @@ static void soc7_0_ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 
 		/* Type 1. WIFI_RAM_CODE_soc7_0_1_1.bin */
 		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
-				CFG_FW_NAME_MAX_LEN, "%s_%u%s_%u.bin",
+				CFG_FW_NAME_MAX_LEN, "%s_%u%s_1.bin",
 				apucsoc7_0FwName[ucIdx],
 				CFG_WIFI_IP_SET,
-				aucFlavor,
-				1);
+				aucFlavor);
 		if (ret >= 0 && ret < CFG_FW_NAME_MAX_LEN)
 			(*pucNameIdx) += 1;
 		else
@@ -710,36 +881,61 @@ static void soc7_0_ConstructFirmwarePrio(struct GLUE_INFO *prGlueInfo,
 	}
 }
 
+static void soc7_0_ConstructRomName(struct GLUE_INFO *prGlueInfo,
+	enum ENUM_IMG_DL_IDX_T eDlIdx,
+	uint8_t **apucName, uint8_t *pucNameIdx)
+{
+	int ret = 0;
+	uint8_t aucFlavor[CFG_FW_FLAVOR_MAX_LEN] = {0};
+
+	kalGetFwFlavorByGlue(prGlueInfo, &aucFlavor[0]);
+
+	if (eDlIdx == IMG_DL_IDX_MCU_ROM_EMI) {
+		/* construct the file name for MCU ROM EMI */
+		/* soc7_0_ram_wmmcu_1_1_hdr.bin */
+		ret = kalSnprintf(*(apucName + (*pucNameIdx)),
+			CFG_FW_NAME_MAX_LEN,
+			"soc7_0_ram_wmmcu_%u%s_%x_hdr.bin",
+			CFG_WIFI_IP_SET,
+			aucFlavor,
+			wlanGetEcoVersion(prGlueInfo->prAdapter));
+
+		if (ret < 0 || ret >= CFG_FW_NAME_MAX_LEN)
+			DBGLOG(INIT, ERROR,
+				"kalSnprintf failed, ret: %d\n",
+				ret);
+		else
+			(*pucNameIdx) += 1;
+	}
+}
+
 static uint8_t soc7_0SetRxRingHwAddr(struct RTMP_RX_RING *prRxRing,
 		struct BUS_INFO *prBusInfo, uint32_t u4SwRingIdx)
 {
 	uint32_t offset = 0;
 
 	/*
-	 * RX_RING_DATA_IDX_0   (RX_Ring0) - Band0 Rx Data
-	 * RX_RING_DATA1_IDX_2 (RX_Ring1) - Band1 Rx Data
-	 * RX_RING_EVT_IDX_1    (RX_Ring2) - Band0 Tx Free Done Event / Rx Event
-	 * RX_RING_TXDONE0_IDX_3 (RX_Ring3) - Band1 Tx Free Done Event
+	 * RX_RING_DATA0   (RX_Ring0) - Band0 Rx Data
+	 * RX_RING_DATA1 (RX_Ring1) - Band1 Rx Data
+	 * RX_RING_EVT    (RX_Ring2) - Band0 Tx Free Done Event / Rx Event
+	 * RX_RING_TXDONE0 (RX_Ring3) - Band1 Tx Free Done Event
 	*/
 	switch (u4SwRingIdx) {
-	case RX_RING_EVT_IDX_1:
-		offset = 2 * MT_RINGREG_DIFF;
+	case RX_RING_EVT:
+		offset = 2;
 		break;
-	case RX_RING_DATA1_IDX_2:
-		offset = 1 * MT_RINGREG_DIFF;
+	case RX_RING_DATA1:
+		offset = 1;
 		break;
-	case RX_RING_DATA_IDX_0:
-	case RX_RING_TXDONE0_IDX_3:
-		offset = u4SwRingIdx * MT_RINGREG_DIFF;
+	case RX_RING_DATA0:
+	case RX_RING_TXDONE0:
+		offset = u4SwRingIdx;
 		break;
 	default:
 		return FALSE;
 	}
 
-	prRxRing->hw_desc_base = prBusInfo->host_rx_ring_base + offset;
-	prRxRing->hw_cidx_addr = prBusInfo->host_rx_ring_cidx_addr + offset;
-	prRxRing->hw_didx_addr = prBusInfo->host_rx_ring_didx_addr + offset;
-	prRxRing->hw_cnt_addr = prBusInfo->host_rx_ring_cnt_addr + offset;
+	halSetRxRingHwAddr(prRxRing, prBusInfo, offset);
 
 	return TRUE;
 }
@@ -747,16 +943,18 @@ static uint8_t soc7_0SetRxRingHwAddr(struct RTMP_RX_RING *prRxRing,
 static bool soc7_0WfdmaAllocRxRing(struct GLUE_INFO *prGlueInfo,
 		bool fgAllocMem)
 {
+	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
+
 	/* Band1 Data Rx path */
 	if (!halWpdmaAllocRxRing(prGlueInfo,
-			RX_RING_DATA1_IDX_2, RX_RING0_SIZE,
+			RX_RING_DATA1, prHifInfo->u4RxDataRingSize,
 			RXD_SIZE, CFG_RX_MAX_PKT_SIZE, fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocRxRing[2] fail\n");
 		return false;
 	}
 	/* Band0 Tx Free Done Event */
 	if (!halWpdmaAllocRxRing(prGlueInfo,
-			RX_RING_TXDONE0_IDX_3, RX_RING1_SIZE,
+			RX_RING_TXDONE0, prHifInfo->u4RxEvtRingSize,
 			RXD_SIZE, RX_BUFFER_AGGRESIZE, fgAllocMem)) {
 		DBGLOG(HAL, ERROR, "AllocRxRing[3] fail\n");
 		return false;
@@ -773,44 +971,31 @@ static void soc7_0asicConnac2xProcessTxInterrupt(
 	rIntrStatus = (union WPDMA_INT_STA_STRUCT)prHifInfo->u4IntStatus;
 	if (rIntrStatus.field_conn2x_single.wfdma0_tx_done_16)
 		halWpdmaProcessCmdDmaDone(
-#if CFG_TRI_TX_RING
-			prAdapter->prGlueInfo, TX_RING_FWDL_IDX_5);
-#else
-			prAdapter->prGlueInfo, TX_RING_FWDL_IDX_4);
-#endif
+			prAdapter->prGlueInfo, TX_RING_FWDL);
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_tx_done_17)
 		halWpdmaProcessCmdDmaDone(
-#if CFG_TRI_TX_RING
-			prAdapter->prGlueInfo, TX_RING_CMD_IDX_4);
-#else
-			prAdapter->prGlueInfo, TX_RING_CMD_IDX_3);
-#endif
+			prAdapter->prGlueInfo, TX_RING_CMD);
 
+#if (CFG_SUPPORT_DISABLE_DATA_DDONE_INTR == 0)
 	if (rIntrStatus.field_conn2x_single.wfdma0_tx_done_0) {
 		halWpdmaProcessDataDmaDone(
-			prAdapter->prGlueInfo, TX_RING_DATA0_IDX_0);
+			prAdapter->prGlueInfo, TX_RING_DATA0);
 		kalSetTxEvent2Hif(prAdapter->prGlueInfo);
 	}
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_tx_done_1) {
 		halWpdmaProcessDataDmaDone(
-			prAdapter->prGlueInfo, TX_RING_DATA1_IDX_1);
+			prAdapter->prGlueInfo, TX_RING_DATA1);
 		kalSetTxEvent2Hif(prAdapter->prGlueInfo);
 	}
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_tx_done_2) {
 		halWpdmaProcessDataDmaDone(
-			prAdapter->prGlueInfo, TX_RING_DATA2_IDX_2);
+			prAdapter->prGlueInfo, TX_RING_DATA_PRIO);
 		kalSetTxEvent2Hif(prAdapter->prGlueInfo);
 	}
-#if CFG_TRI_TX_RING
-	if (rIntrStatus.field_conn2x_single.wfdma0_tx_done_3) {
-		halWpdmaProcessDataDmaDone(
-			prAdapter->prGlueInfo, TX_RING_DATA3_IDX_3);
-		kalSetTxEvent2Hif(prAdapter->prGlueInfo);
-	}
-#endif
+#endif /* CFG_SUPPORT_DISABLE_DATA_DDONE_INTR == 0 */
 }
 
 static void soc7_0asicConnac2xProcessRxInterrupt(
@@ -822,20 +1007,20 @@ static void soc7_0asicConnac2xProcessRxInterrupt(
 	rIntrStatus = (union WPDMA_INT_STA_STRUCT)prHifInfo->u4IntStatus;
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_rx_done_0 ||
-	    (prAdapter->u4NoMoreRfb & BIT(RX_RING_DATA_IDX_0)))
-		halRxReceiveRFBs(prAdapter, RX_RING_DATA_IDX_0, TRUE);
+	    (KAL_TEST_BIT(RX_RING_DATA0, prAdapter->ulNoMoreRfb)))
+		halRxReceiveRFBs(prAdapter, RX_RING_DATA0, TRUE);
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_rx_done_1 ||
-	    (prAdapter->u4NoMoreRfb & BIT(RX_RING_DATA1_IDX_2)))
-		halRxReceiveRFBs(prAdapter, RX_RING_DATA1_IDX_2, TRUE);
+	    (KAL_TEST_BIT(RX_RING_DATA1, prAdapter->ulNoMoreRfb)))
+		halRxReceiveRFBs(prAdapter, RX_RING_DATA1, TRUE);
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_rx_done_2 ||
-	    (prAdapter->u4NoMoreRfb & BIT(RX_RING_EVT_IDX_1)))
-		halRxReceiveRFBs(prAdapter, RX_RING_EVT_IDX_1, FALSE);
+	    (KAL_TEST_BIT(RX_RING_EVT, prAdapter->ulNoMoreRfb)))
+		halRxReceiveRFBs(prAdapter, RX_RING_EVT, FALSE);
 
 	if (rIntrStatus.field_conn2x_single.wfdma0_rx_done_3 ||
-	    (prAdapter->u4NoMoreRfb & BIT(RX_RING_TXDONE0_IDX_3)))
-		halRxReceiveRFBs(prAdapter, RX_RING_TXDONE0_IDX_3, FALSE);
+	    (KAL_TEST_BIT(RX_RING_TXDONE0, prAdapter->ulNoMoreRfb)))
+		halRxReceiveRFBs(prAdapter, RX_RING_TXDONE0, FALSE);
 }
 
 static void soc7_0SetMDRXRingPriorityInterrupt(struct ADAPTER *prAdapter)
@@ -864,16 +1049,16 @@ static void soc7_0WfdmaRxRingExtCtrl(
 	prBusInfo = prChipInfo->bus_info;
 
 	switch (index) {
-	case RX_RING_EVT_IDX_1:
+	case RX_RING_EVT:
 		ext_offset = 2 * 4;
 		break;
-	case RX_RING_DATA_IDX_0:
+	case RX_RING_DATA0:
 		ext_offset = 0;
 		break;
-	case RX_RING_DATA1_IDX_2:
+	case RX_RING_DATA1:
 		ext_offset = 1 * 4;
 		break;
-	case RX_RING_TXDONE0_IDX_3:
+	case RX_RING_TXDONE0:
 		ext_offset = 3 * 4;
 		break;
 	default:
@@ -922,11 +1107,7 @@ static void soc7_0asicConnac2xWfdmaManualPrefetch(
 
 	/* Tx ring */
 	for (u4Addr = WF_WFDMA_HOST_DMA0_WPDMA_TX_RING0_EXT_CTRL_ADDR;
-#if CFG_TRI_TX_RING
-	     u4Addr <= WF_WFDMA_HOST_DMA0_WPDMA_TX_RING3_EXT_CTRL_ADDR;
-#else
 	     u4Addr <= WF_WFDMA_HOST_DMA0_WPDMA_TX_RING2_EXT_CTRL_ADDR;
-#endif
 	     u4Addr += 0x4) {
 		HAL_MCR_WR(prAdapter, u4Addr, u4WrVal);
 		u4WrVal += 0x00400000;
@@ -941,11 +1122,7 @@ static void soc7_0asicConnac2xWfdmaManualPrefetch(
 
 	/* MD Tx ring */
 	for (u4Addr = WF_WFDMA_HOST_DMA0_WPDMA_TX_RING8_EXT_CTRL_ADDR;
-#if CFG_TRI_TX_RING
-	     u4Addr <= WF_WFDMA_HOST_DMA0_WPDMA_TX_RING11_EXT_CTRL_ADDR;
-#else
 	     u4Addr <= WF_WFDMA_HOST_DMA0_WPDMA_TX_RING10_EXT_CTRL_ADDR;
-#endif
 	     u4Addr += 0x4) {
 		HAL_MCR_WR(prAdapter, u4Addr, u4WrVal);
 		u4WrVal += 0x00400000;
@@ -1019,12 +1196,11 @@ static void soc7_0configWfDmaIntMask(struct GLUE_INFO *prGlueInfo,
 		IntMask.field_conn2x_single.wfdma0_rx_done_1 = 1;
 		IntMask.field_conn2x_single.wfdma0_rx_done_2 = 1;
 		IntMask.field_conn2x_single.wfdma0_rx_done_3 = 1;
+#if (CFG_SUPPORT_DISABLE_DATA_DDONE_INTR == 0)
 		IntMask.field_conn2x_single.wfdma0_tx_done_0 = 1;
 		IntMask.field_conn2x_single.wfdma0_tx_done_1 = 1;
 		IntMask.field_conn2x_single.wfdma0_tx_done_2 = 1;
-#if CFG_TRI_TX_RING
-		IntMask.field_conn2x_single.wfdma0_tx_done_3 = 1;
-#endif
+#endif /* CFG_SUPPORT_DISABLE_DATA_DDONE_INTR == 0 */
 		IntMask.field_conn2x_single.wfdma0_tx_done_17 = 1;
 		IntMask.field_conn2x_single.wfdma0_tx_done_16 = 1;
 	}
@@ -1034,13 +1210,46 @@ static void soc7_0configWfDmaIntMask(struct GLUE_INFO *prGlueInfo,
 	HAL_MCR_RD(prGlueInfo->prAdapter,
 		   WF_WFDMA_HOST_DMA0_HOST_INT_ENA_ADDR, &u4Val);
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 	       "HOST_INT_ENA(0x%08x):0x%08x, En:%u, Type:0x%x, Word:0x%08x\n",
 	       WF_WFDMA_HOST_DMA0_HOST_INT_ENA_ADDR,
 	       u4Val,
 	       enable,
 	       ucType,
 	       IntMask.word);
+}
+
+static void soc7_0clearEvtRingTillCmdRingEmpty(
+	struct ADAPTER *prAdapter)
+{
+	struct GL_HIF_INFO *prHifInfo = NULL;
+	struct BUS_INFO *prBusInfo = NULL;
+	uint32_t u4Retry = 0;
+	struct RTMP_TX_RING *prTxRing;
+	uint32_t u4CpuIdx = 0, u4DmaIdx = 0, u4Addr = 0;
+
+	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+	prBusInfo = prAdapter->chip_info->bus_info;
+
+	u4Retry = 0;
+	prTxRing = &prHifInfo->TxRing[TX_RING_CMD];
+	kalDevRegRead(prAdapter->prGlueInfo, prTxRing->hw_desc_base, &u4Addr);
+	kalDevRegRead(prAdapter->prGlueInfo, prTxRing->hw_cidx_addr, &u4CpuIdx);
+	kalDevRegRead(prAdapter->prGlueInfo, prTxRing->hw_didx_addr, &u4DmaIdx);
+	while (u4CpuIdx != u4DmaIdx) {
+		if (u4Retry >= HIF_CMD_POWER_OFF_RETRY_COUNT || u4Addr == 0)
+			break;
+		kalMsleep(HIF_CMD_POWER_OFF_RETRY_TIME);
+		u4Retry++;
+		nicProcessISTWithSpecifiedCount(prAdapter, 1);
+		DBGLOG_LIMITED(INIT, DEBUG,
+		       "cmd ring cidx[%u] != didx[%u] try to clear event ring, retry: %u\n",
+		       u4CpuIdx, u4DmaIdx, u4Retry);
+		kalDevRegRead(prAdapter->prGlueInfo,
+			      prTxRing->hw_didx_addr, &u4DmaIdx);
+		kalDevRegRead(prAdapter->prGlueInfo,
+			      prTxRing->hw_desc_base, &u4Addr);
+	}
 }
 
 static void soc7_0asicConnac2xWpdmaConfig(struct GLUE_INFO *prGlueInfo,
@@ -1071,46 +1280,36 @@ static void soc7_0asicConnac2xWpdmaConfig(struct GLUE_INFO *prGlueInfo,
 	}
 }
 
-int soc7_0_Trigger_fw_assert(void)
+int soc7_0_Trigger_fw_assert(struct ADAPTER *prAdapter)
 {
 	int ret = 0;
 	int value = 0;
-	uint32_t waitRet = 0;
-	struct ADAPTER *prAdapter = NULL;
-	struct GLUE_INFO *prGlueInfo = NULL;
 
-	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
-	prAdapter = prGlueInfo->prAdapter;
-
-	if (g_IsWfsysBusHang == TRUE) {
-		DBGLOG(HAL, INFO,
+	if (g_IsWfsysBusNoAck == TRUE) {
+		DBGLOG(HAL, DEBUG,
 			"Already trigger conninfra whole chip reset.\n");
-		return 0;
+		return -EBUSY;
 	}
-	DBGLOG(HAL, INFO, "Trigger fw assert start.\n");
+	DBGLOG(HAL, DEBUG, "Trigger fw assert start.\n");
 	wf_ioremap_read(WF_TRIGGER_AP2CONN_EINT, &value);
 	value &= 0xFFFFFF7F;
-	ret = wf_ioremap_write(WF_TRIGGER_AP2CONN_EINT, value);
-	waitRet = wait_for_completion_timeout(&g_triggerComp,
-			MSEC_TO_JIFFIES(WIFI_TRIGGER_ASSERT_TIMEOUT));
-	if (waitRet > 0) {
-		/* Case 1: No timeout. */
-		DBGLOG(INIT, INFO, "Trigger assert successfully.\n");
-	} else {
-		/* Case 2: timeout */
-		DBGLOG(INIT, ERROR,
-			"Trigger assert more than 2 seconds, need to trigger rst self\n");
-	}
-#if (CFG_SUPPORT_CONNINFRA == 1)
-	kalSetRstEvent();
-#endif
+	wf_ioremap_write(WF_TRIGGER_AP2CONN_EINT, value);
+
+	ret = reset_wait_for_trigger_completion();
+
 	wf_ioremap_read(WF_TRIGGER_AP2CONN_EINT, &value);
 	value |= 0x80;
-	ret = wf_ioremap_write(WF_TRIGGER_AP2CONN_EINT, value);
+	wf_ioremap_write(WF_TRIGGER_AP2CONN_EINT, value);
 
 	return ret;
 }
 
+#if (CFG_WLAN_ATF_SUPPORT == 1)
+static void soc7_0EnableFwDlMode(struct ADAPTER *prAdapter)
+{
+	kalSendAtfSmcCmd(SMC_WLAN_ENABLE_FWDL_MODE_OPID, 0, 0, 0);
+}
+#else
 static void soc7_0EnableFwDlMode(struct ADAPTER *prAdapter)
 {
 	uint32_t val = 0;
@@ -1119,18 +1318,22 @@ static void soc7_0EnableFwDlMode(struct ADAPTER *prAdapter)
 	val |= BIT(31);
 	HAL_MCR_WR(prAdapter, WF_WFDMA_HOST_DMA0_PDA_CONFG_ADDR, val);
 }
+#endif
 
 static int wake_up_conninfra_off(void)
 {
 	uint32_t value = 0;
 	uint32_t polling_count;
+	uint32_t u4ConnsysVersion = 0;
 
 	/* Wakeup conn_infra off
-	 * Address: 0x1806_01A4[0]
-	 * Data: 1'b1
+	 * Address: 0x1806_01A4[31:16] 0x1806_01A4[0]
+	 * Data: 16'h5746 1'b1
 	 * Action: write
 	 */
 	wf_ioremap_read(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, &value);
+	value &= ~CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_WRITE_KEY_MASK;
+	value |= WFSYS_ON_TOP_WRITE_KEY;
 	value |= CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_MASK;
 	wf_ioremap_write(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, value);
 
@@ -1141,14 +1344,17 @@ static int wake_up_conninfra_off(void)
 	 * (polling "10 times" for specific project code
 	 * and each polling interval is "1ms")
 	 * Address: 0x1801_1000[31:0]
-	 * Data: 0x02050100
+	 * Data: by project
 	 * Action: polling
 	 */
 	wf_ioremap_read(CONN_INFRA_CFG_IP_VERSION_ADDR, &value);
 	polling_count = 0;
-	while (value != SOC7_CONNSYS_VERSION_ID) {
+	u4ConnsysVersion = kalGetConnsysVersion();
+	while (value != u4ConnsysVersion) {
 		if (polling_count > 10) {
-			DBGLOG(INIT, ERROR, "Polling CONNSYS version ID fail.\n");
+			DBGLOG(INIT, ERROR,
+				"Polling CONNSYS version ID fail. (0x%x)\n",
+				value);
 			return -1;
 		}
 		udelay(1000);
@@ -1167,7 +1373,9 @@ static int wake_up_conninfra_off(void)
 	polling_count = 0;
 	while ((value & CONN_INFRA_CFG_ON_CONN_INFRA_CFG_PWRCTRL1_CONN_INFRA_RDY_MASK) == 0) {
 		if (polling_count > 10) {
-			DBGLOG(INIT, ERROR, "Polling CONN_INFRA cmdbt restore done fail.\n");
+			DBGLOG(INIT, ERROR,
+				"Polling CONN_INFRA cmdbt restore done fail. (0x%x)\n",
+				value);
 			return -1;
 		}
 		udelay(500);
@@ -1197,22 +1405,28 @@ static void set_wf_monflg_on_mailbox_wf(void)
 	wf_ioremap_write(CONN_HOST_CSR_TOP_WF_ON_MONFLG_SEL_FR_HIF_ADDR, u4Val);
 }
 
-static int wf_pwr_on_consys_mcu(void)
+static int wf_pwr_on_consys_mcu(struct ADAPTER *prAdapter)
 {
 	int ret = 0;
 	int check;
 	uint32_t value = 0;
 	uint32_t polling_count;
+	uint32_t u4WfIpVersion = 0;
+	uint32_t u4ChipID = 0;
+	DBGLOG(INIT, DEBUG, "wmmcu power-on start.\n");
 
-	DBGLOG(INIT, INFO, "wmmcu power-on start.\n");
+#if (CFG_WLAN_LK_FWDL_SUPPORT == 0)
+	/* Setup CONNSYS firmware in EMI */
+	soc7_0_SetupRomEmi(prAdapter);
+#endif
 
 	ret = wake_up_conninfra_off();
 	if (ret)
 		return ret;
 
 	/* PTA clock on
-	 * Address: 0x1801_2064、0x1801_2074
-	 * Data: 0x01010101、0x00000101
+	 * Address: 0x1801_2064 0x1801_2074
+	 * Data: 0x01010101 0x00000101
 	 * Action: write
 	 */
 	value = CONN_INFRA_CLKGEN_TOP_CKGEN_COEX_0_SET_CONN_CO_EXT_PTA_HCLK_CKEN_M0_MASK |
@@ -1349,14 +1563,17 @@ static int wf_pwr_on_consys_mcu(void)
 	/* Check WFSYS version ID
 	 * (polling "10 times" for specific project code and each polling interval is "0.5ms")
 	 * Address: 0x184B_0010[31:0]
-	 * Data: 32'h02040100
+	 * Data: by project
 	 * Action: polling
 	 */
 	wf_ioremap_read(WF_TOP_CFG_IP_VERSION_ADDR, &value);
 	polling_count = 0;
-	while (value != SOC7_WFSYS_VERSION_ID) {
+	u4WfIpVersion = kalGetWfIpVersion();
+	while (value != u4WfIpVersion) {
 		if (polling_count > 10) {
-			DBGLOG(INIT, ERROR, "Polling WFSYS version ID fail.\n");
+			DBGLOG(INIT, ERROR,
+				"Polling WFSYS version ID fail. (0x%x)\n",
+				value);
 			ret = -1;
 			return ret;
 		}
@@ -1390,7 +1607,7 @@ static int wf_pwr_on_consys_mcu(void)
 	 * Data: 32'h810F0000
 	 * Action: write
 	 */
-	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR,
+	kalDevRegWrite(NULL, WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR,
 		WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_WFMCU_PWA_DEBUG_CTRL_AO_BASE);
 
 	/* Enable debug clock (debug ctrl ao)
@@ -1404,7 +1621,7 @@ static int wf_pwr_on_consys_mcu(void)
 
 	/* Reset wfsys bus timeout value (debug ctrl ao)
 	 * Address: 0x1850_0000[9]
-	 * Data: 1'b0
+	 * Data: 1'b1
 	 * Action: write
 	 */
 	wf_ioremap_read(DEBUG_CTRL_AO_WFMCU_PWA_CTRL0, &value);
@@ -1450,10 +1667,19 @@ static int wf_pwr_on_consys_mcu(void)
 		WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_WFMCU_PWA_DEBUG_CTRL_AO_WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_WFMCU_PWA_CTRL0_debug_en_debugtop_MASK);
 	wf_ioremap_write(DEBUG_CTRL_AO_WFMCU_PWA_CTRL0, value);
 
-	/* Setup CONNSYS firmware in EMI */
-#if (CFG_POWER_ON_DOWNLOAD_EMI_ROM_PATCH == 1)
-	soc7_0_wlanPowerOnInit();
-#endif
+	u4ChipID = kalGetChipID();
+	if (u4ChipID == 0x6858) {
+		/* Un-mask subsys_pwr_ack for PHY and TOP
+		 * Address: 0x184C_0044[7] 0x184C_0044[3] 0x184C_0044[2]
+		 * Data: 1'b1 1'b1 1'b1
+		 * Action: write
+		 */
+		wf_ioremap_read(WF_TOP_RGU_ON_TOP_PWR_CTL_ADDR, &value);
+		value |= (WF_TOP_RGU_ON_TOP_PWR_CTL_CR_SUBSYS_PWR_ACK_S_MASK_BN1_PHY_TOP_MASK |
+			WF_TOP_RGU_ON_TOP_PWR_CTL_CR_SUBSYS_PWR_ACK_S_MASK_BN0_PHY_TOP_MASK |
+			WF_TOP_RGU_ON_TOP_PWR_CTL_CR_SUBSYS_PWR_ACK_S_MASK_TOP_MASK);
+		wf_ioremap_write(WF_TOP_RGU_ON_TOP_PWR_CTL_ADDR, value);
+	}
 
 	set_wf_monflg_on_mailbox_wf();
 
@@ -1502,30 +1728,37 @@ static int wf_pwr_on_consys_mcu(void)
 	}
 
 	/* Disable conn_infra off domain force on
-	 * Address: 0x1806_01A4[0]
-	 * Data: 1'b0
+	 * Address: 0x1806_01A4[31:16] 0x1806_01A4[0]
+	 * Data: 16'h5746 1'b0
 	 * Action: write
 	 */
 	wf_ioremap_read(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, &value);
+	value &= ~CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_WRITE_KEY_MASK;
+	value |= WFSYS_ON_TOP_WRITE_KEY;
 	value &= ~CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_MASK;
 	wf_ioremap_write(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, value);
 
-	DBGLOG(INIT, INFO, "wmmcu power-on done.\n");
+	DBGLOG(INIT, DEBUG, "wmmcu power-on done.\n");
 	return ret;
 }
 
-static int wf_pwr_off_consys_mcu(void)
+static int wf_pwr_off_consys_mcu(struct ADAPTER *prAdapter)
 {
 #define MAX_WAIT_COREDUMP_COUNT 10
 
+	int ret = 0;
 	int check;
 	int value = 0;
-	int ret = 0;
 	int polling_count;
+	uint32_t u4ChipID = 0;
+#if (CFG_WIFI_COREDUMP_SUPPORT == 1)
 	int retryCount = 0;
+#endif
 
-#if (CFG_ANDORID_CONNINFRA_COREDUMP_SUPPORT == 1)
+#if (CFG_WIFI_COREDUMP_SUPPORT == 1)
 	while (g_IsNeedWaitCoredump) {
+		if (kalIsResetting() == FALSE)
+			break;
 		kalMsleep(100);
 		retryCount++;
 		if (retryCount >= MAX_WAIT_COREDUMP_COUNT) {
@@ -1536,7 +1769,7 @@ static int wf_pwr_off_consys_mcu(void)
 	}
 #endif
 
-	DBGLOG(INIT, INFO, "wmmcu power-off start.\n");
+	DBGLOG(INIT, DEBUG, "wmmcu power-off start.\n");
 
 	ret = wake_up_conninfra_off();
 	if (ret)
@@ -1587,8 +1820,8 @@ static int wf_pwr_off_consys_mcu(void)
 	wf_ioremap_read(CONN_INFRA_CFG_ON_CONN_INFRA_WF_SLP_STATUS_ADDR, &value);
 	check = 0;
 	polling_count = 0;
-	while ((value & (CONN_INFRA_CFG_ON_CONN_INFRA_WF_SLP_STATUS_WF2CONN_SLP_PROT_RDY_MASK |
-			CONN_INFRA_CFG_ON_CONN_INFRA_WF_SLP_STATUS_WF2CONN_SLP_PROT_HW_EN_MASK)) == 0) {
+	while ((value & CONN_INFRA_CFG_ON_CONN_INFRA_WF_SLP_STATUS_WF2CONN_SLP_PROT_RDY_MASK) == 0 ||
+		(value & CONN_INFRA_CFG_ON_CONN_INFRA_WF_SLP_STATUS_CONN2WF_SLP_PROT_RDY_MASK) == 0) {
 		if (polling_count > 100) {
 			check = -1;
 			ret = -1;
@@ -1641,7 +1874,34 @@ static int wf_pwr_off_consys_mcu(void)
 		return ret;
 	}
 
-	/* Release WFSYS semaphore
+	/* Release WFSYS semaphore */
+	u4ChipID = kalGetChipID();
+	if (u4ChipID == 0x6897 ||
+	    u4ChipID == 0x6878 ||
+	    u4ChipID == 0x6899 ||
+	    u4ChipID == 0x6858) {
+		/* 0x18000158[0]=1'b0
+		 * Action: write
+		 */
+		wf_ioremap_read(CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_ADDR,
+				&value);
+		value &=
+		~CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_MASK;
+		wf_ioremap_write(CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_ADDR,
+				value);
+		/* 0x18000158[0]=1'b1
+		 * Action: write
+		 */
+		wf_ioremap_read(CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_ADDR,
+				&value);
+		value |=
+		CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_MASK;
+		wf_ioremap_write(CONN_INFRA_RGU_ON_SEMA_M0_SW_RST_B_ADDR,
+				value);
+		goto release_wfsys_sem_done;
+	}
+
+	/* for other soc7_0 chips
 	 * 0x1807_0200[0]=1'b1
 	 * 0x1807_0204[0]=1'b1
 	 * 0x1807_0208[0]=1'b1
@@ -1670,80 +1930,125 @@ static int wf_pwr_off_consys_mcu(void)
 	 * Action: write
 	 */
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA00_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA00_M0_OWN_REL_CONN_SEMA00_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA00_M0_OWN_REL_CONN_SEMA00_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA00_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA01_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA01_M0_OWN_REL_CONN_SEMA01_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA01_M0_OWN_REL_CONN_SEMA01_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA01_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA02_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA02_M0_OWN_REL_CONN_SEMA02_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA02_M0_OWN_REL_CONN_SEMA02_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA02_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA03_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA03_M0_OWN_REL_CONN_SEMA03_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA03_M0_OWN_REL_CONN_SEMA03_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA03_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA04_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA04_M0_OWN_REL_CONN_SEMA04_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA04_M0_OWN_REL_CONN_SEMA04_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA04_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA05_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA05_M0_OWN_REL_CONN_SEMA05_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA05_M0_OWN_REL_CONN_SEMA05_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA05_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA06_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA06_M0_OWN_REL_CONN_SEMA06_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA06_M0_OWN_REL_CONN_SEMA06_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA06_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA07_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA07_M0_OWN_REL_CONN_SEMA07_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA07_M0_OWN_REL_CONN_SEMA07_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA07_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA08_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA08_M0_OWN_REL_CONN_SEMA08_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA08_M0_OWN_REL_CONN_SEMA08_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA08_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA09_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA09_M0_OWN_REL_CONN_SEMA09_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA09_M0_OWN_REL_CONN_SEMA09_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA09_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA10_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA10_M0_OWN_REL_CONN_SEMA10_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA10_M0_OWN_REL_CONN_SEMA10_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA10_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA11_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA11_M0_OWN_REL_CONN_SEMA11_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA11_M0_OWN_REL_CONN_SEMA11_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA11_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA12_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA12_M0_OWN_REL_CONN_SEMA12_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA12_M0_OWN_REL_CONN_SEMA12_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA12_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA13_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA13_M0_OWN_REL_CONN_SEMA13_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA13_M0_OWN_REL_CONN_SEMA13_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA13_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA14_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA14_M0_OWN_REL_CONN_SEMA14_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA14_M0_OWN_REL_CONN_SEMA14_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA14_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA15_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA15_M0_OWN_REL_CONN_SEMA15_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA15_M0_OWN_REL_CONN_SEMA15_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA15_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA16_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA16_M0_OWN_REL_CONN_SEMA16_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA16_M0_OWN_REL_CONN_SEMA16_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA16_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA17_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA17_M0_OWN_REL_CONN_SEMA17_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA17_M0_OWN_REL_CONN_SEMA17_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA17_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA18_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA18_M0_OWN_REL_CONN_SEMA18_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA18_M0_OWN_REL_CONN_SEMA18_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA18_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA19_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA19_M0_OWN_REL_CONN_SEMA19_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA19_M0_OWN_REL_CONN_SEMA19_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA19_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA20_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA20_M0_OWN_REL_CONN_SEMA20_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA20_M0_OWN_REL_CONN_SEMA20_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA20_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA21_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA21_M0_OWN_REL_CONN_SEMA21_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA21_M0_OWN_REL_CONN_SEMA21_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA21_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA22_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA22_M0_OWN_REL_CONN_SEMA22_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA22_M0_OWN_REL_CONN_SEMA22_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA22_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA23_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA23_M0_OWN_REL_CONN_SEMA23_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA23_M0_OWN_REL_CONN_SEMA23_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA23_M0_OWN_REL_ADDR, value);
 	wf_ioremap_read(CONN_SEMAPHORE_CONN_SEMA24_M0_OWN_REL_ADDR, &value);
-	value |= CONN_SEMAPHORE_CONN_SEMA24_M0_OWN_REL_CONN_SEMA24_M0_OWN_REL_MASK;
+	value |=
+	CONN_SEMAPHORE_CONN_SEMA24_M0_OWN_REL_CONN_SEMA24_M0_OWN_REL_MASK;
 	wf_ioremap_write(CONN_SEMAPHORE_CONN_SEMA24_M0_OWN_REL_ADDR, value);
+
+release_wfsys_sem_done:
+	/* Clear WFSYS ccif irq with ack
+	 * Address: 0x1803_D014[7:0]
+	 * Data: 8'hff
+	 * Action: write
+	 */
+	HAL_MCR_RD(prAdapter,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_ACK_ADDR, &value);
+	value |= 0x000000FF;
+	HAL_MCR_WR(prAdapter,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_ACK_ADDR, value);
+
+	/* Read A-die top_ck_en_1
+	 * Address: 0x18003124
+	 * Action: read
+	 */
+	wf_ioremap_read(CONN_WT_SLP_CTL_REG_WB_SLP_TOP_CK_1_ADDR, &value);
+	DBGLOG(INIT, DEBUG, "Read A-die top_ck_en_1 (0x%x)\n", value);
+	udelay(50);
 
 	/* Disable A-die top_ck_en_1
 	 * Address: 0x18003124[0]
@@ -1756,7 +2061,7 @@ static int wf_pwr_off_consys_mcu(void)
 
 	/* Disable A-die top_ck_en_1
 	 * Address: 0x18003124[1]
-	 * Data: 1'b1
+	 * Data: 1'b0
 	 * Action: polling
 	 */
 	wf_ioremap_read(CONN_WT_SLP_CTL_REG_WB_SLP_TOP_CK_1_ADDR, &value);
@@ -1801,8 +2106,8 @@ static int wf_pwr_off_consys_mcu(void)
 	wf_ioremap_write(CONN_INFRA_CFG_EMI_CTL_WF_ADDR, value);
 
 	/* PTA clock off
-	 * Address: 0x1801_2068、0x1801_2078
-	 * Data: 0x01010101、0x00000101
+	 * Address: 0x1801_2068 0x1801_2078
+	 * Data: 0x01010101 0x00000101
 	 * Action: write
 	 */
 	value = CONN_INFRA_CLKGEN_TOP_CKGEN_COEX_0_SET_CONN_CO_EXT_PTA_HCLK_CKEN_M0_MASK |
@@ -1815,19 +2120,78 @@ static int wf_pwr_off_consys_mcu(void)
 	wf_ioremap_write(CONN_INFRA_CLKGEN_TOP_CKGEN_COEX_1_CLR_ADDR, value);
 
 	/* release conn_infra force on
-	 * Address: 0x1806_01A4[0]
-	 * Data: 1'b0
+	 * Address: 0x1806_01A4[31:16] 0x1806_01A4[0]
+	 * Data: 16'h5746 1'b0
 	 * Action: write
 	 */
 	wf_ioremap_read(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, &value);
+	value &= ~CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_WRITE_KEY_MASK;
+	value |= WFSYS_ON_TOP_WRITE_KEY;
 	value &= ~CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_MASK;
 	wf_ioremap_write(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, value);
 
 	return ret;
 }
 
+static uint32_t soc7_0_McuInit(struct ADAPTER *prAdapter)
+{
+	u_int8_t result;
+	int ret = 0;
+
+	ret = wf_pwr_on_consys_mcu(prAdapter);
+	if (ret) {
+		DBGLOG(INIT, DEBUG,
+			"wf_pwr_on_consys_mcu failed, ret=%d\n",
+			ret);
+		soc7_0_DumpBusStatus(prAdapter);
+		goto exit;
+	}
+
+	/* set FW own after power on consys mcu to
+	 * keep Driver/FW/HW state sync
+	 */
+	HAL_LP_OWN_RD(prAdapter, &result);
+	if (result) {
+		DBGLOG(INIT, DEBUG, "set fw own after mcu idle loop.\n");
+		HAL_LP_OWN_SET(prAdapter, &result);
+	}
+
+	if (prAdapter->chip_info->coexpccifon)
+		prAdapter->chip_info->coexpccifon(prAdapter);
+
+exit:
+	return ret == 0 ? WLAN_STATUS_SUCCESS : WLAN_STATUS_FAILURE;
+}
+
+static void soc7_0_McuDeInit(struct ADAPTER *prAdapter)
+{
+	int ret = 0;
+
+	if (prAdapter->chip_info->coexpccifoff)
+		prAdapter->chip_info->coexpccifoff(prAdapter);
+
+	ret = wf_pwr_off_consys_mcu(prAdapter);
+	if (ret) {
+		DBGLOG(INIT, DEBUG,
+			"wf_pwr_off_consys_mcu failed, ret=%d\n",
+			ret);
+		soc7_0_DumpBusStatus(prAdapter);
+	}
+}
+
 #if (CFG_SUPPORT_CONNINFRA == 1)
-static int soc7_0_ConnacPccifon(void)
+#if (CFG_WLAN_ATF_SUPPORT == 1)
+static int soc7_0_ConnacPccifon(struct ADAPTER *prAdapter)
+{
+	return kalSendAtfSmcCmd(SMC_WLAN_PCCIF_ON_OPID, 0, 0, 0);
+}
+
+static int soc7_0_ConnacPccifoff(struct ADAPTER *prAdapter)
+{
+	return kalSendAtfSmcCmd(SMC_WLAN_PCCIF_OFF_OPID, 0, 0, 0);
+}
+#else
+static int soc7_0_ConnacPccifon(struct ADAPTER *prAdapter)
 {
 	int ret = 0;
 
@@ -1837,7 +2201,7 @@ static int soc7_0_ConnacPccifon(void)
 	return ret;
 }
 
-static int soc7_0_ConnacPccifoff(void)
+static int soc7_0_ConnacPccifoff(struct ADAPTER *prAdapter)
 {
 	int ret = 0;
 
@@ -1850,438 +2214,60 @@ static int soc7_0_ConnacPccifoff(void)
 	return ret;
 }
 #endif
-
-#if (CFG_POWER_ON_DOWNLOAD_EMI_ROM_PATCH == 1)
-void *
-soc7_0_kalFirmwareImageMapping(
-			IN struct GLUE_INFO *prGlueInfo,
-			OUT void **ppvMapFileBuf,
-			OUT uint32_t *pu4FileLength,
-			IN enum ENUM_IMG_DL_IDX_T eDlIdx)
-{
-	uint8_t **apucNameTable = NULL;
-	uint8_t *apucName[SOC7_0_FILE_NAME_TOTAL +
-					  1]; /* extra +1, for the purpose of
-					       * detecting the end of the array
-					       */
-	uint8_t idx = 0, max_idx,
-		aucNameBody[SOC7_0_FILE_NAME_TOTAL][SOC7_0_FILE_NAME_MAX],
-		sub_idx = 0;
-	struct mt66xx_chip_info *prChipInfo =
-			prGlueInfo->prAdapter->chip_info;
-	const char *aucFlavor = kalGetFwFlavor();
-
-	DEBUGFUNC("kalFirmwareImageMapping");
-
-	ASSERT(prGlueInfo);
-	ASSERT(ppvMapFileBuf);
-	ASSERT(pu4FileLength);
-
-	*ppvMapFileBuf = NULL;
-	*pu4FileLength = 0;
-
-	do {
-		/* <0.0> Get FW name prefix table */
-		switch (eDlIdx) {
-		case IMG_DL_IDX_N9_FW:
-			apucNameTable = soc7_0_apucFwName;
-			break;
-
-		case IMG_DL_IDX_MCU_ROM_EMI:
-			break;
-
-		case IMG_DL_IDX_WIFI_ROM_EMI:
-			break;
-
-		default:
-			ASSERT(0);
-			break;
-		}
-
-		/* <0.2> Construct FW name */
-		memset(apucName, 0, sizeof(apucName));
-
-		/* magic number 1: reservation for detection
-		 * of the end of the array
-		 */
-		max_idx = (sizeof(apucName) / sizeof(uint8_t *)) - 1;
-
-		idx = 0;
-		apucName[idx] = (uint8_t *)(aucNameBody + idx);
-
-		if (eDlIdx == IMG_DL_IDX_PATCH) {
-			/* construct the file name for patch */
-			/* soc7_0_patch_wmmcu_1_1_hdr.bin */
-			if (prChipInfo->fw_dl_ops->constructPatchName)
-				prChipInfo->fw_dl_ops->constructPatchName(
-					prGlueInfo, apucName, &idx);
-			else
-				kalSnprintf(apucName[idx], SOC7_0_FILE_NAME_MAX,
-					"soc7_0_patch_wmmcu_1_%x_hdr.bin",
-					wlanGetEcoVersion(
-						prGlueInfo->prAdapter));
-			idx += 1;
-		} else if (eDlIdx == IMG_DL_IDX_MCU_ROM_EMI) {
-			/* construct the file name for MCU ROM EMI */
-			/* soc7_0_ram_wmmcu_1_1_hdr.bin */
-			kalSnprintf(apucName[idx], SOC7_0_FILE_NAME_MAX,
-				"soc7_0_ram_wmmcu_%u%s_%x_hdr.bin",
-				CFG_WIFI_IP_SET,
-				aucFlavor,
-				wlanGetEcoVersion(
-					prGlueInfo->prAdapter));
-
-			idx += 1;
-		} else if (eDlIdx == IMG_DL_IDX_WIFI_ROM_EMI) {
-			/* construct the file name for WiFi ROM EMI */
-			/* soc7_0_ram_wifi_1_1_hdr.bin */
-			kalSnprintf(apucName[idx], SOC7_0_FILE_NAME_MAX,
-				"soc7_0_ram_wifi_%u%s_%x_hdr.bin",
-				CFG_WIFI_IP_SET,
-				aucFlavor,
-				wlanGetEcoVersion(
-					prGlueInfo->prAdapter));
-
-			idx += 1;
-		} else {
-			for (sub_idx = 0; sub_idx < max_idx; sub_idx++)
-				apucName[sub_idx] =
-					(uint8_t *)(aucNameBody + sub_idx);
-
-			if (prChipInfo->fw_dl_ops->constructFirmwarePrio)
-				prChipInfo->fw_dl_ops->constructFirmwarePrio(
-					prGlueInfo, apucNameTable, apucName,
-					&idx, max_idx);
-			else
-				kalConstructDefaultFirmwarePrio(
-					prGlueInfo, apucNameTable, apucName,
-					&idx, max_idx);
-		}
-
-		/* let the last pointer point to NULL
-		 * so that we can detect the end of the array in
-		 * kalFirmwareOpen().
-		 */
-		apucName[idx] = NULL;
-
-		apucNameTable = apucName;
-
-		/* <1> Open firmware */
-		if (kalFirmwareOpen(prGlueInfo,
-				    apucNameTable) != WLAN_STATUS_SUCCESS)
-			break;
-		{
-			uint32_t u4FwSize = 0;
-			void *prFwBuffer = NULL;
-			/* <2> Query firmare size */
-			kalFirmwareSize(prGlueInfo, &u4FwSize);
-			/* <3> Use vmalloc for allocating large memory trunk */
-			prFwBuffer = vmalloc(ALIGN_4(u4FwSize));
-			/* <4> Load image binary into buffer */
-			if (kalFirmwareLoad(prGlueInfo, prFwBuffer, 0,
-					    &u4FwSize) != WLAN_STATUS_SUCCESS) {
-				vfree(prFwBuffer);
-				kalFirmwareClose(prGlueInfo);
-				break;
-			}
-			/* <5> write back info */
-			*pu4FileLength = u4FwSize;
-			*ppvMapFileBuf = prFwBuffer;
-
-			return prFwBuffer;
-		}
-	} while (FALSE);
-
-	return NULL;
-}
-
-uint32_t soc7_0_wlanImageSectionDownloadStage(
-	IN struct ADAPTER *prAdapter, IN void *pvFwImageMapFile,
-	IN uint32_t u4FwImageFileLength, IN uint8_t ucSectionNumber,
-	IN enum ENUM_IMG_DL_IDX_T eDlIdx)
-{
-	uint32_t u4SecIdx, u4Offset = 0;
-	uint32_t u4Addr, u4Len, u4DataMode = 0;
-	u_int8_t fgIsEMIDownload = FALSE;
-	u_int8_t fgIsNotDownload = FALSE;
-	uint32_t u4Status = WLAN_STATUS_SUCCESS;
-	struct mt66xx_chip_info *prChipInfo = prAdapter->chip_info;
-	struct patch_dl_target target = {0};
-	struct PATCH_FORMAT_T *prPatchHeader;
-	struct ROM_EMI_HEADER *prRomEmiHeader;
-	struct FWDL_OPS_T *prFwDlOps;
-
-	prFwDlOps = prChipInfo->fw_dl_ops;
-
-	/* 3a. parse file header for decision of
-	 * divided firmware download or not
-	 */
-	if (eDlIdx == IMG_DL_IDX_PATCH) {
-		prPatchHeader = pvFwImageMapFile;
-		if (prPatchHeader->u4PatchVersion == PATCH_VERSION_MAGIC_NUM) {
-			wlanImageSectionGetPatchInfoV2(prAdapter,
-				pvFwImageMapFile,
-				u4FwImageFileLength,
-				&u4DataMode,
-				&target);
-			DBGLOG(INIT, INFO,
-				"FormatV2 num_of_regoin[%d] datamode[0x%08x]\n",
-				target.num_of_region, u4DataMode);
-		} else {
-			wlanImageSectionGetPatchInfo(prAdapter,
-				pvFwImageMapFile,
-					     u4FwImageFileLength,
-					     &u4Offset, &u4Addr,
-					     &u4Len, &u4DataMode);
-			DBGLOG(INIT, INFO,
-		"FormatV1 DL Offset[%u] addr[0x%08x] len[%u] datamode[0x%08x]\n",
-		       u4Offset, u4Addr, u4Len, u4DataMode);
-		}
-
-		if (prPatchHeader->u4PatchVersion == PATCH_VERSION_MAGIC_NUM)
-			u4Status = wlanDownloadSectionV2(prAdapter,
-				u4DataMode, eDlIdx, &target);
-		else
-/* For dynamic memory map::Begin */
-#if (CFG_DOWNLOAD_DYN_MEMORY_MAP == 1)
-			u4Status = prFwDlOps->downloadByDynMemMap(
-						prAdapter, u4Addr, u4Len,
-						pvFwImageMapFile
-							+ u4Offset,
-							eDlIdx);
-#else
-			u4Status = wlanDownloadSection(
-							prAdapter,
-							u4Addr,
-							u4Len,
-							u4DataMode,
-							pvFwImageMapFile
-								+ u4Offset,
-						       eDlIdx);
-#endif
-/* For dynamic memory map::End */
-#if (CFG_SUPPORT_CONNINFRA == 1)
-		/* Set datecode to EMI */
-		wlanDownloadEMISection(prAdapter,
-			WMMCU_ROM_PATCH_DATE_ADDR,
-			DATE_CODE_SIZE, prPatchHeader->aucBuildDate);
 #endif
 
-	} else if (eDlIdx == IMG_DL_IDX_MCU_ROM_EMI) {
-		prRomEmiHeader = (struct ROM_EMI_HEADER *)pvFwImageMapFile;
-
-		DBGLOG(INIT, INFO,
-			"DL MCU ROM EMI %s\n",
-			(char *)prRomEmiHeader->ucDateTime);
-
-		u4Addr = prRomEmiHeader->u4PatchAddr;
-
-		u4Len = u4FwImageFileLength - sizeof(struct ROM_EMI_HEADER);
-
-		u4Offset = sizeof(struct ROM_EMI_HEADER);
-
-		u4Status = wlanDownloadEMISection(prAdapter,
-					u4Addr, u4Len,
-					pvFwImageMapFile + u4Offset);
-		/* Set datecode to EMI */
-		wlanDownloadEMISection(prAdapter,
-			WMMCU_MCU_ROM_EMI_DATE_ADDR,
-			DATE_CODE_SIZE,
-			prRomEmiHeader->ucDateTime);
-	} else {
-		for (u4SecIdx = 0; u4SecIdx < ucSectionNumber;
-		     u4SecIdx++, u4Offset += u4Len) {
-			prChipInfo->fw_dl_ops->getFwInfo(prAdapter, u4SecIdx,
-				eDlIdx, &u4Addr,
-				&u4Len, &u4DataMode, &fgIsEMIDownload,
-				&fgIsNotDownload);
-
-			DBGLOG(INIT, INFO,
-			       "DL Offset[%u] addr[0x%08x] len[%u] datamode[0x%08x]\n",
-			       u4Offset, u4Addr, u4Len, u4DataMode);
-
-			if (fgIsNotDownload)
-				continue;
-			else if (fgIsEMIDownload)
-				u4Status = wlanDownloadEMISection(prAdapter,
-					u4Addr, u4Len,
-					pvFwImageMapFile + u4Offset);
-/* For dynamic memory map:: Begin */
-#if (CFG_DOWNLOAD_DYN_MEMORY_MAP == 1)
-			else if ((u4DataMode &
-				DOWNLOAD_CONFIG_ENCRYPTION_MODE) == 0) {
-				/* Non-encrypted F/W region,
-				 * use dynamic memory mapping for download
-				 */
-				u4Status = prFwDlOps->downloadByDynMemMap(
-					prAdapter,
-					u4Addr,
-					u4Len,
-					pvFwImageMapFile + u4Offset,
-					eDlIdx);
-			}
-#endif
-/* For dynamic memory map:: End */
-			else
-				u4Status = wlanDownloadSection(prAdapter,
-					u4Addr, u4Len,
-					u4DataMode,
-					pvFwImageMapFile + u4Offset, eDlIdx);
-
-			/* escape from loop if any pending error occurs */
-			if (u4Status == WLAN_STATUS_FAILURE)
-				break;
-		}
-	}
-
-	return u4Status;
-}
-
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief Wlan power on download function. This function prepare the job
- *  during power on stage to download MCU ROM EMI
- *
- * \retval 0 Success
- * \retval negative value Failed
- */
-/*----------------------------------------------------------------------------*/
-uint32_t soc7_0_wlanPowerOnDownload(
-	IN struct ADAPTER *prAdapter,
-	IN uint8_t ucDownloadItem)
+static uint32_t soc7_0_SetupRomEmi(struct ADAPTER *prAdapter)
 {
-	uint32_t u4FwSize = 0;
 	void *prFwBuffer = NULL;
-	uint32_t u4Status;
+	uint32_t u4FwSize = 0;
+	u_int8_t fgIsDynamicMemMap;
+	uint32_t u4Status = WLAN_STATUS_SUCCESS;
 
-	if (!prAdapter)
-		return WLAN_STATUS_FAILURE;
+	/* Download MCU ROM EMI*/
+	kalFirmwareImageMapping(prAdapter->prGlueInfo,
+		&prFwBuffer, &u4FwSize, IMG_DL_IDX_MCU_ROM_EMI);
 
-	DBGLOG_LIMITED(INIT, INFO,
-		"Power on download start(%d)\n", ucDownloadItem);
-
-	switch (ucDownloadItem) {
-	case ENUM_WLAN_POWER_ON_DOWNLOAD_EMI:
-		/* Download MCU ROM EMI*/
-		soc7_0_kalFirmwareImageMapping(prAdapter->prGlueInfo,
-			&prFwBuffer, &u4FwSize, IMG_DL_IDX_MCU_ROM_EMI);
-
-		if (prFwBuffer == NULL) {
-			DBGLOG(INIT, WARN, "FW[%u] load error!\n",
-			       IMG_DL_IDX_MCU_ROM_EMI);
-			return WLAN_STATUS_FAILURE;
-		}
-
-		u4Status = soc7_0_wlanImageSectionDownloadStage(
-			prAdapter, prFwBuffer, u4FwSize, 1,
-			IMG_DL_IDX_MCU_ROM_EMI);
-
-		kalFirmwareImageUnmapping(
-			prAdapter->prGlueInfo, NULL, prFwBuffer);
-
-		DBGLOG_LIMITED(INIT, INFO, "Power on download mcu ROM EMI %s\n",
-			(u4Status == WLAN_STATUS_SUCCESS) ? "pass" : "failed");
-
-		break;
-
-	default:
-		return WLAN_STATUS_NOT_SUPPORTED;
+	if (prFwBuffer == NULL) {
+		DBGLOG(INIT, WARN, "FW[%u] load error!\n",
+		       IMG_DL_IDX_MCU_ROM_EMI);
+		u4Status = WLAN_STATUS_FAILURE;
+		goto exit;
 	}
 
-	DBGLOG_LIMITED(INIT, INFO, "Power on download end[%d].\n", u4Status);
+	u4Status = wlanImageSectionDownloadStage(prAdapter,
+						 NULL,
+						 prFwBuffer,
+						 u4FwSize,
+						 1,
+						 IMG_DL_IDX_MCU_ROM_EMI,
+						 &fgIsDynamicMemMap);
+
+	kalFirmwareImageUnmapping(
+		prAdapter->prGlueInfo, NULL, prFwBuffer);
+
+exit:
+	if (u4Status != WLAN_STATUS_SUCCESS)
+		DBGLOG(INIT, DEBUG, "u4Status = %u\n", u4Status);
 
 	return u4Status;
 }
 
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief Wlan power on init function. This function do the job in the
- *  power on stage to download MCU ROM EMI
- *
- *  It is to simulate wlanProbe() with the minimum effort to complete
- *  ROM EMI + ROM patch download.
- *
- * \retval 0 Success
- * \retval negative value Failed
- */
-/*----------------------------------------------------------------------------*/
-int32_t soc7_0_wlanPowerOnInit(void)
+static void soc7_0_SetupFwDateInfo(struct ADAPTER *prAdapter,
+	enum ENUM_IMG_DL_IDX_T eDlIdx,
+	uint8_t *pucDate)
 {
-	void *pvData;
-	void *pvDriverData = (void *)&mt66xx_driver_data_soc7_0;
+	uint32_t u4Addr;
 
-	int32_t i4Status = 0;
-	enum ENUM_POWER_ON_INIT_FAIL_REASON {
-		NET_CREATE_FAIL = 0,
-		ROM_PATCH_DOWNLOAD_FAIL,
-		POWER_ON_INIT_DONE,
-		FAIL_REASON_NUM
-	} eFailReason;
-	struct wireless_dev *prWdev = NULL;
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct ADAPTER *prAdapter = NULL;
-	struct mt66xx_chip_info *prChipInfo;
-
-	DBGLOG(INIT, INFO, "wlanPowerOnInit::begin\n");
-
-	eFailReason = POWER_ON_INIT_DONE;
-
-	prChipInfo = ((struct mt66xx_hif_driver_data *)pvDriverData)
-				->chip_info;
-	pvData = (void *)prChipInfo->pdev;
-
-	if (fgSimplifyResetFlow) {
-		WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
-		prAdapter = prGlueInfo->prAdapter;
-
-		if (prChipInfo->pwrondownload) {
-			DBGLOG_LIMITED(INIT, TRACE,
-				"[Wi-Fi PWR On] EMI download Start\n");
-
-			if (prChipInfo->pwrondownload(prAdapter,
-				ENUM_WLAN_POWER_ON_DOWNLOAD_EMI) !=
-				WLAN_STATUS_SUCCESS)
-				i4Status = -ROM_PATCH_DOWNLOAD_FAIL;
-
-			DBGLOG_LIMITED(INIT, TRACE,
-				"[Wi-Fi PWR On] EMI download End\n");
-		}
-	} else {
-		prWdev = wlanNetCreate(pvData, pvDriverData);
-
-		if (prWdev == NULL) {
-			DBGLOG(INIT, ERROR,
-				"[Wi-Fi PWR On] No memory for dev and its private\n");
-
-			i4Status = -NET_CREATE_FAIL;
-		} else {
-			/* Set the ioaddr to HIF Info */
-			WIPHY_PRIV(prWdev->wiphy, prGlueInfo);
-
-			prAdapter = prGlueInfo->prAdapter;
-
-			if (prChipInfo->pwrondownload) {
-				DBGLOG_LIMITED(INIT, TRACE,
-					"[Wi-Fi PWR On] EMI download Start\n");
-
-				if (prChipInfo->pwrondownload(prAdapter,
-				    ENUM_WLAN_POWER_ON_DOWNLOAD_EMI) !=
-					WLAN_STATUS_SUCCESS)
-					i4Status = -ROM_PATCH_DOWNLOAD_FAIL;
-
-				DBGLOG_LIMITED(INIT, TRACE,
-					"[Wi-Fi PWR On] EMI download End\n");
-			}
-
-			wlanWakeLockUninit(prGlueInfo);
-		}
-
-		wlanNetDestroy(prWdev);
+	switch (eDlIdx) {
+	case IMG_DL_IDX_MCU_ROM_EMI:
+		u4Addr = WMMCU_MCU_ROM_EMI_DATE_ADDR;
+		break;
+	default:
+		return;
 	}
 
-	return i4Status;
+	emi_mem_write(prAdapter->chip_info, u4Addr, pucDate, DATE_CODE_SIZE);
 }
-#endif
 
 static void soc7_0_DumpWfsyscpupcr(struct ADAPTER *prAdapter)
 {
@@ -2297,7 +2283,7 @@ static void soc7_0_DumpWfsyscpupcr(struct ADAPTER *prAdapter)
 	char log_buf_lp[CPUPCR_LOG_NUM][CPUPCR_BUF_SZ];
 
 	for (i = 0; i < CPUPCR_LOG_NUM; i++) {
-		log_sec = local_clock();
+		log_sec = kalGetTimeTickNs();
 		log_nsec = do_div(log_sec, 1000000000)/1000;
 		HAL_MCR_RD(prAdapter,
 			   CONN_DBG_CTL_WF_MCU_DBG_PC_LOG_ADDR,
@@ -2321,14 +2307,14 @@ static void soc7_0_DumpWfsyscpupcr(struct ADAPTER *prAdapter)
 			    var_lp);
 	}
 
-	DBGLOG(HAL, INFO, "wm pc=%s%s%s%s%s\n",
+	DBGLOG(HAL, DEBUG, "wm pc=%s%s%s%s%s\n",
 	       log_buf_pc[0],
 	       log_buf_pc[1],
 	       log_buf_pc[2],
 	       log_buf_pc[3],
 	       log_buf_pc[4]);
 
-	DBGLOG(HAL, INFO, "wm lp=%s%s%s%s%s\n",
+	DBGLOG(HAL, DEBUG, "wm lp=%s%s%s%s%s\n",
 	       log_buf_lp[0],
 	       log_buf_lp[1],
 	       log_buf_lp[2],
@@ -2487,8 +2473,15 @@ static void soc7_0_DumpDebugCtrlAoCr(struct ADAPTER *prAdapter)
 	/* CONN2WF remapping
 	 * 0x1840_0120 = 32'h810F0000
 	 */
-	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1,
-			 WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_BASE);
+	u4Addr = WF_MCU_BUS_CR_AP2WF_REMAP_1;
+	u4Val = WF_MCUSYS_INFRA_BUS_FULL_U_DEBUG_CTRL_AO_BASE;
+	DBGLOG(HAL, ERROR, "WR 0x%08x=[0x%08x]\n", u4Addr, u4Val);
+	wf_ioremap_write(u4Addr, u4Val);
+
+	u4Addr = 0x18500000;
+	connac2x_DbgCrRead(prAdapter, u4Addr, &u4Val);
+	DBGLOG(HAL, ERROR, "0x%08x=[0x%08x]\n", u4Addr, u4Val);
+
 	/* READ debug information from debug_ctrl_ao CR
 	 * dump DEBUG_CTRL_RESULT_2~18 (0x1850_0408~0x1850_0448)
 	 */
@@ -2584,21 +2577,21 @@ static void soc7_0_DumpOtherCr(struct ADAPTER *prAdapter)
 #define	HANG_OTHER_LOG_NUM		2
 	uint32_t u4Val = 0;
 
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"Host_CSR - mailbox and other CRs");
 
 	connac2x_DbgCrRead(NULL, 0x18060010, &u4Val);
-	DBGLOG(INIT, INFO, "0x18060010=[0x%08x]\n", u4Val);
+	DBGLOG(INIT, DEBUG, "0x18060010=[0x%08x]\n", u4Val);
 	connac2x_DbgCrRead(NULL, 0x180600f0, &u4Val);
-	DBGLOG(INIT, INFO, "0x180600f0=[0x%08x]\n", u4Val);
+	DBGLOG(INIT, DEBUG, "0x180600f0=[0x%08x]\n", u4Val);
 	connac2x_DbgCrRead(prAdapter, 0x18400120, &u4Val);
-	DBGLOG(INIT, INFO, "0x18400120=[0x%08x]\n", u4Val);
+	DBGLOG(INIT, DEBUG, "0x18400120=[0x%08x]\n", u4Val);
 
 	set_wf_monflg_on_mailbox_wf();
 
 	/* pooling host_mailbox_wf status */
 	wf_ioremap_read(CONN_HOST_CSR_TOP_WF_ON_MONFLG_OUT_ADDR, &u4Val);
-	DBGLOG(INIT, INFO, "0x%08x=[0x%08x]\n",
+	DBGLOG(INIT, DEBUG, "0x%08x=[0x%08x]\n",
 		CONN_HOST_CSR_TOP_WF_ON_MONFLG_OUT_ADDR,
 		u4Val);
 
@@ -2612,13 +2605,13 @@ static void soc7_0_DumpOtherCr(struct ADAPTER *prAdapter)
 
 	/* MCIF_MD_STATUS_CR */
 	connac2x_DbgCrRead(NULL, 0x10001BF4, &u4Val);
-	DBGLOG(INIT, INFO, "MD_AOR_STATUS 0x10001BF4=[%x]\n", u4Val);
+	DBGLOG(INIT, DEBUG, "MD_AOR_STATUS 0x10001BF4=[%x]\n", u4Val);
 
 	/* Dump WFDMA CR */
 	connac2x_DbgCrRead(NULL, 0x184be008, &u4Val);
-	DBGLOG(INIT, INFO, "WFDMA clock 0x184be008=[%x]\n", u4Val);
+	DBGLOG(INIT, DEBUG, "WFDMA clock 0x184be008=[%x]\n", u4Val);
 	connac2x_DbgCrRead(NULL, 0x184c0800, &u4Val);
-	DBGLOG(INIT, INFO, "WFDMA rst 0x184c0800=[%x]\n", u4Val);
+	DBGLOG(INIT, DEBUG, "WFDMA rst 0x184c0800=[%x]\n", u4Val);
 	connac2x_DumpCrRange(prAdapter, 0x18024200, 7, "WFDMA 0x18024200");
 	connac2x_DumpCrRange(prAdapter, 0x18024300, 16, "WFDMA 0x18024300");
 	connac2x_DumpCrRange(prAdapter, 0x18024380, 16, "WFDMA x18024380");
@@ -2677,25 +2670,30 @@ static void soc7_0_DumpHostCr(struct ADAPTER *prAdapter)
 	soc7_0_DumpWFDMACr(prAdapter);
 }
 
-static void soc7_0_DumpBusHangCr(struct ADAPTER *prAdapter)
+static void soc7_0_DumpBusStatus(struct ADAPTER *prAdapter)
 {
 	conninfra_is_bus_hang();
 	soc7_0_DumpHostCr(prAdapter);
 }
 
-static int soc7_0_CheckBusHang(void *adapter, uint8_t ucWfResetEnable)
+static int soc7_0_CheckBusNoAck(void *adapter, uint8_t ucWfResetEnable)
 {
 	struct ADAPTER *prAdapter = (struct ADAPTER *) adapter;
 	int ret = 1;
 	int conninfra_read_ret = 0;
-	int conninfra_hang_ret = 0;
+	int conninfra_bus_ret = 0;
 	uint8_t conninfra_reset = FALSE;
 	uint32_t u4Value = 0;
 	uint32_t u4WfdmaRstVal = 0;
 	uint32_t u4WfdmaClockVal = 0;
+	uint32_t u4WfIpVersion = 0;
 
 	if (prAdapter == NULL)
-		DBGLOG(HAL, INFO, "prAdapter NULL\n");
+		DBGLOG(HAL, DEBUG, "prAdapter NULL\n");
+	else
+		DBGLOG(HAL, TRACE, " Start, fgIsFwOwn:%d\n",
+			prAdapter->fgIsFwOwn);
+
 	do {
 /*
  * 1. Check "AP2CONN_INFRA ON step is ok"
@@ -2706,12 +2704,13 @@ static int soc7_0_CheckBusHang(void *adapter, uint8_t ucWfResetEnable)
 			DBGLOG(HAL, ERROR,
 				"conninfra_reg_readable fail(%d)\n",
 				conninfra_read_ret);
-			conninfra_hang_ret = conninfra_is_bus_hang();
-			if (conninfra_hang_ret > 0) {
+			conninfra_bus_ret = conninfra_is_bus_hang();
+			if (conninfra_bus_ret > 0) {
 				conninfra_reset = TRUE;
 
 				DBGLOG(HAL, ERROR,
-					"conninfra_is_bus_hang, Chip reset\n");
+					"conninfra_bus_ret(%d), Reset\n",
+					conninfra_bus_ret);
 			} else {
 				/*
 				* not readable, but no_hang or rst_ongoing
@@ -2735,9 +2734,11 @@ static int soc7_0_CheckBusHang(void *adapter, uint8_t ucWfResetEnable)
  * 3. Read WF IP version
 ` *  - Read 0x184B_0010 = 02040100
  */
+		u4WfIpVersion = kalGetWfIpVersion();
 		wf_ioremap_read(0x184B0010, &u4Value);
-		if (u4Value != 0x02040100) {
-			DBGLOG(HAL, ERROR, "0x184B_0100 != 02040100\n");
+		if (u4Value != u4WfIpVersion) {
+			DBGLOG(HAL, ERROR, "0x184B_0100 != 0x%x\n",
+						u4WfIpVersion);
 			break;
 		}
 /*
@@ -2778,41 +2779,41 @@ static int soc7_0_CheckBusHang(void *adapter, uint8_t ucWfResetEnable)
 
 	if (ret > 0) {
 		if (conninfra_reg_readable_for_coredump() == 1 ||
-			((conninfra_hang_ret != CONNINFRA_ERR_RST_ONGOING) &&
-			(conninfra_hang_ret != CONNINFRA_INFRA_BUS_HANG) &&
-			(conninfra_hang_ret !=
+			((conninfra_bus_ret != CONNINFRA_ERR_RST_ONGOING) &&
+			(conninfra_bus_ret != CONNINFRA_INFRA_BUS_HANG) &&
+			(conninfra_bus_ret !=
 				CONNINFRA_AP2CONN_RX_SLP_PROT_ERR) &&
-			(conninfra_hang_ret !=
+			(conninfra_bus_ret !=
 				CONNINFRA_AP2CONN_TX_SLP_PROT_ERR) &&
-			(conninfra_hang_ret != CONNINFRA_AP2CONN_CLK_ERR)))
+			(conninfra_bus_ret != CONNINFRA_AP2CONN_CLK_ERR)))
 			soc7_0_DumpHostCr(prAdapter);
 
 		if (conninfra_reset) {
-			g_IsWfsysBusHang = TRUE;
+			g_IsWfsysBusNoAck = TRUE;
 			glResetWholeChipResetTrigger("bus hang");
 		} else if (ucWfResetEnable) {
-			g_IsWfsysBusHang = TRUE;
+			g_IsWfsysBusNoAck = TRUE;
 			glResetWholeChipResetTrigger("wifi bus hang");
 		}
 	} else {
 		connac2x_DbgCrRead(NULL, 0x184be008, &u4WfdmaClockVal);
 		connac2x_DbgCrRead(NULL, 0x184c0800, &u4WfdmaRstVal);
-		if ((u4WfdmaClockVal == 0xdead0003) ||
-			(u4WfdmaRstVal == 0xdead0003)) {
+		if (u4WfdmaClockVal == 0xdead0003 ||
+			u4WfdmaRstVal == 0xdead0003) {
 			soc7_0_DumpHostCr(prAdapter);
-		} else if ((u4WfdmaClockVal == 0xdead0001) ||
-			(u4WfdmaRstVal == 0xdead0001)) {
-			DBGLOG(INIT, INFO,
+		} else if (u4WfdmaClockVal == 0xdead0001 ||
+			u4WfdmaRstVal == 0xdead0001) {
+			DBGLOG(INIT, ERROR,
 				"clk 0x184be008=[%x] rst 0x184c0800=[%x]\n",
 				u4WfdmaClockVal, u4WfdmaRstVal);
 		} else if ((u4WfdmaClockVal & BIT(26)) &&
-			(!(u4WfdmaClockVal & BIT(9)))) {
-			DBGLOG(INIT, INFO,
+			!(u4WfdmaClockVal & BIT(9))) {
+			DBGLOG(INIT, ERROR,
 				"clk 0x184be008=[%x] rst 0x184c0800=[%x]\n",
 				u4WfdmaClockVal, u4WfdmaRstVal);
-		} else if ((!(u4WfdmaRstVal & BIT(2))) ||
-			(!(u4WfdmaRstVal & BIT(3)))) {
-			DBGLOG(INIT, INFO,
+		} else if (!(u4WfdmaRstVal & BIT(2)) ||
+			!(u4WfdmaRstVal & BIT(3))) {
+			DBGLOG(INIT, ERROR,
 				"clk 0x184be008=[%x] rst 0x184c0800=[%x]\n",
 				u4WfdmaClockVal, u4WfdmaRstVal);
 		}
@@ -2821,7 +2822,7 @@ static int soc7_0_CheckBusHang(void *adapter, uint8_t ucWfResetEnable)
 	return ret;
 }
 
-static bool soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
+static u_int8_t soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
 	uint32_t *status)
 {
 	int check = 0;
@@ -2830,12 +2831,9 @@ static bool soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
 
 	check = wake_up_conninfra_off();
 	if (check)
-		return false;
+		return FALSE;
 
-	wf_ioremap_read(AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_RCHNUM_ADDR,
-		&sw_int_value);
-	wf_ioremap_write(AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_ACK_ADDR,
-		sw_int_value);
+	sw_int_value = ccif_get_interrupt_status(prAdapter);
 
 	/* Disable conn_infra off domain force on 0x180601A4[0] = 1'b0 */
 	wf_ioremap_read(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, &value);
@@ -2843,7 +2841,36 @@ static bool soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
 	wf_ioremap_write(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, value);
 
 	*status = sw_int_value;
-	return true;
+	return TRUE;
+}
+
+static uint32_t soc7_0_ccif_get_interrupt_status(struct ADAPTER *ad)
+{
+	uint32_t value = 0;
+
+	HAL_MCR_RD(ad,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_RCHNUM_ADDR,
+		&value);
+	HAL_MCR_WR(ad,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_ACK_ADDR,
+		value);
+
+	return value;
+}
+
+static void soc7_0_ccif_notify_utc_time_to_fw(struct ADAPTER *ad,
+	uint32_t sec,
+	uint32_t usec)
+{
+	HAL_MCR_WR(ad,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_DUMMY1_ADDR,
+		sec);
+	HAL_MCR_WR(ad,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_DUMMY2_ADDR,
+		usec);
+	HAL_MCR_WR(ad,
+		AP2WF_CONN_INFRA_ON_CCIF4_AP2WF_PCCIF_TCHNUM_ADDR,
+		SW_INT_TIME_SYNC);
 }
 
 #endif  /* soc7_0 */

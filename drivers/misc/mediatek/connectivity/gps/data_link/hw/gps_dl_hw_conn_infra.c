@@ -12,13 +12,30 @@
 #include "gps_dl_hw_priv_util.h"
 
 #include "conn_infra/conn_host_csr_top.h"
+#if GPS_DL_CONNAC3
+#include "conn_infra/conn_cfg.h"
+#elif GPS_DL_CONNAC2
 #include "conn_infra/conn_infra_cfg.h"
+#endif
 #include "conn_infra/conn_semaphore.h"
 #include "conn_infra/conn_rf_spi_mst_reg.h"
+#if GPS_DL_HAS_CONNINFRA_DRV
+#if GPS_DL_ON_CTP
+#include "conninfra_ext.h"
+#else
+#include "conninfra.h"
+#endif
+#endif
 
 void gps_dl_hw_set_gps_emi_remapping(unsigned int _20msb_of_36bit_phy_addr)
 {
+	/*mt6897 emi_remap addr is difference with v050 project.*/
+	/*meanwhile, conninfra set value in emi_remap cr.gps no need to set*/
+#ifdef GPS_DL_EMI_BASE_TO_VLP
+
+#else
 	GDL_HW_SET_CONN_INFRA_ENTRY(GDL_HW_SET_EMI_REMAP_FIELD, _20msb_of_36bit_phy_addr);
+#endif
 }
 
 unsigned int gps_dl_hw_get_gps_emi_remapping(void)
@@ -74,7 +91,7 @@ void gps_dl_hw_print_hw_status(enum gps_dl_link_id_enum link_id, bool dump_rf_cr
 
 	if (dump_rf_cr) {
 		gps_dl_hw_gps_dump_top_rf_cr();
-		gps_dl_hw_gps_dump_gps_rf_cr();
+		gps_dl_hw_gps_dump_gps_rf_cr_new();
 	}
 
 #if GPS_DL_ON_LINUX
@@ -103,6 +120,14 @@ void gps_dl_hw_do_gps_a2z_dump(void)
 	GDL_HW_RD_GPS_REG(0x80080450);
 	GDL_HW_RD_GPS_REG(0x800704b4);
 	GDL_HW_RD_GPS_REG(0x800804b4);
+	GDL_HW_RD_GPS_REG(0x800740a0);
+	GDL_HW_RD_GPS_REG(0x800740a4);
+	gps_dl_sleep_us(999, 1001);
+	GDL_HW_RD_GPS_REG(0x800740a0);
+	GDL_HW_RD_GPS_REG(0x800740a4);
+	gps_dl_sleep_us(999, 1001);
+	GDL_HW_RD_GPS_REG(0x800740a0);
+	GDL_HW_RD_GPS_REG(0x800740a4);
 	GDL_HW_WR_GPS_REG(0x80073120, 0);
 }
 
@@ -112,6 +137,15 @@ void gps_dl_hw_dump_sleep_prot_status(void)
 
 	show_log = gps_dl_set_show_reg_rw_log(true);
 	GDL_HW_DUMP_SLP_RPOT_STATUS();
+	gps_dl_set_show_reg_rw_log(show_log);
+}
+
+void gps_dl_hw_dump_gps_active_status(void)
+{
+	bool show_log = true;
+
+	show_log = gps_dl_set_show_reg_rw_log(true);
+	GDL_HW_DUMP_GPS_ACTIVE_STATUS();
 	gps_dl_set_show_reg_rw_log(show_log);
 }
 
@@ -505,17 +539,17 @@ static bool gps_dl_hw_gps_fmspi_read_rfcr(unsigned int addr, unsigned int *p_val
 	GDL_HW_SET_CONN_INFRA_ENTRY(CONN_RF_SPI_MST_REG_FM_CTRL_FM_RD_EXT_CNT, 0);
 
 	tmp = ((addr & 0xFFF) | (1 << 12UL) | (4 << 13UL) | (0 << 16UL));
-	GDL_HW_WR_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_ADDR_ADDR, tmp);
-	GDL_HW_WR_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_WDAT_ADDR, 0);
+	GDL_HW_WR_CONN_RF_SPI_MST_SPI_FM_ADDR(tmp);
+	GDL_HW_WR_CONN_RF_SPI_MST_SPI_FM_WDAT(0);
 
 	GDL_HW_POLL_CONN_INFRA_ENTRY(CONN_RF_SPI_MST_REG_SPI_STA_FM_BUSY, 0,
 		GPS_DL_RFSPI_BUSY_POLL_MAX, &poll_okay);
 	if (!poll_okay) {
-		GDL_HW_RD_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_RDAT_ADDR);
+		GDL_HW_RD_CONN_RF_SPI_MST_SPI_FM_RDAT();
 		return false;
 	}
 
-	val = GDL_HW_RD_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_RDAT_ADDR);
+	val = GDL_HW_RD_CONN_RF_SPI_MST_SPI_FM_RDAT();
 	*p_val = val;
 	okay = true;
 	return okay;
@@ -533,18 +567,49 @@ static bool gps_dl_hw_gps_fmspi_write_rfcr(unsigned int addr, unsigned int val)
 		return false;
 
 	tmp = ((addr & 0xFFF) | (0 << 12UL) | (4 << 13UL) | (0 << 16UL));
-	GDL_HW_WR_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_ADDR_ADDR, tmp);
-	GDL_HW_WR_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_WDAT_ADDR, val);
+	GDL_HW_WR_CONN_RF_SPI_MST_SPI_FM_ADDR(tmp);
+	GDL_HW_WR_CONN_RF_SPI_MST_SPI_FM_WDAT(val);
 
 	GDL_HW_POLL_CONN_INFRA_ENTRY(CONN_RF_SPI_MST_REG_SPI_STA_FM_BUSY, 0,
 		GPS_DL_RFSPI_BUSY_POLL_MAX, &poll_okay);
 	if (!poll_okay) {
-		GDL_HW_RD_CONN_INFRA_REG(CONN_RF_SPI_MST_ADDR_SPI_FM_RDAT_ADDR);
+		GDL_HW_RD_CONN_RF_SPI_MST_SPI_FM_RDAT();
 		return false;
 	}
 
 	okay = true;
 	return okay;
+}
+
+void gps_dl_hw_gps_dump_gps_rf_cr_new(void)
+{
+#if GPS_DL_HAS_CONNINFRA_DRV
+	unsigned int addr, val;
+
+	/* read: 0x500 ~ 0x51b */
+	for (addr = 0x500; addr <= 0x51B; addr++) {
+		if (!conninfra_spi_read(SYS_SPI_GPS, addr, &val))
+			GDL_LOGW("rd: addr = 0x%x, val = 0x%x", addr, val);
+		else
+			GDL_LOGW("rd: addr = 0x%x, fail", addr);
+	}
+
+	/* write: 0x51a = 1 */
+	addr = 0x51A;
+	val = 1;
+	if (!conninfra_spi_write(SYS_SPI_GPS, addr, val))
+		GDL_LOGW("wr: addr = 0x%x, val = 0x%x, okay", addr, val);
+	else
+		GDL_LOGW("wr: addr = 0x%x, val = 0x%x, fail", addr, val);
+
+	/* read: 0x51a & 0x51b */
+	for (addr = 0x51A; addr <= 0x51B; addr++) {
+		if (!conninfra_spi_read(SYS_SPI_GPS, addr, &val))
+			GDL_LOGW("rd: addr = 0x%x, val = 0x%x", addr, val);
+		else
+			GDL_LOGW("rd: addr = 0x%x, fail", addr);
+	}
+#endif
 }
 
 void gps_dl_hw_gps_dump_gps_rf_cr(void)

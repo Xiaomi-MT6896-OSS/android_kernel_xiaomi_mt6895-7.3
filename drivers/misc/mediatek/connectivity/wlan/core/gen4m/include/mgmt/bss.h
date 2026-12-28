@@ -1,54 +1,7 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file   "bss.h"
  *    \brief  In this file we define the function prototype used in BSS/IBSS.
@@ -77,8 +30,6 @@ extern const uint8_t *apucNetworkType[NETWORK_TYPE_NUM];
  *                              C O N S T A N T S
  *******************************************************************************
  */
-#define BSS_DEFAULT_NUM         KAL_BSS_NUM
-
 /* Define how many concurrent operation networks. */
 #define BSS_P2P_NUM             KAL_P2P_NUM
 
@@ -97,11 +48,9 @@ extern const uint8_t *apucNetworkType[NETWORK_TYPE_NUM];
 #define BSS_PROBE_RESP_USE_P2P_DEV_ADDR             BIT(0)
 #define BSS_PROBE_RESP_INCLUDE_P2P_IE               BIT(1)
 
-#define MAX_BSS_INDEX           HW_BSSID_NUM
-#define P2P_DEV_BSS_INDEX       MAX_BSS_INDEX
-
 #define IS_BSS_ALIVE(_prAdapter, _prBssInfo) \
-	(_prBssInfo->fgIsInUse && \
+	(_prBssInfo && \
+	_prBssInfo->fgIsInUse && \
 	_prBssInfo->fgIsNetActive && \
 	(_prBssInfo->eConnectionState == MEDIA_STATE_CONNECTED || \
 	(_prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT && \
@@ -110,6 +59,10 @@ extern const uint8_t *apucNetworkType[NETWORK_TYPE_NUM];
 
 #define IS_BSS_NOT_ALIVE(_prAdapter, _prBssInfo) \
 	(!IS_BSS_ALIVE(_prAdapter, _prBssInfo))
+
+#define IS_BSS_P2P_DEV(_prAdapter, _prBssInfo) \
+	(_prAdapter && _prBssInfo && \
+	 _prAdapter->ucP2PDevBssIdx == _prBssInfo->ucBssIndex)
 
 /*******************************************************************************
  *                             D A T A   T Y P E S
@@ -130,12 +83,9 @@ extern const uint8_t *apucNetworkType[NETWORK_TYPE_NUM];
  *                                 M A C R O S
  *******************************************************************************
  */
-#define IS_BSS_INDEX_VALID(_ucBssIndex)     ((_ucBssIndex) <= P2P_DEV_BSS_INDEX)
-
 #define GET_BSS_INFO_BY_INDEX(_prAdapter, _ucBssIndex) \
-	((_prAdapter)->aprBssInfo[(_ucBssIndex)])
-
-#define bssAssignAssocID(_prStaRec)         ((_prStaRec)->ucIndex + 1)
+	(IS_BSS_INDEX_VALID(_ucBssIndex) ? \
+		(_prAdapter)->aprBssInfo[(_ucBssIndex)] : NULL)
 
 /*******************************************************************************
  *                   F U N C T I O N   D E C L A R A T I O N S
@@ -144,134 +94,145 @@ extern const uint8_t *apucNetworkType[NETWORK_TYPE_NUM];
 /*----------------------------------------------------------------------------*/
 /* Routines for all Operation Modes                                           */
 /*----------------------------------------------------------------------------*/
-struct STA_RECORD *
-bssCreateStaRecFromBssDesc(IN struct ADAPTER *prAdapter,
-			   IN enum ENUM_STA_TYPE eStaType, IN uint8_t uBssIndex,
-			   IN struct BSS_DESC *prBssDesc);
+u_int8_t IS_BSS_INDEX_VALID(uint8_t ucBssIndex);
 
-void bssComposeNullFrame(IN struct ADAPTER *prAdapter,
-			 IN uint8_t *pucBuffer, IN struct STA_RECORD *prStaRec);
+uint32_t bssInfoConnType(struct ADAPTER *ad, struct BSS_INFO *bssinfo);
+
+struct STA_RECORD *
+bssCreateStaRecFromBssDesc(struct ADAPTER *prAdapter,
+			   enum ENUM_STA_TYPE eStaType, uint8_t uBssIndex,
+			   struct BSS_DESC *prBssDesc);
+
+void bssComposeNullFrame(struct ADAPTER *prAdapter,
+			 uint8_t *pucBuffer, struct STA_RECORD *prStaRec);
 
 void
-bssComposeQoSNullFrame(IN struct ADAPTER *prAdapter,
-		       IN uint8_t *pucBuffer, IN struct STA_RECORD *prStaRec,
-		       IN uint8_t ucUP, IN u_int8_t fgSetEOSP);
+bssComposeQoSNullFrame(struct ADAPTER *prAdapter,
+		       uint8_t *pucBuffer, struct STA_RECORD *prStaRec,
+		       uint8_t ucUP, u_int8_t fgSetEOSP);
 
 uint32_t
-bssSendNullFrame(IN struct ADAPTER *prAdapter,
-		 IN struct STA_RECORD *prStaRec,
-		 IN PFN_TX_DONE_HANDLER pfTxDoneHandler);
+bssSendNullFrame(struct ADAPTER *prAdapter,
+		 struct STA_RECORD *prStaRec,
+		 PFN_TX_DONE_HANDLER pfTxDoneHandler);
 
 uint32_t
-bssSendQoSNullFrame(IN struct ADAPTER *prAdapter,
-		    IN struct STA_RECORD *prStaRec, IN uint8_t ucUP,
-		    IN PFN_TX_DONE_HANDLER pfTxDoneHandler);
+bssSendQoSNullFrame(struct ADAPTER *prAdapter,
+		    struct STA_RECORD *prStaRec, uint8_t ucUP,
+		    PFN_TX_DONE_HANDLER pfTxDoneHandler);
 
-void bssDumpBssInfo(IN struct ADAPTER *prAdapter,
-		    IN uint8_t ucBssIndex);
+void bssDumpBssInfo(struct ADAPTER *prAdapter,
+		    uint8_t ucBssIndex);
 
-void bssDetermineApBssInfoPhyTypeSet(IN struct ADAPTER
-				     *prAdapter, IN u_int8_t fgIsPureAp,
-				     OUT struct BSS_INFO *prBssInfo);
-int8_t bssGetRxNss(IN struct ADAPTER *prAdapter,
-	IN struct BSS_DESC *prBssDesc);
-#if CFG_SUPPORT_IOT_AP_BLACKLIST
-uint32_t bssGetIotApAction(IN struct ADAPTER *prAdapter,
-	IN struct BSS_DESC *prBssDesc);
+void bssDetermineApBssInfoPhyTypeSet(struct ADAPTER
+				     *prAdapter, u_int8_t fgIsPureAp,
+				     struct BSS_INFO *prBssInfo);
+
+void bssUpdateStaRecFromBssDesc(struct ADAPTER *prAdapter,
+				struct BSS_DESC *prBssDesc,
+				struct STA_RECORD *prStaRec);
+
+int8_t bssGetHtRxNss(struct BSS_DESC *prBssDesc);
+int8_t bssGetVhtRxNss(struct BSS_DESC *prBssDesc);
+int8_t bssGetHeRxNss(struct BSS_DESC *prBssDesc);
+int8_t bssGetEhtRxNss(struct BSS_DESC *prBssDesc);
+int8_t bssGetRxNss(struct BSS_DESC *prBssDesc);
+
+#if CFG_SUPPORT_IOT_AP_BLOCKLIST
+uint32_t bssGetIotApAction(struct ADAPTER *prAdapter,
+	struct BSS_DESC *prBssDesc);
+bool bssIsIotAp(struct ADAPTER *prAdapter,
+	struct BSS_DESC *prBssDesc, enum ENUM_WLAN_IOT_ACTION eAction);
 #endif
+
+const char *bssOpBw2Str(struct BSS_INFO *prBssInfo);
+
+uint32_t bssGetAliveBssByBand(struct ADAPTER *prAdapter,
+		enum ENUM_BAND eBand, struct BSS_INFO **prBssList);
+
+const char *bssGetRoleTypeString(struct ADAPTER *prAdapter,
+				 struct BSS_INFO *bss);
+
+#if CFG_ENABLE_WIFI_DIRECT
+void bssGetAliveBssHwBitmap(struct ADAPTER *prAdapter, uint32_t *pau4Bitmap);
+
 /*----------------------------------------------------------------------------*/
 /* Routines for both IBSS(AdHoc) and BSS(AP)                                  */
 /*----------------------------------------------------------------------------*/
-void bssGenerateExtSuppRate_IE(IN struct ADAPTER *prAdapter,
-			       IN struct MSDU_INFO *prMsduInfo);
+void bssGenerateExtSuppRate_IE(struct ADAPTER *prAdapter,
+			       struct MSDU_INFO *prMsduInfo);
 
 void
-bssBuildBeaconProbeRespFrameCommonIEs(IN struct MSDU_INFO
+bssBuildBeaconProbeRespFrameCommonIEs(struct MSDU_INFO
 				      *prMsduInfo,
-				      IN struct BSS_INFO *prBssInfo,
-				      IN uint8_t *pucDestAddr);
+				      struct BSS_INFO *prBssInfo,
+				      uint8_t *pucDestAddr);
 
 void
 bssComposeBeaconProbeRespFrameHeaderAndFF(
-	IN uint8_t *pucBuffer,
-	IN uint8_t *pucDestAddr,
-	IN uint8_t *pucOwnMACAddress,
-	IN uint8_t *pucBSSID, IN uint16_t u2BeaconInterval,
-	IN uint16_t u2CapInfo);
+	uint8_t *pucBuffer,
+	uint8_t *pucDestAddr,
+	uint8_t *pucOwnMACAddress,
+	uint8_t *pucBSSID, uint16_t u2BeaconInterval,
+	uint16_t u2CapInfo);
 
 uint32_t
-bssSendBeaconProbeResponse(IN struct ADAPTER *prAdapter,
-				IN uint8_t uBssIndex, IN uint8_t *pucDestAddr,
-				IN uint32_t u4ControlFlags);
+bssSendBeaconProbeResponse(struct ADAPTER *prAdapter,
+				uint8_t uBssIndex, uint8_t *pucDestAddr,
+				uint32_t u4ControlFlags);
 
-uint32_t bssProcessProbeRequest(IN struct ADAPTER *prAdapter,
-				IN struct SW_RFB *prSwRfb);
+uint32_t bssProcessProbeRequest(struct ADAPTER *prAdapter,
+				struct SW_RFB *prSwRfb);
 
-void bssInitializeClientList(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo);
+void bssInitializeClientList(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo);
 
-void bssAddClient(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo,
-				IN struct STA_RECORD *prStaRec);
+void bssAddClient(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo,
+				struct STA_RECORD *prStaRec);
 
-u_int8_t bssRemoveClient(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo,
-				IN struct STA_RECORD *prStaRec);
+u_int8_t bssRemoveClient(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo,
+				struct STA_RECORD *prStaRec);
 
-struct STA_RECORD *bssRemoveClientByMac(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo,
-				IN uint8_t *pucMac);
+struct STA_RECORD *bssRemoveClientByMac(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo,
+				uint8_t *pucMac);
 
-struct STA_RECORD *bssGetClientByMac(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo,
-				IN uint8_t *pucMac);
+struct STA_RECORD *bssGetClientByMac(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo,
+				uint8_t *pucMac);
 
-struct STA_RECORD *bssRemoveHeadClient(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo);
+struct STA_RECORD *bssRemoveHeadClient(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo);
 
-uint32_t bssGetClientCount(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo);
+uint32_t bssGetClientCount(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo);
 
-void bssDumpClientList(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo);
+void bssDumpClientList(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo);
 
-void bssCheckClientList(IN struct ADAPTER *prAdapter,
-				IN struct BSS_INFO *prBssInfo);
+void bssCheckClientList(struct ADAPTER *prAdapter,
+				struct BSS_INFO *prBssInfo);
 
-/*----------------------------------------------------------------------------*/
-/* Routines for IBSS(AdHoc) only                                              */
-/*----------------------------------------------------------------------------*/
-void
-ibssProcessMatchedBeacon(IN struct ADAPTER *prAdapter,
-			 IN struct BSS_INFO *prBssInfo,
-			 IN struct BSS_DESC *prBssDesc, IN uint8_t ucRCPI);
+uint32_t bssUpdateBeaconContent(struct ADAPTER
+				*prAdapter, uint8_t uBssIndex);
 
-uint32_t ibssCheckCapabilityForAdHocMode(
-		IN struct ADAPTER *prAdapter,
-		IN struct BSS_DESC *prBssDesc,
-		IN uint8_t uBssIndex);
-
-void ibssInitForAdHoc(IN struct ADAPTER *prAdapter,
-		      IN struct BSS_INFO *prBssInfo);
-
-uint32_t bssUpdateBeaconContent(IN struct ADAPTER
-				*prAdapter, IN uint8_t uBssIndex);
-
-uint32_t bssUpdateBeaconContentEx(IN struct ADAPTER
-				*prAdapter, IN uint8_t uBssIndex,
+uint32_t bssUpdateBeaconContentEx(struct ADAPTER
+				*prAdapter, uint8_t uBssIndex,
 				enum ENUM_IE_UPD_METHOD eMethod);
-
 /*----------------------------------------------------------------------------*/
 /* Routines for BSS(AP) only                                                  */
 /*----------------------------------------------------------------------------*/
-void bssInitForAP(IN struct ADAPTER *prAdapter,
-		  IN struct BSS_INFO *prBssInfo, IN u_int8_t fgIsRateUpdate);
+void bssInitForAP(struct ADAPTER *prAdapter,
+		  struct BSS_INFO *prBssInfo, u_int8_t fgIsRateUpdate);
+#endif /* CFG_ENABLE_WIFI_DIRECT */
 
-void bssUpdateDTIMCount(IN struct ADAPTER *prAdapter,
-			IN uint8_t uBssIndex);
+void bssUpdateDTIMCount(struct ADAPTER *prAdapter,
+			uint8_t uBssIndex);
 
-void bssSetTIMBitmap(IN struct ADAPTER *prAdapter,
-		     IN struct BSS_INFO *prBssInfo, IN uint16_t u2AssocId);
+void bssSetTIMBitmap(struct ADAPTER *prAdapter,
+		     struct BSS_INFO *prBssInfo, uint16_t u2AssocId);
 
 /*link function to p2p module for txBcnIETable*/
 
@@ -297,8 +258,8 @@ struct EVENT_ER_TX_MODE {
 	uint8_t ucErMode;
 };
 
-void bssProcessErTxModeEvent(IN struct ADAPTER *prAdapter,
-	IN struct WIFI_EVENT *prEvent);
+void bssProcessErTxModeEvent(struct ADAPTER *prAdapter,
+	struct WIFI_EVENT *prEvent);
 #endif
 
 #endif /* _BSS_H */

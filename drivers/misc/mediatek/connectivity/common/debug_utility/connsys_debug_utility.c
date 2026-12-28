@@ -65,6 +65,7 @@ struct connlog_dev {
 	void __iomem *virAddrEmiLogBase;
 	struct connlog_emi_config emi_config;
 	int conn2ApIrqId;
+	int conn2ApIrqFlag;
 	bool eirqOn;
 	spinlock_t irq_lock;
 	unsigned long flags;
@@ -132,7 +133,11 @@ static void connlog_emi_status_dump(void);
 
 /* connlog when suspend */
 static int connlog_alarm_init(void);
+#if (KERNEL_VERSION(6, 13, 0) > LINUX_VERSION_CODE)
 static enum alarmtimer_restart alarm_timer_handler(struct alarm *alarm, ktime_t);
+#else
+static void alarm_timer_handler(struct alarm *alarm, ktime_t);
+#endif
 static inline bool connlog_is_alarm_enable(void);
 static int connlog_set_alarm_timer(void);
 static int connlog_cancel_alarm_timer(void);
@@ -253,8 +258,6 @@ static void connlog_ring_emi_to_cache(int conn_type)
 	struct ring_emi_segment ring_emi_seg;
 	struct ring_emi *ring_emi;
 	struct ring *ring_cache;
-	int total_size = 0;
-	int count = 0;
 	unsigned int cache_max_size = 0;
 	static DEFINE_RATELIMIT_STATE(_rs, 10 * HZ, 1);
 	static DEFINE_RATELIMIT_STATE(_rs2, HZ, 1);
@@ -294,8 +297,6 @@ static void connlog_ring_emi_to_cache(int conn_type)
 
 	RING_EMI_READ_ALL_FOR_EACH(ring_emi_seg, ring_emi) {
 		struct ring_segment ring_cache_seg;
-		unsigned int emi_buf_size = ring_emi_seg.sz;
-		unsigned int written = 0;
 
 #ifdef DEBUG_RING
 		ring_emi_dump(__func__, ring_emi);
@@ -312,12 +313,7 @@ static void connlog_ring_emi_to_cache(int conn_type)
 					ring_cache_seg.sz);
 			memcpy_fromio(ring_cache_seg.ring_pt, ring_emi_seg.ring_emi_pt + ring_cache_seg.data_pos,
 				ring_cache_seg.sz);
-			emi_buf_size -= ring_cache_seg.sz;
-			written += ring_cache_seg.sz;
 		}
-
-		total_size += ring_emi_seg.sz;
-		count++;
 	}
 }
 
@@ -416,7 +412,6 @@ static void connlog_fw_log_parser(int conn_type, const char *buf, ssize_t sz)
 static void connlog_ring_print(int conn_type)
 {
 	unsigned int written = 0;
-	unsigned int buf_size;
 	struct ring_emi_segment ring_emi_seg;
 	struct ring_emi *ring_emi;
 
@@ -428,7 +423,6 @@ static void connlog_ring_print(int conn_type)
 		pr_err("type(%s) no data, possibly taken by concurrent reader.\n", type_to_title[conn_type]);
 		return;
 	}
-	buf_size = ring_emi_seg.remain;
 	memset(gDev.log_data, 0, CONNLOG_LOG_BUFFER_SIZE);
 
 	/* Check ring_emi buffer memory. Dump EMI data if it's corruption. */
@@ -444,7 +438,6 @@ static void connlog_ring_print(int conn_type)
 	RING_EMI_READ_ALL_FOR_EACH(ring_emi_seg, ring_emi) {
 		memcpy_fromio(gDev.log_data + written, ring_emi_seg.ring_emi_pt, ring_emi_seg.sz);
 		/* connlog_dump_buf("fw_log", gDev.log_data + written, ring_emi_seg.sz); */
-		buf_size -= ring_emi_seg.sz;
 		written += ring_emi_seg.sz;
 	}
 	if (conn_type != CONNLOG_TYPE_BT)
@@ -558,7 +551,7 @@ static int connlog_set_alarm_timer(void)
 	ktime_t kt;
 
 	kt = ktime_set(gDev.log_alarm.alarm_sec, 0);
-	alarm_start_relative(&gDev.log_alarm.alarm_timer, kt);
+	alarm_start_timer(&gDev.log_alarm.alarm_timer, kt, true);
 
 	pr_info("[connsys_log_alarm] alarm timer enabled timeout=[%d]", gDev.log_alarm.alarm_sec);
 	return 0;
@@ -680,8 +673,12 @@ EXPORT_SYMBOL(connsys_log_blank_state_changed);
 * RETURNS
 *  void
 *****************************************************************************/
+#if (KERNEL_VERSION(6, 13, 0) > LINUX_VERSION_CODE)
 static enum alarmtimer_restart alarm_timer_handler(struct alarm *alarm,
 	ktime_t now)
+#else
+static void alarm_timer_handler(struct alarm *alarm, ktime_t now)
+#endif
 {
 	ktime_t kt;
 	struct rtc_time tm;
@@ -697,10 +694,12 @@ static enum alarmtimer_restart alarm_timer_handler(struct alarm *alarm,
 
 	spin_lock_irqsave(&gDev.log_alarm.alarm_lock, gDev.log_alarm.flags);
 	kt = ktime_set(gDev.log_alarm.alarm_sec, 0);
-	alarm_start_relative(&gDev.log_alarm.alarm_timer, kt);
+	alarm_start_timer(&gDev.log_alarm.alarm_timer, kt, true);
 	spin_unlock_irqrestore(&gDev.log_alarm.alarm_lock, gDev.log_alarm.flags);
 
+#if (KERNEL_VERSION(6, 13, 0) > LINUX_VERSION_CODE)
 	return ALARMTIMER_NORESTART;
+#endif
 }
 
 /*****************************************************************************
@@ -802,21 +801,41 @@ static int connlog_eirq_init(const struct connlog_irq_config *irq_config)
 		return -1;
 	}
 
+	gDev.conn2ApIrqFlag = irq_config->irq_flag;
 	gDev.irq_callback = irq_config->irq_callback;
 
 	pr_info("EINT CONN_LOG_IRQ(%d, %d)\n", irq_config->irq_num, irq_config->irq_flag);
+	iret = connsys_log_eint_enable();
 
-	iret = request_irq(gDev.conn2ApIrqId, connlog_eirq_isr, irq_config->irq_flag, "CONN_LOG_IRQ", NULL);
+	return iret;
+}
+
+int connsys_log_eint_enable(void)
+{
+	int iret = 0;
+
+	if (gDev.conn2ApIrqId == 0) {
+		pr_notice("%s gDev.conn2ApIrqId is 0\n", __func__);
+		return -1;
+	}
+
+	iret = request_irq(gDev.conn2ApIrqId, connlog_eirq_isr, gDev.conn2ApIrqFlag, "CONN_LOG_IRQ", NULL);
 	if (iret) {
-		pr_err("EINT IRQ(%d) NOT AVAILABLE!!\n", gDev.conn2ApIrqId);
+		pr_notice("EINT IRQ(%d) NOT AVAILABLE!! ret = %d\n", gDev.conn2ApIrqId, iret);
 	} else {
 		iret = enable_irq_wake(gDev.conn2ApIrqId);
 		if (iret)
-			pr_err("enable irq wake fail,irq_no(%d),iret(%d)\n", gDev.conn2ApIrqId, iret);
+			pr_notice("enable irq wake fail,irq_no(%d),iret(%d)\n", gDev.conn2ApIrqId, iret);
 		iret = 0;
 	}
-
+	pr_info("%s num = %u, ret = %d", __func__, gDev.conn2ApIrqId, iret);
 	return iret;
+}
+
+void connsys_log_eint_disable(void)
+{
+	free_irq(gDev.conn2ApIrqId, NULL);
+	pr_info("%s", __func__);
 }
 
 /*****************************************************************************
@@ -831,7 +850,7 @@ static int connlog_eirq_init(const struct connlog_irq_config *irq_config)
 *****************************************************************************/
 static void connlog_eirq_deinit(void)
 {
-	free_irq(gDev.conn2ApIrqId, NULL);
+	connsys_log_eint_disable();
 }
 
 /*****************************************************************************
@@ -1175,7 +1194,6 @@ EXPORT_SYMBOL(connsys_log_register_event_cb);
 ssize_t connsys_log_read(int conn_type, char *buf, size_t count)
 {
 	unsigned int written = 0;
-	unsigned int cache_buf_size;
 	struct ring_segment ring_seg;
 	struct ring *ring;
 	unsigned int size = 0;
@@ -1193,11 +1211,9 @@ ssize_t connsys_log_read(int conn_type, char *buf, size_t count)
 		pr_err("type(%d) no data, possibly taken by concurrent reader.\n", conn_type);
 		goto done;
 	}
-	cache_buf_size = ring_seg.remain;
 
 	RING_READ_FOR_EACH(size, ring_seg, ring) {
 		memcpy(buf + written, ring_seg.ring_pt, ring_seg.sz);
-		cache_buf_size -= ring_seg.sz;
 		written += ring_seg.sz;
 	}
 done:
@@ -1222,7 +1238,6 @@ ssize_t connsys_log_read_to_user(int conn_type, char __user *buf, size_t count)
 	int retval;
 	unsigned int written = 0;
 	static DEFINE_RATELIMIT_STATE(_rs, 10 * HZ, 1);
-	unsigned int cache_buf_size;
 	struct ring_segment ring_seg;
 	struct ring *ring;
 	unsigned int size = 0;
@@ -1242,7 +1257,6 @@ ssize_t connsys_log_read_to_user(int conn_type, char __user *buf, size_t count)
 		pr_err("type(%d) no data, possibly taken by concurrent reader.\n", conn_type);
 		goto done;
 	}
-	cache_buf_size = ring_seg.remain;
 
 	RING_READ_FOR_EACH(size, ring_seg, ring) {
 		retval = copy_to_user(buf + written, ring_seg.ring_pt, ring_seg.sz);
@@ -1251,7 +1265,6 @@ ssize_t connsys_log_read_to_user(int conn_type, char __user *buf, size_t count)
 				pr_err("copy to user buffer failed, ret:%d\n", retval);
 			goto done;
 		}
-		cache_buf_size -= ring_seg.sz;
 		written += ring_seg.sz;
 	}
 done:

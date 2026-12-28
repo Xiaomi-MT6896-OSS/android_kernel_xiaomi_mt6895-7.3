@@ -8,10 +8,14 @@
 #include <linux/of_irq.h>
 #include <linux/of_address.h>
 #include <linux/of.h>
+#include <linux/sched/clock.h>
 
 #include "btmtk_chip_if.h"
 #include "conninfra.h"
 #include "connsys_debug_utility.h"
+#if SUPPORT_BEIF
+#include "btmtk_beif.h"
+#endif
 
 /*******************************************************************************
 *				C O N S T A N T S
@@ -36,11 +40,13 @@ unsigned long long irq_timer[12] = {0};
 ********************************************************************************
 */
 extern struct btmtk_dev *g_sbdev;
+#if (SUPPORT_BEIF == 0)
 static struct bt_irq_ctrl bgf2ap_btif_wakeup_irq = {.name = "BTIF_WAKEUP_IRQ"};
+#endif
 static struct bt_irq_ctrl bgf2ap_sw_irq = {.name = "BGF_SW_IRQ"};
 static struct bt_irq_ctrl bt_conn2ap_sw_irq = {.name = "BUS_SW_IRQ"};
 static struct bt_irq_ctrl *bt_irq_table[BGF2AP_IRQ_MAX];
-static struct work_struct rst_trigger_work;
+static struct reset_work_struct rst_trigger_work;
 
 
 /*******************************************************************************
@@ -66,8 +72,10 @@ static struct work_struct rst_trigger_work;
  */
 static void bt_reset_work(struct work_struct *work)
 {
+	struct reset_work_struct  *rst_work = container_of(work, struct reset_work_struct, work);
 	BTMTK_INFO("Trigger subsys reset");
-	bt_chip_reset_flow(RESET_LEVEL_0_5, CONNDRV_TYPE_BT, "BT Subsys reset");
+
+	bt_chip_reset_flow(RESET_LEVEL_0_5, CONNDRV_TYPE_BT, rst_work->reason);
 }
 
 /* bt_trigger_reset
@@ -81,17 +89,21 @@ static void bt_reset_work(struct work_struct *work)
  *    N/A
  *
  */
-void bt_trigger_reset(void)
+void bt_trigger_reset(unsigned char *reason)
 {
 	int32_t ret = conninfra_is_bus_hang();
 	BTMTK_INFO("%s: conninfra_is_bus_hang ret = %d", __func__, ret);
 
-	if (ret > 0)
+	if (ret > 0 && ret != CONNINFRA_AP2CONN_CLK_ERR)
 		conninfra_trigger_whole_chip_rst(CONNDRV_TYPE_BT, "bus hang");
 	else if (ret == CONNINFRA_ERR_RST_ONGOING)
 		BTMTK_INFO("whole chip reset is onging, skip subsys reset");
-	else
-		schedule_work(&rst_trigger_work);
+	else {
+                if (snprintf(rst_trigger_work.reason, sizeof(rst_trigger_work.reason),
+                             "%s", reason) < 0)
+			BTMTK_ERR("Error in snprintf");
+		schedule_work(&rst_trigger_work.work);
+	}
 }
 
 /* bt_bgf2ap_irq_handler
@@ -114,42 +126,56 @@ void bt_bgf2ap_irq_handler(void)
 	cif_dev->bgf2ap_ind = FALSE;
 
 	/* wake up conn_infra off */
-	if(bgfsys_check_conninfra_ready())
+	if (bgfsys_check_conninfra_ready())
 		return;
 
-	/* Read IRQ status CR to identify what happens */
+	/* Read stored IRQ status CR to identify what happens */
 	bgf_status = bgfsys_get_sw_irq_status();
 
 	/* release conn_infra force on */
-	CLR_BIT(CONN_INFRA_WAKEUP_BT, BIT(0));
+	bgfsys_release_conn_infra_force_on();
 
 	if (bgf_status == RET_SWIRQ_ST_FAIL)
 		return;
-
+#if SUPPORT_BEIF
+	if (bgf_status && !(bgf_status & (BGF_FW_LOG_NOTIFY | BGF_FW2AP_NOTIFY ))) {
+#else
 	if (bgf_status && !(bgf_status & BGF_FW_LOG_NOTIFY)) {
+#endif
 		BTMTK_INFO("bgf_status = 0x%08x", bgf_status);
-	}else{
+	} else {
 		BTMTK_DBG("bgf_status = 0x%08x", bgf_status);
 	}
 
 	if (bgf_status == 0xDEADFEED) {
 		bt_dump_bgfsys_all();
-		bt_enable_irq(BGF2AP_SW_IRQ);
+#if SUPPORT_BEIF
+	} else if (bgf_status & BGF_FW2AP_NOTIFY) {
+		beif_receive_data();
+#endif
 	} else if (bgf_status & BGF_SUBSYS_CHIP_RESET) {
 		if (cif_dev->rst_level != RESET_LEVEL_NONE)
 			complete(&cif_dev->rst_comp);
-		else
-			schedule_work(&rst_trigger_work);
+		else {
+			BTMTK_ERR("[BT_FW assert] fw trigger");
+			if (snprintf(rst_trigger_work.reason, sizeof(rst_trigger_work.reason),
+				     "FW trigger assert") < 0)
+				BTMTK_ERR("Error in snprintf");
+			schedule_work(&rst_trigger_work.work);
+		}
+		goto end;
 	} else if (bgf_status & BGF_FW_LOG_NOTIFY) {
 		/* FW notify host to get FW log */
 		connsys_log_irq_handler(CONN_DEBUG_TYPE_BT);
 		while(count--){};
-		bt_enable_irq(BGF2AP_SW_IRQ);
 	} else if (bgf_status &  BGF_WHOLE_CHIP_RESET) {
 		conninfra_trigger_whole_chip_rst(CONNDRV_TYPE_BT, "FW trigger");
-	} else {
-		bt_enable_irq(BGF2AP_SW_IRQ);
+		goto end;
 	}
+
+	bt_enable_irq(BGF2AP_SW_IRQ);
+end:
+	return;
 }
 
 /* bt_conn2ap_irq_handler
@@ -170,9 +196,18 @@ void bt_conn2ap_irq_handler(void)
 	uint32_t value = 0;
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 	cif_dev->bt_conn2ap_ind = FALSE;
+
+	if (bgfsys_check_conninfra_ready())
+		return;
+
 	value = bt_read_cr(BT_SSPM_TIMER);
+
+	/* release conn_infra force on */
+	bgfsys_release_conn_infra_force_on();
+
+	BTMTK_ERR("[BT_DRV assert] bgf bus hang");
 	BTMTK_INFO("%s: [SSPM] [0x%08x] = [0x%08x]", __func__, BT_SSPM_TIMER, value);
-	bt_trigger_reset();
+	bt_trigger_reset("bgf bus hang");
 }
 /* btmtk_reset_init()
  *
@@ -187,7 +222,7 @@ void bt_conn2ap_irq_handler(void)
  */
 void btmtk_reset_init(void)
 {
-	INIT_WORK(&rst_trigger_work, bt_reset_work);
+	INIT_WORK(&rst_trigger_work.work, bt_reset_work);
 }
 
 /* btmtk_irq_handler()
@@ -210,6 +245,7 @@ static irqreturn_t btmtk_irq_handler(int irq, void * arg)
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
 	irq_timer[0] = sched_clock();
 #endif
+#if (SUPPORT_BEIF == 0)
 	if (irq == bgf2ap_btif_wakeup_irq.irq_num) {
 		if (cif_dev->rst_level == RESET_LEVEL_NONE) {
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
@@ -231,10 +267,19 @@ static irqreturn_t btmtk_irq_handler(int irq, void * arg)
 		}
 		return IRQ_HANDLED;
 	} else if (irq == bgf2ap_sw_irq.irq_num) {
+#else
+	if (irq == bgf2ap_sw_irq.irq_num) {
+#endif
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
 		irq_timer[8] = sched_clock();
 #endif
 		bt_disable_irq(BGF2AP_SW_IRQ);
+#if (CFG_BT_ATF_SUPPORT == 1)
+        	bt_conn_infra_on_off_smc(SMC_BT_CONN_INFRA_FORCE_ON_OFF_OPID, 0);
+#else
+		/* release conn_infra force on */
+		bgfsys_release_conn_infra_force_on();
+#endif
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
 		irq_timer[9] = sched_clock();
 #endif
@@ -242,7 +287,7 @@ static irqreturn_t btmtk_irq_handler(int irq, void * arg)
 		wake_up_interruptible(&cif_dev->tx_waitq);
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
 		irq_timer[11] = sched_clock();
-		if (irq_timer[11] - irq_timer[8] > 5000000){
+		if (irq_timer[11] - irq_timer[8] > 5000000) {
 			BTMTK_ERR("sw: start1[%llu] b_dis9[%llu] in_dis3[%llu] b_lock4[%llu] a_lock5[%llu] b_unlock6[%llu] a_unlock7[%llu] a_dis10[%llu] end11[%llu]", irq_timer[0], irq_timer[8], irq_timer[2], irq_timer[3], irq_timer[4], irq_timer[5], irq_timer[6], irq_timer[9], irq_timer[11]);
 		}
 #endif
@@ -254,6 +299,84 @@ static irqreturn_t btmtk_irq_handler(int irq, void * arg)
 		return IRQ_HANDLED;
 	}
 	return IRQ_NONE;
+}
+
+/* btmtk_irq_deregister()
+ *
+ *	Free All IRQ BT Driver needed
+ *
+ * Arguments:
+ *	N/A
+ *
+ * Return Value:
+ *	N/A
+ *
+ */
+void btmtk_irq_deregister(void)
+{
+	bt_disable_irq(BGF2AP_SW_IRQ);
+#if (SUPPORT_BEIF == 0)
+	bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
+
+	/* Free all registered IRQs */
+	bt_free_irq(BGF2AP_SW_IRQ);
+#if (SUPPORT_BEIF == 0)
+	bt_free_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
+
+	if (BT_SSPM_TIMER) {
+		bt_disable_irq(BT_CONN2AP_SW_IRQ);
+		bt_free_irq(BT_CONN2AP_SW_IRQ);
+	}
+}
+
+/* btmtk_irq_register()
+ *
+ *	Request All IRQ BT Driver needed
+ *
+ * Arguments:
+ *	N/A
+ *
+ * Return Value:
+ *	0 if success, otherwise error code
+ *
+ */
+int32_t btmtk_irq_register(void)
+{
+	int ret = -1;
+	/* Register all needed IRQs by MCU */
+#if (SUPPORT_BEIF == 0)
+	ret = bt_request_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+	if (ret)
+		goto request_irq_error;
+
+	bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
+	ret = bt_request_irq(BGF2AP_SW_IRQ);
+	if (ret)
+		goto request_irq_error2;
+
+	bt_disable_irq(BGF2AP_SW_IRQ);
+
+	if (BT_SSPM_TIMER) {
+		ret = bt_request_irq(BT_CONN2AP_SW_IRQ);
+		if (ret)
+			goto bus_operate_error;
+		bt_disable_irq(BT_CONN2AP_SW_IRQ);
+	}
+	return 0;
+
+bus_operate_error:
+	bt_free_irq(BGF2AP_SW_IRQ);
+
+request_irq_error2:
+#if (SUPPORT_BEIF == 0)
+	bt_free_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+
+request_irq_error:
+#endif
+	return ret;
 }
 
 /* bt_request_irq()
@@ -276,10 +399,11 @@ int32_t bt_request_irq(enum bt_irq_type irq_type)
 	struct device_node *node = NULL;
 
 	switch (irq_type) {
+#if (SUPPORT_BEIF == 0)
 	case BGF2AP_BTIF_WAKEUP_IRQ:
 		node = of_find_compatible_node(NULL, NULL, "mediatek,bt");
 		if (node) {
-			irq_num = irq_of_parse_and_map(node, 0);
+			irq_num = irq_of_parse_and_map(node, BGF2AP_BTIF_WAKEUP_IRQ);
 			BTMTK_DBG("irqNum of BGF2AP_BTIF_WAKEUP_IRQ = %d", irq_num);
 		}
 		else
@@ -288,10 +412,11 @@ int32_t bt_request_irq(enum bt_irq_type irq_type)
 		irq_flags = IRQF_TRIGGER_HIGH | IRQF_SHARED;
 		pirq = &bgf2ap_btif_wakeup_irq;
 		break;
+#endif
 	case BGF2AP_SW_IRQ:
 		node = of_find_compatible_node(NULL, NULL, "mediatek,bt");
 		if (node) {
-			irq_num = irq_of_parse_and_map(node, 1);
+			irq_num = irq_of_parse_and_map(node, BGF2AP_SW_IRQ);
 			BTMTK_DBG("irqNum of BGF2AP_SW_IRQ = %d", irq_num);
 		}
 		else
@@ -302,7 +427,7 @@ int32_t bt_request_irq(enum bt_irq_type irq_type)
 	case BT_CONN2AP_SW_IRQ:
 		node = of_find_compatible_node(NULL, NULL, "mediatek,bt");
 		if (node) {
-			irq_num = irq_of_parse_and_map(node, 2);
+			irq_num = irq_of_parse_and_map(node, BT_CONN2AP_SW_IRQ);
 			BTMTK_DBG("irqNum of BT_CONN2AP_SW_IRQ = %d", irq_num);
 		}
 		else
@@ -331,7 +456,7 @@ int32_t bt_request_irq(enum bt_irq_type irq_type)
 		BTMTK_ERR("enable_irq_wake %s (%u) failed! ret(%d)", pirq->name, irq_num, ret);
 	}
 
-	BTMTK_INFO("Request %s (%u) succeed, pirq = %p, flag = 0x%08x", pirq->name, irq_num, pirq, irq_flags);
+	BTMTK_INFO("Request %s (%u) succeed, pirq = %p, flag = 0x%08lx", pirq->name, irq_num, pirq, irq_flags);
 	bt_irq_table[irq_type] = pirq;
 
 	return 0;

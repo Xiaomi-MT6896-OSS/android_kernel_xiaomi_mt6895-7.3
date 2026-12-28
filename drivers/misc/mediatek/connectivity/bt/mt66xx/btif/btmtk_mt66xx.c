@@ -159,7 +159,7 @@ static enum FWP_CHECK_STATUS fwp_check_patch (
 
 	/* Check patch header information */
 	p_patch_hdr = (struct fw_patch_emi_hdr *)p_buf;
-	memcpy(patch_datetime, p_patch_hdr->date_time, EMI_DATETIME_LEN);
+	strscpy(patch_datetime, p_patch_hdr->date_time, EMI_DATETIME_LEN);
 	patch_datetime[EMI_DATETIME_LEN - 2] = '\0'; // 14 bytes actually
 
 	/* Caculate crc from body patch */
@@ -279,7 +279,7 @@ int fwp_if_get_datetime(char *buf, int max_len)
 		tmp = tmp + strlen(tmp);
 	}
 	buf[ret_len] = '\0';
-	BTMTK_INFO("%s: %s, %d", __func__, buf, strlen(buf));
+	BTMTK_INFO("%s: %s, %lu", __func__, buf, strlen(buf));
 	return ret_len + 1;
 }
 
@@ -306,7 +306,7 @@ int fwp_if_get_bt_patch_path(char *buf, int max_len)
 		BTMTK_INFO("%s: snprintf error", __func__);
 		return 0;
 	}
-	BTMTK_INFO("%s: %s, %d", __func__, buf, strlen(buf));
+	BTMTK_INFO("%s: %s, %lu", __func__, buf, strlen(buf));
 	return strlen(buf) + 1;
 }
 
@@ -342,16 +342,12 @@ static void bgfsys_cal_data_backup(
 		return;
 	}
 
-	if (!conninfra_reg_readable()) {
-		int32_t ret = conninfra_is_bus_hang();
-		if (ret > 0)
-			BTMTK_ERR("%s: conninfra bus is hang, needs reset", __func__);
-		else
-			BTMTK_ERR("%s: conninfra not readable, but not bus hang ret = %d", __func__, ret);
+	if (bgfsys_check_conninfra_ready())
 		return;
-	}
 
 	memcpy_fromio(cal_data, (const volatile void *)(CON_REG_INFRA_SYS_ADDR + start_offset), data_len);
+	/* release conn_infra force on */
+	bgfsys_release_conn_infra_force_on();
 }
 
 /* bgfsys_cal_data_restore
@@ -387,20 +383,28 @@ static void bgfsys_cal_data_restore(uint32_t start_addr,
 		return;
 	}
 
-	if (!conninfra_reg_readable()) {
-		int32_t ret = conninfra_is_bus_hang();
-		if (ret > 0)
-			BTMTK_ERR("%s: conninfra bus is hang, needs reset", __func__);
-		else
-			BTMTK_ERR("%s: conninfra not readable, but not bus hang ret = %d", __func__, ret);
+	if (bgfsys_check_conninfra_ready())
 		return;
+#if (CFG_BT_ATF_SUPPORT == 1)
+	while (data_len) {
+		bgfsys_cal_data_restore_one_smc(SMC_BT_CAL_DATA_RESTORE_ONE, start_offset, *(u32 *)cal_data);
+		cal_data += 4;
+		start_offset += 4;
+		data_len -= 4;
 	}
 
+	bgfsys_cal_data_restore_two_smc(SMC_BT_CAL_DATA_RESTORE_TWO, ready_offset);
+	ready_status = REG_READL(CON_REG_INFRA_SYS_ADDR + ready_offset);
+	BTMTK_DBG("[TF-A] Ready pattern after restore cal=[0x%08x]", ready_status);
+#else
 	memcpy_toio((volatile void *)(CON_REG_INFRA_SYS_ADDR + start_offset), cal_data, data_len);
 	/* Firmware will not do calibration again when BT func on */
 	REG_WRITEL(CON_REG_INFRA_SYS_ADDR + ready_offset, CAL_READY_BIT_PATTERN);
 	ready_status = REG_READL(CON_REG_INFRA_SYS_ADDR + ready_offset);
 	BTMTK_DBG("Ready pattern after restore cal=[0x%08x]", ready_status);
+#endif
+	/* release conn_infra force on */
+	bgfsys_release_conn_infra_force_on();
 }
 
 /* __download_patch_to_emi
@@ -456,7 +460,7 @@ static int32_t __download_patch_to_emi(
 	hw_ver = p_patch_hdr->hw_ver;
 	sw_ver = p_patch_hdr->sw_ver;
 	subsys_id = p_patch_hdr->subsys_id;
-	memcpy(datetime, p_patch_hdr->date_time, sizeof(p_patch_hdr->date_time));
+	strscpy(datetime, p_patch_hdr->date_time, sizeof(p_patch_hdr->date_time));
 	datetime[sizeof(p_patch_hdr->date_time) - 2] = '\0'; // 14 bytes actually
 	BTMTK_INFO(
 		"[Patch]BTime=%s,HVer=0x%04x,SVer=0x%04x,Plat=%c%c%c%c,Addr=0x%02x%02x%02x%02x,Type=%x",
@@ -490,10 +494,10 @@ static int32_t __download_patch_to_emi(
 	//if ((patch_emi_offset >= emi_start) &&
 	//    (patch_emi_offset + patch_size < emi_start + emi_size)) {
 		remap_addr = ioremap(emi_ap_phy_base + patch_emi_offset, patch_size);
-		BTMTK_INFO("[Patch] emi_ap_phy_base[0x%p], remap_addr[0x%08x]", emi_ap_phy_base, *remap_addr);
-		BTMTK_INFO("[Patch] patch_emi_offset[0x%08x], patch_size[0x%08x]", patch_emi_offset, patch_size);
 
 		if (remap_addr) {
+			BTMTK_INFO("[Patch] emi_ap_phy_base[0x%llu], remap_addr[0x%08x]", emi_ap_phy_base, *remap_addr);
+			BTMTK_INFO("[Patch] patch_emi_offset[0x%08x], patch_size[0x%08x]", patch_emi_offset, patch_size);
 			memcpy_toio(remap_addr, p_buf, patch_size);
 			iounmap(remap_addr);
 		} else {
@@ -591,6 +595,31 @@ int32_t bgfsys_bt_patch_dl(void)
 	return bgfsys_bt_ram_code_dl(&g_fwp_info);
 }
 
+#if (SUPPORT_BIN2IMG == 1)
+int32_t btmtk_get_fw_version(struct btmtk_dev *bdev)
+{
+	phys_addr_t emi_ap_phy_base;
+	uint32_t fw_version_addr = 0;
+
+	if (!bdev) {
+		BTMTK_ERR("%s: bdev null pointer", __func__);
+		return -1;
+	}
+
+	conninfra_get_phy_addr(&emi_ap_phy_base, NULL);
+	fw_version_addr = bt_read_cr(emi_ap_phy_base + FW_VERSION_OFFSET_ADDRESS);
+	BTMTK_DBG("fw_version_addr = %0x8X", fw_version_addr);
+
+	memset(bdev->fw_version_str, 0, MAX_FW_VER_STR_LEN);
+	if (fw_version_addr)
+		bt_read_remap_region(emi_ap_phy_base + fw_version_addr, bdev->fw_version_str, MAX_FW_VER_STR_LEN);
+	bdev->fw_version_str[MAX_FW_VER_STR_LEN - 1] = 0;
+	BTMTK_INFO("FW version: [%s]", bdev->fw_version_str);
+
+	return 0;
+}
+#endif
+
 /* bt_hw_and_mcu_on
  *
  *    BT HW / MCU / HAL poweron/init flow
@@ -618,9 +647,21 @@ static int32_t bt_hw_and_mcu_on(void)
 	 * Firmware patch download (ROM patch, RAM code...)
 	 * start MCU to enter idle loop after patch ready
 	 */
+#if (SUPPORT_BIN2IMG == 0)
 	ret = btmtk_load_rom_patch(g_sbdev);
 	if (ret)
 		goto power_on_error;
+#else
+	BTMTK_INFO("%s support bin to img", __func__);
+	ret = bgfsys_check_conninfra_ready();
+	if (ret)
+		goto power_on_error;
+
+	ret = btmtk_get_fw_version(g_sbdev);
+	if (ret)
+		BTMTK_WARN("%s: unable to get fw version", __func__);
+#endif
+
 
 #if (CUSTOMER_FW_UPDATE == 1)
 	fwp_update_info(&g_fwp_info);
@@ -637,42 +678,12 @@ static int32_t bt_hw_and_mcu_on(void)
 	//bgfsys_ack_sw_irq_reset();
 	//bgfsys_ack_sw_irq_fwlog();
 
-	/* Register all needed IRQs by MCU */
-	ret = bt_request_irq(BGF2AP_BTIF_WAKEUP_IRQ);
-	if (ret)
-		goto request_irq_error;
-
-	bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
-
-	ret = bt_request_irq(BGF2AP_SW_IRQ);
-	if (ret)
-		goto request_irq_error2;
-
-	bt_disable_irq(BGF2AP_SW_IRQ);
-
-	if (BT_SSPM_TIMER) {
-		ret = bt_request_irq(BT_CONN2AP_SW_IRQ);
-		if (ret)
-			goto bus_operate_error;
-		bt_disable_irq(BT_CONN2AP_SW_IRQ);
-	}
-
-	btmtk_reset_init();
-
 	if (btmtk_wcn_btif_open()) {
 		ret = -EIO;
-		goto bus_operate_error;
+		goto power_on_error;
 	}
 	return 0;
 
-
-bus_operate_error:
-	bt_free_irq(BGF2AP_SW_IRQ);
-
-request_irq_error2:
-	bt_free_irq(BGF2AP_BTIF_WAKEUP_IRQ);
-
-request_irq_error:
 power_on_error:
 	bgfsys_power_off();
 	return ret;
@@ -692,19 +703,18 @@ power_on_error:
 static void bt_hw_and_mcu_off(void)
 {
 	BTMTK_INFO("%s", __func__);
+#if (SUPPORT_BEIF == 0)
 	/* Close hardware bus interface */
 	btmtk_wcn_btif_close();
+#endif
 
 	bt_disable_irq(BGF2AP_SW_IRQ);
+#if (SUPPORT_BEIF == 0)
 	bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
-
-	/* Free all registered IRQs */
-	bt_free_irq(BGF2AP_SW_IRQ);
-	bt_free_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
 
 	if (BT_SSPM_TIMER) {
 		bt_disable_irq(BT_CONN2AP_SW_IRQ);
-		bt_free_irq(BT_CONN2AP_SW_IRQ);
 	}
 	/* BGFSYS hardware power off */
 	bgfsys_power_off();
@@ -773,8 +783,8 @@ static int32_t _send_wmt_power_cmd(struct hci_dev *hdev, u_int8_t is_on)
 
 	ret = btmtk_main_send_cmd(bdev, buffer, pkt_len, NULL, 0, 0, 0, BTMTK_TX_WAIT_VND_EVT);
 	if (ret <= 0 && is_on) {
-		BTMTK_ERR("%s: Unable to get event in time, start dump and reset!", __func__);
-		bt_trigger_reset();
+		BTMTK_ERR("[BT_DRV assert] unable to get wmt event in time!! going to reset");
+		bt_trigger_reset("BT Power on/off command timeout");
 	}
 
 	ret = (p_inter_cmd->result == WMT_EVT_SUCCESS) ? 0 : -EIO;
@@ -844,9 +854,9 @@ static int32_t _send_wmt_get_cal_data_cmd(
 	ret = btmtk_main_send_cmd(bdev, buffer, pkt_len, NULL, 0, 0, 0, BTMTK_TX_WAIT_VND_EVT);
 
 	if (ret <= 0) {
-		BTMTK_ERR("Unable to get calibration event in time, start dump and reset!");
+		BTMTK_ERR("[BT_DRV assert] unable to get calibration event in time!! going to reset");
 		// TODO: FW request dump & reset, need apply to all internal cmdå
-		bt_trigger_reset();
+		bt_trigger_reset("BT calibration command timeout");
 		up(&cif_dev->internal_cmd_sem);
 		return -1;
 	}
@@ -864,11 +874,11 @@ static int32_t _send_wmt_get_cal_data_cmd(
 
 	if (p_inter_cmd->result == WMT_EVT_SUCCESS)
 		ret = 0;
-	else {
+	else if (bgfsys_check_conninfra_ready()) {
 		uint32_t offset = *p_start_addr & 0x00000FFF;
 		uint8_t *data = NULL;
 
-		if(offset > 0x1000)
+		if (offset > 0x1000)
 			BTMTK_ERR("Error calibration offset (%d)", offset);
 		else {
 			data = (uint8_t *)(CON_REG_INFRA_SYS_ADDR + offset);
@@ -879,6 +889,8 @@ static int32_t _send_wmt_get_cal_data_cmd(
 			else
 				BTMTK_ERR("get wrong calibration length [%d]", *p_data_len);
 		}
+		/* release conn_infra force on */
+		bgfsys_release_conn_infra_force_on();
 		ret = -EIO;
 	}
 
@@ -1046,43 +1058,35 @@ int32_t btmtk_intcmd_wmt_power_on(struct hci_dev *hdev)
 	return ret;
 }
 
-int32_t btmtk_intcmd_wmt_send_antenna_cmd(struct hci_dev *hdev)
+int32_t btmtk_intcmd_wmt_send_antenna_cmd(struct hci_dev *hdev, unsigned int chip_id, unsigned int adie_id)
 {
-	#define BT_FW_CFG_FILE	"BT_FW.cfg"
-	#define BT_FW_CFG_TAG	"[driver_antenna]"
+	#define BT_ANT_CFG_TAG	"bt_antswap"
 
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 	struct bt_internal_cmd *p_inter_cmd = &cif_dev->internal_cmd;
-	uint32_t i = 0, len = 0, ret = 0;
-	uint8_t *p_img = NULL;
-	uint8_t *ptr = NULL, *pRaw = NULL, findTag[32] = {0};
-	uint8_t cmd[32] = {0};
+	uint32_t i = 0, len = cif_dev->fw_cfg_len + 1, ret = 0;
+	uint8_t *p_img = NULL, *ptr = NULL, *pRaw = NULL, findTag[32] = {0};
+	uint8_t cmd[MAX_CMD_LEN] = {0};
 	long val = 0;
-	uint8_t cmd_header[] =  {0x01, 0x6F, 0xFC, 0x00, 0x01, 0x55, 0x03, 0x00, 0x00};
+	uint8_t cmd_header[] =  {0x01, 0x6F, 0xFC, 0x00, 0x01, 0x55, 0x03, 0x00, 0x00, 0x00, 0x00};
 
-	BTMTK_DBG("%s: load config [%s]", __func__, BT_FW_CFG_FILE);
-	btmtk_load_code_from_bin(&p_img, BT_FW_CFG_FILE, NULL, &len, 10);
+	p_img = vmalloc(sizeof(uint8_t) * len);
 	if (p_img == NULL) {
-		BTMTK_WARN("%s: get config file fail!", __func__);
-		return 0;
+		BTMTK_WARN("%s: p_img is NULL, vmalloc fail. Ignore antenna setting", __func__);
+		return -1;
 	}
-
-	/* find tag: [BT_FW_CFG_TAG][CONNAC20_CHIPID] */
-	if (snprintf(findTag, sizeof(findTag), "%s[%d] ", BT_FW_CFG_TAG, CONNAC20_CHIPID) < 0) {
+	memcpy(p_img, cif_dev->fw_cfg, len - 1);
+	p_img[len - 1] = 0;
+	BTMTK_INFO("%s CHIP_ID: %x, ADIE_ID: %x", __func__, chip_id, adie_id);
+	/* find tag: [BT_ANT_CFG_TAG][CHIP_ID][ADIE_ID] */
+	if (snprintf(findTag, sizeof(findTag), "%s[%x][%x]: ", BT_ANT_CFG_TAG, chip_id, adie_id) < 0) {
 		BTMTK_ERR("%s: snprintf error", __func__);
 		ret = -1;
 		goto done;
 	}
 
-	p_img[len - 1] = 0;
 	ptr = strstr(p_img, findTag);
-	if (ptr == NULL) {
-		BTMTK_WARN("%s: ptr is NULL, do not get corresponding tag. Ignore antenna setting", __func__);
-		goto done;
-	}
-
 	memcpy(cmd, cmd_header, sizeof(cmd_header));
-
 	/*
 	 * command and event example
 	 *  0  1  2  3  4  5  6  7  8  9  A
@@ -1095,32 +1099,30 @@ int32_t btmtk_intcmd_wmt_send_antenna_cmd(struct hci_dev *hdev)
 	 * 02 55 02 00 00 SS
 	 * SS : status
 	 */
+	if (ptr == NULL) {
+		BTMTK_INFO("%s: ptr is NULL, do not get corresponding tag. Use default antenna setting", __func__);
+		len = sizeof(cmd_header);
+	} else {
+		/* parse parameter */
+		ptr += (int)strlen(findTag);
 
-	/* parse parameter */
-	ptr += (int)strlen(findTag);
+		/* find line feed */
+		pRaw = ptr;
+		while(*pRaw != '\r' && *pRaw != '\n' && pRaw < ptr + len)
+			pRaw++;
+		*pRaw = 0;
 
-	/* find line feed */
-	pRaw = ptr;
-	while(*pRaw != '\r' && *pRaw != '\n' && pRaw < ptr + len)
-		pRaw++;
-	*pRaw = 0;
-
-	len = sizeof(cmd_header);
-	pRaw = ptr;
-	/* separate by space to get paramter */
-	for (i = 0; ; i++) {
-		ptr = strsep((char **)&pRaw, " ");
-		if (ptr != NULL && osal_strtol(ptr, 16, &val) == 0)
-			cmd[len++] = val;
-		else
-			break;
-	}
-
-	/* check input size and also boundary check */
-	if (cmd[10] != (i - 2) || cmd[10] > 25) {
-		BTMTK_ERR("input antenna parameter length incorrect len = %d", cmd[10]);
-		ret = -1;
-		goto done;
+		/* overwrite default value */
+		len = sizeof(cmd_header) - 2;
+		pRaw = ptr;
+		/* separate by space to get paramter */
+		for (i = 0; len < MAX_CMD_LEN; i++) {
+			ptr = strsep((char **)&pRaw, " ");
+			if (ptr != NULL && osal_strtol(ptr, 16, &val) == 0)
+				cmd[len++] = val;
+			else
+				break;
+		}
 	}
 
 	/* we only allocate 32 bytes cmd buffer, only 25 pins are allowed,
@@ -1145,8 +1147,99 @@ int32_t btmtk_intcmd_wmt_send_antenna_cmd(struct hci_dev *hdev)
 	ret = p_inter_cmd->result;
 
 done:
-	if (p_img)
-		vfree(p_img);
+	vfree(p_img);
+	return ret;
+}
+
+int32_t btmtk_intcmd_wmt_send_antswap_cmd(struct hci_dev *hdev)
+{
+	#define BT_ANTSWAP_CFG_TAG	"wifi_antswap"
+
+	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
+	struct bt_internal_cmd *p_inter_cmd = &cif_dev->internal_cmd;
+	uint32_t i = 0, len = cif_dev->fw_cfg_len + 1, ret = 0;
+	uint8_t *p_img = NULL, *ptr = NULL, *pRaw = NULL, findTag[32] = {0};
+	uint8_t cmd[MAX_CMD_LEN] = {0};
+	long val = 0;
+	uint8_t cmd_header[] =  {0x01, 0x6F, 0xFC, 0x00, 0x01, 0x55, 0x03, 0x00, 0x02};
+
+	p_img = vmalloc(sizeof(uint8_t) * len);
+	if (p_img == NULL) {
+		BTMTK_WARN("%s: p_img is NULL, vmalloc fail. Ignore antswap setting", __func__);
+		return -1;
+	}
+	memcpy(p_img, cif_dev->fw_cfg, len - 1);
+	p_img[len - 1] = 0;
+	/* find tag: [BT_ANTSWAP_CFG_TAG] */
+	if (snprintf(findTag, sizeof(findTag), "%s: ", BT_ANTSWAP_CFG_TAG) < 0) {
+		BTMTK_ERR("%s: snprintf error", __func__);
+		ret = -1;
+		goto done;
+	}
+
+	ptr = strstr(p_img, findTag);
+	if (ptr == NULL) {
+		BTMTK_WARN("%s: ptr is NULL, do not get corresponding tag. Ignore antswap setting", __func__);
+		goto done;
+	}
+
+	memcpy(cmd, cmd_header, sizeof(cmd_header));
+
+	/*
+	 * command and event example
+	 *  0  1  2  3  4  5  6  7  8  9  A
+	 * 01 6F FC PP 01 55 LL LL 02 MM NN XX XX XX
+	 * PP : WMT length = LL + 4
+	 * LL LL : length = NN + 3
+	 * MM : ant swap mode
+	 * NN : ant pin num
+	 * XX XX : NN bytes data
+	 * 02 55 02 00 00 SS
+	 * SS : status
+	 */
+
+	/* parse parameter */
+	ptr += (int)strlen(findTag);
+
+	/* find line feed */
+	pRaw = ptr;
+	while(*pRaw != '\r' && *pRaw != '\n' && pRaw < ptr + len)
+		pRaw++;
+	*pRaw = 0;
+
+	len = sizeof(cmd_header);
+	pRaw = ptr;
+	/* separate by space to get paramter */
+	for (i = 0; len < MAX_CMD_LEN; i++) {
+		ptr = strsep((char **)&pRaw, " ");
+		if (ptr != NULL && osal_strtol(ptr, 16, &val) == 0)
+			cmd[len++] = val;
+		else
+			break;
+	}
+
+	/* we only allocate 32 bytes cmd buffer, only 25 pins are allowed,
+	 * so total length won't more than a byte, cmd[7] is not neccessary to assign value */
+	cmd[3] = cmd[6] + 4;
+
+	BTMTK_DBG_RAW(cmd, len, "%s: Send: ", __func__);
+
+	down(&cif_dev->internal_cmd_sem);
+	cif_dev->event_intercept = TRUE;
+	p_inter_cmd->waiting_event = 0xE4;
+	p_inter_cmd->pending_cmd_opcode = 0xFC6F;
+	p_inter_cmd->wmt_opcode = WMT_OPCODE_ANT_EFEM;
+	p_inter_cmd->result = WMT_EVT_INVALID;
+
+	btmtk_main_send_cmd(g_sbdev, cmd, len, NULL, 0, 0, 0, BTMTK_TX_WAIT_VND_EVT);
+
+	cif_dev->event_intercept  = FALSE;
+	up(&cif_dev->internal_cmd_sem);
+	BTMTK_INFO("[InternalCmd] %s done, result = %s", __func__, _internal_evt_result(p_inter_cmd->result));
+	ret = p_inter_cmd->result;
+
+done:
+	vfree(p_img);
 	return ret;
 }
 
@@ -1283,7 +1376,6 @@ int32_t btmtk_intcmd_query_thermal(void)
 
 	if (ret <= 0) {
 		BTMTK_ERR("Unable to send thermal cmd");
-		up(&cif_dev->internal_cmd_sem);
 		return -1;
 	}
 
@@ -1342,6 +1434,103 @@ int32_t btmtk_intcmd_wmt_blank_status(struct hci_dev *hdev, int32_t blank)
 	return 0;
 }
 
+/* btmtk_intcmd_wmt_tssi_cfg()
+ *
+ *    Send bt_tssi_from_wifi command to FW for 6631
+ *
+ * Arguments:
+ *    N/A
+ *
+ * Return Value:
+ *    N/A
+ *
+ */
+int32_t btmtk_intcmd_wmt_tssi_cfg(void)
+{
+	#define BT_TSSI_FROM_WIFI_TAG	"bt_tssi_from_wifi"
+	#define BT_TSSI_TARGET_TAG	"bt_tssi_target"
+	#define TAG_NUM 2
+
+	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
+	struct bt_internal_cmd *p_inter_cmd = &cif_dev->internal_cmd;
+	uint32_t i = 0, j = 0, len = cif_dev->fw_cfg_len + 1, ret = 0;
+	uint8_t *p_img = NULL, *ptr = NULL, *pRaw = NULL, *tag_ptr[TAG_NUM], tag[TAG_NUM][32] = {0};
+	uint8_t cmd[MAX_CMD_LEN] = {0};
+	long val = 0;
+	uint8_t cmd_header[] =  {0x01, 0x6F, 0xFC, 0x08, 0x01, 0x02, 0x04, 0x00, 0x10};	/* Connac1 Adie setting */
+
+	BTMTK_INFO("[InternalCmd] %s", __func__);
+	memset(tag_ptr, 0, TAG_NUM * sizeof(tag_ptr[0]));
+	p_img = vmalloc(sizeof(uint8_t) * len);
+	if (p_img == NULL) {
+		BTMTK_WARN("%s: p_img is NULL, vmalloc fail. Ignore tssi setting", __func__);
+		return -1;
+	}
+	memcpy(p_img, cif_dev->fw_cfg, len - 1);
+	p_img[len - 1] = 0;
+	/* find tag: BT_TSSI_CFG_TAG */
+	if (snprintf(tag[0], sizeof(tag[0]), "%s: ", BT_TSSI_FROM_WIFI_TAG) < 0 ||
+		snprintf(tag[1], sizeof(tag[1]), "%s: ", BT_TSSI_TARGET_TAG) < 0)  {
+		BTMTK_ERR("%s: snprintf error", __func__);
+		ret = -1;
+		goto done;
+	}
+
+	tag_ptr[0] = strstr(p_img, tag[0]);
+	tag_ptr[1] = strstr(p_img, tag[1]);
+	if (tag_ptr[0] == NULL || tag_ptr[1] == NULL) {
+		BTMTK_WARN("%s: ptr is NULL, do not get corresponding tag. Ignore tssi setting", __func__);
+		goto done;
+	}
+
+	memcpy(cmd, cmd_header, sizeof(cmd_header));
+	for (len = sizeof(cmd_header); j < TAG_NUM; j++) {
+		/* parse parameter */
+		ptr = tag_ptr[j] + (int)strlen(tag[j]);
+
+		/* find line feed */
+		pRaw = ptr;
+		while(*pRaw != '\r' && *pRaw != '\n' && pRaw < ptr + len)
+			pRaw++;
+		*pRaw = 0;
+
+		/* separate by space to get paramter */
+		for (i = 0, pRaw = ptr; len < MAX_CMD_LEN; i++) {
+			ptr = strsep((char **)&pRaw, " ");
+			if (ptr != NULL && osal_strtol(ptr, 10, &val) == 0) {
+				if (val & 0xFF00) {
+					cmd[len++] = (val & 0x00FF) >> 0;
+					cmd[len++] = (val & 0xFF00) >> 8;
+				}
+				else
+					cmd[len++] = val;
+			}
+			else
+				break;
+		}
+	}
+
+	BTMTK_DBG_RAW(cmd, len, "%s: Send: ", __func__);
+
+	down(&cif_dev->internal_cmd_sem);
+	cif_dev->event_intercept = TRUE;
+	p_inter_cmd->waiting_event = 0xE4;
+	p_inter_cmd->pending_cmd_opcode = 0xFC6F;
+	p_inter_cmd->wmt_opcode = WMT_OPCODE_TSSI_CFG;
+	p_inter_cmd->result = WMT_EVT_INVALID;
+
+	btmtk_main_send_cmd(g_sbdev, cmd, len, NULL, 0, 0, 0, BTMTK_TX_WAIT_VND_EVT);
+
+	cif_dev->event_intercept  = FALSE;
+	up(&cif_dev->internal_cmd_sem);
+	BTMTK_INFO("[InternalCmd] %s done, result = %s", __func__, _internal_evt_result(p_inter_cmd->result));
+	ret = p_inter_cmd->result;
+
+done:
+	vfree(p_img);
+	return ret;
+}
+
 /* btmtk_intcmd_wmt_utc_sync
  *
  *    Send time sync command to FW to synchronize time
@@ -1357,7 +1546,7 @@ int32_t btmtk_intcmd_wmt_utc_sync(void)
 {
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 	struct bt_internal_cmd *p_inter_cmd = &cif_dev->internal_cmd;
-	uint8_t cmd[] =  {0x01, 0x6F, 0xFC, 0x01, 0x0C,
+	uint8_t cmd[] =  {0x01, 0x6F, 0xFC, 0x0C, 0x01,
 			  0xF0, 0x09, 0x00, 0x02,
 			  0x00, 0x00, 0x00, 0x00,	/* UTC time second unit */
 			  0x00, 0x00, 0x00, 0x00};	/* UTC time microsecond unit*/
@@ -1454,6 +1643,21 @@ int32_t btmtk_intcmd_set_fw_log(uint8_t flag)
 	if (ret < 0) {
 		BTMTK_ERR("Send F/W log cmd failed!\n");
 		return ret;
+	}
+	return 0;
+}
+
+int32_t btmtk_load_fw_cfg(void)
+{
+	#define BT_FW_CFG_FILE	"BT_FW.cfg"
+	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
+
+	BTMTK_INFO("%s: load config [%s]", __func__, BT_FW_CFG_FILE);
+	btmtk_load_code_from_bin(&cif_dev->fw_cfg, BT_FW_CFG_FILE, NULL, &cif_dev->fw_cfg_len, 10);
+
+	if (cif_dev->fw_cfg == NULL) {
+		BTMTK_ERR("%s: get config file fail!", __func__);
+		return 1;
 	}
 	return 0;
 }
@@ -1565,6 +1769,13 @@ int32_t btmtk_intcmd_send_connfem_cmd(void)
 	return p_inter_cmd->result;
 }
 
+#if SUPPORT_BEIF
+void btmtk_set_beif_reg(void)
+{
+	beif_notify_fw();
+}
+#endif
+
 /* btmtk_set_power_on
  *
  *    BT On flow including all steps exclude BT func on commaond
@@ -1582,12 +1793,13 @@ int32_t btmtk_intcmd_send_connfem_cmd(void)
 int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 {
 	int ret;
-	bool skip_up_sem = FALSE;
 	int sch_ret = -1;
+	unsigned int chip_id = 0, adie_id = 0;
+	bool is_wmt_power_on_fail = FALSE;
+
 	struct sched_param sch_param;
 	struct btmtk_dev *bdev = hci_get_drvdata(hdev);
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
-	bool is_wmt_power_on_error = false;
 
 	if (g_bt_trace_pt)
 		bt_dbg_tp_evt(TP_ACT_PWR_ON, 0, 0, NULL);
@@ -1668,7 +1880,11 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	cif_dev->psm.sleep_flag = FALSE;
 	cif_dev->psm.wakeup_flag = FALSE;
 	cif_dev->psm.result = 0;
+#if (SUPPORT_BEIF == 0)
 	cif_dev->psm.force_on = FALSE;
+#else
+	cif_dev->psm.force_on = TRUE;
+#endif
 
 #if (USE_DEVICE_NODE == 1)
 	btmtk_rx_flush();
@@ -1683,8 +1899,9 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	init_waitqueue_head(&cif_dev->tx_waitq);
 	cif_dev->tx_thread = kthread_create(btmtk_tx_thread, bdev, "bt_tx_ps");
 	if (IS_ERR(cif_dev->tx_thread)) {
-		BTMTK_DBG("btmtk_tx_thread failed to start!");
 		ret = PTR_ERR(cif_dev->tx_thread);
+		BTMTK_INFO("ret = %d, btmtk_tx_thread failed to start!", ret);
+		cif_dev->tx_thread = NULL;
 		goto thread_create_error;
 	}
 
@@ -1735,21 +1952,48 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	cif_dev->rst_count = 0;
 	cif_dev->rst_flag = FALSE;
 
-	/* 9.5 send connfem command before BT on */
+	/* 10. get chip, adie id and load BT_FW.cfg file */
+	chip_id = conninfra_get_ic_info(CONNSYS_SOC_CHIPID);
+	adie_id = conninfra_get_ic_info(CONNSYS_ADIE_CHIPID);
+	ret = btmtk_load_fw_cfg();
+	if (ret) {
+		BTMTK_ERR("skip antenna & tssi settings");
+		goto load_fw_cfg_error;
+	}
+
+	/* 10.1 send connfem command before BT on */
 	ret = btmtk_intcmd_send_connfem_cmd();
 	if (ret) {
 		BTMTK_ERR("btmtk_send_confem_cmd fail");
 		//goto wmt_power_on_error;
 	}
 
-	/* 9.6 send antenna command before BT on */
-	ret = btmtk_intcmd_wmt_send_antenna_cmd(hdev);
+#if BT_ANTENNA_CFG
+	/* 10.2 send bt antenna command before BT on */
+	ret = btmtk_intcmd_wmt_send_antenna_cmd(hdev, chip_id, adie_id);
 	if (ret) {
-		BTMTK_ERR("btmtk_send_wmt_antenna_cmd fail");
+		BTMTK_WARN("btmtk_send_wmt_antenna_cmd fail");
 		//goto wmt_power_on_error;
 	}
 
-	/* 10. send WMT cmd to set BT on */
+	/* 10.3 send wifi antswap command before BT on */
+	ret = btmtk_intcmd_wmt_send_antswap_cmd(hdev);
+	if (ret) {
+		BTMTK_WARN("btmtk_send_wmt_antswap_cmd fail");
+		//goto wmt_power_on_error;
+	}
+#endif
+
+	/* 10.4 send tssi command before BT on for 6631 */
+	if (adie_id == 0x6631)
+		btmtk_intcmd_wmt_tssi_cfg();
+
+load_fw_cfg_error:
+	/* 10.5 free BT_FW.cfg file */
+	if (cif_dev->fw_cfg)
+		vfree(cif_dev->fw_cfg);
+
+	/* 11. send WMT cmd to set BT on */
 	ret = btmtk_intcmd_wmt_power_on(hdev);
 	up(&cif_dev->halt_sem);
 
@@ -1768,8 +2012,7 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 		return -EIO;
 	else if (ret) {
 		BTMTK_ERR("btmtk_intcmd_wmt_power_on fail");
-		skip_up_sem = TRUE;
-		is_wmt_power_on_error = true;
+		is_wmt_power_on_fail = TRUE;
 		goto wmt_power_on_error;
 	}
 
@@ -1777,8 +2020,12 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	btmtk_intcmd_wmt_utc_sync();
 	btmtk_intcmd_wmt_blank_status(hdev, cif_dev->blank_state);
 
+#if (SUPPORT_BEIF == 0)
 	/* Set bt to sleep mode */
 	btmtk_set_sleep(hdev, TRUE);
+#else
+	schedule_delayed_work(&cif_dev->normal_sleep_work, msecs_to_jiffies(1000));
+#endif
 
 	return 0;
 
@@ -1802,13 +2049,11 @@ mcu_error:
 		bt_pwrctrl_post_off();
 	}
 
-	if (!is_wmt_power_on_error)
+	if (!is_wmt_power_on_fail)
 		up(&cif_dev->halt_sem);
 
 conninfra_error:
 	cif_dev->bt_state = FUNC_OFF;
-	if (!skip_up_sem)
-		up(&cif_dev->halt_sem);
 	return ret;
 }
 
@@ -1848,6 +2093,10 @@ int32_t btmtk_set_power_off(struct hci_dev *hdev, u_int8_t for_precal)
 		up(&cif_dev->halt_sem);
 		return 0;
 	}
+
+#if SUPPORT_BEIF
+	cancel_delayed_work_sync(&cif_dev->normal_sleep_work);
+#endif
 
 	/* 1. Send WMT cmd to set BT off */
 	btmtk_intcmd_wmt_power_off(hdev);

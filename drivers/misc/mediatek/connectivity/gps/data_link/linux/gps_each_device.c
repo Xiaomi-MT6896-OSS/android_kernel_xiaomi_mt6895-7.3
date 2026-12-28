@@ -2,7 +2,7 @@
 /*
  * Copyright (c) 2019 - 2021 MediaTek Inc.
  */
-
+#include <asm/arch_timer.h>
 #include "gps_each_device.h"
 #include "gps_each_link.h"
 #include "gps_dsp_fsm.h"
@@ -15,6 +15,10 @@
 #include "gps_dl_subsys_reset.h"
 #include "gps_dl_hist_rec.h"
 #include "gps_dl_linux_plat_drv.h"
+#include "gps_dl_hw_api.h"
+#if GPS_DL_GET_PLATFORM_CLOCK_FREQ
+#include "gps_dl_linux_clock_mng.h"
+#endif
 
 static ssize_t gps_each_device_read(struct file *filp,
 	char __user *buf, size_t count, loff_t *f_pos)
@@ -156,11 +160,15 @@ static int gps_each_device_open(struct inode *inode, struct file *filp)
 		if (0 == retval) {
 			dev->is_open = true;
 			gps_each_link_rec_reset(dev->index);
+			return 0;
 		} else
 			return retval;
 	}
 
-	return 0;
+	GDL_LOGXW(dev->index, "major = %d, minor = %d, pid = %d, reopen fail",
+		imajor(inode), iminor(inode), current->pid);
+
+	return -EBUSY;
 }
 
 static int gps_each_device_hw_resume(enum gps_dl_link_id_enum link_id, bool revert_for_mvcd)
@@ -226,10 +234,24 @@ static int gps_each_device_hw_suspend(enum gps_dl_link_id_enum link_id, bool nee
 #define GPSDL_IOC_GPS_HW_RESUME        19
 #define GPSDL_IOC_GPS_LISTEN_RST_EVT   20
 #define GPSDL_IOC_GPS_GET_MD_STATUS    21
+#define GPSDL_IOC_GPS_GET_DSP_BOOTUP_INFO     23
+#define GPSDL_IOC_GPS_GET_CWDSP_BOOTUP_INFO   24
+#define GPSDL_IOC_GPS_DSP_MVCD_FRAGEMENT_NO   25
+#define GPSDL_IOC_GPS_CWDSP_MVCD_FRAGEMENT_NO 26
+#define GPSDL_IOC_GPS_CTRL_L5_LNA      27
+#define GPSDL_IOC_GPS_GET_BOOT_TIME    28
+#if 0
+#define GPSDL_IOC_GPS_EAP_SAP_TIMESYNC 29
+#endif
+#define GPSDL_IOC_GET_PLATFORM_CLOCK_FREQ     30
+#define GPSDL_IOC_GPS_N1_GET_DSP_BOOTUP_INFO   38
+#define GPSDL_IOC_GPS_N1_DSP_MVCD_FRAGEMENT_NO 39
 
 static int gps_each_device_ioctl_inner(struct file *filp, unsigned int cmd, unsigned long arg, bool is_compat)
 {
 	struct gps_each_device *dev; /* device information */
+	struct boot_time_info gps_boot_time;
+	unsigned long flags;
 	int retval;
 	unsigned int md2gps_status = 0;
 
@@ -391,6 +413,11 @@ static int gps_each_device_ioctl_inner(struct file *filp, unsigned int cmd, unsi
 		if (b13_gps_status_addr != 0) {
 			do {
 				char *addr = ioremap((phys_addr_t)b13_gps_status_addr, 0x4);
+				if (addr == NULL) {
+					retval = -EFAULT;
+					GDL_LOGXE_ONF(dev->index, "Can't get MD2GPS_REG in this platform\n");
+					break;
+				}
 
 				md2gps_status = *(unsigned int *)addr;
 				GDL_LOGXI_ONF(dev->index, "MD2GPS_REG (0x%x), md2gps_status=0x%x\n",
@@ -404,6 +431,139 @@ static int gps_each_device_ioctl_inner(struct file *filp, unsigned int cmd, unsi
 			GDL_LOGXE_ONF(dev->index, "Can't get MD2GPS_REG in this platform\n");
 		}
 		break;
+	case GPSDL_IOC_GPS_GET_BOOT_TIME:
+		if (arg == 0)
+			retval = -EINVAL;
+		else
+			retval = 0;
+		local_irq_save(flags);
+		#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+		gps_boot_time.now_time = ktime_get_boottime_ns();
+		gps_boot_time.arch_counter = __arch_counter_get_cntvct();
+		#else
+		gps_boot_time.now_time = ktime_get_boot_ns();
+		gps_boot_time.arch_counter = arch_counter_get_cntvct();
+		#endif
+		local_irq_restore(flags);
+		if (copy_to_user((char __user *)arg, &gps_boot_time, sizeof(struct boot_time_info))) {
+			GDL_LOGXI_ONF(dev->index,
+			"GPSDL_IOC_GPS_GET_BOOT_TIME: copy_to_user error");
+			retval = -EFAULT;
+		}
+		GDL_LOGXI_ONF(dev->index,
+			"GPSDL_IOC_GPS_GET_BOOT_TIME now_time = %lld,arch_counter = %lld",
+			gps_boot_time.now_time, gps_boot_time.arch_counter);
+		break;
+	case GPSDL_IOC_GPS_GET_DSP_BOOTUP_INFO:
+	{
+		struct gps_dl_hw_mvcd_gps_bootup_info bootup_info;
+
+		if (!dev->is_open) {
+			retval = -EFAULT;
+			GDL_LOGXI_ONF(dev->index,
+				"GPSDL_IOC_GPS_GET_DSP_BOOTUP_INFO retval = %d, is_open = %d", retval, dev->is_open);
+			break;
+		}
+		if (gps_dl_hw_gps_get_bootup_info((enum gps_dl_link_id_enum)dev->index, 0, &bootup_info)) {
+			if (copy_to_user((int __user *)arg, &bootup_info, sizeof(bootup_info)))
+				retval = -EFAULT;
+			else
+				retval = 0;
+		} else {
+			retval = -EFAULT;
+		}
+		break;
+	}
+	case GPSDL_IOC_GPS_GET_CWDSP_BOOTUP_INFO:
+	{
+		struct gps_dl_hw_mvcd_gps_bootup_info bootup_info;
+
+		if (!dev->is_open) {
+			retval = -EFAULT;
+			GDL_LOGXI_ONF(dev->index,
+				"GPSDL_IOC_GPS_GET_CWDSP_BOOTUP_INFO retval = %d, is_open = %d", retval, dev->is_open);
+			break;
+		}
+		if (gps_dl_hw_gps_get_bootup_info((enum gps_dl_link_id_enum)dev->index, 1, &bootup_info)) {
+			if (copy_to_user((int __user *)arg, &bootup_info, sizeof(bootup_info)))
+				retval = -EFAULT;
+			else
+				retval = 0;
+		} else {
+			retval = -EFAULT;
+		}
+		break;
+	}
+	case GPSDL_IOC_GPS_DSP_MVCD_FRAGEMENT_NO:
+		if (!dev->is_open) {
+			retval = -EFAULT;
+			GDL_LOGXI_ONF(dev->index,
+				"GPSDL_IOC_GPS_DSP_MVCD_FRAGEMENT_NO retval = %d, is_open = %d", retval, dev->is_open);
+			break;
+		}
+		if (gps_dl_hw_gps_send_dsp_fragement_num((enum gps_dl_link_id_enum)dev->index, 0, (unsigned int)arg))
+			retval = 0;
+		else
+			retval = -EFAULT;
+		break;
+	case GPSDL_IOC_GPS_CWDSP_MVCD_FRAGEMENT_NO:
+		if (!dev->is_open) {
+			retval = -EFAULT;
+			GDL_LOGXI_ONF(dev->index,
+				"GPSDL_IOC_GPS_CWDSP_MVCD_FRAGEMENT_NO retval = %d, is_open = %d", retval,
+				dev->is_open);
+			break;
+		}
+		if (gps_dl_hw_gps_send_dsp_fragement_num((enum gps_dl_link_id_enum)dev->index, 1, (unsigned int)arg))
+			retval = 0;
+		else
+			retval = -EFAULT;
+		break;
+#if GPS_DL_GET_PLATFORM_CLOCK_FREQ
+	case GPSDL_IOC_GET_PLATFORM_CLOCK_FREQ:
+		retval = gps_dl_clock_mng_get_platform_clock();
+		break;
+#endif
+	case GPSDL_IOC_GPS_N1_GET_DSP_BOOTUP_INFO:
+	{
+		struct gps_dl_hw_mvcd_n1_dsp_bootup_info bootup_info;
+
+		if (!dev->is_open) {
+			retval = -EFAULT;
+			GDL_LOGXI_ONF(dev->index,
+				"GPSDL_IOC_GPS_N1_GET_DSP_BOOTUP_INFO retval = %d, is_open = %d", retval, dev->is_open);
+			break;
+		}
+		if (gps_dl_hw_gps_n1_get_bootup_info(&bootup_info)) {
+			if (copy_to_user((int __user *)arg, &bootup_info, sizeof(bootup_info)))
+				retval = -EFAULT;
+			else
+				retval = 0;
+		} else {
+			retval = -EFAULT;
+		}
+		break;
+	}
+	case GPSDL_IOC_GPS_N1_DSP_MVCD_FRAGEMENT_NO:
+	{
+		enum gps_dl_hw_mvcd_n1_dsp_segment_type segment_type;
+		unsigned int sv_id;
+
+		if (!dev->is_open) {
+			retval = -EFAULT;
+			GDL_LOGXI_ONF(dev->index,
+				"GPSDL_IOC_GPS_N1_DSP_MVCD_FRAGEMENT_NO retval = %d, is_open = %d", retval,
+				dev->is_open);
+			break;
+		}
+		segment_type = (enum gps_dl_hw_mvcd_n1_dsp_segment_type)((arg & 0x0000FF00) >> 8);
+		sv_id = (unsigned int)(arg & 0x000000FF);
+		if (gps_dl_hw_n1_gps_send_dsp_fragement_num(segment_type, sv_id))
+			retval = 0;
+		else
+			retval = -EFAULT;
+		break;
+	}
 	default:
 		retval = -EFAULT;
 		GDL_LOGXI_DRW(dev->index, "cmd = %d, not support", cmd);
@@ -454,17 +614,23 @@ int gps_dl_cdev_setup(struct gps_each_device *dev, int index)
 		return result;
 	}
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 	dev->cls = class_create(dev->cfg.dev_name);
+#else
+	dev->cls = class_create(THIS_MODULE, dev->cfg.dev_name);
+#endif
 	if (IS_ERR(dev->cls)) {
 		GDL_LOGE("class_create fail on %s", dev->cfg.dev_name);
 		return -1;
 	}
 
+#if (!GPS_DL_DISABLE_AP_MODE_DEVICENODE)
 	dev->dev = device_create(dev->cls, NULL, dev->devno, NULL, dev->cfg.dev_name);
 	if (IS_ERR(dev->dev)) {
 		GDL_LOGE("device_create fail on %s", dev->cfg.dev_name);
 		return -1;
 	}
+#endif
 
 	return 0;
 }

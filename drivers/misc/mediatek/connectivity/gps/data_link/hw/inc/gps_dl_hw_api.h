@@ -32,9 +32,15 @@ bool gps_dl_hw_gps_dsp_is_off_done(enum gps_dl_link_id_enum link_id);
 void gps_dl_hw_gps_adie_force_off(void);
 void gps_dl_hw_gps_dump_top_rf_cr(void);
 void gps_dl_hw_gps_dump_top_rf_temp_cr(void);
+void gps_dl_hw_common_enter_dpstop_dpsleep(void);
+void gps_dl_hw_common_leave_dpstop_dpsleep(void);
+void gps_dl_hw_common_clear_wakeup_source(void);
+void gps_dl_hw_common_dump_after_exit_dpstop_dpsleep(void);
+void gps_dl_hw_common_dump_before_enter_dpstop_dpsleep(void);
 
 int gps_dl_hw_gps_common_on(void);
 int gps_dl_hw_gps_common_off(void);
+void gps_dl_hw_may_set_link_power_flag(enum gps_dl_link_id_enum link_id, bool power_ctrl);
 bool gps_dl_hw_gps_force_wakeup_conninfra_top_off(bool enable);
 void gps_dl_hw_gps_sw_request_emi_usage(bool request);
 void gps_dl_hw_gps_sw_request_peri_usage(bool request);
@@ -52,10 +58,12 @@ enum GDL_RET_STATUS gps_dl_hw_mcub_dsp_read_request(
 
 void gps_dl_hw_set_gps_emi_remapping(unsigned int _20msb_of_36bit_phy_addr);
 unsigned int gps_dl_hw_get_gps_emi_remapping(void);
+
 #if GPS_DL_USE_PERI_REMAP
 void gps_dl_hw_set_gps_peri_remapping(unsigned int _20msb_of_36bit_phy_addr);
 unsigned int gps_dl_hw_get_gps_peri_remapping(void);
 #endif
+
 void gps_dl_hw_set_dma_start(enum gps_dl_hal_dma_ch_index channel,
 	struct gdl_hw_dma_transfer *p_transfer);
 
@@ -64,18 +72,6 @@ void gps_dl_hw_set_dma_stop(enum gps_dl_hal_dma_ch_index channel);
 bool gps_dl_hw_get_dma_int_status(enum gps_dl_hal_dma_ch_index channel);
 
 unsigned int gps_dl_hw_get_dma_left_len(enum gps_dl_hal_dma_ch_index channel);
-
-struct gps_dl_hw_dma_status_struct {
-	unsigned int wrap_count;
-	unsigned int wrap_to_addr;
-	unsigned int total_count;
-	unsigned int config;
-	unsigned int start_flag;
-	unsigned int intr_flag;
-	unsigned int left_count;
-	unsigned int curr_addr;
-	unsigned int state;
-};
 
 void gps_dl_hw_save_dma_status_struct(
 	enum gps_dl_hal_dma_ch_index ch, struct gps_dl_hw_dma_status_struct *p);
@@ -113,6 +109,24 @@ struct gps_dl_hw_link_status_struct {
 	bool tx_dma_done;
 };
 
+struct gps_dl_hw_mvcd_gps_bootup_info {
+	unsigned int code_size;
+	unsigned int start_addr;
+	unsigned int exec_addr;
+	unsigned int cipher_key;
+	unsigned int frag_num;
+};
+
+enum gps_dl_hw_mvcd_n1_dsp_segment_type {
+	N1_MVCD_PILOT = 0,
+	N1_MVCD_DATA_PRN,
+	N1_MVCD_2ND_CODE,
+};
+
+struct gps_dl_hw_mvcd_n1_dsp_bootup_info {
+	unsigned int ldpc_count;
+};
+
 void gps_dl_hw_get_link_status(
 	enum gps_dl_link_id_enum link_id, struct gps_dl_hw_link_status_struct *p);
 
@@ -123,12 +137,14 @@ void gps_dl_hw_print_usrt_status_struct(
 	enum gps_dl_link_id_enum link_id, struct gps_dl_hw_usrt_status_struct *p);
 
 void gps_dl_hw_dump_sleep_prot_status(void);
+void gps_dl_hw_dump_gps_active_status(void);
 void gps_dl_hw_dump_host_csr_gps_info(bool force_show_log);
 void gps_dl_hw_dump_host_csr_conninfra_info(bool force_show_log);
 void gps_dl_hw_print_hw_status(enum gps_dl_link_id_enum link_id, bool dump_rf_cr);
 void gps_dl_hw_do_gps_a2z_dump(void);
 void gps_dl_hw_print_usrt_status(enum gps_dl_link_id_enum link_id);
 bool gps_dl_hw_poll_usrt_dsp_rx_empty(enum gps_dl_link_id_enum link_id);
+void gps_dl_hw_gps_dump_gps_rf_cr_new(void);
 void gps_dl_hw_gps_dump_gps_rf_cr(void);
 void gps_dl_hw_gps_dump_gps_rf_temp_cr(void);
 void gps_dl_hw_print_ms_counter_status(void);
@@ -161,6 +177,12 @@ void gps_dl_hw_disclaim_pta_used_by_gps(void);
 void gps_dl_hw_set_pta_blanking_parameter(bool use_direct_path);
 
 unsigned int gps_dl_hw_get_mcub_a2d1_cfg(enum gps_dl_link_id_enum link_id, bool is_1byte_mode);
+bool gps_dl_hw_gps_get_bootup_info(enum gps_dl_link_id_enum link_id,
+	bool is_cw_dsp, struct gps_dl_hw_mvcd_gps_bootup_info *bootup_info);
+bool gps_dl_hw_gps_send_dsp_fragement_num(enum gps_dl_link_id_enum link_id, bool is_cw_dsp, unsigned int fragement_num);
+bool gps_dl_hw_gps_n1_get_bootup_info(struct gps_dl_hw_mvcd_n1_dsp_bootup_info *bootup_info);
+bool gps_dl_hw_n1_gps_send_dsp_fragement_num(enum gps_dl_hw_mvcd_n1_dsp_segment_type segment_type,
+		unsigned int sv_id);
 
 #endif /* _GPS_DL_HW_API_H */
 

@@ -25,6 +25,29 @@
 #include "mtk-mml-mmp.h"
 
 #define MML_DEFAULT_END_NS	15000000
+#define MML_DEFAULT_PANEL_PX	(MML_DEFAULT_PANEL_W * MML_DEFAULT_PANEL_H)
+
+static enum mml_ycbcr_profile color_desc_to_profile(const struct mml_color_desc *color)
+{
+	switch (color->ycbcr_enc) {
+	case MML_YCBCR_ENC_BT709:
+		return color->color_range == MML_COLOR_RANGE_FULL ?
+			MML_YCBCR_PROFILE_FULL_BT709 : MML_YCBCR_PROFILE_BT709;
+	case MML_YCBCR_ENC_BT2020:
+	case MML_YCBCR_ENC_BT2020_CON:
+		return color->color_range == MML_COLOR_RANGE_FULL ?
+			MML_YCBCR_PROFILE_FULL_BT2020 : MML_YCBCR_PROFILE_BT2020;
+	default:
+		return color->color_range == MML_COLOR_RANGE_FULL ?
+			MML_YCBCR_PROFILE_FULL_BT601 : MML_YCBCR_PROFILE_BT601;
+	}
+}
+
+static void mml_drm_update_color(struct mml_frame_data *data)
+{
+	if (data->color.ycbcr_enc)
+		data->profile = color_desc_to_profile(&data->color);
+}
 
 /* set to 0 to disable reuse config */
 int mml_reuse = 1;
@@ -763,6 +786,11 @@ s32 mml_drm_submit(struct mml_drm_ctx *ctx, struct mml_submit *submit,
 	if (submit->info.mode == MML_MODE_RACING && !submit->info.act_time)
 		submit->info.act_time = 3375 * submit->info.dest[0].data.height;
 
+	/* new userspace passes color descriptor; keep legacy profile in sync */
+	mml_drm_update_color(&submit->info.src);
+	for (i = 0; i < submit->info.dest_cnt; i++)
+		mml_drm_update_color(&submit->info.dest[i].data);
+
 	/* always do frame info adjust for now
 	 * but this flow should call from hwc/disp in future version
 	 */
@@ -814,10 +842,10 @@ s32 mml_drm_submit(struct mml_drm_ctx *ctx, struct mml_submit *submit,
 		}
 		task->config = cfg;
 		if (submit->info.mode == MML_MODE_RACING) {
-			cfg->layer_w = submit->layer_width;
+			cfg->layer_w = submit->layer.width;
 			if (unlikely(!cfg->layer_w))
 				cfg->layer_w = submit->info.dest[0].compose.width;
-			cfg->layer_h = submit->layer_height;
+			cfg->layer_h = submit->layer.height;
 			if (unlikely(!cfg->layer_h))
 				cfg->layer_h = submit->info.dest[0].compose.height;
 			cfg->disp_hrt = frame_calc_layer_hrt(ctx, &submit->info,
@@ -865,7 +893,7 @@ s32 mml_drm_submit(struct mml_drm_ctx *ctx, struct mml_submit *submit,
 	for (i = 0; i < submit->buffer.dest_cnt; i++) {
 		result = frame_buf_to_task_buf(&task->buf.dest[i],
 				      &submit->buffer.dest[i],
-				      "mml_wrot");
+				      "mml-wrot");
 		if (result) {
 			mml_err("[drm]%s get dest %u dma buf fail", __func__, i);
 			goto err_buf_exit;
@@ -1161,9 +1189,10 @@ static struct mml_drm_ctx *drm_ctx_create(struct mml_dev *mml,
 }
 
 struct mml_drm_ctx *mml_drm_get_context(struct platform_device *pdev,
-					struct mml_drm_param *disp)
+					struct mml_drm_param *disp,
+					struct mml_drm_ctx *dctx)
 {
-	struct mml_dev *mml = platform_get_drvdata(pdev);
+	struct mml_dev *mml = dctx ? dctx->mml : platform_get_drvdata(pdev);
 
 	mml_msg("[drm]%s", __func__);
 	if (!mml) {
@@ -1194,6 +1223,7 @@ done:
 	mutex_unlock(&ctx->config_mutex);
 	return idle;
 }
+EXPORT_SYMBOL_GPL(mml_drm_ctx_idle);
 
 static void drm_ctx_release(struct mml_drm_ctx *ctx)
 {
@@ -1235,9 +1265,10 @@ void mml_drm_put_context(struct mml_drm_ctx *ctx)
 }
 EXPORT_SYMBOL_GPL(mml_drm_put_context);
 
-void mml_drm_set_panel_pixel(struct mml_drm_ctx *ctx, u32 pixel)
+void mml_drm_set_panel_pixel(struct mml_drm_ctx *ctx, u32 panel_width, u32 panel_height)
 {
 	struct mml_frame_config *cfg;
+	u32 pixel = panel_width * panel_height;
 
 	ctx->panel_pixel = pixel;
 	mutex_lock(&ctx->config_mutex);
@@ -1250,11 +1281,11 @@ void mml_drm_set_panel_pixel(struct mml_drm_ctx *ctx, u32 pixel)
 }
 EXPORT_SYMBOL_GPL(mml_drm_set_panel_pixel);
 
-s32 mml_drm_racing_config_sync(struct mml_drm_ctx *ctx, struct cmdq_pkt *pkt)
+s32 mml_drm_racing_config_sync(struct mml_drm_ctx *ctx, struct cmdq_pkt *pkt, u32 disp_fid)
 {
 	struct cmdq_operand lhs, rhs;
 
-	mml_msg("[drm]%s for disp", __func__);
+	mml_msg("[drm]%s for disp fid %u", __func__, disp_fid);
 
 	/* debug current task idx */
 	cmdq_pkt_assign_command(pkt, CMDQ_THR_SPR_IDX3,
@@ -1311,11 +1342,16 @@ void mml_drm_split_info(struct mml_submit *submit, struct mml_submit *submit_pq)
 	u32 i;
 
 	/* display layer pixel */
-	submit->layer_width = dest->compose.width;
-	submit->layer_height = dest->compose.height;
+	submit->layer.width = dest->compose.width;
+	submit->layer.height = dest->compose.height;
 
+	mml_drm_update_color(&info->src);
+	for (i = 0; i < info->dest_cnt; i++)
+		mml_drm_update_color(&info->dest[i].data);
 	submit_pq->info = submit->info;
 	submit_pq->buffer = submit->buffer;
+	submit_pq->layer = submit->layer;
+	submit_pq->disp_vdo = submit->disp_vdo;
 	if (submit_pq->job && submit->job)
 		*submit_pq->job = *submit->job;
 	for (i = 0; i < MML_MAX_OUTPUTS; i++)
@@ -1374,3 +1410,80 @@ void mml_drm_split_info(struct mml_submit *submit, struct mml_submit *submit_pq)
 			__func__, dest->data.format);
 }
 EXPORT_SYMBOL_GPL(mml_drm_split_info);
+
+
+/*
+ * Compatibility shims for the Android 16 DRM stack.  The legacy MML driver
+ * only supports the pre-6.12 mode set; advertise only those modes.
+ */
+int mml_drm_get_hw_caps(u32 *mode_caps, u32 *pq_caps)
+{
+	*mode_caps = BIT(MML_MODE_RACING) |
+		BIT(MML_MODE_MML_DECOUPLE) |
+		BIT(MML_MODE_MDP_DECOUPLE);
+	*pq_caps = MML_HW_PQ_HDR | MML_HW_PQ_HDR10 | MML_HW_PQ_HDR10P |
+		MML_HW_PQ_HLG | MML_HW_PQ_HDRVIVID;
+	return 0;
+}
+EXPORT_SYMBOL_GPL(mml_drm_get_hw_caps);
+
+bool mml_drm_query_hw_support(struct mml_frame_info *info)
+{
+	u32 i;
+
+	if (!info)
+		return false;
+	if (info->dest_cnt > MML_MAX_OUTPUTS)
+		info->dest_cnt = MML_MAX_OUTPUTS;
+	if (!info->src.format)
+		return false;
+	info->src.format = format_drm_to_mml(info->src.format, info->src.modifier);
+	mml_drm_update_color(&info->src);
+	if (MML_FMT_BLOCK(info->src.format) &&
+	    ((info->src.width & 0x0f) || (info->src.height & 0x1f)))
+		return false;
+	for (i = 0; i < info->dest_cnt; i++) {
+		struct mml_frame_dest *dest = &info->dest[i];
+		u32 destw = dest->data.width;
+		u32 desth = dest->data.height;
+
+		dest->data.format = format_drm_to_mml(dest->data.format,
+			dest->data.modifier);
+		mml_drm_update_color(&dest->data);
+		if (dest->rotate == MML_ROT_90 || dest->rotate == MML_ROT_270)
+			swap(destw, desth);
+		if (!destw || !desth)
+			return false;
+		if (info->src.width / destw > 20 || info->src.height / desth > 255 ||
+		    destw / info->src.width > 32 || desth / info->src.height > 32)
+			return false;
+		if (dest->pq_config.en && dest->crop.r.width < 48)
+			return false;
+	}
+	return true;
+}
+EXPORT_SYMBOL_GPL(mml_drm_query_hw_support);
+
+int mml_drm_query_multi_layer(struct mml_drm_ctx *dctx,
+	struct mml_frame_info *infos, u32 cnt, u32 duration_us)
+{
+	u32 i;
+
+	/* legacy MML processes one layer per task; multi-layer is not supported */
+	for (i = 0; i < cnt; i++)
+		infos[i].mode = MML_MODE_NOT_SUPPORT;
+	return 0;
+}
+EXPORT_SYMBOL_GPL(mml_drm_query_multi_layer);
+
+void mml_drm_kick_done(struct mml_drm_ctx *dctx)
+{
+	/* legacy MML context_idle already waits for all tasks */
+}
+EXPORT_SYMBOL_GPL(mml_drm_kick_done);
+
+void mml_drm_submit_timeout(void)
+{
+	mml_err("mml_drm_submit timeout");
+}
+EXPORT_SYMBOL_GPL(mml_drm_submit_timeout);

@@ -10,6 +10,7 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
  * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
  */
+#include <linux/delay.h>
 
 #include "plat.h"
 
@@ -18,6 +19,7 @@
 
 #if CFG_FM_CONNAC2
 static int (*whole_chip_reset)(signed int sta);
+static int smc_drv_ops_overwrite(void);
 
 static int fm_pre_whole_chip_rst(enum consys_drv_type drv, char *reason)
 {
@@ -46,15 +48,18 @@ static int drv_sys_spi_read(
 	struct fm_spi_interface *si, unsigned int subsystem,
 	unsigned int addr, unsigned int *data)
 {
-	WCN_DBG(FM_DBG | CHIP, "[0x%08x]=[0x%08x]\n", addr, *data);
-	return conninfra_spi_read(subsystem, addr, data);
+	int ret;
+
+	ret = conninfra_spi_read(subsystem, addr, data);
+	WCN_DBG(FM_DBG | CHIP, "SUB[%u] [0x%08x]=[0x%08x]\n", subsystem, addr, *data);
+	return ret;
 }
 
 static int drv_sys_spi_write(
 	struct fm_spi_interface *si, unsigned int subsystem,
 	unsigned int addr, unsigned int data)
 {
-	WCN_DBG(FM_DBG | CHIP, "[0x%08x]=[0x%08x]\n", addr, data);
+	WCN_DBG(FM_DBG | CHIP, "SUB[%u] [0x%08x]=[0x%08x]\n", subsystem, addr, data);
 	return conninfra_spi_write(subsystem, addr, data);
 }
 #else /* CFG_FM_CONNAC2 */
@@ -287,7 +292,7 @@ static void drv_host_read(
 	}
 
 	WCN_DBG(FM_DBG | CHIP, "read [0x%08x]=[0x%08x]\n",
-		new_addr, addr, *data);
+		new_addr, *data);
 }
 
 static void drv_host_write(
@@ -927,8 +932,8 @@ static bool drv_set_own(void)
 		return false;
 	}
 
-	/* wakeup conninfra */
-	drv_host_write(si, ei->reg_map[CONN_INFRA_WAKEPU_FM], 0x1);
+	/* wakeup conninfra, need write key(0x464D) after mt6858  */
+	drv_host_write(si, ei->reg_map[CONN_INFRA_WAKEPU_FM], 0x464D0001);
 
 	/* polling chipid */
 	for (i = 0; i < MAX_SET_OWN_COUNT; i++) {
@@ -991,7 +996,7 @@ static bool drv_clr_own(void)
 	struct fm_spi_interface *si = &fm_wcn_ops.si;
 	struct fm_ext_interface *ei = &fm_wcn_ops.ei;
 
-	drv_host_write(si, ei->reg_map[CONN_INFRA_WAKEPU_FM], 0x0);
+	drv_host_write(si, ei->reg_map[CONN_INFRA_WAKEPU_FM], 0x464D0000);
 
 	FM_UNLOCK(fm_wcn_ops.own_lock);
 
@@ -1365,7 +1370,7 @@ static int drv_do_ioremap(void)
 		return -1;
 	} else {
 		WCN_DBG(FM_NTC | CHIP, "[FM_SPI] 0x%llx:0x%08x\n",
-			info->spi_phy_addr, info->spi_size);
+			(uint64_t)info->spi_phy_addr, info->spi_size);
 	}
 
 	info->top_phy_addr = ei->base_addr[CONN_HOST_CSR_TOP];
@@ -1378,7 +1383,7 @@ static int drv_do_ioremap(void)
 		return -1;
 	} else {
 		WCN_DBG(FM_NTC | CHIP, "[FM_TOP] 0x%llx:0x%08x\n",
-			info->top_phy_addr, info->top_size);
+			(uint64_t)info->top_phy_addr, info->top_size);
 	}
 
 	info->mcu_phy_addr = ei->base_addr[MCU_CFG_CONSYS];
@@ -1391,7 +1396,7 @@ static int drv_do_ioremap(void)
 		return -1;
 	} else {
 		WCN_DBG(FM_NTC | CHIP, "[FM_MCU] 0x%llx:0x%08x\n",
-			info->mcu_phy_addr, info->mcu_size);
+			(uint64_t)info->mcu_phy_addr, info->mcu_size);
 	}
 
 	return 0;
@@ -1455,7 +1460,20 @@ static unsigned char drv_get_top_index(void)
 
 static unsigned int drv_get_get_adie(void)
 {
-	return 0x6635;
+	unsigned int adie = 0;
+	int retry = 0;
+
+	while (adie == 0) {
+		if (retry > 100) {
+			WCN_DBG(FM_ERR | CHIP, "cannot get adie\n");
+			break;
+		}
+		adie = conninfra_get_ic_info(CONNSYS_ADIE_CHIPID);
+		msleep(50);
+		retry++;
+	}
+
+	return adie;
 }
 
 #if CFG_FM_CONNAC2
@@ -1526,9 +1544,10 @@ static int fm_conninfra_func_on(void)
 		/* set top_ck_en_adie */
 		ret = conninfra_adie_top_ck_en_on(
 			CONNSYS_ADIE_CTL_HOST_FM);
-	} else if (ei->family_id == 0x6877 || ei->family_id == 0x6983)
-		ret = fm_conninfra_set_reg_top_ck_en(0x1);
-	else {
+	} else if (ei->family_id == 0x6877 || ei->family_id == 0x6983) {
+		if (ei->top_clk_en)
+			ret = ei->top_clk_en(0x1);
+	} else {
 		WCN_DBG(FM_ERR | CHIP,
 			"%s: invalid family_id:0x%04x!!!\n",
 			__func__, ei->family_id);
@@ -1560,9 +1579,10 @@ static int fm_conninfra_func_off(void)
 		/* clear top_clk_en_adie */
 		ret = conninfra_adie_top_ck_en_off(
 			CONNSYS_ADIE_CTL_HOST_FM);
-	} else if (ei->family_id == 0x6877 || ei->family_id == 0x6983)
-		ret = fm_conninfra_set_reg_top_ck_en(0x0);
-	else {
+	} else if (ei->family_id == 0x6877 || ei->family_id == 0x6983) {
+		if (ei->top_clk_en)
+			ret = ei->top_clk_en(0x0);
+	} else {
 		WCN_DBG(FM_ERR | CHIP,
 			"%s: invalid family_id:0x%04x!!!\n",
 			__func__, ei->family_id);
@@ -1750,7 +1770,8 @@ int fm_register_irq(struct platform_driver *drv, unsigned int irq_num)
 	return ret;
 }
 
-int fm_register_plat(unsigned int family_id, unsigned int conn_id)
+int fm_register_plat(unsigned int host_id, unsigned int family_id,
+	unsigned int conn_id)
 {
 	struct fm_ext_interface *ei = &fm_wcn_ops.ei;
 	int i = 0;
@@ -1874,16 +1895,13 @@ int fm_register_plat(unsigned int family_id, unsigned int conn_id)
 			ei->base_addr[CONN_RF_SPI_MST_REG] + 0x004;
 		ei->reg_map[FM_CTRL] =
 			ei->base_addr[CONN_RF_SPI_MST_REG] + 0x00C;
+
+		/* no need to do it since mt6878 */
+		if (host_id == 0x6886 || host_id == 0x6897)
+			return smc_drv_ops_overwrite();
 	}
 
 	return drv_do_ioremap();
-}
-
-static bool drv_is_aoc_support(void)
-{
-	struct fm_ext_interface *ei = &fm_wcn_ops.ei;
-
-	return !(ei->family_id == 0x6885 || ei->family_id == 0x6877);
 }
 
 static void register_drv_ops_init(void)
@@ -1897,7 +1915,8 @@ static void register_drv_ops_init(void)
 	ei->get_hw_version = drv_get_hw_version;
 	ei->get_top_index = drv_get_top_index;
 	ei->get_get_adie = drv_get_get_adie;
-	ei->is_aoc_support = drv_is_aoc_support;
+
+	WCN_DBG(FM_NTC | CHIP, "adie=0x%x\n", drv_get_get_adie());
 
 #if CFG_FM_CONNAC2
 	ei->enable_eint = drv_enable_eint;
@@ -1917,6 +1936,7 @@ static void register_drv_ops_init(void)
 	ei->host_post_on = drv_host_post_on;
 	ei->host_pre_off = drv_host_pre_off;
 	ei->host_post_off = drv_host_post_off;
+	ei->top_clk_en = fm_conninfra_set_reg_top_ck_en;
 #else
 	ei->enable_eint = NULL;
 	ei->disable_eint = NULL;
@@ -1935,6 +1955,7 @@ static void register_drv_ops_init(void)
 	ei->host_post_on = NULL;
 	ei->host_pre_off = NULL;
 	ei->host_post_off = NULL;
+	ei->top_clk_en = NULL;
 #endif
 	ei->low_ops_register = connac2x_fm_low_ops_register;
 	ei->low_ops_unregister = connac2x_fm_low_ops_unregister;
@@ -1961,5 +1982,247 @@ int fm_wcn_ops_register(void)
 int fm_wcn_ops_unregister(void)
 {
 	register_drv_ops_uninit();
+	return 0;
+}
+
+/* SMC call for mt6983 family */
+static bool fm_smc_set_own(void)
+{
+	struct fm_ext_interface *ei = &fm_wcn_ops.ei;
+	unsigned int i;
+	int ret = 0;
+
+	ret = FM_LOCK(fm_wcn_ops.own_lock);
+	for (i = 0; ret && i < MAX_SET_OWN_COUNT; i++) {
+		fm_delayms(2);
+		ret = FM_LOCK(fm_wcn_ops.own_lock);
+	}
+
+	/* get lock fail */
+	if (i == MAX_SET_OWN_COUNT) {
+		WCN_DBG(FM_ERR | CHIP, "get own lock fail[%d]\n", ret);
+		return false;
+	}
+
+	ret = fm_smc_call(SMC_FM_SET_OWN);
+	if (ret) {
+		WCN_DBG(FM_ERR | CHIP, "set own fail\n");
+		FM_UNLOCK(fm_wcn_ops.own_lock);
+		return false;
+	}
+
+	if (ei->is_bus_hang && ei->is_bus_hang()) {
+		FM_UNLOCK(fm_wcn_ops.own_lock);
+		return false;
+	}
+
+	/* conn_infra bus debug function setting */
+	/* This is a software workaround for mt6885, mt6891 and mt6893 */
+	if (ei->family_id == 0x6885)
+		conninfra_config_setup();
+
+	return true;
+}
+
+static bool fm_smc_clr_own(void)
+{
+	int ret;
+
+	ret = fm_smc_call(SMC_FM_CLR_OWN);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "clr own fail\n");
+
+	FM_UNLOCK(fm_wcn_ops.own_lock);
+
+	return true;
+}
+
+static int fm_smc_set_reg_top_ck_en(unsigned int val)
+{
+	int ret = 0;
+
+	if (val)
+		ret = fm_smc_call(SMC_FM_TOP_CLK_ON);
+	else
+		ret = fm_smc_call(SMC_FM_TOP_CLK_OFF);
+
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "set top clk fail\n");
+
+	return ret;
+}
+
+static void fm_smc_host_reg_dump(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return;
+	}
+
+	ret = fm_smc_call(SMC_FM_REG_DUMP);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "host reg dump fail\n");
+
+	if (si->clr_own)
+		si->clr_own();
+}
+
+static int fm_smc_host_pre_on(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return -1;
+	}
+
+	ret = fm_smc_call(SMC_FM_PRE_ON);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "host pre on fail\n");
+
+	if (si->clr_own)
+		si->clr_own();
+
+	return ret;
+}
+
+static int fm_smc_host_post_on(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return -1;
+	}
+
+	ret = fm_smc_call(SMC_FM_POST_ON);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "host post on fail\n");
+
+	if (si->clr_own)
+		si->clr_own();
+
+	return ret;
+}
+
+static int fm_smc_host_pre_off(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return -1;
+	}
+
+	ret = fm_smc_call(SMC_FM_PRE_OFF);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "host pre off fail\n");
+
+	if (si->clr_own)
+		si->clr_own();
+
+	return ret;
+}
+
+static int fm_smc_host_post_off(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return -1;
+	}
+
+	ret = fm_smc_call(SMC_FM_POST_OFF);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "host post off fail\n");
+
+	if (si->clr_own)
+		si->clr_own();
+
+	return ret;
+}
+
+static int fm_smc_spi_hopping_on(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return -1;
+	}
+
+	ret = fm_smc_call(SMC_FM_SPI_HOPPING_ON);
+	if (ret) {
+		WCN_DBG(FM_ERR | CHIP, "spi hopping off fail\n");
+		return -1;
+	}
+
+	/* switch SPI clock to 64MHz */
+	if (conninfra_spi_clock_switch(CONNSYS_SPI_SPEED_64M) == -1) {
+		WCN_DBG(FM_ERR | CHIP,
+			"conninfra clock switch 64M fail.\n");
+		ret = -1;
+	}
+
+	if (si->clr_own)
+		si->clr_own();
+
+	return ret;
+}
+
+static int fm_smc_spi_hopping_off(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	int ret = 0;
+
+	if (si->set_own && !si->set_own()) {
+		WCN_DBG(FM_ERR | CHIP, "set_own fail\n");
+		return -1;
+	}
+
+	/* switch SPI clock to 26MHz */
+	if (conninfra_spi_clock_switch(CONNSYS_SPI_SPEED_26M) == -1) {
+		WCN_DBG(FM_ERR | CHIP,
+			"conninfra clock switch 26M fail.\n");
+		return -1;
+	}
+
+	ret = fm_smc_call(SMC_FM_SPI_HOPPING_OFF);
+	if (ret)
+		WCN_DBG(FM_ERR | CHIP, "spi hopping off fail\n");
+
+	if (si->clr_own)
+		si->clr_own();
+
+	return ret;
+}
+
+static int smc_drv_ops_overwrite(void)
+{
+	struct fm_spi_interface *si = &fm_wcn_ops.si;
+	struct fm_ext_interface *ei = &fm_wcn_ops.ei;
+
+	si->set_own = fm_smc_set_own;
+	si->clr_own = fm_smc_clr_own;
+	ei->spi_hopping = fm_smc_spi_hopping_on;
+	ei->disable_spi_hopping = fm_smc_spi_hopping_off;
+	ei->host_reg_dump = fm_smc_host_reg_dump;
+	ei->host_pre_on = fm_smc_host_pre_on;
+	ei->host_post_on = fm_smc_host_post_on;
+	ei->host_pre_off = fm_smc_host_pre_off;
+	ei->host_post_off = fm_smc_host_post_off;
+	ei->top_clk_en = fm_smc_set_reg_top_ck_en;
+
+	WCN_DBG(FM_NTC | CHIP, "FM SMC support turn on.\n");
+
 	return 0;
 }

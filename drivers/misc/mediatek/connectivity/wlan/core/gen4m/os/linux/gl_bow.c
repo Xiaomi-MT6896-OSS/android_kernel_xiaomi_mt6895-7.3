@@ -1,57 +1,7 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
-** Id: @(#) gl_bow.c@@
-*/
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
 /*! \file   gl_bow.c
 *    \brief  Main routines of Linux driver interface for 802.11 PAL (BT 3.0 + HS)
@@ -107,17 +57,20 @@ uint32_t g_arBowRevPalPacketTime[32];
 */
 
 /* forward declarations */
-static ssize_t bow_ampc_read(IN struct file *filp, IN char __user *buf, IN size_t size, IN OUT loff_t *ppos);
+static ssize_t bow_ampc_read(struct file *filp, char __user *buf, size_t size,
+		loff_t *ppos);
 
-static ssize_t bow_ampc_write(IN struct file *filp, OUT const char __user *buf, IN size_t size, IN OUT loff_t *ppos);
+static ssize_t bow_ampc_write(struct file *filp, const char __user *buf,
+		size_t size, loff_t *ppos);
 
-static long bow_ampc_ioctl(IN struct file *filp, IN unsigned int cmd, IN OUT unsigned long arg);
+static long bow_ampc_ioctl(struct file *filp, unsigned int cmd,
+		unsigned long arg);
 
-static unsigned int bow_ampc_poll(IN struct file *filp, IN poll_table * wait);
+static unsigned int bow_ampc_poll(struct file *filp, poll_table *wait);
 
-static int bow_ampc_open(IN struct inode *inodep, IN struct file *filp);
+static int bow_ampc_open(struct inode *inodep, struct file *filp);
 
-static int bow_ampc_release(IN struct inode *inodep, IN struct file *filp);
+static int bow_ampc_release(struct inode *inodep, struct file *filp);
 
 /* character file operations */
 static const struct file_operations bow_ampc_fops = {
@@ -155,11 +108,12 @@ static const struct file_operations bow_ampc_fops = {
 *           FALSE
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t glRegisterAmpc(IN struct GLUE_INFO *prGlueInfo)
+u_int8_t glRegisterAmpc(struct GLUE_INFO *prGlueInfo)
 {
 	ASSERT(prGlueInfo);
 
-	DBGLOG(BOW, INFO, "Register for character device to communicate with 802.11 PAL.\n");
+	DBGLOG(BOW, DEBUG,
+	       "Register for character device to communicate with 802.11 PAL.\n");
 
 	if (prGlueInfo->rBowInfo.fgIsRegistered == TRUE)
 		return FALSE;
@@ -237,11 +191,12 @@ fail_kfifo_alloc:
 *           FALSE
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t glUnregisterAmpc(IN struct GLUE_INFO *prGlueInfo)
+u_int8_t glUnregisterAmpc(struct GLUE_INFO *prGlueInfo)
 {
 	ASSERT(prGlueInfo);
 
-	DBGLOG(BOW, INFO, "Unregister character device for communicating with 802.11 PAL.\n");
+	DBGLOG(BOW, DEBUG,
+	       "Unregister character device for communicating with 802.11 PAL.\n");
 
 	if (prGlueInfo->rBowInfo.fgIsRegistered == FALSE)
 		return FALSE;
@@ -279,7 +234,8 @@ u_int8_t glUnregisterAmpc(IN struct GLUE_INFO *prGlueInfo)
 *
 */
 /*----------------------------------------------------------------------------*/
-static ssize_t bow_ampc_read(IN struct file *filp, IN char __user *buf, IN size_t size, IN OUT loff_t *ppos)
+static ssize_t bow_ampc_read(struct file *filp, char __user *buf, size_t size,
+		loff_t *ppos)
 {
 	uint8_t aucBuffer[MAX_BUFFER_SIZE];
 	ssize_t retval;
@@ -290,7 +246,7 @@ static ssize_t bow_ampc_read(IN struct file *filp, IN char __user *buf, IN size_
 
 	ASSERT(prGlueInfo);
 
-	DBGLOG(BOW, INFO, "BoW EVENT read.\n");
+	DBGLOG(BOW, DEBUG, "BoW EVENT read.\n");
 
 	if ((prGlueInfo->rBowInfo.fgIsRegistered == FALSE) ||
 		test_bit(GLUE_FLAG_HALT_BIT, &prGlueInfo->ulFlag))
@@ -324,7 +280,8 @@ static ssize_t bow_ampc_read(IN struct file *filp, IN char __user *buf, IN size_
 *
 */
 /*----------------------------------------------------------------------------*/
-static ssize_t bow_ampc_write(IN struct file *filp, OUT const char __user *buf, IN size_t size, IN OUT loff_t *ppos)
+static ssize_t bow_ampc_write(struct file *filp, const char __user *buf,
+		size_t size, loff_t *ppos)
 {
 	uint8_t i;
 
@@ -380,7 +337,8 @@ static ssize_t bow_ampc_write(IN struct file *filp, OUT const char __user *buf, 
 *
 */
 /*----------------------------------------------------------------------------*/
-static long bow_ampc_ioctl(IN struct file *filp, IN unsigned int cmd, IN OUT unsigned long arg)
+static long bow_ampc_ioctl(struct file *filp, unsigned int cmd,
+		unsigned long arg)
 {
 	int err = 0;
 	struct GLUE_INFO *prGlueInfo;
@@ -414,7 +372,7 @@ static long bow_ampc_ioctl(IN struct file *filp, IN unsigned int cmd, IN OUT uns
 *
 */
 /*----------------------------------------------------------------------------*/
-static unsigned int bow_ampc_poll(IN struct file *filp, IN poll_table * wait)
+static unsigned int bow_ampc_poll(struct file *filp, poll_table *wait)
 {
 	unsigned int retval;
 	struct GLUE_INFO *prGlueInfo;
@@ -454,17 +412,17 @@ static unsigned int bow_ampc_poll(IN struct file *filp, IN poll_table * wait)
 *
 */
 /*----------------------------------------------------------------------------*/
-static int bow_ampc_open(IN struct inode *inodep, IN struct file *filp)
+static int bow_ampc_open(struct inode *inodep, struct file *filp)
 {
 	struct GLUE_INFO *prGlueInfo;
 	struct GL_BOW_INFO *prBowInfo;
 
-	DBGLOG(BOW, INFO, "in %s\n", __func__);
+	TRACE_FUNC(BOW, DEBUG, "in %s\n");
 
-	prBowInfo = container_of(inodep->i_cdev, struct GL_BOW_INFO, cdev);
+	prBowInfo = CONTAINER_OF(inodep->i_cdev, struct GL_BOW_INFO, cdev);
 	ASSERT(prBowInfo);
 
-	prGlueInfo = container_of(prBowInfo, struct GLUE_INFO, rBowInfo);
+	prGlueInfo = CONTAINER_OF(prBowInfo, struct GLUE_INFO, rBowInfo);
 	ASSERT(prGlueInfo);
 
 	/* set-up private data */
@@ -483,13 +441,13 @@ static int bow_ampc_open(IN struct inode *inodep, IN struct file *filp)
 *
 */
 /*----------------------------------------------------------------------------*/
-static int bow_ampc_release(IN struct inode *inodep, IN struct file *filp)
+static int bow_ampc_release(struct inode *inodep, struct file *filp)
 {
 	struct GLUE_INFO *prGlueInfo;
 
 	prGlueInfo = (struct GLUE_INFO *) (filp->private_data);
 
-	DBGLOG(BOW, INFO, "in %s\n", __func__);
+	TRACE_FUNC(BOW, DEBUG, "in %s\n");
 
 	ASSERT(prGlueInfo);
 
@@ -507,7 +465,8 @@ static int bow_ampc_release(IN struct inode *inodep, IN struct file *filp)
 *           none
 */
 /*----------------------------------------------------------------------------*/
-void kalIndicateBOWEvent(IN struct GLUE_INFO *prGlueInfo, IN struct BT_OVER_WIFI_EVENT *prEvent)
+void kalIndicateBOWEvent(struct GLUE_INFO *prGlueInfo,
+		struct BT_OVER_WIFI_EVENT *prEvent)
 {
 	size_t u4AvailSize, u4EventSize;
 
@@ -549,7 +508,8 @@ void kalIndicateBOWEvent(IN struct GLUE_INFO *prGlueInfo, IN struct BT_OVER_WIFI
 *           ENUM_BOW_DEVICE_STATE
 */
 /*----------------------------------------------------------------------------*/
-enum ENUM_BOW_DEVICE_STATE kalGetBowState(IN struct GLUE_INFO *prGlueInfo, IN uint8_t aucPeerAddress[6])
+enum ENUM_BOW_DEVICE_STATE kalGetBowState(struct GLUE_INFO *prGlueInfo,
+		uint8_t aucPeerAddress[6])
 {
 	uint8_t i;
 
@@ -587,7 +547,8 @@ enum ENUM_BOW_DEVICE_STATE kalGetBowState(IN struct GLUE_INFO *prGlueInfo, IN ui
 *           none
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalSetBowState(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_BOW_DEVICE_STATE eBowState, IN uint8_t aucPeerAddress[6])
+u_int8_t kalSetBowState(struct GLUE_INFO *prGlueInfo,
+		enum ENUM_BOW_DEVICE_STATE eBowState, uint8_t aucPeerAddress[6])
 {
 	uint8_t i;
 
@@ -636,7 +597,7 @@ u_int8_t kalSetBowState(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_BOW_DEVICE
 *               in case there is any BoW connection available
 */
 /*----------------------------------------------------------------------------*/
-enum ENUM_BOW_DEVICE_STATE kalGetBowGlobalState(IN struct GLUE_INFO *prGlueInfo)
+enum ENUM_BOW_DEVICE_STATE kalGetBowGlobalState(struct GLUE_INFO *prGlueInfo)
 {
 	uint32_t i;
 
@@ -668,7 +629,7 @@ enum ENUM_BOW_DEVICE_STATE kalGetBowGlobalState(IN struct GLUE_INFO *prGlueInfo)
 *           in unit of KHz
 */
 /*----------------------------------------------------------------------------*/
-uint32_t kalGetBowFreqInKHz(IN struct GLUE_INFO *prGlueInfo)
+uint32_t kalGetBowFreqInKHz(struct GLUE_INFO *prGlueInfo)
 {
 	ASSERT(prGlueInfo);
 
@@ -687,7 +648,8 @@ uint32_t kalGetBowFreqInKHz(IN struct GLUE_INFO *prGlueInfo)
 *           1: Initiator
 */
 /*----------------------------------------------------------------------------*/
-uint8_t kalGetBowRole(IN struct GLUE_INFO *prGlueInfo, IN uint8_t rPeerAddr[PARAM_MAC_ADDR_LEN])
+uint8_t kalGetBowRole(struct GLUE_INFO *prGlueInfo,
+		uint8_t rPeerAddr[PARAM_MAC_ADDR_LEN])
 {
 	uint32_t i;
 
@@ -714,7 +676,8 @@ uint8_t kalGetBowRole(IN struct GLUE_INFO *prGlueInfo, IN uint8_t rPeerAddr[PARA
 *           none
 */
 /*----------------------------------------------------------------------------*/
-void kalSetBowRole(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucRole, IN uint8_t rPeerAddr[PARAM_MAC_ADDR_LEN])
+void kalSetBowRole(struct GLUE_INFO *prGlueInfo, uint8_t ucRole,
+		uint8_t rPeerAddr[PARAM_MAC_ADDR_LEN])
 {
 	uint32_t i;
 
@@ -740,7 +703,7 @@ void kalSetBowRole(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucRole, IN uint8_
 *               how many physical links are aviailable
 */
 /*----------------------------------------------------------------------------*/
-uint8_t kalGetBowAvailablePhysicalLinkCount(IN struct GLUE_INFO *prGlueInfo)
+uint8_t kalGetBowAvailablePhysicalLinkCount(struct GLUE_INFO *prGlueInfo)
 {
 	uint8_t i;
 	uint8_t ucLinkCount = 0;
@@ -771,7 +734,8 @@ uint8_t kalGetBowAvailablePhysicalLinkCount(IN struct GLUE_INFO *prGlueInfo)
 * @retval FALSE     Fail to extract correct information
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalBowFrameClassifier(IN struct GLUE_INFO *prGlueInfo, IN void *prPacket, OUT u_int8_t *pfgIs1X)
+u_int8_t kalBowFrameClassifier(struct GLUE_INFO *prGlueInfo, void *prPacket,
+		u_int8_t *pfgIs1X)
 {
 	uint32_t u4PacketLen;
 	uint16_t u2EtherTypeLen;
@@ -782,8 +746,6 @@ u_int8_t kalBowFrameClassifier(IN struct GLUE_INFO *prGlueInfo, IN void *prPacke
 	uint8_t aucLLC[] = ETH_LLC;
 	uint8_t aucSnapBtOui[] = ETH_SNAP_BT_SIG_OUI;
 	uint8_t ucMinLength = ucEthTypeLenOffset + ETHER_TYPE_LEN + ETH_LLC_LEN + ETH_SNAP_LEN;
-
-	DEBUGFUNC("kalQoSFrameClassifierAndPacketInfo");
 
 	u4PacketLen = prSkb->len;
 
@@ -843,7 +805,7 @@ u_int8_t kalBowFrameClassifier(IN struct GLUE_INFO *prGlueInfo, IN void *prPacke
  * \retval < 0   The execution failed.
  */
 /*----------------------------------------------------------------------------*/
-static int bowOpen(IN struct net_device *prDev)
+static int bowOpen(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
@@ -873,7 +835,7 @@ static int bowOpen(IN struct net_device *prDev)
  * \retval < 0   The execution failed.
  */
 /*----------------------------------------------------------------------------*/
-static int bowStop(IN struct net_device *prDev)
+static int bowStop(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
@@ -896,7 +858,6 @@ static int bowStop(IN struct net_device *prDev)
 	return 0;
 };
 
-#if 0
 /*----------------------------------------------------------------------------*/
 /*!
  * \brief This function is TX entry point of NET DEVICE.
@@ -908,93 +869,8 @@ static int bowStop(IN struct net_device *prDev)
  * \retval NETDEV_TX_BUSY - on failure, packet will be discarded by upper layer.
  */
 /*----------------------------------------------------------------------------*/
-static netdev_tx_t bowHardStartXmit(IN struct sk_buff *prSkb,
-		IN struct net_device *prDev)
-{
-	struct GLUE_INFO *prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
-
-	struct QUE_ENTRY *prQueueEntry = NULL;
-	struct QUE *prTxQueue = NULL;
-	uint16_t u2QueueIdx = 0;
-	uint8_t ucDSAP, ucSSAP, ucControl;
-	uint8_t aucOUI[3];
-	uint8_t *aucLookAheadBuf = NULL;
-	uint8_t ucBssIndex;
-
-	GLUE_SPIN_LOCK_DECLARATION();
-
-	ASSERT(prSkb);
-	ASSERT(prDev);
-	ASSERT(prGlueInfo);
-
-	aucLookAheadBuf = prSkb->data;
-
-	ucDSAP = *(uint8_t *) &aucLookAheadBuf[ETH_LLC_OFFSET];
-	ucSSAP = *(uint8_t *) &aucLookAheadBuf[ETH_LLC_OFFSET + 1];
-	ucControl = *(uint8_t *) &aucLookAheadBuf[ETH_LLC_OFFSET + 2];
-	aucOUI[0] = *(uint8_t *) &aucLookAheadBuf[ETH_SNAP_OFFSET];
-	aucOUI[1] = *(uint8_t *) &aucLookAheadBuf[ETH_SNAP_OFFSET + 1];
-	aucOUI[2] = *(uint8_t *) &aucLookAheadBuf[ETH_SNAP_OFFSET + 2];
-
-	if (!(ucDSAP == ETH_LLC_DSAP_SNAP &&
-	      ucSSAP == ETH_LLC_SSAP_SNAP &&
-	      ucControl == ETH_LLC_CONTROL_UNNUMBERED_INFORMATION &&
-	      aucOUI[0] == ETH_SNAP_BT_SIG_OUI_0 &&
-	      aucOUI[1] == ETH_SNAP_BT_SIG_OUI_1 && aucOUI[2] == ETH_SNAP_BT_SIG_OUI_2) || (prSkb->len > 1514)) {
-		dev_kfree_skb(prSkb);
-		return NETDEV_TX_OK;
-	}
-
-	if (prGlueInfo->ulFlag & GLUE_FLAG_HALT) {
-		DBGLOG(BOW, TRACE, "GLUE_FLAG_HALT skip tx\n");
-		dev_kfree_skb(prSkb);
-		return NETDEV_TX_OK;
-	}
-
-	GLUE_SET_PKT_FLAG_PAL(prSkb);
-
-	ucBssIndex = wlanGetBssIdxByNetInterface(prGlueInfo, NET_DEV_BOW_IDX);
-
-	GLUE_SET_PKT_BSS_IDX(prSkb, ucBssIndex);
-
-	prQueueEntry = (struct QUE_ENTRY *) GLUE_GET_PKT_QUEUE_ENTRY(prSkb);
-	prTxQueue = &prGlueInfo->rTxQueue;
-
-	if (wlanProcessSecurityFrame(prGlueInfo->prAdapter, (void *) prSkb) == FALSE) {
-		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_TX_QUE);
-		QUEUE_INSERT_TAIL(prTxQueue, prQueueEntry);
-		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_TX_QUE);
-
-		GLUE_INC_REF_CNT(prGlueInfo->i4TxPendingFrameNum);
-		GLUE_INC_REF_CNT(prGlueInfo->ai4TxPendingFrameNumPerQueue[ucBssIndex][u2QueueIdx]);
-
-		if (prGlueInfo->ai4TxPendingFrameNumPerQueue[ucBssIndex][u2QueueIdx] >=
-		    CFG_TX_STOP_NETIF_PER_QUEUE_THRESHOLD) {
-			netif_stop_subqueue(prDev, u2QueueIdx);
-		}
-	} else {
-		GLUE_INC_REF_CNT(prGlueInfo->i4TxPendingSecurityFrameNum);
-	}
-
-	kalSetEvent(prGlueInfo);
-
-	/* For Linux, we'll always return OK FLAG, because we'll free this skb by ourself */
-	return NETDEV_TX_OK;
-}
-#else
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief This function is TX entry point of NET DEVICE.
- *
- * \param[in] prSkb  Pointer of the sk_buff to be sent
- * \param[in] prDev  Pointer to struct net_device
- *
- * \retval NETDEV_TX_OK - on success.
- * \retval NETDEV_TX_BUSY - on failure, packet will be discarded by upper layer.
- */
-/*----------------------------------------------------------------------------*/
-static netdev_tx_t bowHardStartXmit(IN struct sk_buff *prSkb,
-		IN struct net_device *prDev)
+static netdev_tx_t bowHardStartXmit(struct sk_buff *prSkb,
+		struct net_device *prDev)
 {
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *) NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
@@ -1020,7 +896,7 @@ static netdev_tx_t bowHardStartXmit(IN struct sk_buff *prSkb,
 	/* Parsing BOW frame info */
 	if (!kalBowFrameClassifier(prGlueInfo, (void *) prSkb, &fgIs1x)) {
 		/* Cannot extract packet */
-		DBGLOG(BOW, INFO, "Invalid BOW frame, skip Tx\n");
+		DBGLOG(BOW, DEBUG, "Invalid BOW frame, skip Tx\n");
 		dev_kfree_skb(prSkb);
 		return NETDEV_TX_OK;
 	}
@@ -1030,13 +906,11 @@ static netdev_tx_t bowHardStartXmit(IN struct sk_buff *prSkb,
 
 	if (kalHardStartXmit(prSkb, prDev, prGlueInfo, ucBssIndex) == WLAN_STATUS_SUCCESS) {
 		/* Successfully enqueue to Tx queue */
-		/* Successfully enqueue to Tx queue */
 	}
 
 	/* For Linux, we'll always return OK FLAG, because we'll free this skb by ourself */
 	return NETDEV_TX_OK;
 }
-#endif
 
 /* callbacks for netdevice */
 static const struct net_device_ops bow_netdev_ops = {
@@ -1058,7 +932,7 @@ static const struct net_device_ops bow_netdev_ops = {
 *           FALSE
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalInitBowDevice(IN struct GLUE_INFO *prGlueInfo, IN const char *prDevName)
+u_int8_t kalInitBowDevice(struct GLUE_INFO *prGlueInfo, const char *prDevName)
 {
 	struct ADAPTER *prAdapter;
 	struct GL_HIF_INFO *prHif;
@@ -1143,7 +1017,7 @@ u_int8_t kalInitBowDevice(IN struct GLUE_INFO *prGlueInfo, IN const char *prDevN
 *           FALSE
 */
 /*----------------------------------------------------------------------------*/
-u_int8_t kalUninitBowDevice(IN struct GLUE_INFO *prGlueInfo)
+u_int8_t kalUninitBowDevice(struct GLUE_INFO *prGlueInfo)
 {
 	struct ADAPTER *prAdapter;
 

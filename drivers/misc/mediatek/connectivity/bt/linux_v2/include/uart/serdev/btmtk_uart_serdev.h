@@ -1,6 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0 */  
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2016,2017 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 #ifndef _BTMTK_UART_H_
@@ -8,7 +8,7 @@
 #include <linux/serdev.h>
 #include "btmtk_define.h"
 #include "btmtk_main.h"
-#include "btmtk_buffer_mode.h"
+#include "btmtk_woble.h"
 
 #ifndef UART_DEBUG
 #define UART_DEBUG 0
@@ -52,6 +52,7 @@ typedef int (*set_gpio_high)(u8 gpio);
 
 struct btmtk_uart_dev {
 	struct serdev_device *serdev;
+	struct btmtk_woble	bt_woble;
 	struct clk *clk;
 	struct clk *osc;
 	unsigned char	*transfer_buf;

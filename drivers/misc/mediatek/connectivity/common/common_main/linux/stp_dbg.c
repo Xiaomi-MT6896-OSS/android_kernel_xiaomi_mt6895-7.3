@@ -50,6 +50,13 @@ UINT32 gStpDbgLogOut;
 UINT32 gStpDbgDumpType = STP_DBG_PKT;
 INT32 gStpDbgDbgLevel = STP_DBG_LOG_INFO;
 
+#if WMT_DBG_SUPPORT
+UINT32 gMemdump = STP_DBG_MEMDUMP_BUG_ON;
+#else
+UINT32 gMemdump = STP_DBG_MEMDUMP_NORMAL;
+#endif
+EXPORT_SYMBOL(gMemdump);
+
 MTKSTP_DBG_T *g_stp_dbg;
 
 static OSAL_SLEEPABLE_LOCK g_dbg_nl_lock;
@@ -371,15 +378,21 @@ static _osal_inline_ INT32 stp_dbg_core_dump_in(P_WCN_CORE_DUMP_T dmp, PUINT8 bu
 static _osal_inline_ INT32 stp_dbg_core_dump_post_handle(P_WCN_CORE_DUMP_T dmp)
 {
 #define INFO_HEAD ";CONSYS FW CORE, "
+	INT32 len;
 	INT32 ret = 0;
-	INT32 tmp = 0;
 	ENUM_STP_FW_ISSUE_TYPE issue_type;
+
+	/* first package, copy to info buffer */
+	len = snprintf(dmp->info, STP_CORE_DUMP_INFO_SZ + 1, "%s", INFO_HEAD);
+	if (len < 0) {
+		STP_DBG_PR_INFO("snprintf failed. ret(%d)\n", ret);
+		return len;
+	}
 
 	if ((dmp->p_head != NULL)
 	    && ((osal_strnstr(dmp->p_head, "<ASSERT>", dmp->head_len)) != NULL ||
 		stp_dbg_get_host_trigger_assert())) {
 		PINT8 pStr = dmp->p_head;
-		PINT8 pDtr = NULL;
 
 		if (stp_dbg_get_host_trigger_assert())
 			issue_type = STP_HOST_TRIGGER_FW_ASSERT;
@@ -394,48 +407,33 @@ static _osal_inline_ INT32 stp_dbg_core_dump_post_handle(P_WCN_CORE_DUMP_T dmp)
 			stp_dbg_set_fw_info("Fw Warm reset", osal_strlen("Fw Warm reset"),
 					    STP_FW_WARM_RST_ISSUE);
 		}
-		/* first package, copy to info buffer */
-		osal_strcpy(&dmp->info[0], INFO_HEAD);
-
 		/* set f/w assert information to warm reset */
 		pStr = osal_strnstr(pStr, "<ASSERT>", dmp->head_len);
 		if (pStr != NULL) {
-			pDtr = osal_strchr(pStr, '-');
-			if (pDtr != NULL) {
-				tmp = STP_CORE_DUMP_INFO_SZ - osal_strlen(INFO_HEAD);
-				tmp = ((pDtr - pStr) > tmp) ? tmp : (pDtr - pStr);
-				osal_memcpy(&dmp->info[osal_strlen(INFO_HEAD)], pStr, tmp);
-				dmp->info[osal_strlen(dmp->info) + 1] = '\0';
-			} else {
-				tmp = STP_CORE_DUMP_INFO_SZ - osal_strlen(INFO_HEAD);
-				tmp = (dmp->head_len > tmp) ? tmp : dmp->head_len;
-				osal_memcpy(&dmp->info[osal_strlen(INFO_HEAD)], pStr, tmp);
-				dmp->info[STP_CORE_DUMP_INFO_SZ] = '\0';
-			}
+			ret = snprintf(dmp->info + len, (STP_CORE_DUMP_INFO_SZ + 1 - len),
+				"%s", pStr);
+			if (ret < 0)
+				STP_DBG_PR_INFO("snprintf failed. ret (%d)\n", ret);
 		}
 	} else if ((dmp->p_head != NULL)
 			&& ((osal_strnstr(dmp->p_head, "<EXCEPTION>", dmp->head_len) != NULL)
 			|| (osal_strnstr(dmp->p_head, "ABT", dmp->head_len) != NULL))) {
 		stp_dbg_set_fw_info(dmp->p_head, dmp->head_len, STP_FW_ABT);
-		osal_strcpy(&dmp->info[0], INFO_HEAD);
-		osal_memcpy(&dmp->info[osal_strlen(INFO_HEAD)], "Fw ABT Exception...",
-			    osal_strlen("Fw ABT Exception..."));
-		dmp->info[osal_strlen(INFO_HEAD) + osal_strlen("Fw ABT Exception...") + 1] = '\0';
+		ret = snprintf(dmp->info + len, (STP_CORE_DUMP_INFO_SZ + 1 - len),
+			"%s", "Fw ABT Exception...");
+		if (ret < 0)
+			STP_DBG_PR_INFO("snprintf failed. ret (%d)\n", ret);
 	} else {
 		STP_DBG_PR_INFO(" <ASSERT> string not found, dmp->head_len:%d\n", dmp->head_len);
 		if (dmp->p_head == NULL)
 			STP_DBG_PR_INFO(" dmp->p_head is NULL\n");
 		else
 			STP_DBG_PR_INFO(" dmp->p_head:%s\n", dmp->p_head);
-
-		/* first package, copy to info buffer */
-		osal_strcpy(&dmp->info[0], INFO_HEAD);
 		/* set f/w assert information to warm reset */
-		osal_memcpy(&dmp->info[osal_strlen(INFO_HEAD)], "Fw warm reset exception...",
-			    osal_strlen("Fw warm reset exception..."));
-		dmp->info[osal_strlen(INFO_HEAD) + osal_strlen("Fw warm reset exception...") + 1] =
-		    '\0';
-
+		ret = snprintf(dmp->info + len, (STP_CORE_DUMP_INFO_SZ + 1 - len),
+			"%s", "Fw warm reset exception...");
+		if (ret < 0)
+			STP_DBG_PR_INFO("snprintf failed. ret (%d)\n", ret);
 	}
 	dmp->head_len = 0;
 
@@ -1602,19 +1600,12 @@ VOID stp_dbg_nl_deinit(VOID)
 
 static INT32 stp_dbg_nl_bind(struct sk_buff *skb, struct genl_info *info)
 {
-	struct nlattr *na = NULL;
-	PINT8 mydata;
 	INT32 i;
 
 	if (info == NULL)
 		goto out;
 
 	STP_DBG_PR_INFO("%s():->\n", __func__);
-
-	na = info->attrs[STP_DBG_ATTR_MSG];
-
-	if (na)
-		mydata = (PINT8) nla_data(na);
 
 	if (osal_lock_sleepable_lock(&g_dbg_nl_lock))
 		return -1;
@@ -2094,6 +2085,23 @@ INT32 stp_dbg_poll_cpupcr(UINT32 times, UINT32 sleep, UINT32 cmd)
 	return 0;
 }
 
+VOID stp_dbg_clear_cpupcr_reg_info(VOID)
+{
+	if (osal_lock_sleepable_lock(&g_stp_dbg_cpupcr->lock)) {
+		STP_DBG_PR_DBG("lock failed\n");
+		return;
+	}
+
+	g_stp_dbg_cpupcr->count = 0;
+	g_stp_dbg_cpupcr->host_assert_info.reason = 0;
+	g_stp_dbg_cpupcr->host_assert_info.drv_type = 0;
+	g_stp_dbg_cpupcr->issue_type = STP_FW_ISSUE_TYPE_INVALID;
+	g_stp_dbg_cpupcr->keyword[0] = '\0';
+	g_stp_dbg_cpupcr->fwRrq = 0;
+	g_stp_dbg_cpupcr->fwIsr = 0;
+	osal_unlock_sleepable_lock(&g_stp_dbg_cpupcr->lock);
+}
+
 INT32 stp_dbg_set_version_info(UINT32 chipid, PUINT8 pRomVer, PUINT8 pPatchVer, PUINT8 pPatchBrh)
 {
 	if (g_stp_dbg_cpupcr) {
@@ -2138,8 +2146,27 @@ INT32 stp_dbg_set_wifiver(UINT32 wifiver)
 	return 0;
 }
 
+INT32 stp_dbg_get_host_assert_info(PUINT32 drv_type, PUINT32 reason, PUINT32 en)
+{
+	osal_lock_sleepable_lock(&g_stp_dbg_cpupcr->lock);
+	if (drv_type)
+		*drv_type = g_stp_dbg_cpupcr->host_assert_info.drv_type;
+
+	if (reason)
+		*reason = g_stp_dbg_cpupcr->host_assert_info.reason;
+
+	if (en)
+		*en = g_stp_dbg_cpupcr->host_assert_info.assert_from_host;
+	osal_unlock_sleepable_lock(&g_stp_dbg_cpupcr->lock);
+
+	return 0;
+}
+
 INT32 stp_dbg_set_host_assert_info(UINT32 drv_type, UINT32 reason, UINT32 en)
 {
+	/* clear debug info here because here is the first place to set info */
+	stp_dbg_clear_cpupcr_reg_info();
+
 	osal_lock_sleepable_lock(&g_stp_dbg_cpupcr->lock);
 
 	g_stp_dbg_cpupcr->host_assert_info.assert_from_host = en;
@@ -2460,18 +2487,7 @@ INT32 stp_dbg_cpupcr_infor_format(PUINT8 buf, UINT32 max_len)
 			"<extension>NULL</extension>\n\t\t</client>\n\t</hint>\n</main>\n");
 
 	STP_DBG_PR_INFO("buffer len[%d]\n", len);
-	/* STP_DBG_PR_INFO("Format infor:\n%s\n",buf); */
 
-	osal_lock_sleepable_lock(&g_stp_dbg_cpupcr->lock);
-
-	g_stp_dbg_cpupcr->count = 0;
-	g_stp_dbg_cpupcr->host_assert_info.reason = 0;
-	g_stp_dbg_cpupcr->host_assert_info.drv_type = 0;
-	g_stp_dbg_cpupcr->issue_type = STP_FW_ISSUE_TYPE_INVALID;
-	g_stp_dbg_cpupcr->keyword[0] = '\0';
-	g_stp_dbg_cpupcr->fwRrq = 0;
-	g_stp_dbg_cpupcr->fwIsr = 0;
-	osal_unlock_sleepable_lock(&g_stp_dbg_cpupcr->lock);
 
 	return len;
 }
@@ -2639,3 +2655,10 @@ INT32 stp_dbg_nl_send_data(const PINT8 buf, INT32 len)
 	kfree(pdata);
 	return ret;
 }
+
+UINT32 stp_dbg_read_memdump_mode(VOID)
+{
+	STP_DBG_PR_INFO("memdump mode = %u\n", gMemdump);
+	return gMemdump;
+}
+

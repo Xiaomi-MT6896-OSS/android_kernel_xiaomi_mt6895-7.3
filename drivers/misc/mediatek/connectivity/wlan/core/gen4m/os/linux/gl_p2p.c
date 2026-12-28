@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: @(#) gl_p2p.c@@
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_p2p.c
@@ -92,6 +42,8 @@
  *                              C O N S T A N T S
  ******************************************************************************
  */
+
+#if CFG_ENABLE_WIFI_DIRECT
 #define ARGV_MAX_NUM        (4)
 
 /*For CFG80211 - wiphy parameters*/
@@ -108,6 +60,10 @@
  ******************************************************************************
  */
 
+#define	SKIP_ROLE_NONE 0
+#define	SKIP_ROLE_ALL 1
+#define	SKIP_ROLE_EXCEPT_MAIN 2
+
 /******************************************************************************
  *                            P U B L I C   D A T A
  ******************************************************************************
@@ -119,191 +75,6 @@
  ******************************************************************************
  */
 
-struct net_device *g_P2pPrDev;
-struct wireless_dev *gprP2pWdev[KAL_P2P_NUM];
-struct wireless_dev *gprP2pRoleWdev[KAL_P2P_NUM];
-struct net_device *gPrP2pDev[KAL_P2P_NUM];
-uint32_t g_u4DevIdx[KAL_P2P_NUM];
-
-#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
-#if (CFG_ENABLE_UNIFY_WIPHY == 0)
-static struct cfg80211_ops mtk_p2p_ops = {
-#if (CFG_ENABLE_WIFI_DIRECT_CFG_80211 != 0)
-	/* Froyo */
-	.add_virtual_intf = mtk_p2p_cfg80211_add_iface,
-	.change_virtual_intf = mtk_p2p_cfg80211_change_iface,	/* 1 st */
-	.del_virtual_intf = mtk_p2p_cfg80211_del_iface,
-	.change_bss = mtk_p2p_cfg80211_change_bss,
-	.scan = mtk_p2p_cfg80211_scan,
-#if KERNEL_VERSION(4, 5, 0) <= CFG80211_VERSION_CODE
-	.abort_scan = mtk_p2p_cfg80211_abort_scan,
-#endif
-	.remain_on_channel = mtk_p2p_cfg80211_remain_on_channel,
-	.cancel_remain_on_channel = mtk_p2p_cfg80211_cancel_remain_on_channel,
-	.mgmt_tx = mtk_p2p_cfg80211_mgmt_tx,
-	.mgmt_tx_cancel_wait = mtk_p2p_cfg80211_mgmt_tx_cancel_wait,
-	.connect = mtk_p2p_cfg80211_connect,
-	.disconnect = mtk_p2p_cfg80211_disconnect,
-	.deauth = mtk_p2p_cfg80211_deauth,
-	.disassoc = mtk_p2p_cfg80211_disassoc,
-	.start_ap = mtk_p2p_cfg80211_start_ap,
-	.change_beacon = mtk_p2p_cfg80211_change_beacon,
-	.stop_ap = mtk_p2p_cfg80211_stop_ap,
-	.set_wiphy_params = mtk_p2p_cfg80211_set_wiphy_params,
-	.del_station = mtk_p2p_cfg80211_del_station,
-	.set_bitrate_mask = mtk_p2p_cfg80211_set_bitrate_mask,
-	.mgmt_frame_register = mtk_p2p_cfg80211_mgmt_frame_register,
-	.get_station = mtk_p2p_cfg80211_get_station,
-	.add_key = mtk_p2p_cfg80211_add_key,
-	.get_key = mtk_p2p_cfg80211_get_key,
-	.del_key = mtk_p2p_cfg80211_del_key,
-	.set_default_key = mtk_p2p_cfg80211_set_default_key,
-	.set_default_mgmt_key = mtk_p2p_cfg80211_set_mgmt_key,
-	.join_ibss = mtk_p2p_cfg80211_join_ibss,
-	.leave_ibss = mtk_p2p_cfg80211_leave_ibss,
-	.set_tx_power = mtk_p2p_cfg80211_set_txpower,
-	.get_tx_power = mtk_p2p_cfg80211_get_txpower,
-	.set_power_mgmt = mtk_p2p_cfg80211_set_power_mgmt,
-#if (CFG_SUPPORT_DFS_MASTER == 1)
-	.start_radar_detection = mtk_p2p_cfg80211_start_radar_detection,
-#if KERNEL_VERSION(3, 13, 0) <= CFG80211_VERSION_CODE
-	.channel_switch = mtk_p2p_cfg80211_channel_switch,
-#endif
-#endif
-#ifdef CONFIG_NL80211_TESTMODE
-	.testmode_cmd = mtk_p2p_cfg80211_testmode_cmd,
-#endif
-#endif
-};
-#if KERNEL_VERSION(3, 18, 0) <= CFG80211_VERSION_CODE
-
-static const struct wiphy_vendor_command mtk_p2p_vendor_ops[] = {
-	{
-		{
-			.vendor_id = GOOGLE_OUI,
-			.subcmd = WIFI_SUBCMD_GET_CHANNEL_LIST
-		},
-		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
-				| WIPHY_VENDOR_CMD_NEED_NETDEV,
-		.doit = mtk_cfg80211_vendor_get_channel_list
-	},
-	{
-		{
-			.vendor_id = GOOGLE_OUI,
-			.subcmd = WIFI_SUBCMD_SET_COUNTRY_CODE
-		},
-		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
-				| WIPHY_VENDOR_CMD_NEED_NETDEV,
-		.doit = mtk_cfg80211_vendor_set_country_code
-	},
-#if CFG_SUPPORT_P2P_PREFERRED_FREQ_LIST
-	/* P2P get preferred freq list */
-	{
-		{
-			.vendor_id = OUI_QCA,
-			.subcmd = NL80211_VENDOR_SUBCMD_GET_PREFER_FREQ_LIST
-		},
-		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
-				| WIPHY_VENDOR_CMD_NEED_NETDEV
-				| WIPHY_VENDOR_CMD_NEED_RUNNING,
-		.doit = mtk_cfg80211_vendor_get_preferred_freq_list
-	},
-#endif /* CFG_SUPPORT_P2P_PREFERRED_FREQ_LIST */
-#if CFG_AUTO_CHANNEL_SEL_SUPPORT
-	{
-		{
-			.vendor_id = OUI_QCA,
-			.subcmd = NL80211_VENDOR_SUBCMD_ACS
-		},
-		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
-				| WIPHY_VENDOR_CMD_NEED_NETDEV
-				| WIPHY_VENDOR_CMD_NEED_RUNNING,
-		.doit = mtk_cfg80211_vendor_acs
-	},
-#endif
-#if CFG_SUPPORT_DFS_MASTER
-	{
-		{
-			.vendor_id = OUI_QCA,
-			.subcmd = NL80211_VENDOR_SUBCMD_DFS_CAPABILITY
-		},
-		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
-				| WIPHY_VENDOR_CMD_NEED_NETDEV,
-		.doit = mtk_cfg80211_vendor_dfs_capability
-	},
-#endif
-	{
-		{
-			.vendor_id = OUI_QCA,
-			.subcmd = NL80211_VENDOR_SUBCMD_GET_FEATURES
-		},
-		.flags = WIPHY_VENDOR_CMD_NEED_WDEV
-				| WIPHY_VENDOR_CMD_NEED_NETDEV,
-		.doit = mtk_cfg80211_vendor_get_features
-	},
-};
-
-static const struct nl80211_vendor_cmd_info mtk_p2p_vendor_events[] = {
-#if CFG_AUTO_CHANNEL_SEL_SUPPORT
-	{
-		.vendor_id = OUI_QCA,
-		.subcmd = NL80211_VENDOR_SUBCMD_ACS
-	},
-#endif
-};
-
-
-#endif
-
-/* There isn't a lot of sense in it, but you can transmit anything you like */
-static const struct ieee80211_txrx_stypes
-mtk_cfg80211_default_mgmt_stypes[NUM_NL80211_IFTYPES] = {
-	[NL80211_IFTYPE_ADHOC] = {
-			.tx = 0xffff,
-			.rx = BIT(IEEE80211_STYPE_ACTION >> 4)
-			},
-	[NL80211_IFTYPE_STATION] = {
-			.tx = 0xffff,
-			.rx = BIT(IEEE80211_STYPE_ACTION >> 4)
-				| BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
-			},
-	[NL80211_IFTYPE_AP] = {
-			.tx = 0xffff,
-			.rx = BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
-				| BIT(IEEE80211_STYPE_ACTION >> 4)
-#if CFG_SUPPORT_SOFTAP_WPA3
-				| BIT(IEEE80211_STYPE_ASSOC_REQ >> 4) |
-				  BIT(IEEE80211_STYPE_REASSOC_REQ >> 4) |
-				  BIT(IEEE80211_STYPE_DISASSOC >> 4) |
-				  BIT(IEEE80211_STYPE_AUTH >> 4) |
-				  BIT(IEEE80211_STYPE_DEAUTH >> 4)
-#endif
-			},
-	[NL80211_IFTYPE_AP_VLAN] = {
-			/* copy AP */
-			.tx = 0xffff,
-		    .rx = BIT(IEEE80211_STYPE_ASSOC_REQ >> 4) |
-				BIT(IEEE80211_STYPE_REASSOC_REQ >> 4) |
-				BIT(IEEE80211_STYPE_PROBE_REQ >> 4) |
-				BIT(IEEE80211_STYPE_DISASSOC >> 4) |
-				BIT(IEEE80211_STYPE_AUTH >> 4) |
-				BIT(IEEE80211_STYPE_DEAUTH >> 4) |
-				BIT(IEEE80211_STYPE_ACTION >> 4)
-			},
-	[NL80211_IFTYPE_P2P_CLIENT] = {
-			.tx = 0xffff,
-			.rx = BIT(IEEE80211_STYPE_ACTION >> 4)
-				| BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
-			},
-	[NL80211_IFTYPE_P2P_GO] = {
-			.tx = 0xffff,
-			.rx = BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
-				| BIT(IEEE80211_STYPE_ACTION >> 4)
-			}
-};
-
-#endif
-#endif
 
 static const struct iw_priv_args rP2PIwPrivTable[] = {
 	{
@@ -381,24 +152,6 @@ static const struct iw_priv_args rP2PIwPrivTable[] = {
 	 .name = "get_oid"}
 };
 
-#if 0
-const struct iw_handler_def mtk_p2p_wext_handler_def = {
-	.num_standard = (__u16) sizeof(rP2PIwStandardHandler)
-					/ sizeof(iw_handler),
-/* .num_private        = (__u16)sizeof(rP2PIwPrivHandler)/sizeof(iw_handler), */
-	.num_private_args = (__u16) sizeof(rP2PIwPrivTable)
-					/ sizeof(struct iw_priv_args),
-	.standard = rP2PIwStandardHandler,
-/* .private            = rP2PIwPrivHandler, */
-	.private_args = rP2PIwPrivTable,
-#if CFG_SUPPORT_P2P_RSSI_QUERY
-	.get_wireless_stats = mtk_p2p_wext_get_wireless_stats,
-#else
-	.get_wireless_stats = NULL,
-#endif
-};
-#endif
-
 #ifdef CONFIG_PM
 static const struct wiphy_wowlan_support mtk_p2p_wowlan_support = {
 	.flags = WIPHY_WOWLAN_DISCONNECT | WIPHY_WOWLAN_ANY,
@@ -412,7 +165,7 @@ static const struct ieee80211_iface_limit mtk_p2p_sta_go_limits[] = {
 	},
 
 	{
-		.max = 1,
+		.max = 3,
 		.types = BIT(NL80211_IFTYPE_P2P_GO)
 				| BIT(NL80211_IFTYPE_P2P_CLIENT),
 	},
@@ -423,7 +176,7 @@ static const struct ieee80211_iface_limit mtk_p2p_sta_go_limits[] = {
 
 static const struct ieee80211_iface_limit mtk_ap_limits[] = {
 	{
-		.max = 1,
+		.max = 2,
 		.types = BIT(NL80211_IFTYPE_AP),
 	},
 };
@@ -448,15 +201,12 @@ mtk_iface_combinations_sta[] = {
 static const struct ieee80211_iface_combination
 mtk_iface_combinations_p2p[] = {
 	{
-#if CFG_ENABLE_UNIFY_WIPHY
-		/* The 2 MCC channels case has been verified */
-		.num_different_channels = 2,
-#elif defined(CFG_NUM_DIFFERENT_CHANNELS_P2P)
+#if defined(CFG_NUM_DIFFERENT_CHANNELS_P2P)
 		.num_different_channels = CFG_NUM_DIFFERENT_CHANNELS_P2P,
 #else
-		.num_different_channels = 2,
+		.num_different_channels = 4,
 #endif /* CFG_NUM_DIFFERENT_CHANNELS_P2P */
-		.max_interfaces = 3,
+		.max_interfaces = 4,
 		/*.beacon_int_infra_match = true,*/
 		.limits = mtk_p2p_sta_go_limits,
 		.n_limits = ARRAY_SIZE(mtk_p2p_sta_go_limits), /* include p2p */
@@ -467,8 +217,8 @@ mtk_iface_combinations_p2p[] = {
 	 * before linux-3.17.0
 	 */
 	{
-		.num_different_channels = 1,
-		.max_interfaces = 1,
+		.num_different_channels = 2,
+		.max_interfaces = 2,
 		.limits = mtk_ap_limits,
 		.n_limits = ARRAY_SIZE(mtk_ap_limits),
 		.radar_detect_widths = BIT(NL80211_CHAN_WIDTH_20_NOHT) |
@@ -503,40 +253,27 @@ const int32_t mtk_iface_combinations_p2p_num =
  */
 
 /* Net Device Hooks */
-static int p2pOpen(IN struct net_device *prDev);
+static int p2pOpen(struct net_device *prDev);
 
-static int p2pStop(IN struct net_device *prDev);
+static int p2pStop(struct net_device *prDev);
 
-static struct net_device_stats *p2pGetStats(IN struct net_device *prDev);
+static struct net_device_stats *p2pGetStats(struct net_device *prDev);
 
-static void p2pSetMulticastList(IN struct net_device *prDev);
+static void p2pSetMulticastList(struct net_device *prDev);
+static void p2pSetMulticastListWorkQueue(struct work_struct *work);
 
-static netdev_tx_t p2pHardStartXmit(IN struct sk_buff *prSkb,
-		IN struct net_device *prDev);
+static netdev_tx_t p2pHardStartXmit(struct sk_buff *prSkb,
+		struct net_device *prDev);
 
-static int p2pSetMACAddress(IN struct net_device *prDev, void *addr);
+static int p2pSetMACAddress(struct net_device *prDev, void *addr);
 
 static int p2pDoIOCTL(struct net_device *prDev,
 		struct ifreq *prIFReq,
 		int i4Cmd);
 
-#if CFG_SUPPORT_RX_GRO
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief A method of callback function for napi struct
- *
- * It just return false because driver indicate Rx packet directly.
- *
- * \param[in] napi      Pointer to struct napi_struct.
- * \param[in] budget    Polling time interval.
- *
- * \return false
- */
-/*----------------------------------------------------------------------------*/
-static int p2p_napi_poll(struct napi_struct *napi, int budget)
-{
-	return 0;
-}
+#if KERNEL_VERSION(5, 15, 0) <= CFG80211_VERSION_CODE
+static int p2pDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
+		void __user *prData, int i4Cmd);
 #endif
 
 /*---------------------------------------------------------------------------*/
@@ -551,23 +288,18 @@ static int p2p_napi_poll(struct napi_struct *napi, int budget)
 /*---------------------------------------------------------------------------*/
 static int p2pInit(struct net_device *prDev)
 {
-#if CFG_SUPPORT_RX_GRO
-	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate = NULL;
-#endif
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv;
+
 	if (!prDev)
 		return -ENXIO;
 #if CFG_SUPPORT_RX_GRO
-	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
+	kalRxGroInit(prDev);
+#endif /* CFG_SUPPORT_RX_GRO */
+
+	prNetDevPriv = (struct NETDEV_PRIVATE_GLUE_INFO *)
 		netdev_priv(prDev);
-	prDev->features |= NETIF_F_GRO;
-	prDev->hw_features |= NETIF_F_GRO;
-	spin_lock_init(&prNetDevPrivate->napi_spinlock);
-	prNetDevPrivate->napi.dev = prDev;
-	netif_napi_add(prNetDevPrivate->napi.dev,
-		&prNetDevPrivate->napi, p2p_napi_poll);
-	DBGLOG(INIT, TRACE,
-		"GRO interface added successfully:%p\n", prDev);
-#endif
+	INIT_WORK(&(prNetDevPriv->workq), p2pSetMulticastListWorkQueue);
+
 	return 0;		/* success */
 }				/* end of p2pInit() */
 
@@ -580,8 +312,13 @@ static int p2pInit(struct net_device *prDev)
  * \return (none)
  */
 /*----------------------------------------------------------------------------*/
-static void p2pUninit(IN struct net_device *prDev)
+static void p2pUninit(struct net_device *prDev)
 {
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv;
+
+	prNetDevPriv = (struct NETDEV_PRIVATE_GLUE_INFO *)
+		netdev_priv(prDev);
+	cancel_work_sync(&(prNetDevPriv->workq));
 }				/* end of p2pUninit() */
 
 const struct net_device_ops p2p_netdev_ops = {
@@ -591,6 +328,9 @@ const struct net_device_ops p2p_netdev_ops = {
 	.ndo_set_rx_mode = p2pSetMulticastList,
 	.ndo_get_stats = p2pGetStats,
 	.ndo_do_ioctl = p2pDoIOCTL,
+#if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
+	.ndo_siocdevprivate = p2pDoPrivIOCTL,
+#endif
 	.ndo_start_xmit = p2pHardStartXmit,
 	/* .ndo_select_queue       = p2pSelectQueue, */
 	.ndo_select_queue = wlanSelectQueue,
@@ -605,7 +345,7 @@ const struct net_device_ops p2p_netdev_ops = {
 
 /*---------------------------------------------------------------------------*/
 /*!
- * \brief Allocate memory for P2P_INFO, GL_P2P_INFO, P2P_CONNECTION_SETTINGS
+ * \brief Allocate memory for P2P_DEV_INFO, GL_P2P_INFO, P2P_CONNECTION_SETTINGS
  *                                          P2P_SPECIFIC_BSS_INFO, P2P_FSM_INFO
  *
  * \param[in] prGlueInfo      Pointer to glue info
@@ -614,7 +354,7 @@ const struct net_device_ops p2p_netdev_ops = {
  *           FALSE
  */
 /*---------------------------------------------------------------------------*/
-u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex)
+u_int8_t p2PAllocInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdex)
 {
 	struct ADAPTER *prAdapter = NULL;
 	struct WIFI_VAR *prWifiVar = NULL;
@@ -648,11 +388,11 @@ u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex)
 
 			if (prAdapter->prP2pInfo == NULL) {
 				prAdapter->prP2pInfo =
-					kalMemAlloc(sizeof(struct P2P_INFO),
+					kalMemAlloc(sizeof(struct P2P_DEV_INFO),
 						    VIR_MEM_TYPE);
 				if (prAdapter->prP2pInfo) {
 					kalMemZero(prAdapter->prP2pInfo,
-						   sizeof(struct P2P_INFO));
+						   sizeof(struct P2P_DEV_INFO));
 				}
 			}
 
@@ -714,6 +454,15 @@ u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex)
 		if (prWifiVar->prP2pQueryStaStatistics[ucIdex])
 			kalMemZero(prWifiVar->prP2pQueryStaStatistics[ucIdex],
 				sizeof(struct PARAM_GET_STA_STATISTICS));
+#endif
+		init_completion(&prGlueInfo->prP2PInfo[ucIdex]->rStopApComp);
+		init_completion(&prGlueInfo->prP2PInfo[ucIdex]->rDisconnComp);
+		init_completion(&prGlueInfo->prP2PInfo[ucIdex]->rDelStaComp);
+
+#if (CFG_SUPPORT_SUSPEND_NOTIFY_APGO_STOP == 1)
+		init_completion(
+			&prGlueInfo->prP2PInfo[ucIdex]->rSuspendStopApComp);
+		prGlueInfo->prP2PInfo[ucIdex]->ulSuspendStopAp = 0;
 #endif
 	} while (FALSE);
 
@@ -785,7 +534,7 @@ u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex)
 	}
 	if (prAdapter->prP2pInfo) {
 		kalMemFree(prAdapter->prP2pInfo,
-			VIR_MEM_TYPE, sizeof(struct P2P_INFO));
+			VIR_MEM_TYPE, sizeof(struct P2P_DEV_INFO));
 
 		prAdapter->prP2pInfo = NULL;
 	}
@@ -795,7 +544,7 @@ u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex)
 
 /*---------------------------------------------------------------------------*/
 /*!
- * \brief Free memory for P2P_INFO, GL_P2P_INFO, P2P_CONNECTION_SETTINGS
+ * \brief Free memory for P2P_DEV_INFO, GL_P2P_INFO, P2P_CONNECTION_SETTINGS
  *                                          P2P_SPECIFIC_BSS_INFO, P2P_FSM_INFO
  *
  * \param[in] prGlueInfo      Pointer to glue info
@@ -810,7 +559,9 @@ u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex)
 u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 {
 	struct ADAPTER *prAdapter = prGlueInfo->prAdapter;
+	struct GL_P2P_INFO *prGlP2pInfo;
 	struct WIFI_VAR *prWifiVar;
+	struct P2P_PENDING_MGMT_INFO *prPendingMgmtInfo = NULL;
 
 	ASSERT(prGlueInfo);
 	ASSERT(prAdapter);
@@ -827,6 +578,7 @@ u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 	}
 
 	prWifiVar = &prAdapter->rWifiVar;
+	prGlP2pInfo = prGlueInfo->prP2PInfo[ucIdx];
 
 	/* TODO: how can I sure that the specific P2P device can be freed?
 	 * The original check is that prGlueInfo->prAdapter->fgIsP2PRegistered.
@@ -834,7 +586,7 @@ u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 	 * (fgIsP2PRegistered == FALSE) condition.
 	 */
 
-	if (prGlueInfo->prP2PInfo[ucIdx] != NULL) {
+	if (prGlP2pInfo != NULL) {
 		p2pFreeMemSafe(prGlueInfo,
 			(void **)&prWifiVar->prP2PConnSettings[ucIdx],
 			sizeof(struct P2P_CONNECTION_SETTINGS));
@@ -848,10 +600,24 @@ u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 			(void **)&prWifiVar->prP2pQueryStaStatistics[ucIdx],
 			sizeof(struct PARAM_GET_STA_STATISTICS));
 #endif
+		KAL_ACQUIRE_MUTEX(prAdapter, MUTEX_P2P_PENDING_MGMT_TX);
+		while (!LINK_IS_EMPTY(&prGlP2pInfo->rWaitTxDoneLink)) {
+			LINK_REMOVE_HEAD(
+				&prGlP2pInfo->rWaitTxDoneLink,
+				prPendingMgmtInfo,
+				struct P2P_PENDING_MGMT_INFO *);
+			DBGLOG(P2P, INFO,
+				"Free pending mgmt link[%u] cookie: 0x%llx\n",
+				ucIdx,
+				prPendingMgmtInfo->u8PendingMgmtCookie);
+			cnmMemFree(prAdapter, prPendingMgmtInfo);
+		}
+		KAL_RELEASE_MUTEX(prAdapter, MUTEX_P2P_PENDING_MGMT_TX);
 
 		p2pFreeMemSafe(prGlueInfo,
-			(void **)&prGlueInfo->prP2PInfo[ucIdx],
+			(void **)&prGlP2pInfo,
 			sizeof(struct GL_P2P_INFO));
+		prGlueInfo->prP2PInfo[ucIdx] = NULL;
 		prAdapter->prP2pInfo->u4DeviceNum--;
 	}
 
@@ -860,7 +626,7 @@ u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 
 		p2pFreeMemSafe(prGlueInfo,
 			(void **)&prAdapter->prP2pInfo,
-			sizeof(struct P2P_INFO));
+			sizeof(struct P2P_DEV_INFO));
 
 		if (prGlueInfo->prP2PDevInfo) {
 			p2pFreeMemSafe(prGlueInfo,
@@ -872,9 +638,6 @@ u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 				(void **)&prWifiVar->prP2pDevFsmInfo,
 				sizeof(struct P2P_DEV_FSM_INFO));
 		}
-
-		/* Reomve p2p bss scan list */
-		scanRemoveAllP2pBssDesc(prAdapter);
 	}
 
 	return TRUE;
@@ -895,21 +658,30 @@ void p2pFreeMemSafe(struct GLUE_INFO *prGlueInfo,
 	kalMemFree(prTmpMemInfo, VIR_MEM_TYPE, size);
 }
 
+/*---------------------------------------------------------------------------*/
+/*!
+ * \param
+ *  [in] prGlueInfo		Pointer to glue info
+ *  [in] fgIsRtnlLockAcquired	Is the rtnl lock already hold or not.
+ */
+/*---------------------------------------------------------------------------*/
 u_int8_t p2pNetRegister(struct GLUE_INFO *prGlueInfo,
-		u_int8_t fgIsRtnlLockAcquired)
+		uint8_t fgIsRtnlLockAcquired)
 {
-	u_int8_t fgDoRegister = FALSE;
-	u_int8_t fgRollbackRtnlLock = FALSE;
-	struct net_device *prDevHandler = NULL;
 	struct ADAPTER *prAdapter = NULL;
-	u_int8_t ret = FALSE;
+	struct net_device *prDevHandler = NULL;
+	struct net_device **pprP2pDev = NULL;
 	uint32_t i;
+	int32_t i4RetReg;
+	u_int8_t ret = TRUE, fgDoRegister = FALSE;
 
 	GLUE_SPIN_LOCK_DECLARATION();
 
-	prAdapter = prGlueInfo->prAdapter;
-
 	ASSERT(prGlueInfo);
+
+	prAdapter = prGlueInfo->prAdapter;
+	pprP2pDev = prGlueInfo->prP2pDev;
+
 	ASSERT(prAdapter);
 
 	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
@@ -920,11 +692,12 @@ u_int8_t p2pNetRegister(struct GLUE_INFO *prGlueInfo,
 	}
 	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 
-	if (!fgDoRegister)
+	if (!fgDoRegister) {
+		DBGLOG(P2P, WARN,
+			"skip register, p2p_state=%d, net_state=%d\n",
+			prAdapter->rP2PRegState,
+			prAdapter->rP2PNetRegState);
 		return TRUE;
-
-	if (fgIsRtnlLockAcquired && rtnl_is_locked()) {
-		fgRollbackRtnlLock = TRUE;
 	}
 
 	for (i = 0; i < prGlueInfo->prAdapter->prP2pInfo->u4DeviceNum; i++) {
@@ -937,7 +710,7 @@ u_int8_t p2pNetRegister(struct GLUE_INFO *prGlueInfo,
 		 * is called but not set to NULL yet.
 		 */
 		if (prDevHandler == NULL ||
-			prDevHandler->reg_state == NETREG_RELEASED) {
+		    prDevHandler->reg_state == NETREG_RELEASED) {
 			prAdapter->rP2PNetRegState =
 				ENUM_NET_REG_STATE_UNREGISTERED;
 			GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
@@ -949,48 +722,105 @@ u_int8_t p2pNetRegister(struct GLUE_INFO *prGlueInfo,
 		netif_carrier_off(prDevHandler);
 		netif_tx_stop_all_queues(prDevHandler);
 
-		if (g_u4DevIdx[i]) {
-			prDevHandler->ifindex = g_u4DevIdx[i];
-			g_u4DevIdx[i] = 0;
-		}
 		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 
-		if (fgRollbackRtnlLock)
-			rtnl_unlock();
-
-		/* register for net device */
-		if (register_netdev(prDevHandler) < 0) {
-			DBGLOG(INIT, WARN,
-				"unable to register netdevice for p2p\n");
-			/* free dev in glUnregisterP2P() */
-			/* free_netdev(prGlueInfo->prP2PInfo->prDevHandler); */
-			ret = FALSE;
+		if (fgIsRtnlLockAcquired) {
+#if KERNEL_VERSION(5, 12, 0) <= CFG80211_VERSION_CODE
+			i4RetReg = cfg80211_register_netdevice(prDevHandler);
+#else
+			i4RetReg = register_netdevice(prDevHandler);
+#endif
 		} else {
-			GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
-			gPrP2pDev[i] = prDevHandler;
-			GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
-			ret = TRUE;
+			i4RetReg = register_netdev(prDevHandler);
 		}
 
-		if (fgRollbackRtnlLock)
-			rtnl_lock();
+		DBGLOG(P2P, TRACE,
+			"P2P interface %d %s ifindex=%d reg=%d\n",
+			i, prDevHandler->name, prDevHandler->ifindex,
+			i4RetReg);
 
-		DBGLOG(P2P, INFO, "P2P interface %d work %d\n",
-			i, prDevHandler->ifindex);
+		if (i4RetReg) {
+			ret = FALSE;
+			goto fail;
+		} else {
+			GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+			pprP2pDev[i] = prDevHandler;
+			GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+		}
 	}
 
 	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 	prAdapter->rP2PNetRegState = ENUM_NET_REG_STATE_REGISTERED;
 	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+
+	goto exit;
 fail:
+	for (i = 0;
+	     i < prGlueInfo->prAdapter->prP2pInfo->u4DeviceNum;
+	     i++) {
+		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+		prDevHandler = prGlueInfo->prP2PInfo[i] ?
+			prGlueInfo->prP2PInfo[i]->prDevHandler :
+			NULL;
+		pprP2pDev[i] = NULL;
+		prGlueInfo->prP2PInfo[i]->prDevHandler = NULL;
+		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+
+		if (!prDevHandler)
+			continue;
+
+		if (prDevHandler->reg_state == NETREG_REGISTERED) {
+			if (fgIsRtnlLockAcquired) {
+#if KERNEL_VERSION(5, 12, 0) <= CFG80211_VERSION_CODE
+				cfg80211_unregister_netdevice(prDevHandler);
+#else
+				unregister_netdevice(prDevHandler);
+#endif
+			} else {
+				unregister_netdev(prDevHandler);
+			}
+#if KERNEL_VERSION(4, 11, 9) > CFG80211_VERSION_CODE
+			free_netdev(prDevHandler);
+#endif
+		} else {
+			free_netdev(prDevHandler);
+		}
+	}
+
+	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+	prAdapter->rP2PNetRegState = ENUM_NET_REG_STATE_UNREGISTERED;
+	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+exit:
 	return ret;
 }
 
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_802_11BE_MLO == 1)
+static void p2pNetUnregisterMldLinks(struct GLUE_INFO *prGlueInfo,
+	struct net_device *prRoleDev,
+	uint8_t ucRoleIdx)
+{
+	uint8_t ucIdx = 0;
+
+	/* Only mlo sap is supported by kernel add intf link API */
+	if (prRoleDev->ieee80211_ptr->iftype != NL80211_IFTYPE_AP)
+		return;
+
+	for (ucIdx = ucRoleIdx + 1; ucIdx < KAL_P2P_NUM; ucIdx++) {
+		struct GL_P2P_INFO *prP2PInfo;
+
+		prP2PInfo = prGlueInfo->prP2PInfo[ucIdx];
+		if (prRoleDev == prP2PInfo->aprRoleHandler)
+			prP2PInfo->aprRoleHandler = NULL;
+	}
+}
+#endif
+
 u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
-		u_int8_t fgIsRtnlLockAcquired)
+		uint8_t fgIsRtnlLockAcquired,
+		u_int8_t fgIsWiphyLockHeld)
 {
 	u_int8_t fgDoUnregister = FALSE;
-	u_int8_t fgRollbackRtnlLock = FALSE;
 	uint8_t ucRoleIdx;
 	struct ADAPTER *prAdapter = NULL;
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv = NULL;
@@ -998,6 +828,10 @@ u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
 	struct BSS_INFO *prP2pBssInfo = NULL;
 	int iftype = 0;
 	struct net_device *prRoleDev = NULL;
+	struct GL_P2P_DEV_INFO *prGlueP2pDevInfo =
+		(struct GL_P2P_DEV_INFO *) NULL;
+	struct cfg80211_p2p_roc_request *prP2pRocRequest =
+		(struct cfg80211_p2p_roc_request *) NULL;
 
 	GLUE_SPIN_LOCK_DECLARATION();
 
@@ -1005,6 +839,30 @@ u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
 
 	ASSERT(prGlueInfo);
 	ASSERT(prAdapter);
+
+	prGlueP2pDevInfo = prGlueInfo->prP2PDevInfo;
+	if (prGlueP2pDevInfo) {
+		prP2pRocRequest = &(prGlueP2pDevInfo->rP2pRocRequest);
+		if (prP2pRocRequest->wdev) {
+			kalP2PIndicateChannelReady(
+				prAdapter->prGlueInfo,
+				prP2pRocRequest->u8Cookie,
+				prP2pRocRequest->ucReqChnlNum,
+				prP2pRocRequest->eBand,
+				prP2pRocRequest->eChnlSco,
+				prP2pRocRequest->u4MaxInterval);
+			kalP2PIndicateChannelExpired(
+				prAdapter->prGlueInfo,
+				prP2pRocRequest->u8Cookie,
+				prP2pRocRequest->ucReqChnlNum,
+				prP2pRocRequest->eBand,
+				prP2pRocRequest->eChnlSco);
+			/* sleep 10 ms to wait for supplicant cancel
+			 * ungoing radio work before freeing netdev
+			 */
+			kalMsleep(10);
+		}
+	}
 
 	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 	if (prAdapter->rP2PNetRegState == ENUM_NET_REG_STATE_REGISTERED &&
@@ -1014,11 +872,13 @@ u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
 	}
 	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 
-	if (!fgDoUnregister)
+	if (!fgDoUnregister) {
+		DBGLOG(P2P, WARN,
+			"skip unregister, p2p_state=%d, net_state=%d\n",
+			prAdapter->rP2PRegState,
+			prAdapter->rP2PNetRegState);
 		return TRUE;
-
-	if (fgIsRtnlLockAcquired && rtnl_is_locked())
-		fgRollbackRtnlLock = TRUE;
+	}
 
 	for (ucRoleIdx = 0; ucRoleIdx < KAL_P2P_NUM; ucRoleIdx++) {
 		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
@@ -1028,13 +888,16 @@ u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
 			continue;
 		}
 
-#if CFG_ENABLE_UNIFY_WIPHY
+		if (prP2PInfo->prDevHandler == NULL) {
+			GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
+			continue;
+		}
+
 		/* don't unregister the dev that share with the AIS */
 		if (wlanIsAisDev(prP2PInfo->prDevHandler)) {
 			GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 			continue;
 		}
-#endif
 
 		prRoleDev = prP2PInfo->aprRoleHandler;
 		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
@@ -1082,26 +945,109 @@ u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
 
 		netif_tx_stop_all_queues(prP2PInfo->prDevHandler);
 
-		if (fgRollbackRtnlLock)
-			rtnl_unlock();
-
 		/* Here are the functions which need rtnl_lock */
 		if ((prRoleDev) && (prP2PInfo->prDevHandler != prRoleDev)) {
-			DBGLOG(INIT, INFO, "unregister p2p[%d]\n", ucRoleIdx);
-			if (prRoleDev->reg_state == NETREG_REGISTERED)
-				unregister_netdev(prRoleDev);
+			DBGLOG(INIT, DEBUG, "unregister p2p[%d]\n", ucRoleIdx);
 
+#if (KERNEL_VERSION(6, 0, 0) <= CFG80211_VERSION_CODE) && \
+	(CFG_SUPPORT_802_11BE_MLO == 1)
+			p2pNetUnregisterMldLinks(prGlueInfo, prRoleDev,
+						 ucRoleIdx);
+#endif
+
+			if (prRoleDev->reg_state == NETREG_REGISTERED) {
+				/* Kernel may lock wiphy again if UP flag still
+				 * raised, force unset to avoid deadlock.
+				 */
+				if (prRoleDev->flags & IFF_UP) {
+					DBGLOG(P2P, TRACE,
+					       "unset role dev flag UP\n");
+					if (!fgIsRtnlLockAcquired)
+						rtnl_lock();
+#if KERNEL_VERSION(5, 0, 0) <= CFG80211_VERSION_CODE
+					dev_change_flags(prRoleDev,
+					      prRoleDev->flags ^ IFF_UP, NULL);
+#else
+					dev_change_flags(prRoleDev,
+					      prRoleDev->flags ^ IFF_UP);
+#endif
+					if (!fgIsRtnlLockAcquired)
+						rtnl_unlock();
+				}
+
+				if (fgIsRtnlLockAcquired) {
+#if KERNEL_VERSION(5, 12, 0) <= CFG80211_VERSION_CODE
+					struct wireless_dev *ptr =
+						prRoleDev->ieee80211_ptr;
+
+					if (!fgIsWiphyLockHeld)
+						wiphy_lock(ptr->wiphy);
+					cfg80211_unregister_netdevice(
+							prRoleDev);
+					if (!fgIsWiphyLockHeld)
+						wiphy_unlock(ptr->wiphy);
+#else
+					unregister_netdevice(prRoleDev);
+#endif
+				} else {
+					unregister_netdev(prRoleDev);
+				}
+			}
 			/* This ndev is created in mtk_p2p_cfg80211_add_iface(),
 			 * and unregister_netdev will also free the ndev.
 			 */
+			prP2PInfo->aprRoleHandler = NULL;
 		}
 
-		DBGLOG(INIT, INFO, "unregister p2pdev[%d]\n", ucRoleIdx);
-		if (prP2PInfo->prDevHandler->reg_state == NETREG_REGISTERED)
-			unregister_netdev(prP2PInfo->prDevHandler);
+		DBGLOG(INIT, DEBUG, "unregister p2pdev[%d]\n", ucRoleIdx);
+		if (prP2PInfo->prDevHandler->reg_state == NETREG_REGISTERED) {
+			struct net_device *prDev;
 
-		if (fgRollbackRtnlLock)
-			rtnl_lock();
+			prDev = prP2PInfo->prDevHandler;
+			prP2PInfo->prDevHandler = NULL;
+			if (prDev == prRoleDev) {
+				DBGLOG(INIT, DEBUG,
+					"set p2p role as NULL too\n");
+				prP2PInfo->aprRoleHandler = NULL;
+			}
+
+			/* Kernel may lock wiphy again if UP flag still
+			 * raised, force unset to avoid deadlock.
+			 */
+			if (prDev->flags & IFF_UP) {
+				DBGLOG(P2P, TRACE, "unset p2pdev flag UP\n");
+				if (!fgIsRtnlLockAcquired)
+					rtnl_lock();
+#if KERNEL_VERSION(5, 0, 0) <= CFG80211_VERSION_CODE
+				dev_change_flags(prDev, prDev->flags ^ IFF_UP,
+						 NULL);
+#else
+				dev_change_flags(prDev, prDev->flags ^ IFF_UP);
+#endif
+				if (!fgIsRtnlLockAcquired)
+					rtnl_unlock();
+			}
+
+			if (fgIsRtnlLockAcquired) {
+#if KERNEL_VERSION(5, 12, 0) <= CFG80211_VERSION_CODE
+				struct wireless_dev *ptr = prDev->ieee80211_ptr;
+
+				if (!fgIsWiphyLockHeld)
+					wiphy_lock(ptr->wiphy);
+				cfg80211_unregister_netdevice(prDev);
+				if (!fgIsWiphyLockHeld)
+					wiphy_unlock(ptr->wiphy);
+#else
+				unregister_netdevice(prDev);
+#endif
+			} else {
+				unregister_netdev(prDev);
+			}
+
+#if KERNEL_VERSION(4, 11, 9) > CFG80211_VERSION_CODE
+			free_netdev(prDev);
+#endif
+		}
 	}
 
 	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
@@ -1126,13 +1072,20 @@ u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
  */
 /*---------------------------------------------------------------------------*/
 int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
-		struct net_device *prP2pDev, uint8_t u4Idx, u_int8_t fgIsApMode)
+	struct net_device *prP2pDev, uint8_t u4Idx, u_int8_t fgIsApMode,
+	u_int8_t fgSkipRole, uint8_t aucIntfMac[])
 {
 	struct ADAPTER *prAdapter = NULL;
 	struct GL_P2P_INFO *prP2PInfo = NULL;
 	struct GL_HIF_INFO *prHif = NULL;
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv = NULL;
-	struct mt66xx_chip_info *prChipInfo = NULL;
+	struct MSG_P2P_SWITCH_OP_MODE *prSwitchModeMsg;
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	struct MLD_BSS_INFO *prMldBss;
+#endif
+	uint8_t ucGroupMldId = MLD_GROUP_NONE;
+	enum nl80211_iftype type;
+	uint8_t ucBssIndex;
 
 	GLUE_SPIN_LOCK_DECLARATION();
 
@@ -1161,8 +1114,6 @@ int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
 		return -1;
 	}
 
-	prChipInfo = prAdapter->chip_info;
-
 	/*0. allocate p2pinfo */
 	if (p2PAllocInfo(prGlueInfo, u4Idx) != TRUE) {
 		DBGLOG(INIT, WARN, "Allocate memory for p2p FAILED\n");
@@ -1173,18 +1124,8 @@ int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
 
 #if CFG_ENABLE_WIFI_DIRECT_CFG_80211
 	/* fill wiphy parameters */
-
 	prP2PInfo->prWdev = prP2pWdev;
-
-	if (!prAdapter->fgEnable5GBand)
-		prP2pWdev->wiphy->bands[BAND_5G] = NULL;
-
 #endif /* CFG_ENABLE_WIFI_DIRECT_CFG_80211 */
-
-#if (CFG_SUPPORT_WIFI_6G == 1)
-	if (!prAdapter->fgIsHwSupport6G)
-		prP2pWdev->wiphy->bands[BAND_6G] = NULL;
-#endif
 
 	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 	/* setup netdev */
@@ -1196,9 +1137,7 @@ int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
 	/* set ucIsP2p for P2P function device */
 	if (fgIsApMode == TRUE) {
 		prP2pWdev->iftype = NL80211_IFTYPE_AP;
-#if CFG_ENABLE_UNIFY_WIPHY
 		prNetDevPriv->ucIsP2p = FALSE;
-#endif
 #if CFG_MTK_MDDP_SUPPORT
 		prNetDevPriv->ucMddpSupport = TRUE;
 #else
@@ -1206,15 +1145,12 @@ int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
 #endif
 	} else {
 		prP2pWdev->iftype = NL80211_IFTYPE_P2P_CLIENT;
-#if CFG_ENABLE_UNIFY_WIPHY
 		prNetDevPriv->ucIsP2p = TRUE;
-#endif
 		prNetDevPriv->ucMddpSupport = FALSE;
 	}
 
 	/* register callback functions */
-	prP2pDev->needed_headroom =
-		NIC_TX_DESC_AND_PADDING_LENGTH + prChipInfo->txd_append_size;
+	prP2pDev->needed_headroom = wlanGetTxNeededHeadRoom(prAdapter);
 	prP2pDev->netdev_ops = &p2p_netdev_ops;
 
 #if defined(_HIF_SDIO)
@@ -1245,19 +1181,59 @@ int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
 	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 
 	/* XXX: All the P2P/AP devices do p2pDevFsmInit in the original code */
-	p2pDevFsmInit(prAdapter);
+	ucBssIndex = p2pDevFsmInit(prAdapter, aucIntfMac);
+	if (IS_BSS_INDEX_VALID(ucBssIndex)) {
+		prNetDevPriv->ucBssIdx = ucBssIndex;
+	} else {
+		DBGLOG(INIT, WARN,
+			"p2pDev bssindex=%d invalid\n",
+			ucBssIndex);
+		return -1;
+	}
+
+	KAL_ACQUIRE_MUTEX(prAdapter, MUTEX_P2P_PENDING_MGMT_TX);
+	LINK_INITIALIZE(&prP2PInfo->rWaitTxDoneLink);
+	KAL_RELEASE_MUTEX(prAdapter, MUTEX_P2P_PENDING_MGMT_TX);
+
+	if ((fgSkipRole == SKIP_ROLE_ALL) ||
+		((fgSkipRole == SKIP_ROLE_EXCEPT_MAIN) && u4Idx))
+		goto exit;
+
 	prP2PInfo->aprRoleHandler = prP2PInfo->prDevHandler;
 
 	DBGLOG(P2P, INFO,
 		"check prDevHandler = %p, aprRoleHandler = %p\n",
 		prP2PInfo->prDevHandler, prP2PInfo->aprRoleHandler);
 
-	prNetDevPriv->ucBssIdx = p2pRoleFsmInit(prAdapter, (uint8_t) u4Idx);
-	init_completion(&prP2PInfo->rStopApComp);
+	/* setup running mode */
+	p2pFuncInitConnectionSettings(prAdapter,
+		prAdapter->rWifiVar.prP2PConnSettings[u4Idx], fgIsApMode);
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	prMldBss = p2pMldBssInit(prGlueInfo->prAdapter, aucIntfMac,
+				 fgIsApMode);
+	if (!prMldBss) {
+		DBGLOG(P2P, ERROR, "Null prMldBss, fgIsApMode=%d\n",
+			fgIsApMode);
+		return -1;
+	}
+	ucGroupMldId = prMldBss->ucGroupMldId;
+#endif
+	prNetDevPriv->ucBssIdx = p2pRoleFsmInit(prAdapter, u4Idx,
+		ucGroupMldId, aucIntfMac);
+	if (prNetDevPriv->ucBssIdx == MAX_BSSID_NUM) {
+		DBGLOG(P2P, ERROR, "p2pRoleFsmInit failed.\n");
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+		p2pMldBssUninit(prAdapter, prMldBss);
+#endif
+		return -1;
+	}
 	/* Currently wpasupplicant can't support create interface. */
 	/* so initial the corresponding data structure here. */
 	wlanBindBssIdxToNetInterface(prGlueInfo, prNetDevPriv->ucBssIdx,
 					(void *) prP2PInfo->aprRoleHandler);
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	prNetDevPriv->ucMldBssIdx = prMldBss->ucGroupMldId;
+#endif
 
 	/* bind netdev pointer to netdev index */
 #if 0
@@ -1265,9 +1241,53 @@ int glSetupP2P(struct GLUE_INFO *prGlueInfo, struct wireless_dev *prP2pWdev,
 				(void *)prGlueInfo->prP2PInfo->prDevHandler);
 #endif
 
-	/* setup running mode */
-	p2pFuncInitConnectionSettings(prAdapter,
-		prAdapter->rWifiVar.prP2PConnSettings[u4Idx], fgIsApMode);
+	prSwitchModeMsg = (struct MSG_P2P_SWITCH_OP_MODE *) cnmMemAlloc(
+				prGlueInfo->prAdapter, RAM_TYPE_MSG,
+				sizeof(struct MSG_P2P_SWITCH_OP_MODE));
+	if (prSwitchModeMsg) {
+		prSwitchModeMsg->rMsgHdr.eMsgId = MID_MNY_P2P_FUN_SWITCH;
+		prSwitchModeMsg->ucRoleIdx = u4Idx;
+		type = prP2pWdev->iftype;
+		switch (type) {
+		case NL80211_IFTYPE_P2P_CLIENT:
+			DBGLOG(P2P, TRACE, "NL80211_IFTYPE_P2P_CLIENT.\n");
+			prSwitchModeMsg->eIftype = IFTYPE_P2P_CLIENT;
+			prSwitchModeMsg->eOpMode = OP_MODE_INFRASTRUCTURE;
+			kalP2PSetRole(prGlueInfo, 1, u4Idx);
+			break;
+		case NL80211_IFTYPE_STATION:
+			DBGLOG(P2P, TRACE, "NL80211_IFTYPE_STATION.\n");
+			prSwitchModeMsg->eIftype = IFTYPE_STATION;
+			prSwitchModeMsg->eOpMode = OP_MODE_INFRASTRUCTURE;
+			kalP2PSetRole(prGlueInfo, 1, u4Idx);
+			break;
+		case NL80211_IFTYPE_AP:
+			DBGLOG(P2P, TRACE, "NL80211_IFTYPE_AP.\n");
+			prSwitchModeMsg->eIftype = IFTYPE_AP;
+			prSwitchModeMsg->eOpMode = OP_MODE_ACCESS_POINT;
+			kalP2PSetRole(prGlueInfo, 2, u4Idx);
+			break;
+		case NL80211_IFTYPE_P2P_GO:
+			DBGLOG(P2P, TRACE, "NL80211_IFTYPE_P2P_GO not AP.\n");
+			prSwitchModeMsg->eIftype = IFTYPE_P2P_GO;
+			prSwitchModeMsg->eOpMode = OP_MODE_ACCESS_POINT;
+			kalP2PSetRole(prGlueInfo, 2, u4Idx);
+			break;
+		default:
+			DBGLOG(P2P, TRACE, "Other type :%d .\n", type);
+			prSwitchModeMsg->eIftype = IFTYPE_P2P_DEVICE;
+			prSwitchModeMsg->eOpMode = OP_MODE_P2P_DEVICE;
+			kalP2PSetRole(prGlueInfo, 0, u4Idx);
+			break;
+		}
+		mboxSendMsg(prGlueInfo->prAdapter, MBOX_ID_0,
+			(struct MSG_HDR *) prSwitchModeMsg,
+			MSG_SEND_METHOD_BUF);
+	} else {
+		DBGLOG(P2P, ERROR, "Alloc prSwitchModeMsg msg failed.\n");
+	}
+
+exit:
 
 	return 0;
 }
@@ -1291,12 +1311,10 @@ u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo, const char *prDevName,
 	uint8_t  ucRegisterNum = 1, i = 0;
 	struct wireless_dev *prP2pWdev = NULL;
 	struct net_device *prP2pDev = NULL;
+	struct wireless_dev **pprP2pWdev = NULL;
 	struct wiphy *prWiphy = NULL;
 	const char *prSetDevName;
-#if (CFG_ENABLE_UNIFY_WIPHY == 0)
-	struct GL_HIF_INFO *prHif = NULL;
-	struct device *prDev;
-#endif
+	u_int8_t fgSkipRole = SKIP_ROLE_NONE;
 
 	GLUE_SPIN_LOCK_DECLARATION();
 
@@ -1305,11 +1323,17 @@ u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo, const char *prDevName,
 	prAdapter = prGlueInfo->prAdapter;
 	ASSERT(prAdapter);
 
+	if (ucApMode == RUNNING_P2P_NO_GROUP_MODE)
+		fgSkipRole = SKIP_ROLE_EXCEPT_MAIN;
+	else if (ucApMode == RUNNING_P2P_DEV_MODE)
+		fgSkipRole = SKIP_ROLE_ALL;
+
 	if ((ucApMode == RUNNING_DUAL_AP_MODE) ||
 	    (ucApMode == RUNNING_P2P_AP_MODE) ||
-	    (ucApMode == RUNNING_DUAL_P2P_MODE)) {
-		ucRegisterNum = 2;
-		glP2pCreateWirelessDevice(prGlueInfo);
+	    (ucApMode == RUNNING_DUAL_P2P_MODE) ||
+	    (ucApMode == RUNNING_P2P_DEV_MODE) ||
+	    (ucApMode == RUNNING_P2P_NO_GROUP_MODE)) {
+		ucRegisterNum = KAL_P2P_NUM;
 	}
 
 	do {
@@ -1326,22 +1350,31 @@ u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo, const char *prDevName,
 			 * RUNNING_DUAL_AP_MODE
 			 * RUNNING_P2P_MODE
 			 * RUNNING_DUAL_P2P_MODE
+			 * RUNNING_P2P_DEV_MODE
+			 * RUNNING_P2P_NO_GROUP_MODE
 			 */
 			prSetDevName = prDevName;
 
 			if (ucApMode == RUNNING_P2P_MODE ||
-				ucApMode == RUNNING_DUAL_P2P_MODE)
+				ucApMode == RUNNING_DUAL_P2P_MODE ||
+				ucApMode == RUNNING_P2P_DEV_MODE ||
+				ucApMode == RUNNING_P2P_NO_GROUP_MODE)
 				fgIsApMode = FALSE;
 			else
 				fgIsApMode = TRUE;
 		}
 
-		if (!gprP2pRoleWdev[i]) {
-			DBGLOG(P2P, ERROR, "gprP2pRoleWdev[%d] is NULL\n", i);
+		pprP2pWdev = prGlueInfo->prP2pWdev;
+
+		if (!pprP2pWdev[i])
+			glP2pCreateWirelessDevice(prGlueInfo);
+
+		if (!pprP2pWdev[i]) {
+			DBGLOG(P2P, ERROR, "pprP2pWdev[%d] is NULL\n", i);
 			return FALSE;
 		}
 
-		prP2pWdev = gprP2pRoleWdev[i];
+		prP2pWdev = pprP2pWdev[i];
 
 		/* Reset prP2pWdev for the issue that the prP2pWdev doesn't
 		 * reset when the usb unplug/plug.
@@ -1367,30 +1400,35 @@ u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo, const char *prDevName,
 			goto err_alloc_netdev;
 		}
 
-		COPY_MAC_ADDR(rMacAddr,
-				prAdapter->rWifiVar.aucInterfaceAddress[i]);
+		if (fgSkipRole == SKIP_ROLE_ALL ||
+		    (fgSkipRole == SKIP_ROLE_EXCEPT_MAIN && i != 0))
+			COPY_MAC_ADDR(rMacAddr, prAdapter->rWifiVar
+				.aucP2pDeviceAddress[i]);
+		else
+			COPY_MAC_ADDR(rMacAddr, prAdapter->rWifiVar
+				.aucP2pInterfaceAddress[i]);
 
-		DBGLOG(INIT, INFO,
-			"Set p2p role[%d] mac to " MACSTR " fgIsApMode(%d)\n",
+		DBGLOG(INIT, DEBUG,
+			"Set p2p[%d] mac to " MACSTR " fgIsApMode(%d)\n",
 			i, MAC2STR(rMacAddr), fgIsApMode);
 
-		eth_hw_addr_set(prP2pDev, rMacAddr);
-		ether_addr_copy(prP2pDev->perm_addr, prP2pDev->dev_addr);
+#if KERNEL_VERSION(4, 11, 9) <= CFG80211_VERSION_CODE
+		prP2pDev->needs_free_netdev = true;
+#endif
 
-		if (glSetupP2P(prGlueInfo, prP2pWdev, prP2pDev, i, fgIsApMode)
-				 != 0) {
-			DBGLOG(INIT, WARN, "glSetupP2P FAILED\n");
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+		eth_hw_addr_set(prP2pDev, rMacAddr);
+#else
+		kalMemCopy(prP2pDev->dev_addr, rMacAddr, ETH_ALEN);
+#endif
+		kalMemCopy(prP2pDev->perm_addr, prP2pDev->dev_addr, ETH_ALEN);
+
+		if (glSetupP2P(prGlueInfo, prP2pWdev, prP2pDev, i,
+			       fgIsApMode, fgSkipRole, rMacAddr) != 0) {
+			DBGLOG(INIT, WARN, "glSetupP2P[%u] FAILED\n", i);
 			free_netdev(prP2pDev);
 			return FALSE;
 		}
-
-#if (CFG_ENABLE_UNIFY_WIPHY == 0)
-		prHif = &prGlueInfo->rHifInfo;
-		glGetHifDev(prHif, &prDev);
-		if (!prDev)
-			DBGLOG(INIT, ERROR, "P2P[%d] parent dev is NULL\n", i);
-		set_wiphy_dev(prWiphy, prDev);
-#endif
 
 		i++;
 		/* prP2pInfo is alloc at glSetupP2P()->p2PAllocInfo() */
@@ -1405,29 +1443,39 @@ u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo, const char *prDevName,
 	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 
 	return TRUE;
-#if 0
-err_reg_netdev:
-	free_netdev(prGlueInfo->prP2PInfo->prDevHandler);
-#endif
+
 err_alloc_netdev:
 	return FALSE;
 }				/* end of glRegisterP2P() */
 
-#if CFG_ENABLE_UNIFY_WIPHY
 u_int8_t glP2pCreateWirelessDevice(struct GLUE_INFO *prGlueInfo)
 {
-	struct wiphy *prWiphy = wlanGetWiphy();
+#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
+	struct wiphy *prWiphy = NULL;
 	struct wireless_dev *prWdev = NULL;
+	struct wireless_dev **pprOrigWdev = NULL;
+	struct wireless_dev **pprP2pRoleWdev = NULL;
+	struct wireless_dev **pprP2pWdev = NULL;
 	uint8_t	i = 0;
 
-#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
+	if (!prGlueInfo) {
+		DBGLOG(P2P, ERROR, "prGlueInfo is NULL\n");
+		return FALSE;
+	}
+
+	pprOrigWdev = wlanGetWirelessDevice(prGlueInfo);
+	prWiphy = wlanGetWiphyByWdev(*pprOrigWdev);
+
 	if (!prWiphy) {
 		DBGLOG(P2P, ERROR, "unable to allocate wiphy for p2p\n");
 		return FALSE;
 	}
 
+	pprP2pWdev = prGlueInfo->prP2pWdev;
+	pprP2pRoleWdev = prGlueInfo->prP2pRoleWdev;
+
 	for (i = 0 ; i < KAL_P2P_NUM; i++) {
-		if (!gprP2pRoleWdev[i])
+		if (!pprP2pRoleWdev[i])
 			break;
 	}
 
@@ -1445,137 +1493,18 @@ u_int8_t glP2pCreateWirelessDevice(struct GLUE_INFO *prGlueInfo)
 	/* set priv as pointer to glue structure */
 	prWdev->wiphy = prWiphy;
 
-	gprP2pRoleWdev[i] = prWdev;
+	pprP2pRoleWdev[i] = prWdev;
 	DBGLOG(INIT, TRACE, "glP2pCreateWirelessDevice (%p)\n",
-			gprP2pRoleWdev[i]->wiphy);
+			pprP2pRoleWdev[i]->wiphy);
 
 	/* P2PDev and P2PRole[0] share the same Wdev */
-	gprP2pWdev[i] = gprP2pRoleWdev[i];
+	pprP2pWdev[i] = pprP2pRoleWdev[i];
 
 	return TRUE;
 #else
 	return FALSE;
 #endif
 }
-#else	/* (CFG_ENABLE_UNIFY_WIPHY == 0) */
-u_int8_t glP2pCreateWirelessDevice(struct GLUE_INFO *prGlueInfo)
-{
-	struct wiphy *prWiphy = NULL;
-	struct wireless_dev *prWdev = NULL;
-	uint8_t	i = 0;
-#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
-	prWdev = kzalloc(sizeof(struct wireless_dev), GFP_KERNEL);
-	if (!prWdev) {
-		DBGLOG(P2P, ERROR,
-			"allocate p2p wireless device fail, no memory\n");
-		return FALSE;
-	}
-	/* 1. allocate WIPHY */
-	prWiphy = wiphy_new(&mtk_p2p_ops, sizeof(struct GLUE_INFO *));
-	if (!prWiphy) {
-		DBGLOG(P2P, ERROR, "unable to allocate wiphy for p2p\n");
-		goto free_wdev;
-	}
-
-	prWiphy->interface_modes = BIT(NL80211_IFTYPE_AP)
-	    | BIT(NL80211_IFTYPE_P2P_CLIENT)
-	    | BIT(NL80211_IFTYPE_P2P_GO)
-	    | BIT(NL80211_IFTYPE_STATION);
-
-	prWiphy->software_iftypes |= BIT(NL80211_IFTYPE_P2P_DEVICE);
-
-	prWiphy->iface_combinations = p_mtk_iface_combinations_p2p;
-	prWiphy->n_iface_combinations = mtk_iface_combinations_p2p_num;
-
-	prWiphy->bands[KAL_BAND_2GHZ] = &mtk_band_2ghz;
-	prWiphy->bands[KAL_BAND_5GHZ] = &mtk_band_5ghz;
-#if (CFG_SUPPORT_WIFI_6G == 1)
-	prWiphy->bands[KAL_BAND_6GHZ] = &mtk_band_6ghz;
-	DBGLOG(INIT, INFO, "P2P support 6G\n");
-#endif
-
-	prWiphy->mgmt_stypes = mtk_cfg80211_default_mgmt_stypes;
-	prWiphy->max_remain_on_channel_duration = 5000;
-	prWiphy->n_cipher_suites = 5;
-	prWiphy->cipher_suites = mtk_cipher_suites;
-#if KERNEL_VERSION(3, 14, 0) > CFG80211_VERSION_CODE
-	prWiphy->flags = WIPHY_FLAG_CUSTOM_REGULATORY
-				| WIPHY_FLAG_HAS_REMAIN_ON_CHANNEL
-				| WIPHY_FLAG_HAVE_AP_SME;
-#else
-#if (CFG_SUPPORT_DFS_MASTER == 1)
-	prWiphy->flags = WIPHY_FLAG_HAS_REMAIN_ON_CHANNEL
-				| WIPHY_FLAG_HAVE_AP_SME
-				| WIPHY_FLAG_HAS_CHANNEL_SWITCH;
-	prWiphy->max_num_csa_counters = 2;
-#else
-	prWiphy->flags = WIPHY_FLAG_HAS_REMAIN_ON_CHANNEL
-				| WIPHY_FLAG_HAVE_AP_SME;
-#endif
-	prWiphy->regulatory_flags = REGULATORY_CUSTOM_REG;
-#endif
-	prWiphy->ap_sme_capa = 1;
-
-#if CFG_ENABLE_OFFCHANNEL_TX
-	prWiphy->flags |= WIPHY_FLAG_OFFCHAN_TX;
-#endif /* CFG_ENABLE_OFFCHANNEL_TX */
-	prWiphy->features |= NL80211_FEATURE_INACTIVITY_TIMER;
-
-	prWiphy->max_scan_ssids = MAX_SCAN_LIST_NUM;
-	prWiphy->max_scan_ie_len = MAX_SCAN_IE_LEN;
-	prWiphy->signal_type = CFG80211_SIGNAL_TYPE_MBM;
-#if KERNEL_VERSION(3, 18, 0) <= CFG80211_VERSION_CODE
-	prWiphy->vendor_commands = mtk_p2p_vendor_ops;
-	prWiphy->n_vendor_commands = sizeof(mtk_p2p_vendor_ops)
-		/ sizeof(struct wiphy_vendor_command);
-	prWiphy->vendor_events = mtk_p2p_vendor_events;
-	prWiphy->n_vendor_events = ARRAY_SIZE(mtk_p2p_vendor_events);
-#endif
-
-#ifdef CONFIG_PM
-#if KERNEL_VERSION(3, 9, 0) > CFG80211_VERSION_CODE
-	prWiphy->wowlan = &mtk_p2p_wowlan_support;
-#endif
-#endif
-
-#if KERNEL_VERSION(3, 14, 0) < CFG80211_VERSION_CODE
-		prWiphy->max_ap_assoc_sta = P2P_MAXIMUM_CLIENT_COUNT;
-#endif
-
-	cfg80211_regd_set_wiphy(prWiphy);
-
-	/* 2.1 set priv as pointer to glue structure */
-	*((struct GLUE_INFO **) wiphy_priv(prWiphy)) = prGlueInfo;
-	/* Here are functions which need rtnl_lock */
-	if (wiphy_register(prWiphy) < 0) {
-		DBGLOG(INIT, WARN, "fail to register wiphy for p2p\n");
-		goto free_wiphy;
-	}
-	prWdev->wiphy = prWiphy;
-
-	for (i = 0 ; i < KAL_P2P_NUM; i++) {
-		if (!gprP2pRoleWdev[i]) {
-			gprP2pRoleWdev[i] = prWdev;
-			DBGLOG(INIT, INFO,
-				"glP2pCreateWirelessDevice (%x)\n",
-				gprP2pRoleWdev[i]->wiphy);
-			break;
-		}
-	}
-
-	if (i == KAL_P2P_NUM)
-		DBGLOG(INIT, WARN, "fail to register wiphy to driver\n");
-
-	return TRUE;
-
-free_wiphy:
-	wiphy_free(prWiphy);
-free_wdev:
-	kfree(prWdev);
-#endif
-	return FALSE;
-}
-#endif	/* CFG_ENABLE_UNIFY_WIPHY */
 
 /*---------------------------------------------------------------------------*/
 /*!
@@ -1590,29 +1519,32 @@ free_wdev:
  *           FALSE
  */
 /*---------------------------------------------------------------------------*/
-u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
+u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx,
+	uint8_t fgIsRtnlLockAcquired)
 {
 	uint8_t ucRoleIdx;
-	u_int8_t fgDoUnregister = FALSE;
 	struct ADAPTER *prAdapter;
 	struct GL_P2P_INFO *prP2PInfo = NULL;
-	int i4Start = 0, i4End = 0;
+	struct wireless_dev **pprP2pRoleWdev = NULL;
+	uint8_t ucStart = 0;
+	uint8_t ucEnd = 0;
 	GLUE_SPIN_LOCK_DECLARATION();
 
 	ASSERT(prGlueInfo);
 
 	if (ucIdx == 0xff) {
-		i4Start = 0;
-		i4End = BSS_P2P_NUM;
+		ucStart = 0;
+		ucEnd = BSS_P2P_NUM;
 	} else if (ucIdx < BSS_P2P_NUM) {
-		i4Start = ucIdx;
-		i4End = ucIdx + 1;
+		ucStart = ucIdx;
+		ucEnd = ucIdx + 1;
 	} else {
 		DBGLOG(INIT, WARN, "The ucIdx (%d) is a wrong value\n", ucIdx);
 		return FALSE;
 	}
 
 	prAdapter = prGlueInfo->prAdapter;
+	pprP2pRoleWdev = prGlueInfo->prP2pRoleWdev;
 
 	/* 4 <1> Uninit P2P dev FSM */
 	/* Uninit P2P device FSM */
@@ -1621,7 +1553,7 @@ u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 		p2pDevFsmUninit(prAdapter);
 
 	/* 4 <2> Uninit P2P role FSM */
-	for (ucRoleIdx = i4Start; ucRoleIdx < i4End; ucRoleIdx++) {
+	for (ucRoleIdx = ucStart; ucRoleIdx < ucEnd; ucRoleIdx++) {
 		if (P2P_ROLE_INDEX_2_ROLE_FSM_INFO(prAdapter, ucRoleIdx)) {
 			/* FIXME: The cfg80211_XXX() is following the
 			 * p2pRoleFsmUninit() sub-progress.
@@ -1630,12 +1562,12 @@ u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 			 * But the netdev had be unregistered at
 			 * p2pNetUnregister(). EXCEPTION!!
 			 */
-			p2pRoleFsmUninit(prGlueInfo->prAdapter, ucRoleIdx);
+			p2pRoleFsmUninit(prAdapter, ucRoleIdx);
 		}
 	}
 
 	/* 4 <3> Free Wiphy & netdev */
-	for (ucRoleIdx = i4Start; ucRoleIdx < i4End; ucRoleIdx++) {
+	for (ucRoleIdx = ucStart; ucRoleIdx < ucEnd; ucRoleIdx++) {
 		GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 		prP2PInfo = prGlueInfo->prP2PInfo[ucRoleIdx];
 
@@ -1663,38 +1595,55 @@ u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
 			DBGLOG(P2P, INFO, "aprRoleHandler idx %d set NULL\n",
 					ucRoleIdx);
 
-			/* Expect that gprP2pRoleWdev[ucRoleIdx] has been reset
-			 * as gprP2pWdev or NULL in p2pNetUnregister
+			/* Expect that pprP2pRoleWdev[ucRoleIdx] has been reset
+			 * as pprP2pWdev or NULL in p2pNetUnregister
 			 * (unregister_netdev).
 			 */
 		}
+
 		if (prP2PInfo->prDevHandler) {
-			if (prAdapter->rP2PNetRegState ==
-				ENUM_NET_REG_STATE_REGISTERED) {
-				prAdapter->rP2PNetRegState =
-					ENUM_NET_REG_STATE_UNREGISTERING;
-				fgDoUnregister = TRUE;
+			struct net_device *prDev;
+
+			prDev = prP2PInfo->prDevHandler;
+			prP2PInfo->prDevHandler = NULL;
+			if (prDev == prP2PInfo->aprRoleHandler) {
+				DBGLOG(INIT, INFO,
+					"set p2p role as NULL too\n");
+				prP2PInfo->aprRoleHandler = NULL;
 			}
+
 			/* don't free the dev that share with the AIS */
-			if (wlanIsAisDev(prP2PInfo->prDevHandler))
-				gprP2pRoleWdev[ucRoleIdx] = NULL;
+			if (wlanIsAisDev(prDev))
+				pprP2pRoleWdev[ucRoleIdx] = NULL;
 			else {
-				GLUE_RELEASE_SPIN_LOCK(prGlueInfo,
-					SPIN_LOCK_NET_DEV);
-				if (prP2PInfo->prDevHandler->reg_state ==
-					NETREG_REGISTERED && fgDoUnregister) {
+				if (prAdapter->rP2PNetRegState ==
+					ENUM_NET_REG_STATE_REGISTERED) {
 					DBGLOG(INIT, WARN,
 						"Force unregister netdev\n");
-					unregister_netdev(
-						prP2PInfo->prDevHandler);
+					prAdapter->rP2PNetRegState =
+					    ENUM_NET_REG_STATE_UNREGISTERING;
+					GLUE_RELEASE_SPIN_LOCK(prGlueInfo,
+						SPIN_LOCK_NET_DEV);
+					if (fgIsRtnlLockAcquired)
+						unregister_netdevice(prDev);
+					else
+						unregister_netdev(prDev);
+					GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo,
+						SPIN_LOCK_NET_DEV);
+					prAdapter->rP2PNetRegState =
+						ENUM_NET_REG_STATE_UNREGISTERED;
+
+#if KERNEL_VERSION(4, 11, 9) > CFG80211_VERSION_CODE
+					free_netdev(prDev);
+#endif
+				} else if (prAdapter->rP2PNetRegState !=
+					ENUM_NET_REG_STATE_UNREGISTERED) {
+					DBGLOG(P2P, WARN,
+						"p2p dev[%u] not unregister done. net_state=%d\n",
+						ucRoleIdx,
+						prAdapter->rP2PNetRegState);
 				}
-				free_netdev(prP2PInfo->prDevHandler);
-				GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo,
-					SPIN_LOCK_NET_DEV);
 			}
-			prAdapter->rP2PNetRegState =
-					ENUM_NET_REG_STATE_UNREGISTERED;
-			prP2PInfo->prDevHandler = NULL;
 		}
 		GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 
@@ -1721,41 +1670,29 @@ u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx)
  * \retval < 0   The execution failed.
  */
 /*----------------------------------------------------------------------------*/
-static int p2pOpen(IN struct net_device *prDev)
+static int p2pOpen(struct net_device *prDev)
 {
-/* P_GLUE_INFO_T prGlueInfo = NULL; */
-/* P_ADAPTER_T prAdapter = NULL; */
-/* P_MSG_P2P_FUNCTION_SWITCH_T prFuncSwitch; */
+	struct GLUE_INFO *prGlueInfo = NULL;
+#if CFG_SUPPORT_WED_PROXY
+	uint32_t u4BufLen = 0;
+#endif
 
 	ASSERT(prDev);
-
-#if 0 /* Move after device name set. (mtk_p2p_set_local_dev_info) */
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	ASSERT(prGlueInfo);
 
-	prAdapter = prGlueInfo->prAdapter;
-	ASSERT(prAdapter);
-
-	/* 1. switch P2P-FSM on */
-	/* 1.1 allocate for message */
-	prFuncSwitch = (P_MSG_P2P_FUNCTION_SWITCH_T) cnmMemAlloc(prAdapter,
-			RAM_TYPE_MSG, sizeof(MSG_P2P_FUNCTION_SWITCH_T));
-
-	if (!prFuncSwitch) {
-		ASSERT(0);	/* Can't trigger P2P FSM */
-		return -ENOMEM;
-	}
-
-	/* 1.2 fill message */
-	prFuncSwitch->rMsgHdr.eMsgId = MID_MNY_P2P_FUN_SWITCH;
-	prFuncSwitch->fgIsFuncOn = TRUE;
-
-	/* 1.3 send message */
-	mboxSendMsg(prAdapter,
-		MBOX_ID_0,
-		(struct MSG_HDR *) prFuncSwitch,
-		MSG_SEND_METHOD_BUF);
+#if CFG_SUPPORT_WED_PROXY
+	kalIoctlByBssIdx(prGlueInfo, wlanoidWedAttachWarp, prDev,
+		sizeof(struct net_device *), &u4BufLen, wlanGetBssIdx(prDev));
 #endif
+
+#if CFG_TX_GSO
+	kalTxGsoInit(prDev);
+#endif /* CFG_TX_GSO */
+
+#if CFG_SW_TSO
+	kalTxTsoSwInit(prDev);
+#endif /* CFG_SW_TSO */
 
 	/* 2. carrier on & start TX queue */
 	/*DFS todo 20161220_DFS*/
@@ -1768,6 +1705,11 @@ static int p2pOpen(IN struct net_device *prDev)
 	/*netif_carrier_on(prDev);*/
 	netif_tx_start_all_queues(prDev);
 #endif
+
+	/* init acs information */
+	kalMemZero(&(prGlueInfo->prAdapter->rWifiVar.rChnLoadInfo),
+		sizeof(prGlueInfo->prAdapter->rWifiVar.rChnLoadInfo));
+	wlanInitChnLoadInfoChannelList(prGlueInfo->prAdapter);
 
 #ifdef CONFIG_WIRELESS_EXT
 	prDev->wireless_handlers = &wext_handler_def;
@@ -1786,14 +1728,19 @@ static int p2pOpen(IN struct net_device *prDev)
  * \retval < 0   The execution failed.
  */
 /*----------------------------------------------------------------------------*/
-static int p2pStop(IN struct net_device *prDev)
+static int p2pStop(struct net_device *prDev)
 {
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct ADAPTER *prAdapter = NULL;
+#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
 	struct GL_P2P_DEV_INFO *prP2pGlueDevInfo = NULL;
 /* P_MSG_P2P_FUNCTION_SWITCH_T prFuncSwitch; */
 
 	GLUE_SPIN_LOCK_DECLARATION();
+#endif
+#if CFG_SUPPORT_WED_PROXY
+	uint32_t u4BufLen = 0;
+#endif
 
 	ASSERT(prDev);
 
@@ -1808,21 +1755,21 @@ static int p2pStop(IN struct net_device *prDev)
 	if (!prAdapter || !prAdapter->fgIsP2PRegistered)
 		return -EFAULT;
 
+#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
 	prP2pGlueDevInfo = prGlueInfo->prP2PDevInfo;
 	ASSERT(prP2pGlueDevInfo);
 
 	/* 0. Do the scan done and set parameter to abort if the scan pending */
-	/*DBGLOG(INIT, INFO, "p2pStop and ucRoleIdx = %u\n", ucRoleIdx);*/
-
+	/*DBGLOG(INIT, DEBUG, "p2pStop and ucRoleIdx = %u\n", ucRoleIdx);*/
 	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
 	if ((prP2pGlueDevInfo->prScanRequest != NULL) &&
 	    (prP2pGlueDevInfo->prScanRequest->wdev == prDev->ieee80211_ptr)) {
-		DBGLOG(INIT, INFO, "p2pStop and abort scan!!\n");
+		DBGLOG(INIT, DEBUG, "%s and abort scan!!\n", __func__);
 		kalCfg80211ScanDone(prP2pGlueDevInfo->prScanRequest, TRUE);
 		prP2pGlueDevInfo->prScanRequest = NULL;
 	}
 	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
-
+#endif
 	/* zero clear old acs information */
 	kalMemZero(&(prGlueInfo->prAdapter->rWifiVar.rChnLoadInfo),
 		sizeof(prGlueInfo->prAdapter->rWifiVar.rChnLoadInfo));
@@ -1863,6 +1810,16 @@ static int p2pStop(IN struct net_device *prDev)
 	prDev->wireless_handlers = NULL;
 #endif
 
+#if CFG_SUPPORT_WED_PROXY
+	if (kalIsHalted(prGlueInfo) == FALSE)
+		kalIoctlByBssIdx(prGlueInfo, wlanoidWedDetachWarp, prDev,
+			sizeof(struct net_device *), &u4BufLen,
+			wlanGetBssIdx(prDev));
+	else
+		wlanoidWedDetachWarp(prGlueInfo->prAdapter, prDev,
+			sizeof(struct net_device *), &u4BufLen);
+#endif
+
 	return 0;
 }				/* end of p2pStop() */
 
@@ -1881,7 +1838,7 @@ static int p2pStop(IN struct net_device *prDev)
  * \return net_device_stats buffer pointer.
  */
 /*---------------------------------------------------------------------------*/
-struct net_device_stats *p2pGetStats(IN struct net_device *prDev)
+struct net_device_stats *p2pGetStats(struct net_device *prDev)
 {
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate;
 
@@ -1896,62 +1853,44 @@ struct net_device_stats *p2pGetStats(IN struct net_device *prDev)
 	return (struct net_device_stats *) &prNetDevPrivate->stats;
 }				/* end of p2pGetStats() */
 
-static void p2pSetMulticastList(IN struct net_device *prDev)
+static void p2pSetMulticastList(struct net_device *prDev)
 {
-	struct GLUE_INFO *prGlueInfo = (struct GLUE_INFO *) NULL;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv;
+	struct GLUE_INFO *prGlueInfo;
 
-	prGlueInfo = (prDev != NULL)
-		? *((struct GLUE_INFO **) netdev_priv(prDev))
-		: NULL;
+	if (!prDev)
+		return;
 
-	if (!prDev || !prGlueInfo) {
-		DBGLOG(INIT, WARN,
-			" abnormal dev or skb: prDev(0x%p), prGlueInfo(0x%p)\n",
-			prDev, prGlueInfo);
+	prNetDevPriv = (struct NETDEV_PRIVATE_GLUE_INFO *)
+		netdev_priv(prDev);
+	prGlueInfo = prNetDevPriv->prGlueInfo;
+	if (!prGlueInfo || !prGlueInfo->u4ReadyFlag) {
+		DBGLOG(REQ, WARN, "driver is not ready\n");
 		return;
 	}
 
-	g_P2pPrDev = prDev;
-
-	/* 4  Mark HALT, notify main thread to finish current job */
-	set_bit(GLUE_FLAG_SUB_MOD_MULTICAST_BIT, &prGlueInfo->ulFlag);
-	/* wake up main thread */
-	wake_up_interruptible(&prGlueInfo->waitq);
-
+	schedule_work(&(prNetDevPriv->workq));
 }				/* p2pSetMulticastList */
 
-/*----------------------------------------------------------------------------*/
-/*!
- * \brief This function is to set multicast list and set rx mode.
- *
- * \param[in] prDev  Pointer to struct net_device
- *
- * \return (none)
- */
-/*----------------------------------------------------------------------------*/
-void mtk_p2p_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
+static void p2pSetMulticastListWorkQueue(struct work_struct *work)
 {
-	uint32_t u4SetInfoLen = 0;
-	uint32_t u4McCount;
-	struct net_device *prDev = NULL;
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPriv = CONTAINER_OF(work,
+		struct NETDEV_PRIVATE_GLUE_INFO, workq);
+	struct GLUE_INFO *prGlueInfo = prNetDevPriv->prGlueInfo;
+	struct net_device *prDev;
+	uint32_t u4SetInfoLen = 0, u4McCount;
 
-	GLUE_SPIN_LOCK_DECLARATION();
-	GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
-
-	prDev = g_P2pPrDev;
-
-	GLUE_RELEASE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_NET_DEV);
-
-	prGlueInfo = (prDev != NULL)
-		? *((struct GLUE_INFO **) netdev_priv(prDev))
-		: NULL;
-
-	if (!prDev || !prGlueInfo) {
-		DBGLOG(INIT, WARN,
-			" abnormal dev or skb: prDev(0x%p), prGlueInfo(0x%p)\n",
-			prDev, prGlueInfo);
+	prDev = wlanGetNetDev(prGlueInfo, prNetDevPriv->ucBssIdx);
+	if (!prDev) {
+		DBGLOG(INIT, ERROR,
+			"prDev for Bss%d not exist.\n",
+			prNetDevPriv->ucBssIdx);
 		return;
 	}
+
+	DBGLOG(INIT, TRACE, "Bss[%d] set multicast list, flags=0x%x\n",
+		prNetDevPriv->ucBssIdx,
+		prDev->flags);
 
 	if (prDev->flags & IFF_PROMISC)
 		prGlueInfo->prP2PDevInfo->u4PacketFilter
@@ -1960,8 +1899,8 @@ void mtk_p2p_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
 	if (prDev->flags & IFF_BROADCAST)
 		prGlueInfo->prP2PDevInfo->u4PacketFilter
 			|= PARAM_PACKET_FILTER_BROADCAST;
-	u4McCount = netdev_mc_count(prDev);
 
+	u4McCount = netdev_mc_count(prDev);
 	if (prDev->flags & IFF_MULTICAST) {
 		if ((prDev->flags & IFF_ALLMULTI)
 			|| (u4McCount > MAX_NUM_GROUP_ADDR))
@@ -1975,11 +1914,13 @@ void mtk_p2p_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
 	if (prGlueInfo->prP2PDevInfo->u4PacketFilter
 		& PARAM_PACKET_FILTER_MULTICAST) {
 		/* Prepare multicast address list */
+		struct PARAM_MULTICAST_LIST rMcAddrList;
 		struct netdev_hw_addr *ha;
 		uint32_t i = 0;
 
 		/* Avoid race condition with kernel net subsystem */
 		netif_addr_lock_bh(prDev);
+		kalMemZero(&rMcAddrList, sizeof(rMcAddrList));
 
 		netdev_for_each_mc_addr(ha, prDev) {
 			/* If ha is null, it will break the loop. */
@@ -1990,26 +1931,177 @@ void mtk_p2p_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
 				break;
 			if (i < MAX_NUM_GROUP_ADDR) {
 				COPY_MAC_ADDR(
-					&(prGlueInfo->prP2PDevInfo
-						->aucMCAddrList[i]),
+					&rMcAddrList.aucMcAddrList[i],
 					GET_ADDR(ha));
 				i++;
 			}
 		}
 
-		netif_addr_unlock_bh(prDev);
+		rMcAddrList.ucBssIdx = prNetDevPriv->ucBssIdx;
+		rMcAddrList.ucAddrNum = i;
+		rMcAddrList.fgIsOid = TRUE;
 
-		DBGLOG(P2P, TRACE, "SEt Multicast Address List\n");
+		netif_addr_unlock_bh(prDev);
 
 		if (i >= MAX_NUM_GROUP_ADDR)
 			return;
-		wlanoidSetP2PMulticastList(prGlueInfo->prAdapter,
-			&(prGlueInfo->prP2PDevInfo->aucMCAddrList[0]),
-			(i * ETH_ALEN), &u4SetInfoLen);
 
+		kalIoctlByBssIdx(prGlueInfo,
+				 wlanoidSetMulticastList,
+				 &rMcAddrList,
+				 sizeof(struct PARAM_MULTICAST_LIST),
+				 &u4SetInfoLen,
+				 prNetDevPriv->ucBssIdx);
+	}
+}
+
+static netdev_tx_t __p2pHardStartXmit(struct GLUE_INFO *prGlueInfo,
+	struct sk_buff *prSkb,
+	struct net_device *prDev,
+	uint8_t ucBssIndex)
+{
+	struct BSS_INFO *prBssInfo;
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prGlueInfo->prAdapter, ucBssIndex);
+	if (prBssInfo &&
+	    prBssInfo->eNetworkType == NETWORK_TYPE_P2P &&
+	    prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT &&
+	    prBssInfo->fgIsApGoStarted == FALSE) {
+		DBGLOG(P2P, WARN,
+			"AP/GO (%u) is not started, skip this frame\n",
+			ucBssIndex);
+		dev_kfree_skb(prSkb);
+		goto exit;
 	}
 
-}				/* end of p2pSetMulticastList() */
+	kalHardStartXmit(prSkb, prDev, prGlueInfo, ucBssIndex);
+
+	if (prBssInfo &&
+	    (prBssInfo->eConnectionState == MEDIA_STATE_CONNECTED ||
+	     prBssInfo->rStaRecOfClientList.u4NumElem > 0)) {
+		kalPerMonStart(prGlueInfo);
+	}
+
+exit:
+	return NETDEV_TX_OK;
+}
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+static netdev_tx_t __p2pMloHardStartXmit(struct GLUE_INFO *prGlueInfo,
+	struct sk_buff *prSkb,
+	struct net_device *prDev)
+{
+	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate;
+	struct MLD_BSS_INFO *prMldBss = NULL;
+	struct MLD_STA_RECORD *prMldSta = NULL;
+	struct ETH_FRAME *prEthFrame;
+	u_int8_t fgFreeSkb = FALSE;
+
+	prNetDevPrivate = (struct NETDEV_PRIVATE_GLUE_INFO *)
+		netdev_priv(prDev);
+	prEthFrame = (struct ETH_FRAME *)prSkb->data;
+	prMldBss = mldBssGetByIdx(prGlueInfo->prAdapter,
+				  prNetDevPrivate->ucMldBssIdx);
+	prMldSta = mldStarecGetByMldAddr(prGlueInfo->prAdapter,
+					 prMldBss,
+					 prEthFrame->aucDestAddr);
+
+	if (!prMldBss) {
+		DBGLOG(P2P, ERROR, "Null prMldBss %u\n",
+			prNetDevPrivate->ucMldBssIdx);
+		fgFreeSkb = TRUE;
+		goto exit;
+	}
+
+	if (IS_BMCAST_MAC_ADDR(prEthFrame->aucDestAddr)) {
+#if (CFG_SUPPORT_MLO_GRP_FRAME_XMIT == 1)
+		struct LINK *prBssList;
+		struct BSS_INFO *prTempBss;
+		struct sk_buff *prDupSkb = NULL;
+		uint16_t u2Sn;
+
+		u2Sn = mldBssGetGrpFrameSn(prGlueInfo->prAdapter, prMldBss);
+		prBssList = &prMldBss->rBssList;
+
+		LINK_FOR_EACH_ENTRY(prTempBss, prBssList, rLinkEntryMld,
+				    struct BSS_INFO) {
+			if (!prTempBss->fgIsApGoStarted)
+				continue;
+
+			prDupSkb = skb_copy(prSkb, GFP_ATOMIC);
+			if (!prDupSkb) {
+				DBGLOG(P2P, ERROR,
+					"[%u] duplicate skb failed.\n",
+					prTempBss->ucBssIndex);
+				break;
+			}
+
+			GLUE_SET_PKT_SN(prDupSkb, u2Sn);
+
+			__p2pHardStartXmit(prGlueInfo,
+					   prDupSkb,
+					   prDev,
+					   prTempBss->ucBssIndex);
+		}
+		fgFreeSkb = TRUE;
+#else
+		__p2pHardStartXmit(prGlueInfo,
+				   prSkb,
+				   prDev,
+				   prNetDevPrivate->ucBssIdx);
+#endif
+	} else if (prMldSta) {
+		struct STA_RECORD *prStarec;
+
+		prStarec = cnmGetStaRecByIndex(prGlueInfo->prAdapter,
+			secGetStaIdxByWlanIdx(prGlueInfo->prAdapter,
+				prMldSta->u2SetupWlanId));
+		if (!prStarec) {
+			DBGLOG(P2P, ERROR,
+				"get sta failed by wlan idx(%u).\n",
+				prMldSta->u2SetupWlanId);
+			fgFreeSkb = TRUE;
+			goto exit;
+		}
+
+		__p2pHardStartXmit(prGlueInfo, prSkb, prDev,
+				   prStarec->ucBssIndex);
+	} else {
+		struct LINK *prBssList;
+		struct BSS_INFO *prTempBss;
+		u_int8_t fgMatched = FALSE;
+
+		prBssList = &prMldBss->rBssList;
+		LINK_FOR_EACH_ENTRY(prTempBss, prBssList, rLinkEntryMld,
+				    struct BSS_INFO) {
+			struct STA_RECORD *prStaRec;
+
+			prStaRec = cnmGetStaRecByAddress(prGlueInfo->prAdapter,
+				prTempBss->ucBssIndex,
+				prEthFrame->aucDestAddr);
+			if (!prStaRec)
+				continue;
+
+			__p2pHardStartXmit(prGlueInfo,
+					   prSkb,
+					   prDev,
+					   prTempBss->ucBssIndex);
+			fgMatched = TRUE;
+			break;
+		}
+
+		if (!fgMatched) {
+			fgFreeSkb = TRUE;
+			goto exit;
+		}
+	}
+
+exit:
+	if (fgFreeSkb)
+		dev_kfree_skb(prSkb);
+	return NETDEV_TX_OK;
+}
+#endif
 
 /*---------------------------------------------------------------------------*/
 /*!
@@ -2022,14 +2114,13 @@ void mtk_p2p_wext_set_Multicastlist(struct GLUE_INFO *prGlueInfo)
  * \retval NETDEV_TX_BUSY - on failure, packet will be discarded by upper layer.
  */
 /*---------------------------------------------------------------------------*/
-netdev_tx_t p2pHardStartXmit(IN struct sk_buff *prSkb,
-		IN struct net_device *prDev)
+netdev_tx_t p2pHardStartXmit(struct sk_buff *prSkb,
+	struct net_device *prDev)
 {
 	struct NETDEV_PRIVATE_GLUE_INFO *prNetDevPrivate =
 		(struct NETDEV_PRIVATE_GLUE_INFO *) NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	uint8_t ucBssIndex;
-	struct BSS_INFO *prP2pBssInfo = NULL;
 
 	ASSERT(prSkb);
 	ASSERT(prDev);
@@ -2039,15 +2130,33 @@ netdev_tx_t p2pHardStartXmit(IN struct sk_buff *prSkb,
 	prGlueInfo = prNetDevPrivate->prGlueInfo;
 	ucBssIndex = prNetDevPrivate->ucBssIdx;
 
+	if (prGlueInfo == NULL) {
+		DBGLOG(INIT, WARN, "prGlueInfo is NULL\n");
+		dev_kfree_skb(prSkb);
+		return NETDEV_TX_OK;
+	}
+
+#if CFG_CHIP_RESET_SUPPORT
+	if (!wlanIsDriverReady(prGlueInfo,
+		(WLAN_DRV_READY_CHECK_RESET | WLAN_DRV_READY_CHECK_WLAN_ON))) {
+		DBGLOG(INIT, WARN,
+		"u4ReadyFlag:%u, kalIsResetting():%d, dropping the packet\n",
+		prGlueInfo->u4ReadyFlag, kalIsResetting());
+		dev_kfree_skb(prSkb);
+		return NETDEV_TX_OK;
+	}
+#endif
+
 	kalResetPacket(prGlueInfo, (void *) prSkb);
 
-	kalHardStartXmit(prSkb, prDev, prGlueInfo, ucBssIndex);
-	prP2pBssInfo = GET_BSS_INFO_BY_INDEX(prGlueInfo->prAdapter, ucBssIndex);
-	if ((prP2pBssInfo->eConnectionState == MEDIA_STATE_CONNECTED) ||
-		(prP2pBssInfo->rStaRecOfClientList.u4NumElem > 0))
-		kalPerMonStart(prGlueInfo);
+#if (CFG_SUPPORT_802_11BE_MLO == 1) && \
+	(KERNEL_VERSION(5, 19, 2) <= CFG80211_VERSION_CODE)
+	if (prDev->ieee80211_ptr->iftype == NL80211_IFTYPE_AP &&
+	    prDev->ieee80211_ptr->valid_links)
+		return __p2pMloHardStartXmit(prGlueInfo, prSkb, prDev);
+#endif
 
-	return NETDEV_TX_OK;
+	return __p2pHardStartXmit(prGlueInfo, prSkb, prDev, ucBssIndex);
 }				/* end of p2pHardStartXmit() */
 
 /*----------------------------------------------------------------------------*/
@@ -2147,7 +2256,7 @@ int p2pDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 	case SIOCSIWMLME:
 		/* IW_MLME_DISASSOC used for disconnection */
 		if (prIwReq->u.data.length != sizeof(struct iw_mlme)) {
-			DBGLOG(INIT, INFO,
+			DBGLOG(INIT, DEBUG,
 				"MLME buffer strange:%d\n",
 				prIwReq->u.data.length);
 			ret = -EINVAL;
@@ -2223,6 +2332,13 @@ int p2pDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 	return ret;
 }				/* end of p2pDoIOCTL() */
 
+#if KERNEL_VERSION(5, 15, 0) <= CFG80211_VERSION_CODE
+int p2pDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
+		void __user *prData, int i4Cmd)
+{
+	return p2pDoIOCTL(prDev, prIfReq, i4Cmd);
+}
+#endif
 
 /*---------------------------------------------------------------------------*/
 /*!
@@ -2237,15 +2353,18 @@ int p2pDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
  *
  */
 /*---------------------------------------------------------------------------*/
-int p2pSetMACAddress(IN struct net_device *prDev, void *addr)
+int p2pSetMACAddress(struct net_device *prDev, void *addr)
 {
 	struct ADAPTER *prAdapter = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 	struct sockaddr *sa = NULL;
 	struct BSS_INFO *prBssInfo = NULL;
 	struct BSS_INFO *prDevBssInfo = NULL;
-	uint8_t ucRoleIdx = 0, ucBssIdx = 0;
-	struct GL_P2P_INFO *prP2pInfo = NULL;
+	uint8_t ucRoleIdx = 0, ucDevIdx = 0, ucBssIdx = 0;
+	u_int8_t fgIsNetDevFound = FALSE;
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+	u8 _addr[ETH_ALEN];
+#endif
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prDev));
 	ASSERT(prGlueInfo);
@@ -2259,33 +2378,6 @@ int p2pSetMACAddress(IN struct net_device *prDev, void *addr)
 		return -EINVAL;
 	}
 
-	sa = (struct sockaddr *)addr;
-
-	if (mtk_Netdev_To_RoleIdx(prGlueInfo, prDev, &ucRoleIdx) != 0) {
-		DBGLOG(INIT, ERROR, "can't find the matched dev");
-		goto skip_role;
-	}
-
-	if (p2pFuncRoleToBssIdx(prGlueInfo->prAdapter,
-		ucRoleIdx, &ucBssIdx) != WLAN_STATUS_SUCCESS) {
-		DBGLOG(INIT, ERROR, "can't find the matched bss");
-		goto skip_role;
-	}
-
-	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
-	if (!prBssInfo) {
-		DBGLOG(INIT, ERROR, "bss is not active\n");
-		goto skip_role;
-	} else {
-		COPY_MAC_ADDR(prBssInfo->aucOwnMacAddr,
-			sa->sa_data);
-		COPY_MAC_ADDR(
-			prAdapter->rWifiVar.aucInterfaceAddress[ucRoleIdx],
-			sa->sa_data);
-	}
-
-skip_role:
-
 	prDevBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
 		prAdapter->ucP2PDevBssIdx);
 	if (!prDevBssInfo) {
@@ -2293,31 +2385,66 @@ skip_role:
 		return -EINVAL;
 	}
 
-	prP2pInfo = prGlueInfo->prP2PInfo[0];
-	if (!prP2pInfo) {
-		DBGLOG(INIT, ERROR, "p2p info is null\n");
-		return -EINVAL;
+	sa = (struct sockaddr *)addr;
+
+	if (mtk_Netdev_To_RoleIdx(prGlueInfo, prDev, &ucRoleIdx) != 0) {
+		DBGLOG(INIT, WARN, "can't find the matched role\n");
+		goto skip_role;
 	}
 
-	eth_hw_addr_set(prDev, sa->sa_data);
+	if (p2pFuncRoleToBssIdx(prGlueInfo->prAdapter,
+		ucRoleIdx, &ucBssIdx) != WLAN_STATUS_SUCCESS) {
+		DBGLOG(INIT, ERROR, "can't find the matched bss\n");
+		goto skip_role;
+	}
 
-	if ((prP2pInfo->prDevHandler == prDev)
-		&& mtk_IsP2PNetDevice(prGlueInfo, prDev)) {
-		COPY_MAC_ADDR(prAdapter->rWifiVar.aucDeviceAddress,
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIdx);
+	if (!prBssInfo) {
+		DBGLOG(INIT, ERROR, "bss is not active\n");
+		goto skip_role;
+	}
+
+	COPY_MAC_ADDR(prBssInfo->aucOwnMacAddr, sa->sa_data);
+	COPY_MAC_ADDR(prAdapter->rWifiVar.aucP2pInterfaceAddress[ucRoleIdx],
+		sa->sa_data);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	mldBssUpdateMldAddrByMainBss(prAdapter,
+		mldBssGetByBss(prAdapter, prBssInfo));
+#endif
+	fgIsNetDevFound = TRUE;
+	DBGLOG(INIT, DEBUG,
+		"[%u][%u] Set random macaddr to " MACSTR ".\n",
+		ucBssIdx, ucRoleIdx,
+		MAC2STR(prBssInfo->aucOwnMacAddr));
+
+skip_role:
+	if (mtk_Netdev_To_DevIdx(prGlueInfo, prDev, &ucDevIdx) == 0) {
+		COPY_MAC_ADDR(prAdapter->rWifiVar.aucP2pDeviceAddress[ucDevIdx],
 			sa->sa_data);
 		COPY_MAC_ADDR(prDevBssInfo->aucOwnMacAddr, sa->sa_data);
-		DBGLOG(INIT, INFO,
-			"[%d][%d] Set random macaddr to " MACSTR ".\n",
-			ucBssIdx,
-			prDevBssInfo->ucBssIndex,
+		COPY_MAC_ADDR(prDevBssInfo->aucBSSID, sa->sa_data);
+		fgIsNetDevFound = TRUE;
+		DBGLOG(INIT, DEBUG,
+			"[%d][%d] Set dev random macaddr to " MACSTR ".\n",
+			ucBssIdx, ucDevIdx,
 			MAC2STR(prDevBssInfo->aucOwnMacAddr));
-	} else if (prBssInfo) {
-		DBGLOG(INIT, INFO,
-			"[%d] Set random macaddr to " MACSTR ".\n",
-			ucBssIdx,
-			MAC2STR(prBssInfo->aucOwnMacAddr));
+	}
+
+	if (fgIsNetDevFound) {
+#if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
+		ether_addr_copy(_addr, sa->sa_data);
+		eth_hw_addr_set(prDev, _addr);
+#else
+		COPY_MAC_ADDR(prDev->dev_addr, sa->sa_data);
+#endif
+	} else {
+		DBGLOG(INIT, WARN,
+			"Unmatch net_device %s, new " MACSTR " not set.\n",
+			prDev->name, MAC2STR(sa->sa_data));
 	}
 
 	return WLAN_STATUS_SUCCESS;
 }
+#endif /* CFG_ENABLE_WIFI_DIRECT */
 

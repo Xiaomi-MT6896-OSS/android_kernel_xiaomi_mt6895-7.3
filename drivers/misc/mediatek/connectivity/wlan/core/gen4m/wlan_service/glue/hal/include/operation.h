@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #ifndef __OPERATION_H__
 #define __OPERATION_H__
 
@@ -9,6 +10,11 @@
 #include "net_adaption.h"
 
 extern int8_t g_hqa_frame_ctrl;
+
+#define INC_RING_INDEX1(_idx, _RingSize)		\
+{ \
+	(_idx) = (_idx+1) % (_RingSize); \
+}
 
 /*****************************************************************************
  *	Enum value definition
@@ -34,6 +40,14 @@ enum op_wlan_oid {
 	OP_WLAN_OID_RESET_RECAL_COUNT = 16,
 	OP_WLAN_OID_GET_CAPABILITY = 17,
 	OP_WLAN_OID_LIST_MODE = 18,
+	OP_WLAN_OID_SET_TEST_RDD_START = 19,
+	OP_WLAN_OID_SET_TEST_RDD_STOP = 20,
+	OP_WLAN_OID_GET_RDD_CNT = 21,
+	OP_WLAN_OID_GET_RDD_CONTENT = 22,
+	OP_WLAN_OID_SET_LOG_ONFF = 23,
+	OP_WLAN_OID_GET_EFUSE_FREE_BLOCK = 25,
+	OP_WLAN_OID_EPRM_READ = 26,
+	OP_WLAN_OID_EPRM_WRITE = 27,
 	OP_WLAN_OID_NUM
 };
 
@@ -52,15 +66,33 @@ enum ENUM_M_BAND_NUM {
 /*****************************************************************************
  *	Structure definition
  *****************************************************************************/
+struct param_rdd_log_struct {
+	u_int32 band_idx;
+	u_int32 log_size;
+	u_int32 log_ctrl;
+};
+
 struct param_mtk_wifi_test_struct {
 	u_int32 func_idx;
 	u_int32 func_data;
 };
 
+#if (CFG_SUPPORT_CONNAC3X == 0) && (CFG_SUPPORT_CONNAC5X == 0)
 struct param_custom_access_rx_stat {
 	u_int32 seq_num;
 	u_int32 total_num;
 };
+
+#else
+struct param_custom_access_rx_stat {
+	u_int16 seq_num;
+	u_int8  band_idx;
+	/* bit[0] in event structure will tell new / old firmware format */
+	/* bit[3] in event structure will tell if precise rssi is valid */
+	u_int8  data;
+	u_int32 total_num;
+};
+#endif
 
 struct param_custom_mcr_rw_struct {
 	u_int32 mcr_offset;
@@ -121,6 +153,41 @@ struct test_struct_ext {
 	} data;
 };
 
+struct test_rdd_params {
+	u_int32 rdd_idx;
+	u_int32 rdd_sel;
+};
+
+struct test_rdd_dump_params {
+	u_int32 rdd_cnt;
+	u_int32 rdd_dw_num;
+};
+
+/* Pulse size * num of pulse = 8 * 32 for one event*/
+#define TEST_RDD_LOG_SIZE 8
+struct test_rdd_log {
+	u_int32 prefix;
+	u_int32 cnt;
+	u_int8 by_pass;
+	u_int8 buffer[TEST_RDD_LOG_SIZE];
+};
+
+struct test_log_dump_entry {
+	u_int32 log_type;
+	u_int8 un_dumped;
+	struct test_rdd_log rdd;
+};
+
+struct test_log_dump_cb {
+	u_int8 overwritable; // UINT8 overwritable;
+	u_int8 is_dumping; // UINT8 is_dumping;
+	u_int8 is_overwritten; // UINT8 is_overwritten;
+	s_int32 idx; // INT32 idx;
+	s_int32 len; // INT32 len;
+	u_int32 recal_curr_type; // UINT32 recal_curr_type;
+	struct test_log_dump_entry *entry;
+};
+
 /*****************************************************************************
  *	Function declaration
  *****************************************************************************/
@@ -146,7 +213,10 @@ s_int32 mt_op_set_clean_persta_txq(
 	boolean sta_pause_enable, u_char omac_idx, u_char band_idx);
 s_int32 mt_op_set_cfg_on_off(
 	struct test_wlan_info *winfos,
-	u_int8 type, u_int8 enable, u_char band_idx);
+	u_int32 type,
+	u_int32 enable,
+	u_int32 band_idx,
+	u_int32 ch_band);
 s_int32 mt_op_log_on_off(
 	struct test_wlan_info *winfos,
 	u_char band_idx,
@@ -168,6 +238,9 @@ s_int32 mt_op_set_rx_filter_pkt_len(
 	u_int8 enable, u_char band_idx, u_int32 rx_pkt_len);
 s_int32 mt_op_get_antswap_capability(
 	struct test_wlan_info *winfos,
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+	u_char band_idx,
+#endif /* (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1) */
 	u_int32 *antswap_support);
 s_int32 mt_op_set_antswap(
 	struct test_wlan_info *winfos,
@@ -211,6 +284,9 @@ s_int32 mt_op_set_tx_content(
 	struct test_wlan_info *winfos,
 	u_char band_idx,
 	struct test_configuration *configs);
+s_int32 mt_op_set_tmr(
+	struct test_wlan_info *winfos,
+	struct test_tmr_info *tmr_info);
 s_int32 mt_op_set_preamble(
 	struct test_wlan_info *winfos,
 	u_char mode);
@@ -252,7 +328,8 @@ s_int32 mt_op_dbdc_continuous_tx(
 s_int32 mt_op_get_tx_info(
 	struct test_wlan_info *winfos,
 	struct test_configuration *test_configs_band0,
-	struct test_configuration *test_configs_band1);
+	struct test_configuration *test_configs_band1,
+	struct test_configuration *test_configs_band2);
 s_int32 mt_op_get_rx_statistics_all(
 	struct test_wlan_info *winfos,
 	struct hqa_comm_rx_stat *hqa_rx_stat);
@@ -360,7 +437,12 @@ s_int32 mt_op_write_bulk_rf_reg(
 s_int32 mt_op_read_bulk_eeprom(
 	struct test_wlan_info *winfos,
 	struct test_eeprom *eprms);
-
+s_int32 mt_op_write_bulk_eeprom(
+	struct test_wlan_info *winfos,
+	struct test_eeprom *eprms);
+s_int32 mt_op_get_free_efuse_block(
+	struct test_wlan_info *winfos,
+	struct test_eeprom *eprms);
 /* For test phy usage */
 s_int32 mt_op_get_tx_pwr(
 	struct test_wlan_info *winfos,
@@ -369,6 +451,16 @@ s_int32 mt_op_get_tx_pwr(
 	u_char channel,
 	u_char ant_idx,
 	u_int32 *power);
+s_int32 mt_op_get_tx_default_pwr(
+	struct test_wlan_info *winfos,
+	struct test_configuration *configs,
+	u_char band_idx,
+	u_char channel,
+	u_char ant_idx,
+	u_int32 *power);
+s_int32 mt_op_set_get_pwr_type(
+	struct test_wlan_info *winfos,
+	u_int32_t powertype);
 s_int32 mt_op_set_tx_pwr(
 	struct test_wlan_info *winfos,
 	struct test_configuration *configs,
@@ -381,10 +473,20 @@ s_int32 mt_op_get_freq_offset(
 	struct test_wlan_info *winfos,
 	u_char band_idx,
 	u_int32 *freq_offset);
-s_int32 mt_op_get_cfg_on_off(
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+s_int32 mt_op_set_freq_offset_C2(
+	struct test_wlan_info *winfos,
+	u_int32 freq_offset, u_char band_idx);
+s_int32 mt_op_get_freq_offset_C2(
 	struct test_wlan_info *winfos,
 	u_char band_idx,
+	u_int32 *freq_offset);
+#endif
+s_int32 mt_op_get_cfg_on_off(
+	struct test_wlan_info *winfos,
 	u_int32 type,
+	u_int32 band_idx,
+	u_int32 ch_band,
 	u_int32 *result);
 s_int32 mt_op_get_tx_tone_pwr(
 	struct test_wlan_info *winfos,
@@ -414,6 +516,13 @@ s_int32 mt_op_set_dpd(
 	struct test_wlan_info *winfos,
 	u_int32 on_off,
 	u_int32 wf_sel);
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+s_int32 mt_op_set_max_pac_ext(
+	struct test_wlan_info *winfos,
+	u_int32 max_pac_ext);
+#endif
+
 s_int32 mt_op_set_tssi(
 	struct test_wlan_info *winfos,
 	u_int32 on_off,
@@ -464,7 +573,8 @@ s_int32 mt_op_get_rx_stat_band(
 	struct test_wlan_info *winfos,
 	u_int8 band_idx,
 	u_int8 blk_idx,
-	struct test_rx_stat_band_info *rx_st_band);
+	struct test_rx_stat_band_info *rx_st_band,
+	u_int32 precise_rssi);
 s_int32 mt_op_get_rx_stat_path(
 	struct test_wlan_info *winfos,
 	u_int8 band_idx,
@@ -490,7 +600,39 @@ s_int32 mt_op_listmode_cmd(
 	struct test_wlan_info *winfos,
 	u_int8 *para,
 	u_int16 para_len,
-	uint32_t *rsp_len,
+	u_int32 *rsp_len,
 	void *rsp_data);
+s_int32 mt_op_set_efem_mode(
+	struct test_wlan_info *winfos,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 mode,
+	u_int32 level);
+s_int32 mt_op_set_tx_gain(
+	struct test_wlan_info *winfos,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 gain_type,
+	u_int32 value);
+s_int32 mt_op_set_etssi_gain(
+	struct test_wlan_info *winfos,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 gain_value);
+s_int32 mt_op_get_tssi_meas_dbv(
+	struct test_wlan_info *winfos,
+	u_int32 band_idx,
+	u_int32 wf_path,
+	u_int32 *dbv_value);
+s_int32 mt_op_get_sleep_check(
+	struct test_wlan_info *winfos,
+	u_int32 action,
+	u_int32 *sleep_result);
 
 #endif /* __OPERATION_H__ */

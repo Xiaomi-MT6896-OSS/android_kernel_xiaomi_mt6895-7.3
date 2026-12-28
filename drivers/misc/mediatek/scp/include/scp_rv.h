@@ -153,10 +153,22 @@ enum scp_reserve_mem_id_t {
 	SCP_ELLIPTIC_DEBUG_MEM,
 //#ifdef OPLUS_FEATURE_SENSOR
 	SENS_FB_MEM_ID,
-//#endif
+	//#endif
 	SCP_SPK_MEM_ID,
 	NUMS_MEM_ID,
 };
+
+/*
+ * Newer display/ODDMR code refers to SCP memory IDs that are not backed by a
+ * slot on this SoC.  Keep NUMS_MEM_ID/DT table layout unchanged and map the
+ * unsupported IDs to the array bound (the SCP helper rejects them safely).
+ */
+#ifndef SCP_AOD_MEM_ID
+#define SCP_AOD_MEM_ID NUMS_MEM_ID
+#endif
+#ifndef SCP_DBI_MEM_ID
+#define SCP_DBI_MEM_ID NUMS_MEM_ID
+#endif
 
 /* scp feature ID list */
 enum feature_id {
@@ -227,4 +239,3 @@ extern void scp_deregister_sensor(enum feature_id id, int sensor_id);
 extern void scp_wdt_reset(int cpu_id);
 
 #endif
-

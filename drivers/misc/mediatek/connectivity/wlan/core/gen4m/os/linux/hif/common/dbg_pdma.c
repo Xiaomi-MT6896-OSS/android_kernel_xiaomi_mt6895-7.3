@@ -1,54 +1,8 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 /******************************************************************************
  *[File]             dbg_pdma.c
  *[Version]          v1.0
@@ -76,6 +30,9 @@
 #include "host_csr.h"
 #include "dma_sch.h"
 #include "mt_dmac.h"
+#if CFG_SUPPORT_MBRAIN
+#include "gl_mbrain.h"
+#endif
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -120,24 +77,49 @@ struct wfdma_ring_info {
  *******************************************************************************
  */
 static void halCheckHifState(struct ADAPTER *prAdapter);
-static void halDumpHifDebugLog(struct ADAPTER *prAdapter);
-static bool halIsTxHang(struct ADAPTER *prAdapter, uint32_t *u4Token);
+static u_int8_t halDumpHifDebugLog(struct ADAPTER *prAdapter);
+static bool halIsTxTimeout(struct ADAPTER *prAdapter, uint32_t *u4Token);
 
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************
  */
 
-void halPrintHifDbgInfo(IN struct ADAPTER *prAdapter)
+void halPrintHifDbgInfo(struct ADAPTER *prAdapter)
 {
-	if (!prAdapter->fgIsFwOwn) {
-		halCheckHifState(prAdapter);
-		halDumpHifDebugLog(prAdapter);
-	} else {
-		DBGLOG(HAL, ERROR, "Skip due to FW own.\n");
+	struct mt66xx_chip_info *chip_info = prAdapter->chip_info;
+	struct CHIP_DBG_OPS *debug_ops = chip_info->prDebugOps;
+	struct GL_HIF_INFO *prHifInfo = NULL;
+
+	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+
+	if (!kalIsResetting() &&
+	    prHifInfo->rErrRecoveryCtl.eErrRecovState != ERR_RECOV_STOP_IDLE) {
+		DBGLOG(HAL, ERROR,
+			"SER on-going. ser state: %d reset: %d\n",
+			prHifInfo->rErrRecoveryCtl.eErrRecovState,
+			kalIsResetting());
+		return;
 	}
-	if (prAdapter->chip_info->dumpwfsyscpupcr)
-		prAdapter->chip_info->dumpwfsyscpupcr(prAdapter);
+
+#if (CFG_PCIE_GEN_SWITCH == 1)
+	if (prAdapter->ucStopMMIO) {
+		DBGLOG(HAL, ERROR, "Skip due to stop mmio.\n");
+		return;
+	}
+#endif
+
+	if (prAdapter->fgIsFwOwn) {
+		DBGLOG(HAL, ERROR, "Skip due to FW own.\n");
+		return;
+	}
+
+	halCheckHifState(prAdapter);
+	if (!halDumpHifDebugLog(prAdapter))
+		return;
+
+	if (debug_ops && debug_ops->dumpwfsyscpupcr)
+		debug_ops->dumpwfsyscpupcr(prAdapter);
 }
 
 static bool halIsFwReadyDump(struct ADAPTER *prAdapter)
@@ -156,7 +138,8 @@ static bool halIsFwReadyDump(struct ADAPTER *prAdapter)
 }
 
 static void halTriggerTxHangFwDebugSop(
-	struct ADAPTER *prAdapter, uint32_t u4BssIndex)
+	struct ADAPTER *prAdapter, uint32_t u4Module,
+	uint32_t u4BssIndex, uint32_t u4Reason)
 {
 	struct CHIP_DBG_OPS *prDbgOps = prAdapter->chip_info->prDebugOps;
 
@@ -166,11 +149,13 @@ static void halTriggerTxHangFwDebugSop(
 			prAdapter,
 			true,
 			0xffff,
-			DBG_PLE_INT_TX_MASK |
+			(u4Module << DBG_PLE_INT_MODULE_SHIFT) |
+			(u4BssIndex << DBG_PLE_INT_BAND_BSS_SHIFT) |
 			(1 << DBG_PLE_INT_VER_SHIFT) |
-			(u4BssIndex << DBG_PLE_INT_BAND_BSS_SHIFT)
+			(u4Reason)
 			);
-		DBGLOG(HAL, INFO, "Trigger Fw Debug SOP[%d]\n", u4BssIndex);
+		DBGLOG(HAL, INFO, "Trigger Fw Debug SOP[%d][%d]\n",
+		       u4Module, u4BssIndex);
 	}
 }
 
@@ -180,6 +165,7 @@ static void halDumpTxHangLog(struct ADAPTER *prAdapter, uint32_t u4TokenId)
 	struct MSDU_TOKEN_INFO *prTokenInfo;
 	struct MSDU_TOKEN_ENTRY *prToken;
 	uint32_t u4DebugLevel = 0, u4Val = 0;
+	bool MMIORead = FALSE;
 	uint8_t ucBssIndex;
 
 	prDbgOps = prAdapter->chip_info->prDebugOps;
@@ -188,15 +174,18 @@ static void halDumpTxHangLog(struct ADAPTER *prAdapter, uint32_t u4TokenId)
 	wlanGetDriverDbgLevel(DBG_TX_IDX, &u4DebugLevel);
 
 	/* check fw is dumping log */
-	if (prDbgOps && prDbgOps->getFwDebug)
+	if (prDbgOps && prDbgOps->getFwDebug) {
+		MMIORead = TRUE;
 		u4Val = prDbgOps->getFwDebug(prAdapter);
+	}
 
 	if (u4Val & DBG_PLE_INT_FW_SYNC_MASK) {
 		DBGLOG(HAL, ERROR, "Fw is dumping log. Skip to dump mac log\n");
 		return;
 	}
 
-	if (halIsFwReadyDump(prAdapter)) {
+	/* If no MMIO read, skip read FW status and skip MAC/PHY dump */
+	if (MMIORead && halIsFwReadyDump(prAdapter)) {
 		if (prDbgOps && prDbgOps->setFwDebug) {
 			/* set drv print log sync flag */
 			prDbgOps->setFwDebug(
@@ -212,17 +201,23 @@ static void halDumpTxHangLog(struct ADAPTER *prAdapter, uint32_t u4TokenId)
 				prAdapter, false, DBG_PLE_INT_DRV_SYNC_MASK, 0);
 		}
 	} else {
-		DBGLOG(HAL, ERROR, "Fw not ready to dump log\n");
+		if (MMIORead)
+			DBGLOG(HAL, ERROR, "Fw not ready to dump log\n");
 	}
 
-	if (prAdapter->u4HifChkFlag & HIF_CHK_MD_TX_HANG)
+#if CFG_MTK_MDDP_SUPPORT
+	if (prAdapter->u4HifChkFlag & HIF_CHK_MD_TX_TIMEOUT)
 		ucBssIndex = prAdapter->ucMddpBssIndex;
 	else
+#endif
+	{
 		ucBssIndex = prToken->ucBssIndex;
+	}
 
 	DBGLOG(HAL, INFO, "BssIndex: %d\n", ucBssIndex);
-
-	halTriggerTxHangFwDebugSop(prAdapter, ucBssIndex);
+	halTriggerTxHangFwDebugSop(
+		prAdapter, DBG_PLE_INT_MOD_TX,
+		ucBssIndex, DBG_PLE_INT_REASON_MANUAL);
 }
 
 bool halCheckFullDump(struct ADAPTER *prAdapter)
@@ -237,6 +232,14 @@ bool halCheckFullDump(struct ADAPTER *prAdapter)
 		goto end;
 	}
 
+#if CFG_MTK_MDDP_SUPPORT
+	if (prAdapter->u4HifChkFlag & HIF_CHK_MD_TX_TIMEOUT) {
+		ret = TRUE;
+		DBGLOG(HAL, INFO, "MD Tx timeout dump\n");
+		goto end;
+	}
+#endif
+
 	if (n & BIT(idx))
 		u4HifTxHangDumpNum--;
 
@@ -244,7 +247,7 @@ bool halCheckFullDump(struct ADAPTER *prAdapter)
 		ret = TRUE;
 
 end:
-	DBGLOG(HAL, INFO,
+	DBGLOG(HAL, DEBUG,
 		"ret: %d, Bitmap: 0x%08x, dumpMode: %d, idx: %d, count: %d\n",
 		ret, prAdapter->u4HifTxHangDumpBitmap,
 		prAdapter->rWifiVar.u4TxHangFullDumpMode,
@@ -256,22 +259,25 @@ end:
 
 static void halCheckHifState(struct ADAPTER *prAdapter)
 {
+	struct mt66xx_chip_info *prChipInfo;
 	struct CHIP_DBG_OPS *prDbgOps;
 	uint32_t u4TokenId = 0;
 	bool fgHifTxHangFullDump = FALSE;
+#if (CFG_SUPPORT_CONNAC2X == 1)
+	uint32_t ret = 0;
+#endif /* CFG_SUPPORT_CONNAC2X */
 
-	prDbgOps = prAdapter->chip_info->prDebugOps;
+	prChipInfo = prAdapter->chip_info;
+	prDbgOps = prChipInfo->prDebugOps;
 
-	if (prAdapter->u4HifChkFlag & HIF_CHK_TX_HANG) {
-		if (halIsTxHang(prAdapter, &u4TokenId) ||
-			prAdapter->u4HifChkFlag & HIF_CHK_MD_TX_HANG) {
+	if (prAdapter->u4HifChkFlag & HIF_CHK_TX_TIMEOUT) {
+		if (halIsTxTimeout(prAdapter, &u4TokenId)) {
 			DBGLOG(HAL, ERROR,
 			       "Tx timeout, set hif debug info flag\n");
 
 			fgHifTxHangFullDump = halCheckFullDump(prAdapter);
 
-			if (fgHifTxHangFullDump ||
-				prAdapter->u4HifChkFlag & HIF_CHK_MD_TX_HANG) {
+			if (fgHifTxHangFullDump) {
 				if ((prAdapter->u4HifTxHangDumpNum <
 					LOG_DUMP_COUNT_PERIOD) &&
 					!(BIT(prAdapter->u4HifTxHangDumpIdx) &
@@ -280,6 +286,19 @@ static void halCheckHifState(struct ADAPTER *prAdapter)
 
 				prAdapter->u4HifTxHangDumpBitmap |=
 					BIT(prAdapter->u4HifTxHangDumpIdx);
+
+#if (CFG_SUPPORT_CONNAC2X == 1)
+				/* for debug purpose */
+				if (prChipInfo->checkbusNoAck) {
+					ret = prChipInfo->checkbusNoAck(
+						(void *) prAdapter, TRUE);
+					if (ret != 0)
+						goto end_dump;
+				}
+#endif /* CFG_SUPPORT_CONNAC2X */
+
+				if (prDbgOps && prDbgOps->dumpWfBusSectionA)
+					prDbgOps->dumpWfBusSectionA(prAdapter);
 
 				if (prDbgOps && prDbgOps->showPleInfo)
 					prDbgOps->showPleInfo(prAdapter, FALSE);
@@ -302,10 +321,25 @@ static void halCheckHifState(struct ADAPTER *prAdapter)
 		halSetDrvSer(prAdapter);
 
 	if (prAdapter->u4HifChkFlag & HIF_TRIGGER_FW_DUMP)
-		halTriggerTxHangFwDebugSop(prAdapter, prAdapter->u4HifDbgParam);
+		halTriggerTxHangFwDebugSop(prAdapter, prAdapter->u4HifDbgMod,
+					   prAdapter->u4HifDbgBss,
+					   prAdapter->u4HifDbgReason);
+
+#if CFG_MTK_MDDP_SUPPORT
+	if (prAdapter->u4HifChkFlag & HIF_CHK_MD_RX_STALL) {
+		if (prChipInfo->checkMdRxStall)
+			prChipInfo->checkMdRxStall(prAdapter);
+	}
+#endif
+
+#if (CFG_SUPPORT_CONNAC2X == 1)
+end_dump:
+#endif /* CFG_SUPPORT_CONNAC2X */
 
 	prAdapter->u4HifChkFlag = 0;
-	prAdapter->u4HifDbgParam = 0;
+	prAdapter->u4HifDbgMod = 0;
+	prAdapter->u4HifDbgBss = 0;
+	prAdapter->u4HifDbgReason = 0;
 
 	if (!fgHifTxHangFullDump) {
 		if (BIT(prAdapter->u4HifTxHangDumpIdx) &
@@ -319,63 +353,62 @@ static void halCheckHifState(struct ADAPTER *prAdapter)
 		(prAdapter->u4HifTxHangDumpIdx + 1) % LOG_DUMP_COUNT_PERIOD;
 }
 
-static void halDumpHifDebugLog(struct ADAPTER *prAdapter)
+static u_int8_t halDumpHifDebugLog(struct ADAPTER *prAdapter)
 {
-	struct GLUE_INFO *prGlueInfo = NULL;
-	struct GL_HIF_INFO *prHifInfo = NULL;
+	struct mt66xx_chip_info *prChipInfo;
+	struct GLUE_INFO *prGlueInfo;
+	struct BUS_INFO *prBusInfo;
+	struct GL_HIF_INFO *prHifInfo;
 	struct CHIP_DBG_OPS *prDbgOps;
-	uint32_t ret = 0;
+	u_int8_t fgIsDrvOwn = FALSE;
 
-	ASSERT(prAdapter);
 	prGlueInfo = prAdapter->prGlueInfo;
-	ASSERT(prGlueInfo);
+	prChipInfo = prAdapter->chip_info;
+	prBusInfo = prChipInfo->bus_info;
 	prHifInfo = &prGlueInfo->rHifInfo;
+	prDbgOps = prChipInfo->prDebugOps;
+
+	if (!prAdapter->u4HifDbgFlag)
+		return TRUE;
 
 	/* Avoid register checking */
 	prHifInfo->fgIsDumpLog = true;
 
-	prDbgOps = prAdapter->chip_info->prDebugOps;
-
 	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_HOST_CSR)) {
-		if (prDbgOps->showCsrInfo) {
+		if (prDbgOps && prDbgOps->showCsrInfo) {
 			bool fgIsClkEn = prDbgOps->showCsrInfo(prAdapter);
 
 			if (!fgIsClkEn)
-				return;
+				return FALSE;
 		}
 	}
 
+#if (CFG_SUPPORT_CONNAC2X == 1)
 	/* need to check Bus readable */
-	if (prAdapter->chip_info->checkbushang) {
-		ret = prAdapter->chip_info->checkbushang((void *) prAdapter,
-				TRUE);
+	if (prChipInfo->checkbusNoAck) {
+		uint32_t ret = 0;
+
+		ret = prChipInfo->checkbusNoAck((void *)prAdapter, TRUE);
 		if (ret != 0) {
 			DBGLOG(HAL, ERROR,
-				"return due to checkbushang fail %d\n", ret);
-			return;
+				"return due to checkbusNoAck fail %d\n", ret);
+			return FALSE;
 		}
 	}
+#endif
 
 	/* Check Driver own HW CR */
-	{
-		struct BUS_INFO *prBusInfo = NULL;
-		u_int8_t driver_owen_result = 0;
+	if (prBusInfo->lowPowerOwnRead)
+		prBusInfo->lowPowerOwnRead(prAdapter, &fgIsDrvOwn);
+	else {
+		DBGLOG(HAL, ERROR, "return due to null API\n");
+		return FALSE;
+	}
 
-		prBusInfo = prGlueInfo->prAdapter->chip_info->bus_info;
-
-		if (prBusInfo->lowPowerOwnRead)
-			prBusInfo->lowPowerOwnRead(prGlueInfo->prAdapter,
-				&driver_owen_result);
-		else {
-			DBGLOG(HAL, ERROR, "retrun due to null API\n");
-			return;
-		}
-
-		if (driver_owen_result == 0) {
-			DBGLOG(HAL, ERROR, "return, not driver-own[%d]\n",
-				driver_owen_result);
-			return;
-		}
+	if (fgIsDrvOwn == 0) {
+		DBGLOG(HAL, ERROR, "return, not driver-own[%u]\n",
+		       fgIsDrvOwn);
+		return FALSE;
 	}
 
 	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_PLE)) {
@@ -403,24 +436,39 @@ static void halDumpHifDebugLog(struct ADAPTER *prAdapter)
 			prDbgOps->dumpMacInfo(prAdapter);
 	}
 
+#if (CFG_SUPPORT_DEBUG_SOP == 1)
+	if (prAdapter->u4HifDbgFlag & (DEG_HIF_ALL | DEG_HIF_PLATFORM_DBG)) {
+		if (prDbgOps && prDbgOps->show_debug_sop_info)
+			prDbgOps->show_debug_sop_info(prAdapter,
+				SLAVENORESP);
+	}
+#endif
+
 	prHifInfo->fgIsDumpLog = false;
 	prAdapter->u4HifDbgFlag = 0;
+
+	return TRUE;
 }
 
-static void halDumpTxRing(IN struct GLUE_INFO *prGlueInfo,
-			  IN uint16_t u2Port, IN uint32_t u4Idx)
+static void halDumpTxRing(struct GLUE_INFO *prGlueInfo,
+			  uint16_t u2Port, uint32_t u4Idx)
 {
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
 	struct RTMP_TX_RING *prTxRing;
 	struct TXD_STRUCT *pTxD;
 
-	if (u2Port >= NUM_OF_TX_RING || u4Idx >= TX_RING_SIZE) {
-		DBGLOG(HAL, INFO, "Dump fail u2Port[%u] u4Idx[%u]\n",
-		       u2Port, u4Idx);
+	if (u2Port >= NUM_OF_TX_RING) {
+		DBGLOG(HAL, INFO, "Dump fail u2Port[%u]\n",
+		       u2Port);
 		return;
 	}
 
 	prTxRing = &prHifInfo->TxRing[u2Port];
+	if (u4Idx >= prTxRing->u4RingSize) {
+		DBGLOG(HAL, INFO, "Dump fail u2Port[%u] u4Idx[%u]\n",
+		       u2Port, u4Idx);
+		return;
+	}
 
 	pTxD = (struct TXD_STRUCT *) prTxRing->Cell[u4Idx].AllocVa;
 
@@ -429,8 +477,8 @@ static void halDumpTxRing(IN struct GLUE_INFO *prGlueInfo,
 		pTxD->Burst, pTxD->DMADONE, pTxD->SDPtr0Ext);
 }
 
-uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter,
-	IN uint8_t *pucBuf, IN uint32_t u4Max)
+uint32_t halDumpHifStatus(struct ADAPTER *prAdapter,
+	uint8_t *pucBuf, uint32_t u4Max)
 {
 	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	struct GL_HIF_INFO *prHifInfo = &prGlueInfo->rHifInfo;
@@ -444,9 +492,16 @@ uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter,
 
 	for (u4Idx = 0; u4Idx < NUM_OF_TX_RING; u4Idx++) {
 		prTxRing = &prHifInfo->TxRing[u4Idx];
-		kalDevRegRead(prGlueInfo, prTxRing->hw_cnt_addr, &u4MaxCnt);
-		kalDevRegRead(prGlueInfo, prTxRing->hw_cidx_addr, &u4CpuIdx);
-		kalDevRegRead(prGlueInfo, prTxRing->hw_didx_addr, &u4DmaIdx);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       prTxRing->hw_cnt_addr, &u4MaxCnt);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       prTxRing->hw_cidx_addr, &u4CpuIdx);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       prTxRing->hw_didx_addr, &u4DmaIdx);
+
+		u4MaxCnt &= MT_RING_CNT_MASK;
+		u4CpuIdx &= MT_RING_CIDX_MASK;
+		u4DmaIdx &= MT_RING_DIDX_MASK;
 
 		LOGBUF(pucBuf, u4Max, u4Len,
 			"TX[%u] SZ[%04u] CPU[%04u/%04u] DMA[%04u/%04u] SW_UD[%04u] Used[%u]\n",
@@ -454,14 +509,14 @@ uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter,
 			u4CpuIdx, prTxRing->TxDmaIdx,
 			u4DmaIdx, prTxRing->TxSwUsedIdx, prTxRing->u4UsedCnt);
 
-		if (u4Idx == TX_RING_DATA0_IDX_0) {
+		if (u4Idx == TX_RING_DATA0) {
 			halDumpTxRing(prGlueInfo, u4Idx, prTxRing->TxCpuIdx);
 			halDumpTxRing(prGlueInfo, u4Idx, u4CpuIdx);
 			halDumpTxRing(prGlueInfo, u4Idx, u4DmaIdx);
 			halDumpTxRing(prGlueInfo, u4Idx, prTxRing->TxSwUsedIdx);
 		}
 
-		if (u4Idx == TX_RING_DATA1_IDX_1) {
+		if (u4Idx == TX_RING_DATA1) {
 			halDumpTxRing(prGlueInfo, u4Idx, prTxRing->TxCpuIdx);
 			halDumpTxRing(prGlueInfo, u4Idx, u4CpuIdx);
 			halDumpTxRing(prGlueInfo, u4Idx, u4DmaIdx);
@@ -472,9 +527,16 @@ uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter,
 	for (u4Idx = 0; u4Idx < NUM_OF_RX_RING; u4Idx++) {
 		prRxRing = &prHifInfo->RxRing[u4Idx];
 
-		kalDevRegRead(prGlueInfo, prRxRing->hw_cnt_addr, &u4MaxCnt);
-		kalDevRegRead(prGlueInfo, prRxRing->hw_cidx_addr, &u4CpuIdx);
-		kalDevRegRead(prGlueInfo, prRxRing->hw_didx_addr, &u4DmaIdx);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       prRxRing->hw_cnt_addr, &u4MaxCnt);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       prRxRing->hw_cidx_addr, &u4CpuIdx);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       prRxRing->hw_didx_addr, &u4DmaIdx);
+
+		u4MaxCnt &= MT_RING_CNT_MASK;
+		u4CpuIdx &= MT_RING_CIDX_MASK;
+		u4DmaIdx &= MT_RING_DIDX_MASK;
 
 		LOGBUF(pucBuf, u4Max, u4Len,
 		       "RX[%u] SZ[%04u] CPU[%04u/%04u] DMA[%04u/%04u]\n",
@@ -485,50 +547,18 @@ uint32_t halDumpHifStatus(IN struct ADAPTER *prAdapter,
 	LOGBUF(pucBuf, u4Max, u4Len, "MSDU Tok: Free[%u] Used[%u]\n",
 		halGetMsduTokenFreeCnt(prGlueInfo->prAdapter),
 		prGlueInfo->rHifInfo.rTokenInfo.u4UsedCnt);
-	LOGBUF(pucBuf, u4Max, u4Len, "Pending QLen Normal[%u] Sec[%u]\n",
-		prGlueInfo->i4TxPendingFrameNum,
-		prGlueInfo->i4TxPendingSecurityFrameNum);
+	LOGBUF(pucBuf, u4Max, u4Len, "Pending QLen Normal[%u]\n",
+		prGlueInfo->i4TxPendingFrameNum);
 
 	LOGBUF(pucBuf, u4Max, u4Len, "---------------------------------\n\n");
 
 	return u4Len;
 }
 
-/*----------------------------------------------------------------------------*/
-/*!
- * @brief Compare two struct timeval
- *
- * @param prTs1          a pointer to timeval
- * @param prTs2          a pointer to timeval
- *
- *
- * @retval 0             two time value is equal
- * @retval 1             prTs1 value > prTs2 value
- * @retval -1            prTs1 value < prTs2 value
- */
-/*----------------------------------------------------------------------------*/
-int halTimeCompare(struct timespec64 *prTs1, struct timespec64 *prTs2)
-{
-	if (prTs1->tv_sec > prTs2->tv_sec)
-		return 1;
-	else if (prTs1->tv_sec < prTs2->tv_sec)
-		return -1;
-	/* sec part is equal */
-	else if (prTs1->tv_nsec > prTs2->tv_nsec)
-		return 1;
-	else if (prTs1->tv_nsec < prTs2->tv_nsec)
-		return -1;
-	return 0;
-}
-
-static void halNotifyTxHangEvent(struct ADAPTER *prAdapter,
-				 struct MSDU_TOKEN_HISTORY_INFO *prHistory)
+static u_int8_t halIsHistorySameToken(struct MSDU_TOKEN_HISTORY_INFO *prHistory)
 {
 	struct TOKEN_HISTORY *prCur, *prNext;
 	uint32_t u4Idx, u4CurIdx, u4NextIdx;
-
-	ASSERT(prAdapter);
-	ASSERT(prHistory);
 
 	u4CurIdx = prHistory->u4CurIdx;
 
@@ -538,133 +568,294 @@ static void halNotifyTxHangEvent(struct ADAPTER *prAdapter,
 		prNext = &prHistory->au4List[u4NextIdx];
 
 		if (prCur->u4LongestId != prNext->u4LongestId)
-			return;
+			return FALSE;
 
 		if (prCur->u4UsedCnt == 0)
-			return;
+			return FALSE;
 
 		if (prCur->u4UsedCnt > prNext->u4UsedCnt)
-			return;
+			return FALSE;
 
 		u4CurIdx = u4NextIdx;
 	}
 
-	kalSendUevent("abnormaltrx=DIR:TX,Event:Hang");
+	return TRUE;
+}
+static void halNotifyTxTimeoutEvent(struct ADAPTER *prAdapter,
+				 struct MSDU_TOKEN_HISTORY_INFO *prHistory)
+{
+	if (!prAdapter || !prHistory)
+		return;
+
+	if (!halIsHistorySameToken(prHistory))
+		return;
+
+	kalSendUevent(prAdapter, "abnormaltrx=DIR:TX,Event:Hang");
 }
 
-void halGetLongestPacketInfo(struct ADAPTER *prAdapter,
-	uint32_t *pucTokenId, struct timespec64 *prLongestPacketTime)
+static void halNotifyTxTimeoutDetailedEvent(struct ADAPTER *prAdapter,
+				 struct MSDU_TOKEN_HISTORY_INFO *prHistory,
+				 enum ENUM_OP_MODE eOPMode)
 {
-	struct MSDU_TOKEN_INFO *prTokenInfo;
-	struct MSDU_TOKEN_ENTRY *prToken;
-	struct timespec64 rNowTs, rTime;
-	uint32_t u4Idx = 0;
+	uint8_t uevent[256];
+	uint8_t *pos = uevent;
+	uint8_t *end = uevent + sizeof(uevent);
 
-	prTokenInfo = &prAdapter->prGlueInfo->rHifInfo.rTokenInfo;
+	if (!prAdapter || !prHistory)
+		return;
 
-	ktime_get_ts64(&rNowTs);
+	if (!halIsHistorySameToken(prHistory))
+		return;
 
-	for (u4Idx = 0; u4Idx < HIF_TX_MSDU_TOKEN_NUM; u4Idx++) {
-		prToken = &prTokenInfo->arToken[u4Idx];
-		if (!prToken->fgInUsed)
-			continue;
+	pos += kalScnprintf(pos, end - pos,
+		"abnormaltrx=DIR:TX,Event:Timeout,OPMode:%u",
+		eOPMode);
 
-		/* Ignore now time < token time */
-		if (halTimeCompare(&rNowTs, &prToken->rTs) < 0)
-			continue;
+	kalSendUevent(prAdapter, uevent);
+}
 
-		rTime.tv_sec = rNowTs.tv_sec - prToken->rTs.tv_sec;
-		rTime.tv_nsec = rNowTs.tv_nsec;
-		if (prToken->rTs.tv_nsec > rNowTs.tv_nsec) {
-			rTime.tv_sec -= 1;
-			rTime.tv_nsec += SEC_TO_NSEC(1);
-		}
-		rTime.tv_nsec -= prToken->rTs.tv_nsec;
-		/* rTime > rLongest */
-		if (halTimeCompare(&rTime, prLongestPacketTime) > 0) {
-			prLongestPacketTime->tv_sec = rTime.tv_sec;
-			prLongestPacketTime->tv_nsec = rTime.tv_nsec;
-			*pucTokenId = u4Idx;
-		}
+static void halCalcTxTimeoutParams(struct ADAPTER *prAdapter,
+	uint32_t u4TokenId)
+{
+	struct WIFI_LINK_QUALITY_INFO *prLinkQualityInfo;
+	uint32_t u4TmpIdleSlotDiff = 0;
+
+	 /* Update SameTokenDuration and Idle slot parameter
+	  * Assume the TokenId is same before 1st time TX timeout coming
+	  */
+	if (prAdapter->u4LastTokenId == HIF_TX_MSDU_TOKEN_NUM ||
+		prAdapter->u4LastTokenId == u4TokenId) {
+		prAdapter->u4SameTokenCnt++;
+	} else {
+		prAdapter->u4SameTokenCnt = 0;
+	}
+	prAdapter->u4LastTokenId = u4TokenId;
+
+	prLinkQualityInfo = &(prAdapter->rLinkQualityInfo);
+
+	/* Idle slot diff is less than max of 32bit uint */
+	u4TmpIdleSlotDiff = (uint32_t)prLinkQualityInfo->u8DiffIdleSlotCount;
+	if (checkAddOverflow(prAdapter->u4SumIdleSlot, u4TmpIdleSlotDiff)) {
+		DBGLOG(HAL, ERROR, "idle slot sum is overflow\n");
+		return;
+	}
+
+	prAdapter->u4SumIdleSlot += u4TmpIdleSlotDiff;
+	prAdapter->u4TxTimeoutCnt++;
+}
+
+static void halResetTxTimeoutParams(struct ADAPTER *prAdapter)
+{
+	/* Reset SameTokenDuration and Idle slot parameter */
+	prAdapter->u4SumIdleSlot = 0;
+	prAdapter->u4SameTokenCnt = 0;
+	prAdapter->u4TxTimeoutCnt = 0;
+	prAdapter->u4LastTokenId = HIF_TX_MSDU_TOKEN_NUM;
+}
+
+static void halWarningTxTimeout(struct ADAPTER *prAdapter,
+	uint32_t u4LongestPending, uint8_t ucBssIndex)
+{
+	struct WIFI_VAR *prWifiVar = &prAdapter->rWifiVar;
+	struct BSS_INFO *prBssInfo;
+	uint32_t u4AvgIdleSlot = 0;
+	char aee_str[64] = {0};
+
+	if (IS_FEATURE_DISABLED(prWifiVar->fgWarningTxTimeout))
+		return;
+
+	if (prAdapter->u4TxTimeoutCnt > 0)
+		u4AvgIdleSlot = prAdapter->u4SumIdleSlot /
+			prAdapter->u4TxTimeoutCnt;
+
+	/* Ignore low idle slow < thr if setting in wifi.cfg */
+	if (IS_FEATURE_ENABLED(prWifiVar->fgIgnoreLowIdleSlot)) {
+		if (u4AvgIdleSlot < prWifiVar->u4LowIdleSlotThr)
+			return;
+	}
+
+	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+	if (!prBssInfo)
+		return;
+
+	kalSnprintf(aee_str, sizeof(aee_str),
+		"Tx Timeout BSS_Idx[%d](%s)",
+		ucBssIndex,
+		bssGetRoleTypeString(prAdapter, prBssInfo));
+	/* always show if SameToken > thr */
+	if (prAdapter->u4SameTokenCnt > prWifiVar->u4SameTokenThr) {
+		kalSendAeeWarning(aee_str,
+			"Bss_Idx[%u] Tx timeout same token > %d , idle slot %d\n",
+			ucBssIndex, prWifiVar->u4SameTokenThr,
+			u4AvgIdleSlot);
+	} else if (u4LongestPending >= prWifiVar->u4TxTimeoutWarningThr) {
+		kalSendAeeWarning(aee_str,
+			"Bss_Idx[%u] Tx timeout > %ds, Warning, idle slot %d\n",
+			ucBssIndex, prWifiVar->u4TxTimeoutWarningThr,
+			u4AvgIdleSlot);
 	}
 }
 
 /*----------------------------------------------------------------------------*/
 /*!
- * @brief Checking tx hang
+ * @brief Checking tx timeout
  *
  * @param prAdapter      a pointer to adapter private data structure.
  *
- * @retval true          tx is hang because msdu report too long
+ * @retval true          tx is timeout because msdu report too long
  */
 /*----------------------------------------------------------------------------*/
-static bool halIsTxHang(struct ADAPTER *prAdapter, uint32_t *u4Token)
+static bool halIsTxTimeout(struct ADAPTER *prAdapter, uint32_t *u4Token)
 {
 	struct MSDU_TOKEN_INFO *prTokenInfo;
 	struct MSDU_TOKEN_ENTRY *prToken;
 	struct MSDU_TOKEN_HISTORY_INFO *prHistory;
-	struct timespec64 rNowTs, rTime, rLongest, rTimeout;
+	struct BSS_INFO *prBssInfo;
+	uint64_t u8Now, u8Longest, u8Timeout, u8DeltaTime;
 	uint32_t u4Idx = 0, u4TokenId = 0;
-	bool fgIsTimeout = false;
+	u_int8_t fgIsTimeout = FALSE;
 	struct WIFI_VAR *prWifiVar;
+	uint8_t ucStaIdx = 0;
+	struct HIF_STATS *prHifStats;
+	enum ENUM_OP_MODE eOPMode = OP_MODE_NUM;
+	uint32_t u4TimeoutSerTime, u4SameTokenThr;
+	uint64_t u8LastMsduRptChangedTime = 0;
+	uint32_t u4CurrentMsduRptCnt;
 
 	ASSERT(prAdapter);
 	ASSERT(prAdapter->prGlueInfo);
 
+#if CFG_MTK_MDDP_SUPPORT
+	if (prAdapter->u4HifChkFlag & HIF_CHK_MD_TX_TIMEOUT) {
+		DBGLOG(HAL, INFO, "MD Tx timeout dump\n");
+		return TRUE;
+	}
+#endif
+
 	prTokenInfo = &prAdapter->prGlueInfo->rHifInfo.rTokenInfo;
 	prHistory = &prTokenInfo->rHistory;
 	prWifiVar = &prAdapter->rWifiVar;
+	u4TimeoutSerTime = prWifiVar->u4MsduReportTimeoutSerTime;
+	u4SameTokenThr = prWifiVar->u4SameTokenThr;
+	prHifStats = &prAdapter->rHifStats;
 
-	rTimeout.tv_sec = prWifiVar->ucMsduReportTimeout;
-	rTimeout.tv_nsec = 0;
-	rLongest.tv_sec = 0;
-	rLongest.tv_nsec = 0;
-	ktime_get_ts64(&rNowTs);
+	u8Longest = 0;
+	u8Now = kalGetBootTime();
 
 	for (u4Idx = 0; u4Idx < HIF_TX_MSDU_TOKEN_NUM; u4Idx++) {
 		prToken = &prTokenInfo->arToken[u4Idx];
-		if (!prToken->fgInUsed)
+
+		if (!prToken->prPacket)
 			continue;
 
-		/* Ignore now time < token time */
-		if (halTimeCompare(&rNowTs, &prToken->rTs) < 0)
-			continue;
+		u8Timeout = SEC_TO_USEC(prWifiVar->u4MsduReportTimeout);
 
-		rTime.tv_sec = rNowTs.tv_sec - prToken->rTs.tv_sec;
-		rTime.tv_nsec = rNowTs.tv_nsec;
-		if (prToken->rTs.tv_nsec > rNowTs.tv_nsec) {
-			rTime.tv_sec -= 1;
-			rTime.tv_nsec += SEC_TO_NSEC(1);
+		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+			prToken->ucBssIndex);
+		if (IS_BSS_APGO(prBssInfo)) {
+			if (!prWifiVar->fgApGoTxTimeoutEn)
+				continue;
+			u8Timeout = SEC_TO_USEC(
+				prWifiVar->u4ApGoMsduReportTimeout);
 		}
-		rTime.tv_nsec -= prToken->rTs.tv_nsec;
 
-		if (halTimeCompare(&rTime, &rTimeout) >= 0)
-			fgIsTimeout = true;
+		if (prToken->fgInUsed &&
+		    CHECK_FOR_TIMEOUT64(u8Now, prToken->u8Tm, u8Timeout)) {
+			fgIsTimeout = TRUE;
 
-		/* rTime > rLongest */
-		if (halTimeCompare(&rTime, &rLongest) > 0) {
-			rLongest.tv_sec = rTime.tv_sec;
-			rLongest.tv_nsec = rTime.tv_nsec;
-			u4TokenId = u4Idx;
+			/* u8DeltaTime > u8Longest */
+			u8DeltaTime = TIME_ABS_DIFF64(u8Now, prToken->u8Tm);
+			if (u8DeltaTime > u8Longest) {
+				u8Longest = u8DeltaTime;
+				u4TokenId = u4Idx;
+			}
 		}
 	}
 
+	/* Save longest to be compared for pending MSDU */
+	prAdapter->u4LongestPending = USEC_TO_SEC(u8Longest);
+
 	if (fgIsTimeout) {
 		prToken = &prTokenInfo->arToken[u4TokenId];
-		DBGLOG(HAL, INFO, "TokenId[%u] Wlan_Idx[%u] timeout[sec:%ld]\n",
-				u4TokenId,
-				prToken->ucWlanIndex,
-				rLongest.tv_sec);
+
+		if (wlanGetStaIdxByWlanIdx(prAdapter, prToken->ucWlanIndex,
+			&ucStaIdx) == WLAN_STATUS_SUCCESS) {
+
+			/* Save tx timeout StaIdx */
+			prAdapter->ucTxTimeoutStaIdx = ucStaIdx;
+			/* Set bit to dump in main thread  */
+			kalSetTxTimeoutDump(prAdapter->prGlueInfo);
+
+		}
+		prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
+			prToken->ucBssIndex);
+		if (prBssInfo)
+			eOPMode = prBssInfo->eCurrentOPMode;
+
+		DBGLOG(HAL, INFO,
+			"TokenId[%u] Wlan_Idx[%u] Bss_Idx[%u] timeout[%lld.%06lld] OpMode[%u]\n",
+			u4TokenId, prToken->ucWlanIndex,
+			prToken->ucBssIndex,
+			USEC_TO_SEC(u8Longest),
+			USEC_REM_TO_SEC(u8Longest), eOPMode);
+
 		if (prToken->prPacket)
 			DBGLOG_MEM32(HAL, INFO, prToken->prPacket, 64);
+
+		halCalcTxTimeoutParams(prAdapter, u4TokenId);
+
 		prHistory->au4List[prHistory->u4CurIdx].u4LongestId = u4TokenId;
 		prHistory->au4List[prHistory->u4CurIdx].u4UsedCnt =
 			prTokenInfo->u4UsedCnt;
 		prHistory->u4CurIdx =
 			(prHistory->u4CurIdx + 1) % MSDU_TOKEN_HISTORY_NUM;
-		halNotifyTxHangEvent(prAdapter, prHistory);
+		if (prWifiVar->fgUseDetailedTxTimeoutUEvent)
+			halNotifyTxTimeoutDetailedEvent(prAdapter, prHistory,
+				 eOPMode);
+		else
+			halNotifyTxTimeoutEvent(prAdapter, prHistory);
+
+		u4CurrentMsduRptCnt = GLUE_GET_REF_CNT(
+				prHifStats->u4DataMsduRptCount);
+		if (GLUE_GET_REF_CNT(prHifStats->u4LastDataMsduRptCount) !=
+			    u4CurrentMsduRptCnt)
+			u8LastMsduRptChangedTime = u8Now;
+
+		GLUE_SET_REF_CNT(u4CurrentMsduRptCnt,
+				 prHifStats->u4LastDataMsduRptCount);
 	} else {
 		kalMemZero(prHistory, sizeof(struct MSDU_TOKEN_HISTORY_INFO));
+		halResetTxTimeoutParams(prAdapter);
+	}
+
+	halWarningTxTimeout(prAdapter, USEC_TO_SEC(u8Longest),
+		prToken->ucBssIndex);
+#if CFG_SUPPORT_MBRAIN
+	mbrIsTxTimeout(prAdapter, u4TokenId, USEC_TO_SEC(u8Longest));
+#endif
+
+	/* Trigger SER */
+	if (u4TimeoutSerTime == NIC_MSDU_REPORT_DISABLE_SER_TIME) {
+		DBGLOG(HAL, LOUD, "Do not trigger SER");
+	} else if (USEC_TO_SEC(u8Longest) >= u4TimeoutSerTime) {
+		if (CHECK_FOR_TIMEOUT64(u8Now,
+			u8LastMsduRptChangedTime,
+			SEC_TO_USEC(u4TimeoutSerTime)) ||
+			prAdapter->u4SameTokenCnt > u4SameTokenThr) {
+			prAdapter->u4HifChkFlag |= HIF_DRV_SER;
+			DBGLOG(HAL, ERROR,
+			       "Timeout > %ds, lastMsduRpt @ %lld, SameTokCnt[%u] trigger SER\n",
+				u4TimeoutSerTime,
+				USEC_TO_SEC(u8LastMsduRptChangedTime),
+				prAdapter->u4SameTokenCnt);
+		} else {
+			DBGLOG(HAL, ERROR,
+				"MSDU reports are returning, do not trigger SER. lastMsduRpt @ %lld, MsduRptCnt[%u] timeout[sec:%lld]",
+				USEC_TO_SEC(u8LastMsduRptChangedTime),
+				GLUE_GET_REF_CNT(
+					prHifStats->u4LastDataMsduRptCount),
+				USEC_TO_SEC(u8Longest));
+		}
 	}
 
 	*u4Token = u4TokenId;
@@ -686,7 +877,7 @@ void kalDumpTxRing(struct GLUE_INFO *prGlueInfo,
 	prHifInfo = &prGlueInfo->rHifInfo;
 	prMemOps = &prHifInfo->rMemOps;
 
-	if (u4Num >= TX_RING_SIZE)
+	if (u4Num >= prTxRing->u4RingSize)
 		return;
 
 	pTxCell = &prTxRing->Cell[u4Num];
@@ -707,13 +898,13 @@ void kalDumpTxRing(struct GLUE_INFO *prGlueInfo,
 
 void kalDumpRxRing(struct GLUE_INFO *prGlueInfo,
 		   struct RTMP_RX_RING *prRxRing,
-		   uint32_t u4Num, bool fgDumpContent,
-		   uint32_t u4DumpLen)
+		   uint32_t u4Num, bool fgDumpContent)
 {
 	struct GL_HIF_INFO *prHifInfo = NULL;
 	struct HIF_MEM_OPS *prMemOps;
 	struct RTMP_DMACB *pRxCell;
 	struct RXD_STRUCT *pRxD;
+	uint32_t u4DumpLen = 64;
 
 	ASSERT(prGlueInfo);
 	prHifInfo = &prGlueInfo->rHifInfo;
@@ -741,12 +932,163 @@ void kalDumpRxRing(struct GLUE_INFO *prGlueInfo,
 		prMemOps->dumpRx(prHifInfo, prRxRing, u4Num, u4DumpLen);
 }
 
-void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
+u_int8_t halIsWfdmaRxCidxChanged(struct ADAPTER *prAdapter, uint32_t u4Idx)
+{
+	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+	struct RTMP_RX_RING *prRxRing;
+
+	if (u4Idx >= NUM_OF_RX_RING)
+		return FALSE;
+
+	prRxRing = &prHifInfo->RxRing[u4Idx];
+	if ((GLUE_GET_REF_CNT(prRxRing->u4TotalCntRec) ==
+	     prRxRing->u4TotalCnt) &&
+	    (GLUE_GET_REF_CNT(prRxRing->u4CidxRec) == prRxRing->RxCpuIdx))
+		return FALSE;
+
+	GLUE_SET_REF_CNT(prRxRing->u4TotalCnt, prRxRing->u4TotalCntRec);
+	GLUE_SET_REF_CNT(prRxRing->RxCpuIdx, prRxRing->u4CidxRec);
+
+	return TRUE;
+}
+
+#if CFG_MTK_WIFI_WFDMA_WB
+void halCheckWfdmaStallForWB(struct ADAPTER *prAdapter)
+{
+	struct GLUE_INFO *prGlueInfo;
+#if defined(_HIF_PCIE)
+	struct BUS_INFO *prBusInfo;
+#endif
+	struct GL_HIF_INFO *prHifInfo;
+	struct WIFI_VAR *prWifiVar;
+	struct RTMP_RX_RING *prRxRing;
+	uint32_t i, u4RxCnt = 0;
+
+	prGlueInfo = prAdapter->prGlueInfo;
+#if defined(_HIF_PCIE)
+	prBusInfo = prAdapter->chip_info->bus_info;
+#endif
+	prHifInfo = &prGlueInfo->rHifInfo;
+	prWifiVar = &prAdapter->rWifiVar;
+
+	/* skip SER */
+	if (prHifInfo->rErrRecoveryCtl.eErrRecovState != ERR_RECOV_STOP_IDLE)
+		return;
+
+	/* skip rx work is ready */
+	if (GLUE_GET_REF_CNT(prGlueInfo->u4RxTaskScheduleCnt) > 0)
+		return;
+
+	for (i = 0; i < NUM_OF_RX_RING; i++) {
+		prRxRing = &prHifInfo->RxRing[i];
+		if (!prRxRing->fgEnEmiDidx)
+			continue;
+
+		u4RxCnt = halWpdmaGetRxDmaDoneCnt(prGlueInfo, i);
+		if (u4RxCnt > 0 && !halIsWfdmaRxCidxChanged(prAdapter, i)) {
+			prRxRing->u4CidxErrCnt++;
+			DBGLOG(HAL, WARN,
+			       "Ring[%u] RxCnt[%u] rec[%u] cidx[%u] err[%u]\n",
+			       i, u4RxCnt, prRxRing->u4CidxRec,
+			       prRxRing->RxCpuIdx, prRxRing->u4CidxErrCnt);
+		} else {
+			prRxRing->u4CidxErrCnt = 0;
+		}
+
+#if defined(_HIF_PCIE)
+		if (prBusInfo->recoverSerStatus)
+			prBusInfo->recoverSerStatus(prAdapter);
+
+		if (prRxRing->u4CidxErrCnt >=
+		    prWifiVar->u4WfdmaRxTimeoutRecoveryCnt &&
+		    prBusInfo->recoveryMsiStatus)
+			prBusInfo->recoveryMsiStatus(prAdapter, TRUE);
+#endif
+
+		if (prRxRing->u4CidxErrCnt >= prWifiVar->u4WfdmaRxTimeoutCnt) {
+			prHifInfo->fgIsTriggerRxTimeout = TRUE;
+			DBGLOG(HAL, ERROR, "CidxErrCnt > WfdmaRxTimeoutCnt\n");
+			break;
+		}
+	}
+}
+#endif /* CFG_MTK_WIFI_WFDMA_WB */
+
+#if (CFG_MTK_WIFI_FORCE_RECV_RX == 1)
+void halCheckWfdmaStallForceRecvRx(struct ADAPTER *prAdapter)
+{
+	struct GLUE_INFO *prGlueInfo;
+	struct GL_HIF_INFO *prHifInfo;
+	struct RTMP_RX_RING *prRxRing;
+	uint32_t i, u4RxCnt = 0;
+
+	prGlueInfo = prAdapter->prGlueInfo;
+	prHifInfo = &prGlueInfo->rHifInfo;
+
+	/* skip SER */
+	if (prHifInfo->rErrRecoveryCtl.eErrRecovState != ERR_RECOV_STOP_IDLE)
+		return;
+
+	for (i = 0; i < NUM_OF_RX_RING; i++) {
+		prRxRing = &prHifInfo->RxRing[i];
+
+		u4RxCnt = halWpdmaGetRxDmaDoneCnt(prGlueInfo, i);
+
+		if (prRxRing->u4RingSize - 1 == u4RxCnt) {
+			KAL_SET_BIT(i, prAdapter->ulNoMoreRfb);
+			DBGLOG(HAL, WARN,
+			       "Ring[%u] RxCnt[%u] cidx[%u]\n",
+			       i, u4RxCnt, prRxRing->RxCpuIdx);
+			kalSetDrvIntEvent(prGlueInfo);
+			break;
+		}
+	}
+}
+#endif /* CFG_MTK_WIFI_FORCE_RECV_RX */
+
+void halCheckWfdmaStall(struct ADAPTER *prAdapter)
+{
+	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
+
+#if CFG_MTK_WIFI_WFDMA_WB
+	halCheckWfdmaStallForWB(prAdapter);
+#elif (CFG_MTK_WIFI_FORCE_RECV_RX == 1)
+	halCheckWfdmaStallForceRecvRx(prAdapter);
+#endif
+	if (prHifInfo->fgIsTriggerRxTimeout) {
+		prHifInfo->fgIsTriggerRxTimeout = FALSE;
+		GL_DEFAULT_RESET_TRIGGER(prAdapter, RST_WFDMA_RX_TIMEOUT);
+	}
+}
+
+
+void halCheckTxTimeout(struct ADAPTER *prAdapter)
+{
+	struct HIF_STATS *prHifStats;
+
+	prHifStats = &prAdapter->rHifStats;
+
+	if (time_before(jiffies, prHifStats->ulTxTimeoutDetectPeriod))
+		return;
+
+	prHifStats->ulTxTimeoutDetectPeriod = jiffies +
+		prAdapter->rWifiVar.u4HifDetectTxTimeoutPeriod * HZ / 1000;
+	prAdapter->u4HifChkFlag |= HIF_CHK_TX_TIMEOUT;
+	kalSetHifDbgEvent(prAdapter->prGlueInfo);
+}
+
+void halDetectHifStall(struct ADAPTER *prAdapter)
+{
+	halCheckWfdmaStall(prAdapter);
+	halCheckTxTimeout(prAdapter);
+}
+
+void halShowPdmaInfo(struct ADAPTER *prAdapter)
 {
 #define BUF_SIZE 1024
 
 	uint32_t i = 0, u4Value = 0, pos = 0;
-	uint32_t offset, offset_ext, SwIdx;
+	uint32_t offset, offset_ext, SwIdx, SwIdx1, SwIdx2;
 	char *buf;
 	struct GL_HIF_INFO *prHifInfo = NULL;
 	struct BUS_INFO *prBus_info = prAdapter->chip_info->bus_info;
@@ -755,10 +1097,7 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 	struct wfdma_ring_info wfmda_tx_group[] = {
 		{"AP DATA0", prBus_info->tx_ring0_data_idx, true},
 		{"AP DATA1", prBus_info->tx_ring1_data_idx, true},
-		{"AP DATA2", prBus_info->tx_ring2_data_idx, true},
-#if CFG_TRI_TX_RING
-		{"AP DATA3", prBus_info->tx_ring3_data_idx, true},
-#endif
+		{"AP PRIO", prBus_info->tx_prio_data_idx, true},
 		{"AP CMD", prBus_info->tx_ring_cmd_idx, true},
 		{"FWDL", prBus_info->tx_ring_fwdl_idx, true},
 		{"MD DATA0", 8, false},
@@ -776,36 +1115,37 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 	buf = (char *) kalMemAlloc(BUF_SIZE, VIR_MEM_TYPE);
 
 	/* PDMA HOST_INT */
-	HAL_MCR_RD(prAdapter, WPDMA_INT_STA, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, WPDMA_INT_STA, &u4Value);
 	DBGLOG(HAL, INFO, "WPDMA HOST_INT:0x%08x = 0x%08x\n",
 		WPDMA_INT_STA, u4Value);
 
 	/* PDMA GLOBAL_CFG  */
-	HAL_MCR_RD(prAdapter, WPDMA_GLO_CFG, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, WPDMA_GLO_CFG, &u4Value);
 	DBGLOG(HAL, INFO, "WPDMA GLOBAL_CFG:0x%08x = 0x%08x\n",
 		WPDMA_GLO_CFG, u4Value);
 
-	HAL_MCR_RD(prAdapter, CONN_HIF_RST, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, CONN_HIF_RST, &u4Value);
 	DBGLOG(HAL, INFO, "WPDMA CONN_HIF_RST:0x%08x = 0x%08x\n",
 		CONN_HIF_RST, u4Value);
 
-	HAL_MCR_RD(prAdapter, MCU2HOST_SW_INT_STA, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, MCU2HOST_SW_INT_STA, &u4Value);
 	DBGLOG(HAL, INFO, "WPDMA MCU2HOST_SW_INT_STA:0x%08x = 0x%08x\n",
 		MCU2HOST_SW_INT_STA, u4Value);
 
-	HAL_MCR_RD(prAdapter, MD_INT_STA, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, MD_INT_STA, &u4Value);
 	DBGLOG(HAL, INFO, "MD_INT_STA:0x%08x = 0x%08x\n",
 	       MD_INT_STA, u4Value);
-	HAL_MCR_RD(prAdapter, MD_WPDMA_GLO_CFG, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, MD_WPDMA_GLO_CFG, &u4Value);
 	DBGLOG(HAL, INFO, "MD_WPDMA_GLO_CFG:0x%08x = 0x%08x\n",
 	       MD_WPDMA_GLO_CFG, u4Value);
-	HAL_MCR_RD(prAdapter, MD_INT_ENA, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, MD_INT_ENA, &u4Value);
 	DBGLOG(HAL, INFO, "MD_INT_ENA:0x%08x = 0x%08x\n",
 	       MD_INT_ENA, u4Value);
-	HAL_MCR_RD(prAdapter, MD_WPDMA_DLY_INIT_CFG, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       MD_WPDMA_DLY_INIT_CFG, &u4Value);
 	DBGLOG(HAL, INFO, "MD_WPDMA_DLY_INIT_CFG:0x%08x = 0x%08x\n",
 	       MD_WPDMA_DLY_INIT_CFG, u4Value);
-	HAL_MCR_RD(prAdapter, MD_WPDMA_MISC, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, MD_WPDMA_MISC, &u4Value);
 	DBGLOG(HAL, INFO, "MD_WPDMA_MISC:0x%08x = 0x%08x\n",
 	       MD_WPDMA_MISC, u4Value);
 
@@ -824,16 +1164,21 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 			offset_ext = wfmda_tx_group[i].ring_idx *
 				MT_RINGREG_EXT_DIFF;
 
-			HAL_MCR_RD(prAdapter, WPDMA_TX_RING0_CTRL0 + offset,
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_TX_RING0_CTRL0 + offset,
 					&wfmda_tx_group[i].base);
-			HAL_MCR_RD(prAdapter, WPDMA_TX_RING0_BASE_PTR_EXT +
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_TX_RING0_BASE_PTR_EXT +
 					offset_ext,
 					&wfmda_tx_group[i].base_ext);
-			HAL_MCR_RD(prAdapter, WPDMA_TX_RING0_CTRL1 + offset,
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_TX_RING0_CTRL1 + offset,
 					&wfmda_tx_group[i].cnt);
-			HAL_MCR_RD(prAdapter, WPDMA_TX_RING0_CTRL2 + offset,
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_TX_RING0_CTRL2 + offset,
 					&wfmda_tx_group[i].cidx);
-			HAL_MCR_RD(prAdapter, WPDMA_TX_RING0_CTRL3 + offset,
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_TX_RING0_CTRL3 + offset,
 					&wfmda_tx_group[i].didx);
 
 			ret = kalSnprintf(buf, BUF_SIZE,
@@ -866,17 +1211,22 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 			offset_ext = wfmda_rx_group[i].ring_idx *
 				MT_RINGREG_EXT_DIFF;
 
-			HAL_MCR_RD(prAdapter, WPDMA_RX_RING0_CTRL0 + offset,
-					&wfmda_rx_group[i].base);
-			HAL_MCR_RD(prAdapter, WPDMA_RX_RING0_BASE_PTR_EXT +
-				offset_ext,
-					&wfmda_rx_group[i].base_ext);
-			HAL_MCR_RD(prAdapter, WPDMA_RX_RING0_CTRL1 + offset,
-					&wfmda_rx_group[i].cnt);
-			HAL_MCR_RD(prAdapter, WPDMA_RX_RING0_CTRL2 + offset,
-					&wfmda_rx_group[i].cidx);
-			HAL_MCR_RD(prAdapter, WPDMA_RX_RING0_CTRL3 + offset,
-					&wfmda_rx_group[i].didx);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_RX_RING0_CTRL0 + offset,
+				       &wfmda_rx_group[i].base);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_RX_RING0_BASE_PTR_EXT +
+				       offset_ext,
+				       &wfmda_rx_group[i].base_ext);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_RX_RING0_CTRL1 + offset,
+				       &wfmda_rx_group[i].cnt);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_RX_RING0_CTRL2 + offset,
+				       &wfmda_rx_group[i].cidx);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       WPDMA_RX_RING0_CTRL3 + offset,
+				       &wfmda_rx_group[i].didx);
 
 			ret = kalSnprintf(buf, BUF_SIZE,
 				"%10s%10d  0x%08x  0x%016llx%10d%10d%10d",
@@ -900,7 +1250,8 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 	/* PDMA Tx/Rx descriptor & packet content */
 	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
 
-	for (i = 0; i < ARRAY_SIZE(wfmda_tx_group); i++) {
+	for (i = 0; i < ARRAY_SIZE(wfmda_tx_group) &&
+		 i < NUM_OF_TX_RING; i++) {
 		if (!wfmda_tx_group[i].dump_ring_content)
 			continue;
 		DBGLOG(HAL, INFO, "Dump PDMA Tx Ring[%u]\n",
@@ -922,21 +1273,31 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 		DBGLOG(HAL, INFO, "Dump PDMA Rx Ring[%u]\n",
 				wfmda_rx_group[i].ring_idx);
 		prRxRing = &prHifInfo->RxRing[i];
-		SwIdx = wfmda_rx_group[i].didx;
+		SwIdx1 = wfmda_rx_group[i].didx;
 		kalDumpRxRing(prAdapter->prGlueInfo, prRxRing,
-			      SwIdx, true, 64);
-		SwIdx = wfmda_rx_group[i].didx == 0 ?
+			      SwIdx1, true);
+		SwIdx2 = wfmda_rx_group[i].didx == 0 ?
 				wfmda_rx_group[i].cnt - 1 :
 				wfmda_rx_group[i].didx - 1;
 		kalDumpRxRing(prAdapter->prGlueInfo, prRxRing,
-			      SwIdx, true, 64);
+			      SwIdx2, true);
+		SwIdx = wfmda_rx_group[i].cidx ==
+				wfmda_rx_group[i].cnt - 1 ?
+				0 :
+				wfmda_rx_group[i].cidx + 1;
+		if (SwIdx != SwIdx1 && SwIdx != SwIdx2) {
+			kalDumpRxRing(prAdapter->prGlueInfo, prRxRing,
+				      SwIdx, true);
+		}
 	}
 
 	/* PDMA Busy Status */
-	HAL_MCR_RD(prAdapter, PDMA_DEBUG_BUSY_STATUS, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       PDMA_DEBUG_BUSY_STATUS, &u4Value);
 	DBGLOG(HAL, INFO, "PDMA busy status:0x%08x = 0x%08x\n",
 		PDMA_DEBUG_STATUS, u4Value);
-	HAL_MCR_RD(prAdapter, PDMA_DEBUG_HIF_BUSY_STATUS, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       PDMA_DEBUG_HIF_BUSY_STATUS, &u4Value);
 	DBGLOG(HAL, INFO, "CONN_HIF busy status:0x%08x = 0x%08x\n\n",
 		PDMA_DEBUG_HIF_BUSY_STATUS, u4Value);
 
@@ -948,7 +1309,8 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 		for (i = 0; i < 24; i++) {
 			u4Value = 256 + i;
 			HAL_MCR_WR(prAdapter, PDMA_DEBUG_EN, u4Value);
-			HAL_MCR_RD(prAdapter, PDMA_DEBUG_STATUS, &u4Value);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       PDMA_DEBUG_STATUS, &u4Value);
 			pos += kalSnprintf(buf + pos, 40,
 				"Set:0x%02x, result=0x%08x%s",
 				i, u4Value, i == 23 ? "\n" : "; ");
@@ -959,17 +1321,20 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 
 	/* AXI Debug Flag */
 	HAL_MCR_WR(prAdapter, AXI_DEBUG_DEBUG_EN, PDMA_AXI_DEBUG_FLAG);
-	HAL_MCR_RD(prAdapter, CONN_HIF_DEBUG_STATUS, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       CONN_HIF_DEBUG_STATUS, &u4Value);
 	DBGLOG(HAL, INFO, "Set:0x%04x, pdma axi dbg:0x%08x",
 	       PDMA_AXI_DEBUG_FLAG, u4Value);
 
 	HAL_MCR_WR(prAdapter, AXI_DEBUG_DEBUG_EN, GALS_AXI_DEBUG_FLAG);
-	HAL_MCR_RD(prAdapter, CONN_HIF_DEBUG_STATUS, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       CONN_HIF_DEBUG_STATUS, &u4Value);
 	DBGLOG(HAL, INFO, "Set:0x%04x, gals axi dbg:0x%08x",
 	       GALS_AXI_DEBUG_FLAG, u4Value);
 
 	HAL_MCR_WR(prAdapter, AXI_DEBUG_DEBUG_EN, MCU_AXI_DEBUG_FLAG);
-	HAL_MCR_RD(prAdapter, CONN_HIF_DEBUG_STATUS, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       CONN_HIF_DEBUG_STATUS, &u4Value);
 	DBGLOG(HAL, INFO, "Set:0x%04x, mcu axi dbg:0x%08x",
 	       MCU_AXI_DEBUG_FLAG, u4Value);
 
@@ -982,7 +1347,8 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 		for (i = 0; i < 9; i++) {
 			u4Value = i << 16;
 			HAL_MCR_WR(prAdapter, AXI_DEBUG_DEBUG_EN, u4Value);
-			HAL_MCR_RD(prAdapter, PDMA_DEBUG_STATUS, &u4Value);
+			HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+				       PDMA_DEBUG_STATUS, &u4Value);
 			pos += kalSnprintf(buf + pos, 40,
 				"Set[19:16]:0x%02x, result = 0x%08x%s",
 				i, u4Value, i == 8 ? "\n" : "; ");
@@ -997,7 +1363,7 @@ void halShowPdmaInfo(IN struct ADAPTER *prAdapter)
 #undef BUF_SIZE
 }
 
-bool halShowHostCsrInfo(IN struct ADAPTER *prAdapter)
+bool halShowHostCsrInfo(struct ADAPTER *prAdapter)
 {
 	uint32_t i = 0, u4Value = 0;
 	bool fgIsDriverOwn = false;
@@ -1005,86 +1371,101 @@ bool halShowHostCsrInfo(IN struct ADAPTER *prAdapter)
 
 	DBGLOG(HAL, INFO, "Host CSR Configuration Info:\n\n");
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_BASE, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, HOST_CSR_BASE, &u4Value);
 	DBGLOG(HAL, INFO, "Get 0x87654321: 0x%08x = 0x%08x\n",
 		HOST_CSR_BASE, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_DRIVER_OWN_INFO, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_DRIVER_OWN_INFO, &u4Value);
 	DBGLOG(HAL, INFO, "Driver own info: 0x%08x = 0x%08x\n",
-		HOST_CSR_BASE, u4Value);
+		HOST_CSR_DRIVER_OWN_INFO, u4Value);
 	fgIsDriverOwn = (u4Value & PCIE_LPCR_HOST_SET_OWN) == 0;
 
 	for (i = 0; i < 5; i++) {
-		HAL_MCR_RD(prAdapter, HOST_CSR_MCU_PORG_COUNT, &u4Value);
+		HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+			       HOST_CSR_MCU_PORG_COUNT, &u4Value);
 		DBGLOG(HAL, INFO,
 			"MCU programming Counter info (no sync): 0x%08x = 0x%08x\n",
 			HOST_CSR_MCU_PORG_COUNT, u4Value);
 	}
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_RGU, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, HOST_CSR_RGU, &u4Value);
 	DBGLOG(HAL, INFO, "RGU Info: 0x%08x = 0x%08x\n", HOST_CSR_RGU, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_HIF_BUSY_CORQ_WFSYS_ON, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_HIF_BUSY_CORQ_WFSYS_ON, &u4Value);
 	DBGLOG(HAL, INFO, "HIF_BUSY / CIRQ / WFSYS_ON info: 0x%08x = 0x%08x\n",
 		HOST_CSR_HIF_BUSY_CORQ_WFSYS_ON, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_PINMUX_MON_FLAG, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_PINMUX_MON_FLAG, &u4Value);
 	DBGLOG(HAL, INFO, "Pinmux/mon_flag info: 0x%08x = 0x%08x\n",
 		HOST_CSR_PINMUX_MON_FLAG, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_MCU_PWR_STAT, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_MCU_PWR_STAT, &u4Value);
 	DBGLOG(HAL, INFO, "Bit[5] mcu_pwr_stat: 0x%08x = 0x%08x\n",
 		HOST_CSR_MCU_PWR_STAT, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_FW_OWN_SET, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter, HOST_CSR_FW_OWN_SET, &u4Value);
 	DBGLOG(HAL, INFO, "Bit[15] fw_own_stat: 0x%08x = 0x%08x\n",
 		HOST_CSR_FW_OWN_SET, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_MCU_SW_MAILBOX_0, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_MCU_SW_MAILBOX_0, &u4Value);
 	DBGLOG(HAL, INFO, "WF Mailbox[0]: 0x%08x = 0x%08x\n",
 		HOST_CSR_MCU_SW_MAILBOX_0, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_MCU_SW_MAILBOX_1, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_MCU_SW_MAILBOX_1, &u4Value);
 	DBGLOG(HAL, INFO, "MCU Mailbox[1]: 0x%08x = 0x%08x\n",
 		HOST_CSR_MCU_SW_MAILBOX_1, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_MCU_SW_MAILBOX_2, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_MCU_SW_MAILBOX_2, &u4Value);
 	DBGLOG(HAL, INFO, "BT Mailbox[2]: 0x%08x = 0x%08x\n",
 		HOST_CSR_MCU_SW_MAILBOX_2, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_MCU_SW_MAILBOX_3, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_MCU_SW_MAILBOX_3, &u4Value);
 	DBGLOG(HAL, INFO, "GPS Mailbox[3]: 0x%08x = 0x%08x\n",
 		HOST_CSR_MCU_SW_MAILBOX_3, u4Value);
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_CONN_CFG_ON, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_CONN_CFG_ON, &u4Value);
 	DBGLOG(HAL, INFO, "Conn_cfg_on info: 0x%08x = 0x%08x\n",
 		HOST_CSR_CONN_CFG_ON, u4Value);
 
 #if (CFG_ENABLE_HOST_BUS_TIMEOUT == 1)
-	HAL_MCR_RD(prAdapter, HOST_CSR_AP2CONN_AHB_HADDR, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_AP2CONN_AHB_HADDR, &u4Value);
 	DBGLOG(HAL, INFO, "HOST_CSR_AP2CONN_AHB_HADDR: 0x%08x = 0x%08x\n",
 		HOST_CSR_AP2CONN_AHB_HADDR, u4Value);
 #endif
 
-	HAL_MCR_RD(prAdapter, HOST_CSR_CONN_HIF_ON_MD_LPCTL_ADDR,
-		   &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_CONN_HIF_ON_MD_LPCTL_ADDR,
+		       &u4Value);
 	DBGLOG(HAL, INFO,
 	       "CONN_HIF_ON_MD_LPCTL_ADDR: 0x%08x = 0x%08x\n",
 	       HOST_CSR_CONN_HIF_ON_MD_LPCTL_ADDR, u4Value);
-	HAL_MCR_RD(prAdapter, HOST_CSR_CONN_HIF_ON_MD_IRQ_STAT_ADDR,
-		   &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_CONN_HIF_ON_MD_IRQ_STAT_ADDR,
+		       &u4Value);
 	DBGLOG(HAL, INFO,
 	       "CONN_HIF_ON_MD_IRQ_STAT_ADDR: 0x%08x = 0x%08x\n",
 	       HOST_CSR_CONN_HIF_ON_MD_IRQ_STAT_ADDR, u4Value);
-	HAL_MCR_RD(prAdapter, HOST_CSR_CONN_HIF_ON_MD_IRQ_ENA_ADDR,
-		   &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_CONN_HIF_ON_MD_IRQ_ENA_ADDR,
+		       &u4Value);
 	DBGLOG(HAL, INFO,
 	       "CONN_HIF_ON_MD_IRQ_ENA_ADDR: 0x%08x = 0x%08x\n",
 	       HOST_CSR_CONN_HIF_ON_MD_IRQ_ENA_ADDR, u4Value);
 
 	HAL_MCR_WR(prAdapter, HOST_CSR_DRIVER_OWN_INFO, 0x00030000);
 	kalUdelay(1);
-	HAL_MCR_RD(prAdapter, HOST_CSR_DRIVER_OWN_INFO, &u4Value);
+	HAL_RMCR_RD(HIF_CONNAC1_2, prAdapter,
+		       HOST_CSR_DRIVER_OWN_INFO, &u4Value);
 	DBGLOG(HAL, INFO, "Bit[17]/[16], Get HCLK info: 0x%08x = 0x%08x\n",
 		HOST_CSR_DRIVER_OWN_INFO, u4Value);
 

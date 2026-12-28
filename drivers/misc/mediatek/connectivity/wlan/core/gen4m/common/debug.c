@@ -1,40 +1,11 @@
-#include "precomp.h"
-#include <linux/sched/clock.h>
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
 
+#include "precomp.h"
 
 #if (CFG_SUPPORT_STATISTICS == 1)
-
-#define WAKE_MAX_CMD_EVENT_NUM		20
-#define WAKE_STR_BUFFER_LEN	(60 + 20 * WAKE_MAX_CMD_EVENT_NUM)
-
-struct WAKE_CMD_T {
-	uint8_t ucCmdId;
-	uint8_t ucFlagIsUesd;
-	uint16_t u2Cnt;
-};
-
-struct WAKE_EVENT_T {
-	uint8_t ucEventId;
-	uint8_t ucFlagIsUesd;
-	uint16_t u2Cnt;
-};
-
-struct WAKE_INFO_T {
-	struct WAKE_CMD_T arCmd[WAKE_MAX_CMD_EVENT_NUM];
-	uint8_t ucCmdCnt;
-	uint32_t u4TotalCmd;
-
-	struct WAKE_EVENT_T arEvent[WAKE_MAX_CMD_EVENT_NUM];
-	uint8_t ucEventCnt;
-	uint32_t u4TotalEvent;
-
-	uint32_t au4TxDataCnt[WLAN_WAKE_MAX_NUM];
-	uint32_t u4TxCnt;
-	uint32_t au4RxDataCnt[WLAN_WAKE_MAX_NUM];
-	uint32_t u4RxCnt;
-};
-
-static struct WAKE_INFO_T *gprWakeInfoStatics;
 static uint8_t aucStr[WAKE_STR_BUFFER_LEN];
 #endif
 
@@ -46,7 +17,7 @@ struct COMMAND {
 	uint8_t ucCmdSeqNum;
 };
 
-struct SECURITY_FRAME {
+struct DATA_FRAME {
 	uint16_t u2EthType;
 	uint16_t u2Reserved;
 };
@@ -68,7 +39,7 @@ struct CMD_TRACE_ENTRY {
 	enum COMMAND_TYPE eCmdType;
 	union {
 		struct COMMAND rCmd;
-		struct SECURITY_FRAME rSecFrame;
+		struct DATA_FRAME rDataFrame;
 		struct MGMT_FRAME rMgmtFrame;
 	} u;
 };
@@ -114,7 +85,7 @@ void wlanTraceTxCmd(struct CMD_INFO *prCmd)
 	struct CMD_TRACE_ENTRY *prCurCmd =
 			&gprCmdTraceEntry[u2CurEntry];
 
-	prCurCmd->u8TxTime = sched_clock();
+	prCurCmd->u8TxTime = kalGetTimeTickNs();
 	prCurCmd->eCmdType = prCmd->eCmdType;
 	if (prCmd->eCmdType == COMMAND_TYPE_MANAGEMENT_FRAME) {
 		struct WLAN_MAC_MGMT_HEADER *prMgmt = (struct
@@ -122,14 +93,6 @@ void wlanTraceTxCmd(struct CMD_INFO *prCmd)
 
 		prCurCmd->u.rMgmtFrame.u2FrameCtl = prMgmt->u2FrameCtrl;
 		prCurCmd->u.rMgmtFrame.u2DurationID = prMgmt->u2Duration;
-	} else if (prCmd->eCmdType == COMMAND_TYPE_SECURITY_FRAME ||
-			prCmd->eCmdType == COMMAND_TYPE_DATA_FRAME) {
-		uint8_t *pucPkt = (uint8_t *)((struct sk_buff *)
-					      prCmd->prPacket)->data;
-
-		prCurCmd->u.rSecFrame.u2EthType =
-			(pucPkt[ETH_TYPE_LEN_OFFSET] << 8) |
-			(pucPkt[ETH_TYPE_LEN_OFFSET + 1]);
 	} else {
 		prCurCmd->u.rCmd.ucCID = prCmd->ucCID;
 		prCurCmd->u.rCmd.ucCmdSeqNum = prCmd->ucCmdSeqNum;
@@ -148,7 +111,7 @@ void wlanTraceReleaseTcRes(struct ADAPTER *prAdapter,
 	struct TC_RES_RELEASE_ENTRY *prCurBuf =
 			&gprTcReleaseTraceBuffer[u2CurEntry];
 
-	prCurBuf->u8RelaseTime = sched_clock();
+	prCurBuf->u8RelaseTime = kalGetTimeTickNs();
 	prCurBuf->u4Tc4RelCnt =  u4TxRlsCnt;
 	prCurBuf->u4AvailableTc4 = u4Available;
 	u2CurEntry++;
@@ -249,38 +212,51 @@ void wlanDumpTcResAndTxedCmd(uint8_t *pucBuf,
 
 #if (CFG_SUPPORT_STATISTICS == 1)
 
-void wlanWakeStaticsInit(void)
+void wlanWakeStaticsInit(struct GLUE_INFO *prGlueInfo)
 {
-	gprWakeInfoStatics =
+	if (!prGlueInfo)
+		return;
+
+	prGlueInfo->prWakeInfoStatics =
 		kalMemAlloc(WAKE_MAX_CMD_EVENT_NUM * sizeof(
 				    struct WAKE_INFO_T), PHY_MEM_TYPE);
-	if (gprWakeInfoStatics != NULL)
-		kalMemZero(gprWakeInfoStatics,
+	if (prGlueInfo->prWakeInfoStatics != NULL)
+		kalMemZero(prGlueInfo->prWakeInfoStatics,
 		   WAKE_MAX_CMD_EVENT_NUM * sizeof(struct
 				   WAKE_INFO_T));
 }
 
-void wlanWakeStaticsUninit(void)
+void wlanWakeStaticsUninit(struct GLUE_INFO *prGlueInfo)
 {
-	if (gprWakeInfoStatics != NULL)
-		kalMemFree(gprWakeInfoStatics, PHY_MEM_TYPE,
+	if (!prGlueInfo)
+		return;
+
+	if (prGlueInfo->prWakeInfoStatics != NULL)
+		kalMemFree(prGlueInfo->prWakeInfoStatics, PHY_MEM_TYPE,
 		WAKE_MAX_CMD_EVENT_NUM * sizeof(struct WAKE_INFO_T));
+	prGlueInfo->prWakeInfoStatics = NULL;
 }
 
-uint32_t wlanWakeLogCmd(uint8_t ucCmdId)
+uint32_t wlanWakeLogCmd(struct GLUE_INFO *prGlueInfo, uint8_t ucCmdId)
 {
+	struct WAKE_INFO_T *prWakeInfoStatics = NULL;
 	int i = 0;
 	int j = 0;
 
-	if ((gprWakeInfoStatics == NULL) || (wlan_fb_power_down != TRUE))
+	if (prGlueInfo == NULL)
+		return 1;
+
+	prWakeInfoStatics = prGlueInfo->prWakeInfoStatics;
+
+	if ((prWakeInfoStatics == NULL) || (wlan_fb_power_down != TRUE))
 		return 1;
 
 	for (i = 0; i < WAKE_MAX_CMD_EVENT_NUM; i++) {
-		if ((gprWakeInfoStatics->arCmd[i].ucFlagIsUesd == TRUE)
-			&& (gprWakeInfoStatics->arCmd[i].ucCmdId == ucCmdId)) {
+		if ((prWakeInfoStatics->arCmd[i].ucFlagIsUesd == TRUE)
+			&& (prWakeInfoStatics->arCmd[i].ucCmdId == ucCmdId)) {
 			/*old item ++*/
-			gprWakeInfoStatics->arCmd[i].u2Cnt++;
-			gprWakeInfoStatics->u4TotalCmd++;
+			prWakeInfoStatics->arCmd[i].u2Cnt++;
+			prWakeInfoStatics->u4TotalCmd++;
 			break;
 		}
 	}
@@ -288,12 +264,12 @@ uint32_t wlanWakeLogCmd(uint8_t ucCmdId)
 	if (i >= WAKE_MAX_CMD_EVENT_NUM) {
 		/*add new item*/
 		for (j = 0; j < WAKE_MAX_CMD_EVENT_NUM; j++) {
-			if (gprWakeInfoStatics->arCmd[j].ucFlagIsUesd != TRUE) {
-				gprWakeInfoStatics->ucCmdCnt++;
-				gprWakeInfoStatics->arCmd[j].ucCmdId = ucCmdId;
-				gprWakeInfoStatics->arCmd[j].u2Cnt++;
-				gprWakeInfoStatics->u4TotalCmd++;
-				gprWakeInfoStatics->arCmd[j].ucFlagIsUesd
+			if (prWakeInfoStatics->arCmd[j].ucFlagIsUesd != TRUE) {
+				prWakeInfoStatics->ucCmdCnt++;
+				prWakeInfoStatics->arCmd[j].ucCmdId = ucCmdId;
+				prWakeInfoStatics->arCmd[j].u2Cnt++;
+				prWakeInfoStatics->u4TotalCmd++;
+				prWakeInfoStatics->arCmd[j].ucFlagIsUesd
 					= TRUE;
 				break;
 			}
@@ -308,21 +284,27 @@ uint32_t wlanWakeLogCmd(uint8_t ucCmdId)
 	return 0;
 }
 
-uint32_t wlanWakeLogEvent(uint8_t ucEventId)
+uint32_t wlanWakeLogEvent(struct GLUE_INFO *prGlueInfo, uint8_t ucEventId)
 {
+	struct WAKE_INFO_T *prWakeInfoStatics = NULL;
 	int i = 0;
 	int j = 0;
 
-	if ((gprWakeInfoStatics == NULL) || (wlan_fb_power_down != TRUE))
+	if (prGlueInfo == NULL)
+		return 1;
+
+	prWakeInfoStatics = prGlueInfo->prWakeInfoStatics;
+
+	if ((prWakeInfoStatics == NULL) || (wlan_fb_power_down != TRUE))
 		return 1;
 
 	for (i = 0; i < WAKE_MAX_CMD_EVENT_NUM; i++) {
-		if ((gprWakeInfoStatics->arEvent[i].ucFlagIsUesd == TRUE)
+		if ((prWakeInfoStatics->arEvent[i].ucFlagIsUesd == TRUE)
 		&&
-		(gprWakeInfoStatics->arEvent[i].ucEventId == ucEventId)) {
+		(prWakeInfoStatics->arEvent[i].ucEventId == ucEventId)) {
 			/*old item ++*/
-			gprWakeInfoStatics->arEvent[i].u2Cnt++;
-			gprWakeInfoStatics->u4TotalEvent++;
+			prWakeInfoStatics->arEvent[i].u2Cnt++;
+			prWakeInfoStatics->u4TotalEvent++;
 			break;
 		}
 	}
@@ -330,14 +312,14 @@ uint32_t wlanWakeLogEvent(uint8_t ucEventId)
 	if (i >= WAKE_MAX_CMD_EVENT_NUM) {
 		/*add new item*/
 		for (j = 0; j < WAKE_MAX_CMD_EVENT_NUM; j++) {
-			if (gprWakeInfoStatics->arEvent[j].ucFlagIsUesd
+			if (prWakeInfoStatics->arEvent[j].ucFlagIsUesd
 				!= TRUE) {
-				gprWakeInfoStatics->ucEventCnt++;
-				gprWakeInfoStatics->arEvent[j].ucEventId
+				prWakeInfoStatics->ucEventCnt++;
+				prWakeInfoStatics->arEvent[j].ucEventId
 					= ucEventId;
-				gprWakeInfoStatics->arEvent[j].u2Cnt++;
-				gprWakeInfoStatics->u4TotalEvent++;
-				gprWakeInfoStatics->arEvent[j].ucFlagIsUesd
+				prWakeInfoStatics->arEvent[j].u2Cnt++;
+				prWakeInfoStatics->u4TotalEvent++;
+				prWakeInfoStatics->arEvent[j].ucFlagIsUesd
 					= TRUE;
 				break;
 			}
@@ -352,42 +334,69 @@ uint32_t wlanWakeLogEvent(uint8_t ucEventId)
 	return 0;
 }
 
-void wlanLogTxData(enum WAKE_DATA_TYPE dataType)
+void wlanLogTxData(struct GLUE_INFO *prGlueInfo, enum WAKE_DATA_TYPE dataType)
 {
-	if ((gprWakeInfoStatics != NULL) && (wlan_fb_power_down == TRUE)) {
-		gprWakeInfoStatics->au4TxDataCnt[dataType]++;
-		gprWakeInfoStatics->u4TxCnt++;
+	struct WAKE_INFO_T *prWakeInfoStatics = NULL;
+
+	if (prGlueInfo == NULL)
+		return;
+
+	prWakeInfoStatics = prGlueInfo->prWakeInfoStatics;
+
+	if ((prWakeInfoStatics != NULL) && (wlan_fb_power_down == TRUE)) {
+		prWakeInfoStatics->au4TxDataCnt[dataType]++;
+		prWakeInfoStatics->u4TxCnt++;
 	}
 }
 
-void wlanLogRxData(enum WAKE_DATA_TYPE dataType)
+void wlanLogRxData(struct GLUE_INFO *prGlueInfo, enum WAKE_DATA_TYPE dataType)
 {
-	if ((gprWakeInfoStatics != NULL) && (wlan_fb_power_down == TRUE)) {
-		gprWakeInfoStatics->au4RxDataCnt[dataType]++;
-		gprWakeInfoStatics->u4RxCnt++;
+	struct WAKE_INFO_T *prWakeInfoStatics = NULL;
+
+	if (prGlueInfo == NULL)
+		return;
+
+	prWakeInfoStatics = prGlueInfo->prWakeInfoStatics;
+
+	if ((prWakeInfoStatics != NULL) && (wlan_fb_power_down == TRUE)) {
+		prWakeInfoStatics->au4RxDataCnt[dataType]++;
+		prWakeInfoStatics->u4RxCnt++;
 	}
 }
 
-static void wlanWakeStaticsClear(void)
+static void wlanWakeStaticsClear(struct GLUE_INFO *prGlueInfo)
 {
-	if (gprWakeInfoStatics != NULL) {
-		kalMemZero(gprWakeInfoStatics,
+	struct WAKE_INFO_T *prWakeInfoStatics = NULL;
+
+	if (prGlueInfo == NULL)
+		return;
+
+	prWakeInfoStatics = prGlueInfo->prWakeInfoStatics;
+
+	if (prWakeInfoStatics != NULL) {
+		kalMemZero(prWakeInfoStatics,
 			WAKE_MAX_CMD_EVENT_NUM * sizeof(struct
 				   WAKE_INFO_T));
 	}
 }
 
-uint32_t wlanWakeDumpRes(void)
+uint32_t wlanWakeDumpRes(struct GLUE_INFO *prGlueInfo)
 {
+	struct WAKE_INFO_T *prWakeInfoStatics = NULL;
 	uint8_t i = 0;
 	uint8_t flag = 0;
 	char *pos = NULL;
 	char *end = NULL;
 	int ret = 0;
 
-	if ((gprWakeInfoStatics == NULL)
+	if (prGlueInfo == NULL)
+		return 1;
+
+	prWakeInfoStatics = prGlueInfo->prWakeInfoStatics;
+
+	if ((prWakeInfoStatics == NULL)
 	|| (wlan_fb_power_down != TRUE)) {
-		wlanWakeStaticsClear();
+		wlanWakeStaticsClear(prGlueInfo);
 		return 1;
 	}
 
@@ -397,187 +406,187 @@ uint32_t wlanWakeDumpRes(void)
 	pos = &aucStr[0];
 	end = &aucStr[0] + WAKE_STR_BUFFER_LEN - 1;
 
-	if (gprWakeInfoStatics->ucCmdCnt > 0) {
+	if (prWakeInfoStatics->ucCmdCnt > 0) {
 		flag = 1;
 		ret = snprintf(pos, (end - pos + 1), "CMD(%u:%u)= ",
-			gprWakeInfoStatics->ucCmdCnt,
-			gprWakeInfoStatics->u4TotalCmd);
+			prWakeInfoStatics->ucCmdCnt,
+			prWakeInfoStatics->u4TotalCmd);
 		if (ret < 0 || ret >= (end - pos + 1))
 			return 1;
 		pos += ret;
 
-		for (i = 0; i < gprWakeInfoStatics->ucCmdCnt; i++) {
+		for (i = 0; i < prWakeInfoStatics->ucCmdCnt; i++) {
 			ret = snprintf(pos, (end - pos + 1), "0x%02x-%d ",
-				gprWakeInfoStatics->arCmd[i].ucCmdId,
-				gprWakeInfoStatics->arCmd[i].u2Cnt);
+				prWakeInfoStatics->arCmd[i].ucCmdId,
+				prWakeInfoStatics->arCmd[i].u2Cnt);
 			if (ret < 0 || ret >= (end - pos + 1))
 				return 1;
 			pos += ret;
 		}
 	}
 
-	if (gprWakeInfoStatics->ucEventCnt > 0) {
+	if (prWakeInfoStatics->ucEventCnt > 0) {
 		flag = 1;
 		ret = snprintf(pos, (end - pos + 1), "EVENT(%u:%u)= ",
-			gprWakeInfoStatics->ucEventCnt,
-			gprWakeInfoStatics->u4TotalEvent);
+			prWakeInfoStatics->ucEventCnt,
+			prWakeInfoStatics->u4TotalEvent);
 		if (ret < 0 || ret >= (end - pos + 1))
 			return 1;
 		pos += ret;
 
-		for (i = 0; i < gprWakeInfoStatics->ucEventCnt; i++) {
+		for (i = 0; i < prWakeInfoStatics->ucEventCnt; i++) {
 			ret = snprintf(pos, (end - pos + 1), "0x%02x-%d ",
-				gprWakeInfoStatics->arEvent[i].ucEventId,
-				gprWakeInfoStatics->arEvent[i].u2Cnt);
+				prWakeInfoStatics->arEvent[i].ucEventId,
+				prWakeInfoStatics->arEvent[i].u2Cnt);
 			if (ret < 0 || ret >= (end - pos + 1))
 				return 1;
 			pos += ret;
 		}
 	}
 
-	if (gprWakeInfoStatics->u4TxCnt > 0) {
+	if (prWakeInfoStatics->u4TxCnt > 0) {
 		flag = 1;
 		ret = snprintf(pos, (end - pos + 1),
 			"TX(%u)=%u-%u-%u-%u-%u-%u ",
-			gprWakeInfoStatics->u4TxCnt,
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_ARP],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV4],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV6],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_1X],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_TDLS],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_OTHER]);
+			prWakeInfoStatics->u4TxCnt,
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_ARP],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV4],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV6],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_1X],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_TDLS],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_OTHER]);
 
 		if (ret < 0 || ret >= (end - pos + 1))
 			return 1;
 		pos += ret;
 	}
 
-	if (gprWakeInfoStatics->u4RxCnt > 0) {
+	if (prWakeInfoStatics->u4RxCnt > 0) {
 		flag = 1;
 		ret = snprintf(pos, (end - pos + 1),
 			"RX(%u)=%u-%u-%u-%u-%u-%u ",
-			gprWakeInfoStatics->u4RxCnt,
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_ARP],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV4],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV6],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_1X],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_TDLS],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_OTHER]);
+			prWakeInfoStatics->u4RxCnt,
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_ARP],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV4],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV6],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_1X],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_TDLS],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_OTHER]);
 		if (ret < 0 || ret >= (end - pos + 1))
 			return 1;
 		pos += ret;
 	}
 
 	if (flag != 0)
-		DBGLOG(OID, INFO, "[WLAN-LP] %s\n", (char *)&aucStr[0]);
+		DBGLOG(OID, DEBUG, "[WLAN-LP] %s\n", (char *)&aucStr[0]);
 #else
 	/*1.dump cmd*/
-	if (gprWakeInfoStatics->ucCmdCnt > 0) {
+	if (prWakeInfoStatics->ucCmdCnt > 0) {
 		kalMemZero(&aucStr[0], sizeof(uint8_t)*WAKE_STR_BUFFER_LEN);
 		pos = &aucStr[0];
 		end = &aucStr[0] + WAKE_STR_BUFFER_LEN - 1;
-		for (i = 0; i < gprWakeInfoStatics->ucCmdCnt; i++) {
+		for (i = 0; i < prWakeInfoStatics->ucCmdCnt; i++) {
 
 			ret = snprintf(pos, end - pos, " 0x%02x ",
-			gprWakeInfoStatics->arCmd[i].ucCmdId);
+			prWakeInfoStatics->arCmd[i].ucCmdId);
 			if (ret < 0 || ret >= end - pos)
 				return 1;
 			pos += ret;
 		}
-		DBGLOG(OID, INFO, "[LP-CMD-ID-%u][%s]\n",
-			gprWakeInfoStatics->ucCmdCnt, (char *)&aucStr[0]);
+		DBGLOG(OID, DEBUG, "[LP-CMD-ID-%u][%s]\n",
+			prWakeInfoStatics->ucCmdCnt, (char *)&aucStr[0]);
 
 		kalMemZero(&aucStr[0], sizeof(uint8_t)*WAKE_STR_BUFFER_LEN);
 		pos = &aucStr[0];
 		end = &aucStr[0] + WAKE_STR_BUFFER_LEN - 1;
-		for (i = 0; i < gprWakeInfoStatics->ucCmdCnt; i++) {
+		for (i = 0; i < prWakeInfoStatics->ucCmdCnt; i++) {
 
 			ret = snprintf(pos, end - pos, " %u ",
-				gprWakeInfoStatics->arCmd[i].u2Cnt);
+				prWakeInfoStatics->arCmd[i].u2Cnt);
 			if (ret < 0 || ret >= end - pos)
 				return 1;
 			pos += ret;
 		}
-		DBGLOG(OID, INFO, "[LP-CMD-CNT-%u][%s]\n",
-			gprWakeInfoStatics->u4TotalCmd, (char *)&aucStr[0]);
+		DBGLOG(OID, DEBUG, "[LP-CMD-CNT-%u][%s]\n",
+			prWakeInfoStatics->u4TotalCmd, (char *)&aucStr[0]);
 	}
 
 	/*2.dump event*/
-	if (gprWakeInfoStatics->ucCmdCnt > 0) {
+	if (prWakeInfoStatics->ucCmdCnt > 0) {
 
 		kalMemZero(&aucStr[0], sizeof(uint8_t)*WAKE_STR_BUFFER_LEN);
 		pos = &aucStr[0];
 		end = &aucStr[0] + WAKE_STR_BUFFER_LEN - 1;
-		for (i = 0; i < gprWakeInfoStatics->ucEventCnt; i++) {
+		for (i = 0; i < prWakeInfoStatics->ucEventCnt; i++) {
 
 			ret = snprintf(pos, end - pos, " 0x%02x ",
-				gprWakeInfoStatics->arEvent[i].ucEventId);
+				prWakeInfoStatics->arEvent[i].ucEventId);
 			if (ret < 0 || ret >= end - pos)
 				return 1;
 			pos += ret;
 		}
-		DBGLOG(OID, INFO, "[LP-EVENT-ID-%u][%s]\n",
-			gprWakeInfoStatics->ucEventCnt, (char *)&aucStr[0]);
+		DBGLOG(OID, DEBUG, "[LP-EVENT-ID-%u][%s]\n",
+			prWakeInfoStatics->ucEventCnt, (char *)&aucStr[0]);
 
 		kalMemZero(&aucStr[0], sizeof(uint8_t)*WAKE_STR_BUFFER_LEN);
 		pos = &aucStr[0];
 		end = &aucStr[0] + WAKE_STR_BUFFER_LEN - 1;
-		for (i = 0; i < gprWakeInfoStatics->ucEventCnt; i++) {
+		for (i = 0; i < prWakeInfoStatics->ucEventCnt; i++) {
 
 			ret = snprintf(pos, end - pos, " %u ",
-				gprWakeInfoStatics->arEvent[i].u2Cnt);
+				prWakeInfoStatics->arEvent[i].u2Cnt);
 			if (ret < 0 || ret >= end - pos) {
 				end[-1] = '\0';
 				return 1;
 			}
 			pos += ret;
 		}
-		DBGLOG(OID, INFO, "[LP-EVENT-CNT-%u][%s]\n",
-			gprWakeInfoStatics->u4TotalEvent, (char *)&aucStr[0]);
+		DBGLOG(OID, DEBUG, "[LP-EVENT-CNT-%u][%s]\n",
+			prWakeInfoStatics->u4TotalEvent, (char *)&aucStr[0]);
 	}
 
 	/*3.dump tx/rx data*/
-	if (gprWakeInfoStatics->u4TxCnt > 0) {
-		DBGLOG(OID, INFO, "[LP-EVENT-TX-%u][%u-%u-%u-%u-%u-%u]\n",
-			gprWakeInfoStatics->u4TxCnt,
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_ARP],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV4],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV6],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_1X],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_TDLS],
-			gprWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_OTHER]);
+	if (prWakeInfoStatics->u4TxCnt > 0) {
+		DBGLOG(OID, DEBUG, "[LP-EVENT-TX-%u][%u-%u-%u-%u-%u-%u]\n",
+			prWakeInfoStatics->u4TxCnt,
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_ARP],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV4],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_IPV6],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_1X],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_TDLS],
+			prWakeInfoStatics->au4TxDataCnt[WLAN_WAKE_OTHER]);
 	}
 
-	if (gprWakeInfoStatics->u4RxCnt > 0) {
-		DBGLOG(OID, INFO, "[LP-EVENT-RX-%u][%u-%u-%u-%u-%u-%u]\n",
-			gprWakeInfoStatics->u4RxCnt,
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_ARP],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV4],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV6],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_1X],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_TDLS],
-			gprWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_OTHER]);
+	if (prWakeInfoStatics->u4RxCnt > 0) {
+		DBGLOG(OID, DEBUG, "[LP-EVENT-RX-%u][%u-%u-%u-%u-%u-%u]\n",
+			prWakeInfoStatics->u4RxCnt,
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_ARP],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV4],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_IPV6],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_1X],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_TDLS],
+			prWakeInfoStatics->au4RxDataCnt[WLAN_WAKE_OTHER]);
 	}
 #endif
-	wlanWakeStaticsClear();
+	wlanWakeStaticsClear(prGlueInfo);
 	return 0;
 }
 
 #endif
 
-uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx, IN uint32_t u4DbgMask)
+uint32_t wlanSetDriverDbgLevel(uint32_t u4DbgIdx, uint32_t u4DbgMask)
 {
 	uint32_t u4Idx;
 	uint32_t fgStatus = WLAN_STATUS_SUCCESS;
 
 	if (u4DbgIdx == DBG_ALL_MODULE_IDX) {
 		for (u4Idx = 0; u4Idx < DBG_MODULE_NUM; u4Idx++)
-			aucDebugModule[u4Idx] = (uint8_t) u4DbgMask;
-		LOG_FUNC("Set ALL DBG module log level to [0x%02x]\n",
+			au2DebugModule[u4Idx] = (uint16_t) u4DbgMask;
+		LOG_FUNC("Set ALL DBG module log level to [0x%03x]\n",
 				u4DbgMask);
 	} else if (u4DbgIdx < DBG_MODULE_NUM) {
-		aucDebugModule[u4DbgIdx] = (uint8_t) u4DbgMask;
-		LOG_FUNC("Set DBG module[%u] log level to [0x%02x]\n",
+		au2DebugModule[u4DbgIdx] = (uint16_t) u4DbgMask;
+		LOG_FUNC("Set DBG module[%u] log level to [0x%03x]\n",
 				u4DbgIdx, u4DbgMask);
 	} else {
 		fgStatus = WLAN_STATUS_FAILURE;
@@ -589,17 +598,17 @@ uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx, IN uint32_t u4DbgMask)
 	return fgStatus;
 }
 
-uint32_t wlanGetDriverDbgLevel(IN uint32_t u4DbgIdx, OUT uint32_t *pu4DbgMask)
+uint32_t wlanGetDriverDbgLevel(uint32_t u4DbgIdx, uint32_t *pu4DbgMask)
 {
 	if (u4DbgIdx < DBG_MODULE_NUM) {
-		*pu4DbgMask = aucDebugModule[u4DbgIdx];
+		*pu4DbgMask = au2DebugModule[u4DbgIdx];
 		return WLAN_STATUS_SUCCESS;
 	}
 
 	return WLAN_STATUS_FAILURE;
 }
 
-uint32_t wlanDbgLevelUiSupport(IN struct ADAPTER *prAdapter, uint32_t u4Version,
+uint32_t wlanDbgLevelUiSupport(struct ADAPTER *prAdapter, uint32_t u4Version,
 		uint32_t ucModule)
 {
 	uint32_t u4Enable = ENUM_WIFI_LOG_LEVEL_SUPPORT_DISABLE;
@@ -622,7 +631,7 @@ uint32_t wlanDbgLevelUiSupport(IN struct ADAPTER *prAdapter, uint32_t u4Version,
 	return u4Enable;
 }
 
-uint32_t wlanDbgGetLogLevelImpl(IN struct ADAPTER *prAdapter,
+uint32_t wlanDbgGetLogLevelImpl(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t ucModule)
 {
 	uint32_t u4Level = ENUM_WIFI_LOG_LEVEL_DEFAULT;
@@ -638,13 +647,13 @@ uint32_t wlanDbgGetLogLevelImpl(IN struct ADAPTER *prAdapter,
 	return u4Level;
 }
 
-void wlanDbgSetLogLevelImpl(IN struct ADAPTER *prAdapter,
+void wlanDbgSetLogLevelImpl(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t u4Module, uint32_t u4level)
 {
 	wlanDbgSetLogLevel(prAdapter, u4Version, u4Module, u4level, FALSE);
 }
 
-void wlanDbgSetLogLevel(IN struct ADAPTER *prAdapter,
+void wlanDbgSetLogLevel(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t u4Module,
 		uint32_t u4level, u_int8_t fgEarlySet)
 {
@@ -663,12 +672,23 @@ void wlanDbgSetLogLevel(IN struct ADAPTER *prAdapter,
 		{
 			uint32_t u4DriverLogMask;
 
-			if (u4level == ENUM_WIFI_LOG_LEVEL_DEFAULT)
+			switch (u4level) {
+			case ENUM_WIFI_LOG_LEVEL_DEFAULT:
 				u4DriverLogMask = DBG_LOG_LEVEL_DEFAULT;
-			else if (u4level == ENUM_WIFI_LOG_LEVEL_MORE)
+				break;
+			case ENUM_WIFI_LOG_LEVEL_MORE:
 				u4DriverLogMask = DBG_LOG_LEVEL_MORE;
-			else
+				break;
+			case ENUM_WIFI_LOG_LEVEL_EXTREME:
 				u4DriverLogMask = DBG_LOG_LEVEL_EXTREME;
+				break;
+			case ENUM_WIFI_LOG_LEVEL_UV:
+				u4DriverLogMask = DBG_LOG_LEVEL_UV;
+				break;
+			default:
+				u4DriverLogMask = DBG_LOG_LEVEL_DEFAULT;
+				break;
+			}
 
 			wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX,
 					(u4DriverLogMask & DBG_CLASS_MASK));
@@ -709,7 +729,8 @@ void wlanDbgSetLogLevel(IN struct ADAPTER *prAdapter,
 			if (rStatus != WLAN_STATUS_FAILURE)
 				prAdapter->fgSetLogLevel = true;
 			else
-				DBGLOG(INIT, INFO, "Log level setting fail!\n");
+				DBGLOG(INIT, DEBUG,
+				       "Log level setting fail!\n");
 		}
 			break;
 		default:
@@ -722,26 +743,12 @@ void wlanDbgSetLogLevel(IN struct ADAPTER *prAdapter,
 
 	wlanDbgGetGlobalLogLevel(ENUM_WIFI_LOG_MODULE_DRIVER, &u4DriverLevel);
 	wlanDbgGetGlobalLogLevel(ENUM_WIFI_LOG_MODULE_FW, &u4FwLevel);
-#if KERNEL_VERSION(4, 14, 0) >= LINUX_VERSION_CODE
-#if (CFG_BUILT_IN_DRIVER == 0) && (CFG_MTK_ANDROID_WMT == 1)
-	/*
-	 * The function definition of get_logtoomuch_enable() and
-	 * set_logtoomuch_enable of Android O0 or lower version are different
-	 * from that of Android O1 or higher version. Wlan driver supports .ko
-	 * module from Android O1. Use CFG_BUILT_IN_DRIVER to distinguish
-	 * Android version higher than O1 instead.
-	 */
-	if ((u4DriverLevel > ENUM_WIFI_LOG_LEVEL_DEFAULT ||
-			u4FwLevel > ENUM_WIFI_LOG_LEVEL_DEFAULT) &&
-			get_logtoomuch_enable()) {
-		DBGLOG(OID, TRACE,
-			"Disable printk to much. driver: %d, fw: %d\n",
-			u4DriverLevel,
-			u4FwLevel);
-		set_logtoomuch_enable(0);
-	}
-#endif
-#endif /* KERNEL_VERSION(4, 14, 0) >= LINUX_VERSION_CODE */
+	kalSetLogTooMuch(u4DriverLevel, u4FwLevel);
+
+	DBGLOG(INIT, DEBUG,
+		"version=%d module=%d u4level=%d result[D:%d|F:%d]\n",
+		u4Version, u4Module, u4level, u4DriverLevel, u4FwLevel);
+
 }
 
 u_int8_t wlanDbgGetGlobalLogLevel(uint32_t u4Module, uint32_t *pu4Level)
@@ -772,15 +779,18 @@ void wlanDriverDbgLevelSync(void)
 
 	/* get the lowest level as module's level */
 	for (i = 0; i < DBG_MODULE_NUM; i++)
-		u4Mask &= aucDebugModule[i];
+		u4Mask &= au2DebugModule[i];
 
 	if ((u4Mask & DBG_LOG_LEVEL_EXTREME) == DBG_LOG_LEVEL_EXTREME)
 		u4DriverLogLevel = ENUM_WIFI_LOG_LEVEL_EXTREME;
 	else if ((u4Mask & DBG_LOG_LEVEL_MORE) == DBG_LOG_LEVEL_MORE)
 		u4DriverLogLevel = ENUM_WIFI_LOG_LEVEL_MORE;
-	else
+	else if ((u4Mask & DBG_LOG_LEVEL_DEFAULT) == DBG_LOG_LEVEL_DEFAULT)
 		u4DriverLogLevel = ENUM_WIFI_LOG_LEVEL_DEFAULT;
+	else
+		u4DriverLogLevel = ENUM_WIFI_LOG_LEVEL_UV;
 
+	DBGLOG(INIT, DEBUG, "u4DriverLogLevel=%d\n", u4DriverLogLevel);
 	wlanDbgSetGlobalLogLevel(ENUM_WIFI_LOG_MODULE_DRIVER, u4DriverLogLevel);
 }
 
@@ -802,13 +812,11 @@ firmwareHexDump(const uint8_t *pucPreFix,
 		i4RowSize = 16;
 
 	for (i = 0; i < len; i += i4RowSize) {
-		i4LineLen = min(i4Remaining, i4RowSize);
+		i4LineLen = kal_min_t(int32_t, i4Remaining, i4RowSize);
 		i4Remaining -= i4RowSize;
 
-		/* use kernel API */
-		hex_dump_to_buffer(pucPtr + i, i4LineLen, i4RowSize,
-				   i4GroupSize,
-				   ucLineBuf, sizeof(ucLineBuf), fgAscii);
+		KAL_HEX_DUMP_TO_BUFFER(pucPtr + i, i4LineLen, i4RowSize,
+			i4GroupSize, ucLineBuf, sizeof(ucLineBuf), fgAscii);
 
 		switch (i4PreFixType) {
 		case DUMP_PREFIX_ADDRESS:
@@ -826,8 +834,64 @@ firmwareHexDump(const uint8_t *pucPreFix,
 #undef KBUILD_MODNAME
 #define KBUILD_MODNAME OLD_KBUILD_MODNAME
 }
+#if (CFG_SUPPORT_CONNAC3X == 1 && CFG_SUPPORT_UPSTREAM_TOOL == 1)
+static void PrintSuportUpstreamTool(uint8_t *pucLogContent, uint16_t u2MsgSize)
+{
+#define OLD_KBUILD_MODNAME KBUILD_MODNAME
+#define OLD_LOG_FUNC LOG_FUNC
+#undef KBUILD_MODNAME
+#undef LOG_FUNC
+#define KBUILD_MODNAME "wlan_mt6632_fw"
+#define LOG_FUNC pr_info
+	struct IDX_LOG_V2_FORMAT *prIdxHeader;
+	struct TEXT_LOG_FORMAT *prTextLog;
+	uint8_t *prLogStr;
+	uint32_t *prArg;
+	int32_t i;
+	uint8_t buf[512] = {0};
 
-void wlanPrintFwLog(uint8_t *pucLogContent,
+	prIdxHeader = (struct IDX_LOG_V2_FORMAT *)pucLogContent;
+	prArg = (uint32_t *)(pucLogContent + sizeof(struct IDX_LOG_V2_FORMAT));
+	if (prIdxHeader->ucVerType == VER_TYPE_IDX_LOG_V2) {
+		for (i = 0;
+		    i < (u2MsgSize - sizeof(struct IDX_LOG_V2_FORMAT)) / 4;
+		    i++) {
+			if (i)
+				kalSnprintf(buf, sizeof(buf), "%s,0x%X", buf,
+					LE32_TO_CPU(prArg[i]));
+			else
+				kalSnprintf(buf, sizeof(buf), "0x%X",
+					LE32_TO_CPU(prArg[i]));
+		}
+		kalWiphy_info(gprWdev[0]->wiphy, "idx: 0x%08X,%ld,%s\n",
+			LE32_TO_CPU(prIdxHeader->u4IdxId),
+			(u2MsgSize - sizeof(struct IDX_LOG_V2_FORMAT)) / 4,
+			buf);
+	} else if (prIdxHeader->ucVerType == VER_TYPE_TXT_LOG) {
+		prTextLog = (struct TEXT_LOG_FORMAT *)pucLogContent;
+
+		prLogStr = (uint8_t *)pucLogContent +
+				      sizeof(struct TEXT_LOG_FORMAT);
+
+		/* Expect the rx text log last byte is '0x0a' */
+		prLogStr[prTextLog->ucPayloadSize_wo_padding-1] = '\0';
+		kalWiphy_info(gprWdev[0]->wiphy, "%.*s",
+			prTextLog->ucPayloadSize_wo_padding,
+			prLogStr);
+	} else {
+		LOG_FUNC("Not supported type!! type=0x%x\n",
+			prIdxHeader->ucVerType);
+	}
+#undef KBUILD_MODNAME
+#undef LOG_FUNC
+#define KBUILD_MODNAME OLD_KBUILD_MODNAME
+#define LOG_FUNC OLD_LOG_FUNC
+#undef OLD_KBUILD_MODNAME
+#undef OLD_LOG_FUNC
+}
+#endif
+void wlanPrintFwLog(struct ADAPTER *prAdapter,
+			uint8_t *pucLogContent,
 		    uint16_t u2MsgSize, uint8_t ucMsgType,
 		    const uint8_t *pucFmt, ...)
 {
@@ -842,12 +906,19 @@ void wlanPrintFwLog(uint8_t *pucLogContent,
 	int8_t aucLogBuffer[DBG_LOG_BUF_SIZE];
 	int32_t err;
 	va_list args;
+#if CFG_SUPPORT_MULTI_CARD
+	struct wiphy *wiphy = NULL;
+	struct net_device *prDev = NULL;
+#endif
 
 	if (u2MsgSize > DEBUG_MSG_SIZE_MAX - 1) {
 		LOG_FUNC("Firmware Log Size(%d) is too large, type %d\n",
-			 u2MsgSize, ucMsgType);
+			u2MsgSize, ucMsgType);
 		return;
 	}
+#if (CFG_SUPPORT_CONNAC3X == 1 && CFG_SUPPORT_UPSTREAM_TOOL == 1)
+	PrintSuportUpstreamTool(pucLogContent, u2MsgSize);
+#endif
 	switch (ucMsgType) {
 	case DEBUG_MSG_TYPE_ASCII: {
 		uint8_t *pucChr;
@@ -859,14 +930,29 @@ void wlanPrintFwLog(uint8_t *pucLogContent,
 		if (*(pucChr - 1) == '\n')
 			*(pucChr - 1) = '\0';
 
-		LOG_FUNC("<FW>%s\n", pucLogContent);
+#if CFG_SUPPORT_MULTI_CARD
+		if (prAdapter && prAdapter->prGlueInfo) {
+			/*
+			 * Print FW log by wiphy name
+			 */
+			wiphy = GLUE_GET_WIPHY(prAdapter->prGlueInfo);
+			prDev = prAdapter->prGlueInfo->prDevHandler;
+			LOG_FUNC("<FW><%s %s>%s\n",
+					prDev->name, wiphy_name(wiphy),
+					pucLogContent);
+		} else
+#endif /* CFG_SUPPORT_MULTI_CARD */
+			LOG_FUNC("<FW>%s\n", pucLogContent);
 	}
 	break;
 	case DEBUG_MSG_TYPE_DRIVER:
+		if (!pucFmt)
+			break;
+
 		/* Only 128 Bytes is available to print in driver */
 		va_start(args, pucFmt);
-		err = vsnprintf(aucLogBuffer, sizeof(aucLogBuffer) - 1, pucFmt,
-			  args);
+		err = kalVsnprintf(aucLogBuffer,
+			sizeof(aucLogBuffer) - 1, pucFmt, args);
 		va_end(args);
 		aucLogBuffer[DBG_LOG_BUF_SIZE - 1] = '\0';
 		if (err >= 0)
@@ -890,52 +976,14 @@ void wlanPrintFwLog(uint8_t *pucLogContent,
 #undef OLD_LOG_FUNC
 }
 
-/* Begin: Functions used to breakdown packet jitter, for test case VoE 5.7 */
-static void wlanSetBE32(uint32_t u4Val, uint8_t *pucBuf)
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+u_int8_t wlanBtCoreDumpInfo(u_int8_t fgIsSet, u_int8_t fgval)
 {
-	uint8_t *littleEn = (uint8_t *)&u4Val;
+	static u_int8_t fgIsBtDump = FALSE;
 
-	pucBuf[0] = littleEn[3];
-	pucBuf[1] = littleEn[2];
-	pucBuf[2] = littleEn[1];
-	pucBuf[3] = littleEn[0];
+	if (fgIsSet == TRUE)
+		fgIsBtDump = fgval;
+
+	return fgIsBtDump;
 }
-
-void wlanFillTimestamp(struct ADAPTER *prAdapter, void *pvPacket,
-		       uint8_t ucPhase)
-{
-	struct sk_buff *skb = (struct sk_buff *)pvPacket;
-	uint8_t *pucEth = NULL;
-	uint32_t u4Length = 0;
-	uint8_t *pucUdp = NULL;
-	struct timespec64 tval;
-
-	if (!prAdapter || !prAdapter->rDebugInfo.fgVoE5_7Test || !skb)
-		return;
-	pucEth = skb->data;
-	u4Length = skb->len;
-	if (u4Length < 200 ||
-	    ((pucEth[ETH_TYPE_LEN_OFFSET] << 8) |
-	     (pucEth[ETH_TYPE_LEN_OFFSET + 1])) != ETH_P_IPV4)
-		return;
-	if (pucEth[ETH_HLEN+9] != IP_PRO_UDP)
-		return;
-	pucUdp = &pucEth[ETH_HLEN+28];
-	if (kalStrnCmp(pucUdp, "1345678", 7))
-		return;
-	ktime_get_ts64(&tval);
-	switch (ucPhase) {
-	case PHASE_XMIT_RCV: /* xmit */
-		pucUdp += 20;
-		break;
-	case PHASE_ENQ_QM: /* enq */
-		pucUdp += 28;
-		break;
-	case PHASE_HIF_TX: /* tx */
-		pucUdp += 36;
-		break;
-	}
-	wlanSetBE32(tval.tv_sec, pucUdp);
-	wlanSetBE32(NSEC_TO_USEC(tval.tv_nsec), pucUdp+4);
-}
-/* End: Functions used to breakdown packet jitter, for test case VoE 5.7 */
+#endif /* CFG_SUPPORT_WF_DUMP_BT_COREDUMP */

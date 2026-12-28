@@ -1,59 +1,15 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (c) 2021 MediaTek Inc.
+ */
+
 #include "precomp.h"
 
-uint32_t p2pCalculate_IEForAssocReq(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucBssIndex,
-		IN struct STA_RECORD *prStaRec)
+#if CFG_ENABLE_WIFI_DIRECT
+
+uint32_t p2pCalculate_IEForAssocReq(struct ADAPTER *prAdapter,
+		uint8_t ucBssIndex,
+		struct STA_RECORD *prStaRec)
 {
 	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo =
 		(struct P2P_ROLE_FSM_INFO *) NULL;
@@ -66,7 +22,8 @@ uint32_t p2pCalculate_IEForAssocReq(IN struct ADAPTER *prAdapter,
 		ASSERT_BREAK((prStaRec != NULL) && (prAdapter != NULL));
 
 		prP2pBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
-
+		if (!prP2pBssInfo)
+			break;
 		prP2pRoleFsmInfo =
 			P2P_ROLE_INDEX_2_ROLE_FSM_INFO(prAdapter,
 				(uint8_t) prP2pBssInfo->u4PrivateData);
@@ -119,9 +76,13 @@ uint32_t p2pCalculate_IEForAssocReq(IN struct ADAPTER *prAdapter,
 #endif
 
 #if CFG_SUPPORT_MTK_SYNERGY
-		if (prAdapter->rWifiVar.ucMtkOui == FEATURE_ENABLED)
-			u4RetValue += (ELEM_HDR_LEN + ELEM_MIN_LEN_MTK_OUI);
+		if (prAdapter->rWifiVar.ucMtkOui == FEATURE_ENABLED) {
+			u4RetValue += rlmCalculateMTKOuiIELen(prAdapter,
+				 prStaRec->ucBssIndex, prStaRec);
+		}
 #endif
+
+		u4RetValue += (ELEM_HDR_LEN + ELEM_MAX_LEN_EXT_CAP);
 	} while (FALSE);
 
 	return u4RetValue;
@@ -136,8 +97,8 @@ uint32_t p2pCalculate_IEForAssocReq(IN struct ADAPTER *prAdapter,
  * @return none
  */
 /*----------------------------------------------------------------------------*/
-void p2pGenerate_IEForAssocReq(IN struct ADAPTER *prAdapter,
-		IN struct MSDU_INFO *prMsduInfo)
+void p2pGenerate_IEForAssocReq(struct ADAPTER *prAdapter,
+		struct MSDU_INFO *prMsduInfo)
 {
 	struct BSS_INFO *prBssInfo = (struct BSS_INFO *) NULL;
 	struct P2P_ROLE_FSM_INFO *prP2pRoleFsmInfo =
@@ -148,19 +109,19 @@ void p2pGenerate_IEForAssocReq(IN struct ADAPTER *prAdapter,
 
 	do {
 		ASSERT_BREAK((prAdapter != NULL) && (prMsduInfo != NULL));
-
 		prBssInfo =
 			GET_BSS_INFO_BY_INDEX(prAdapter,
 				prMsduInfo->ucBssIndex);
-
+		if (!prBssInfo)
+			break;
 		prP2pRoleFsmInfo =
 			P2P_ROLE_INDEX_2_ROLE_FSM_INFO(prAdapter,
 				(uint8_t) prBssInfo->u4PrivateData);
 
 		prConnReqInfo = &(prP2pRoleFsmInfo->rConnReqInfo);
 
-		pucIEBuf = (uint8_t *) ((unsigned long) prMsduInfo->prPacket
-			+ (unsigned long) prMsduInfo->u2FrameLength);
+		pucIEBuf = (uint8_t *) ((uintptr_t) prMsduInfo->prPacket
+			+ prMsduInfo->u2FrameLength);
 
 		kalMemCopy(pucIEBuf, prConnReqInfo->aucIEBuf,
 			prConnReqInfo->u4BufLength);
@@ -196,18 +157,20 @@ void p2pGenerate_IEForAssocReq(IN struct ADAPTER *prAdapter,
 #if CFG_SUPPORT_MTK_SYNERGY
 		rlmGenerateMTKOuiIE(prAdapter, prMsduInfo);
 #endif
+
+		rlmReqGenerateExtCapIE(prAdapter, prMsduInfo);
 	} while (FALSE);
 
 	return;
 
 }				/* p2pGenerate_IEForAssocReq */
-
+#if CFG_SUPPORT_WFD
 uint32_t
-wfdFuncAppendAttriDevInfo(IN struct ADAPTER *prAdapter,
-		IN u_int8_t fgIsAssocFrame,
-		IN uint16_t *pu2Offset,
-		IN uint8_t *pucBuf,
-		IN uint16_t u2BufSize)
+wfdFuncAppendAttriDevInfo(struct ADAPTER *prAdapter,
+		u_int8_t fgIsAssocFrame,
+		uint16_t *pu2Offset,
+		uint8_t *pucBuf,
+		uint16_t u2BufSize)
 {
 	uint32_t u4AttriLen = 0;
 	uint8_t *pucBuffer = NULL;
@@ -230,8 +193,8 @@ wfdFuncAppendAttriDevInfo(IN struct ADAPTER *prAdapter,
 			break;
 		}
 
-		pucBuffer = (uint8_t *) ((unsigned long) pucBuf
-			+ (unsigned long) (*pu2Offset));
+		pucBuffer = (uint8_t *) ((uintptr_t) pucBuf
+			+ *pu2Offset);
 
 		ASSERT_BREAK(pucBuffer != NULL);
 
@@ -261,3 +224,5 @@ wfdFuncAppendAttriDevInfo(IN struct ADAPTER *prAdapter,
 }
 
 /* wfdFuncAppendAttriDevInfo */
+#endif
+#endif /* CFG_ENABLE_WIFI_DIRECT */

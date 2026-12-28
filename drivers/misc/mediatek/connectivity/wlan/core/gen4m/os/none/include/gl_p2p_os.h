@@ -1,58 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id:
- * //Department/DaVinci/TRUNK/MT6620_5931_WiFi_Driver/
- * os/linux/include/gl_p2p_os.h#28
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   gl_p2p_os.h
@@ -91,6 +39,8 @@ extern const struct net_device_ops p2p_netdev_ops;
  ******************************************************************************
  */
 
+#define VENDOR_SPECIFIC_IE_LENGTH 400
+
 /******************************************************************************
  *                                 M A C R O S
  ******************************************************************************
@@ -101,7 +51,12 @@ extern const struct net_device_ops p2p_netdev_ops;
 
 #define MAX_P2P_IE_SIZE	5
 
-#define P2P_MAXIMUM_CLIENT_COUNT                    16
+#ifdef CFG_P2P_MAXIMUM_CLIENT_COUNT
+#define P2P_MAXIMUM_CLIENT_COUNT                    CFG_P2P_MAXIMUM_CLIENT_COUNT
+#else
+#define P2P_MAXIMUM_CLIENT_COUNT                    10
+#endif
+
 #define P2P_DEFAULT_CLIENT_COUNT 4
 
 /******************************************************************************
@@ -114,10 +69,6 @@ extern const struct net_device_ops p2p_netdev_ops;
  ******************************************************************************
  */
 
-extern struct net_device *g_P2pPrDev;
-extern struct wireless_dev *gprP2pWdev[KAL_P2P_NUM];
-extern struct wireless_dev *gprP2pRoleWdev[KAL_P2P_NUM];
-
 /******************************************************************************
  *                           P R I V A T E   D A T A
  ******************************************************************************
@@ -127,22 +78,13 @@ extern struct wireless_dev *gprP2pRoleWdev[KAL_P2P_NUM];
  *                  F U N C T I O N   D E C L A R A T I O N S
  ******************************************************************************
  */
-
 struct GL_P2P_INFO {
-
-	/* P2P Device interface handle */
-	/*only first p2p have this devhandler*/
-	struct net_device *prDevHandler;
-	/*struct net_device *prRoleDevHandler;*//* TH3 multiple P2P */
-
-	struct net_device *aprRoleHandler;
-
 	/* Todo : should move to the glueinfo or not*/
 	/*UINT_8 ucRoleInterfaceNum;*//* TH3 multiple P2P */
 
+	void *aprRoleHandler;
+
 #if CFG_ENABLE_WIFI_DIRECT_CFG_80211
-	/* cfg80211 */
-	struct wireless_dev *prWdev;
 	/*struct wireless_dev *prRoleWdev[KAL_P2P_NUM];*//* TH3 multiple P2P */
 
 	/*struct cfg80211_scan_request *prScanRequest;*//* TH3 multiple P2P */
@@ -171,8 +113,6 @@ struct GL_P2P_INFO {
 
 	/*ENUM_PARAM_MEDIA_STATE_T eState;*//* TH3 multiple P2P */
 	/*UINT_32 u4PacketFilter;*//* TH3 multiple P2P */
-	/* TH3 multiple P2P */
-	/*PARAM_MAC_ADDRESS aucMCAddrList[MAX_NUM_GROUP_ADDR];*/
 
 	/* connection-requested peer information *//* TH3 multiple P2P */
 	/*UINT_8 aucConnReqDevName[32];*//* TH3 multiple P2P */
@@ -199,10 +139,15 @@ struct GL_P2P_INFO {
 	uint8_t aucWFDIE[400];
 	uint16_t u2WFDIELen;
 	/* Save the other IE for probe resp */
+#endif
 #if CFG_SUPPORT_CUSTOM_VENDOR_IE
 	uint8_t aucVenderIE[1024];
 	uint16_t u2VenderIELen;
 #endif
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	uint8_t aucMlIE[ELEM_HDR_LEN + MAX_LEN_OF_MLIE];
+	uint16_t u2MlIELen;
 #endif
 
 	/*UINT_8 ucOperatingChnl;*//* TH3 multiple P2P */
@@ -219,13 +164,11 @@ struct GL_P2P_INFO {
 #endif
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
-	struct cfg80211_chan_def chandefCsa;
-	struct ieee80211_channel chanCsa;
 	uint32_t cac_time_ms;
 #endif
 
 #if CFG_SUPPORT_HOTSPOT_WPS_MANAGER
-	uint8_t aucblackMACList[P2P_MAXIMUM_CLIENT_COUNT][PARAM_MAC_ADDR_LEN];
+	uint8_t aucBlockMACList[P2P_MAXIMUM_CLIENT_COUNT][PARAM_MAC_ADDR_LEN];
 	uint8_t ucMaxClients;
 #endif
 
@@ -234,21 +177,16 @@ struct GL_P2P_INFO {
 	/*UINT_32 u4PsLevel;*//* TH3 multiple P2P */
 #endif
 
+	struct LINK rWaitTxDoneLink;
+
 	enum ENUM_CHNL_SWITCH_POLICY eChnlSwitchPolicy;
 	u_int8_t fgChannelSwitchReq;
+
+	uint32_t u4LinkId;
 };
 
 struct GL_P2P_DEV_INFO {
-#if CFG_ENABLE_WIFI_DIRECT_CFG_80211
-	struct cfg80211_scan_request *prScanRequest;
-#if 0
-	struct cfg80211_scan_request rBackupScanRequest;
-#endif
-	uint64_t u8Cookie;
-	uint32_t u4OsMgmtFrameFilter;
-#endif
 	uint32_t u4PacketFilter;
-	uint8_t aucMCAddrList[MAX_NUM_GROUP_ADDR][PARAM_MAC_ADDR_LEN];
 	uint8_t ucWSCRunning;
 };
 
@@ -345,17 +283,23 @@ u_int8_t p2pUnregisterToWlan(struct GLUE_INFO *prGlueInfo);
 #define p2pLaunch(_prGlueInfo) \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 
-#define p2pRemove(_prGlueInfo) \
+#define p2pRemove(_prGlueInfo, fgIsRtnlLockAcquired) \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 
 #define p2pSetMode(_ucAPMode) \
 	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
+
+#define p2pGetMode(void)  \
+	KAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)
 #else
 u_int8_t p2pLaunch(struct GLUE_INFO *prGlueInfo);
 
-u_int8_t p2pRemove(struct GLUE_INFO *prGlueInfo);
+u_int8_t p2pRemove(struct GLUE_INFO *prGlueInfo,
+	uint8_t fgIsRtnlLockAcquired);
 
-void p2pSetMode(IN uint8_t ucAPMode);
+void p2pSetMode(uint8_t ucAPMode);
+
+uint8_t p2pGetMode(void);
 #endif
 
 u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo,
@@ -363,22 +307,18 @@ u_int8_t glRegisterP2P(struct GLUE_INFO *prGlueInfo,
 		const char *prDevName2,
 		uint8_t ucApMode);
 
-int glSetupP2P(struct GLUE_INFO *prGlueInfo,
-		struct wireless_dev *prP2pWdev,
-		struct net_device *prP2pDev,
-		uint8_t u4Idx,
-		u_int8_t fgIsApMode);
-
-u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx);
+u_int8_t glUnregisterP2P(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx,
+	uint8_t fgIsRtnlLockAcquired);
 
 u_int8_t p2pNetRegister(struct GLUE_INFO *prGlueInfo,
-		u_int8_t fgIsRtnlLockAcquired);
+		uint8_t fgIsRtnlLockAcquired);
 
 u_int8_t p2pNetUnregister(struct GLUE_INFO *prGlueInfo,
-		u_int8_t fgIsRtnlLockAcquired);
+		uint8_t fgIsRtnlLockAcquired,
+		u_int8_t fgIsWiphyLockHeld);
 
 
-u_int8_t p2PAllocInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucIdex);
+u_int8_t p2PAllocInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdex);
 u_int8_t p2PFreeInfo(struct GLUE_INFO *prGlueInfo, uint8_t ucIdx);
 void p2PFreeMemSafe(struct GLUE_INFO *prGlueInfo,
 		void **pprMemInfo, uint32_t size);
@@ -386,7 +326,7 @@ void p2PFreeMemSafe(struct GLUE_INFO *prGlueInfo,
 void p2pSetSuspendMode(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable);
 #if CFG_ENABLE_PER_STA_STATISTICS_LOG
 void p2pResumeStatisticsTimer(struct GLUE_INFO *prGlueInfo,
-	struct net_device *prNetDev);
+	void *prNetDev);
 #endif
 u_int8_t glP2pCreateWirelessDevice(struct GLUE_INFO *prGlueInfo);
 void glP2pDestroyWirelessDevice(void);

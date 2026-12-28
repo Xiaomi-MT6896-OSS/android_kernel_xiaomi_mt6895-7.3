@@ -40,6 +40,15 @@ void gps_dl_hal_event_send(enum gps_dl_hal_event_id evt,
 void gps_dl_hal_event_proc(enum gps_dl_hal_event_id evt,
 	enum gps_dl_link_id_enum link_id, int sid_on_evt);
 
+ /* DMA operations */
+enum gps_dl_hal_dma_ch_bus_id {
+	GPS_DL_DMA_BUS_ID0_A2D,
+	GPS_DL_DMA_BUS_ID0_D2A,
+	GPS_DL_DMA_BUS_ID1_A2D,
+	GPS_DL_DMA_BUS_ID1_D2A,
+	GPS_DL_DMA_BUS_ID_NUM,
+};
+
 /* DMA operations */
 enum gps_dl_hal_dma_ch_index {
 	GPS_DL_DMA_LINK0_A2D,
@@ -84,6 +93,8 @@ void gps_dl_hal_dma_start(enum gps_dl_hal_dma_ch_index ch,
 void gps_dl_hal_dma_stop(enum gps_dl_hal_dma_ch_index ch);
 
 void gps_dl_emi_remap_calc_and_set(void);
+void gps_dl_emi_remap_set_conn(unsigned int min_addr, unsigned int max_addr);
+void gps_dl_emi_remap_set_conn_mcu(unsigned int min_addr, unsigned int max_addr);
 enum GDL_RET_STATUS gps_dl_emi_remap_phy_to_bus_addr(unsigned int phy_addr, unsigned int *bus_addr);
 
 void gps_dl_hal_emi_usage_init(void);

@@ -32,10 +32,39 @@ enum gps_dl_link_id_enum {
 
 #define GPS_DL_ON_LINUX       (1)
 #define GPS_DL_ON_CTP         (0)
+#define GPS_DL_NEW_AP_BASE    (0)
+#define GPS_DL_MET_V2   (0)
+#define GPS_DL_CONNAC3 (0)
+#define GPS_DL_CONNAC2 (1)
+#define GPS_DL_TFA (0)
+#define GPS_DL_GET_PLATFORM_CLOCK_FREQ (0)
+#define GPS_DL_GET_INFO_FROM_NODE (0)
+#define GPS_DL_DISABLE_AP_MODE_DEVICENODE (0)
+/*MT6878 has two A-dies, and this macro controls the operation for the second A-die. */
+#define GPS_DL_DO_ADIE2_ACTION    (0)
 
+#define GPS_DL_CONN_EMI_MERGED (0)
+
+#define GPS_DL_STATE_NOTIFY (0)
+
+#ifndef GPS_DL_HAS_CTRLD
 #define GPS_DL_HAS_CTRLD      (1)
+#endif
 #define GPS_DL_NO_USE_IRQ     (0)
 #define GPS_DL_USE_THREADED_IRQ (1)
+
+#ifndef GPS_DL_HAS_MCUDL
+#define GPS_DL_HAS_MCUDL      (0)
+#endif
+#ifndef GPS_DL_HAS_MCUDL_HAL
+#define GPS_DL_HAS_MCUDL_HAL  (0)
+#endif
+#ifndef GPS_DL_HAS_MCUDL_HW
+#define GPS_DL_HAS_MCUDL_HW   (0)
+#endif
+#ifndef GPS_DL_HAS_MCUDL_FW
+#define GPS_DL_HAS_MCUDL_FW   (0)
+#endif
 
 #ifndef GPS_DL_HAS_CONNINFRA_DRV
 #define GPS_DL_HAS_CONNINFRA_DRV (0)
@@ -51,10 +80,20 @@ enum gps_dl_link_id_enum {
 
 #define GPS_DL_IS_MODULE      (1)
 
+/* CONFIG_MTK_EMI_LEGACY to distinguish new chips and legacy chips */
+/* legacy chips use emimpu api in kernel is permitted*/
+#if IS_ENABLED(CONFIG_MTK_EMI_LEGACY)
+#define GPS_DL_SET_EMI_MPU_CFG       (1)
+#else
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
+#define GPS_DL_SET_EMI_MPU_CFG       (0)
+#else
 #if IS_ENABLED(CONFIG_MTK_EMI) || IS_ENABLED(CONFIG_MEDIATEK_EMI)
 #define GPS_DL_SET_EMI_MPU_CFG       (1)
 #else
 #define GPS_DL_SET_EMI_MPU_CFG       (0)
+#endif
+#endif
 #endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0)
@@ -63,6 +102,10 @@ enum gps_dl_link_id_enum {
 #else
 #define GPS_DL_USE_MTK_SYNC_WRITE    (1)
 #define GPS_DL_GET_RSV_MEM_IN_MODULE (0)
+#endif
+
+#ifdef GPS_DL_GET_RSV_MEM_IN_MODULE
+#define GPS_DL_GET_RSV_MEM_IN_MODULE_BY_GPS_WRITE (0)
 #endif
 
 #define GPS_DL_EMI_MPU_DOMAIN_AP      (0)

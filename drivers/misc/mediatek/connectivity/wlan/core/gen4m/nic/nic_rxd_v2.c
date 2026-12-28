@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/nic/nic_tx.c#2
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   nic_tx.c
@@ -73,6 +23,10 @@
  */
 #include "precomp.h"
 #include "radiotap.h"
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+//add for mtk connectivity power monitor
+#include "oplus_parse_package.h"
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -181,29 +135,6 @@ uint8_t nic_rxd_v2_get_ofld(
 		(struct HW_MAC_CONNAC2X_RX_DESC *)prRxStatus);
 }
 
-static void updateLinkStatsMpduAc(struct ADAPTER *prAdapter,
-		struct SW_RFB *prSwRfb)
-{
-#if CFG_SUPPORT_LLS
-	static const uint8_t Tid2LinkStatsAc[] = {
-		STATS_LLS_WIFI_AC_BE,
-		STATS_LLS_WIFI_AC_BK,
-		STATS_LLS_WIFI_AC_BK,
-		STATS_LLS_WIFI_AC_BE,
-		STATS_LLS_WIFI_AC_VI,
-		STATS_LLS_WIFI_AC_VI,
-		STATS_LLS_WIFI_AC_VO,
-		STATS_LLS_WIFI_AC_VO,
-	};
-	uint8_t ac;
-
-	ac = Tid2LinkStatsAc[(uint8_t)(prSwRfb->ucTid & 0x7U)];
-	if (prSwRfb->ucPayloadFormat == RX_PAYLOAD_FORMAT_MSDU ||
-	    prSwRfb->ucPayloadFormat == RX_PAYLOAD_FORMAT_FIRST_SUB_AMSDU)
-		prAdapter->u4RxMpduAc[ac]++;
-#endif
-}
-
 /*----------------------------------------------------------------------------*/
 /*!
  * @brief Fill RFB
@@ -227,7 +158,7 @@ void nic_rxd_v2_fill_rfb(
 	uint32_t u4HeaderOffset;
 	uint16_t u2RxStatusOffset;
 
-	DEBUGFUNC("nicRxFillRFB");
+	uint8_t ucHwChnlNum;
 
 	prChipInfo = prAdapter->chip_info;
 	prRxStatus = prSwRfb->prRxStatus;
@@ -245,29 +176,46 @@ void nic_rxd_v2_fill_rfb(
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
 		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_4);
 
+		NIC_DUMP_RXD_HEADER(prAdapter, "****** RXD GROUP 4 ******\n");
+		NIC_DUMP_RXD(prAdapter, (uint32_t *) prSwRfb->prRxStatusGroup4,
+			     sizeof(struct HW_MAC_RX_STS_GROUP_4));
 	}
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_1)) {
 		prSwRfb->prRxStatusGroup1 = (struct HW_MAC_RX_STS_GROUP_1 *)
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
 		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_1);
 
+		NIC_DUMP_RXD_HEADER(prAdapter, "****** RXD GROUP 1 ******\n");
+		NIC_DUMP_RXD(prAdapter, (uint32_t *) prSwRfb->prRxStatusGroup1,
+			     sizeof(struct HW_MAC_RX_STS_GROUP_1));
 	}
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_2)) {
 		prSwRfb->prRxStatusGroup2 = (struct HW_MAC_RX_STS_GROUP_2 *)
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
 		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_2);
 
+		NIC_DUMP_RXD_HEADER(prAdapter, "****** RXD GROUP 2 ******\n");
+		NIC_DUMP_RXD(prAdapter, (uint32_t *) prSwRfb->prRxStatusGroup2,
+			     sizeof(struct HW_MAC_RX_STS_GROUP_2));
 	}
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_3)) {
 		prSwRfb->prRxStatusGroup3 = (void *)
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
 		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_3_V2);
+
+		NIC_DUMP_RXD_HEADER(prAdapter, "****** RXD GROUP 3 ******\n");
+		NIC_DUMP_RXD(prAdapter, (uint32_t *) prSwRfb->prRxStatusGroup3,
+			     sizeof(struct HW_MAC_RX_STS_GROUP_3_V2));
 	}
 
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_5)) {
 		prSwRfb->prRxStatusGroup5 = (struct HW_MAC_RX_STS_GROUP_5 *)
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
 		u2RxStatusOffset += prChipInfo->group5_size;
+
+		NIC_DUMP_RXD_HEADER(prAdapter, "****** RXD GROUP 5 ******\n");
+		NIC_DUMP_RXD(prAdapter, (uint32_t *) prSwRfb->prRxStatusGroup5,
+			     prChipInfo->group5_size);
 	}
 
 
@@ -307,57 +255,19 @@ void nic_rxd_v2_fill_rfb(
 	prSwRfb->fgIsAmpdu = HAL_MAC_CONNAC2X_RX_STATUS_IS_NAMP(prRxStatus);
 	prSwRfb->ucRxvSeqNo =
 		HAL_MAC_CONNAC2X_RX_STATUS_GET_RXV_SEQ_NO(prRxStatus);
-	prSwRfb->ucChnlNum =
-		HAL_MAC_CONNAC2X_RX_STATUS_GET_CHNL_NUM(prRxStatus);
-
-	updateLinkStatsMpduAc(prAdapter, prSwRfb);
-
-#if 0
-	if (prHifRxHdr->ucReorder &
-	    HIF_RX_HDR_80211_HEADER_FORMAT) {
-		prSwRfb->u4HifRxHdrFlag |= HIF_RX_HDR_FLAG_802_11_FORMAT;
-		DBGLOG(RX, TRACE, "HIF_RX_HDR_FLAG_802_11_FORMAT\n");
-	}
-
-	if (prHifRxHdr->ucReorder & HIF_RX_HDR_DO_REORDER) {
-		prSwRfb->u4HifRxHdrFlag |= HIF_RX_HDR_FLAG_DO_REORDERING;
-		DBGLOG(RX, TRACE, "HIF_RX_HDR_FLAG_DO_REORDERING\n");
-
-		/* Get Seq. No and TID, Wlan Index info */
-		if (prHifRxHdr->u2SeqNoTid & HIF_RX_HDR_BAR_FRAME) {
-			prSwRfb->u4HifRxHdrFlag |= HIF_RX_HDR_FLAG_BAR_FRAME;
-			DBGLOG(RX, TRACE, "HIF_RX_HDR_FLAG_BAR_FRAME\n");
-		}
-
-		prSwRfb->u2SSN = prHifRxHdr->u2SeqNoTid &
-				 HIF_RX_HDR_SEQ_NO_MASK;
-		prSwRfb->ucTid = (uint8_t) ((prHifRxHdr->u2SeqNoTid &
-					     HIF_RX_HDR_TID_MASK)
-					    >> HIF_RX_HDR_TID_OFFSET);
-		DBGLOG(RX, TRACE, "u2SSN = %d, ucTid = %d\n",
-		       prSwRfb->u2SSN, prSwRfb->ucTid);
-	}
-
-	if (prHifRxHdr->ucReorder & HIF_RX_HDR_WDS) {
-		prSwRfb->u4HifRxHdrFlag |= HIF_RX_HDR_FLAG_AMP_WDS;
-		DBGLOG(RX, TRACE, "HIF_RX_HDR_FLAG_AMP_WDS\n");
-	}
-#endif
-}
-
-void nic_rxd_v2_parse_drop_pkt(struct SW_RFB *prSwRfb)
-{
-	uint16_t *pu2EtherType;
-
-	pu2EtherType = (uint16_t *)
-			((uint8_t *)prSwRfb->pvHeader +
-			2 * MAC_ADDR_LEN);
-	DBGLOG(RX, INFO,
-		"u2PacketLen:%d ucSecMode:%d ucWlanIdx:%d ucStaRecIdx:%d\n",
-		prSwRfb->u2PacketLen, prSwRfb->ucSecMode,
-		prSwRfb->ucWlanIdx, prSwRfb->ucStaRecIdx
-	);
-	STATS_RX_PKT_INFO_DISPLAY(prSwRfb);
+	ucHwChnlNum = HAL_MAC_CONNAC2X_RX_STATUS_GET_CHNL_NUM(prRxStatus);
+	prSwRfb->ucHwBandIdx =
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_BAND_IDX(prRxStatus);
+	prSwRfb->ucHwBssIdx =
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_BSSID(prRxStatus);
+	prSwRfb->eRfBand =
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_RF_BAND(prRxStatus);
+	prSwRfb->ucChnlNum = nicRxdChNumTranslate(prSwRfb->eRfBand,
+						  ucHwChnlNum);
+	prSwRfb->ucTcl =
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_TCL(prRxStatus);
+	prSwRfb->ucKeyID = HAL_MAC_CONNAC2X_RX_STATUS_GET_KID(prRxStatus);
+	prSwRfb->fgDriverGen = FALSE;
 }
 
 u_int8_t nic_rxd_v2_sanity_check(
@@ -377,12 +287,17 @@ u_int8_t nic_rxd_v2_sanity_check(
 		secGetBssIdxByWlanIdx(prAdapter,
 		HAL_MAC_CONNAC2X_RX_STATUS_GET_WLAN_IDX(prRxStatus));
 
+	if (prSwRfb->pvPacket == NULL) {
+		fgDrop = TRUE;
+		goto end;
+	}
+
 	if (!HAL_MAC_CONNAC2X_RX_STATUS_IS_FCS_ERROR(prRxStatus)
 	    && !HAL_MAC_CONNAC2X_RX_STATUS_IS_DAF(prRxStatus)
 	    && !HAL_MAC_CONNAC2X_RX_STATUS_IS_ICV_ERROR(prRxStatus)
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 	    && !HAL_MAC_CONNAC2X_RX_STATUS_IS_TKIP_MIC_ERROR(prRxStatus)
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 	) {
 		if (!HAL_MAC_CONNAC2X_RX_STATUS_IS_NAMP(prRxStatus))
 			prSwRfb->fgReorderBuffer = TRUE;
@@ -391,7 +306,6 @@ u_int8_t nic_rxd_v2_sanity_check(
 		else if (HAL_MAC_CONNAC2X_RX_STATUS_IS_FRAG(prRxStatus))
 			prSwRfb->fgFragFrame = TRUE;
 	} else {
-		DBGLOG(RX, TEMP, "Sanity check to drop\n");
 		fgDrop = TRUE;
 		if (!HAL_MAC_CONNAC2X_RX_STATUS_IS_ICV_ERROR(prRxStatus)
 		    && HAL_MAC_CONNAC2X_RX_STATUS_IS_TKIP_MIC_ERROR(
@@ -427,9 +341,9 @@ u_int8_t nic_rxd_v2_sanity_check(
 			    && *pu2EtherType == NTOHS(ETH_P_VLAN))
 				fgDrop = FALSE;
 
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 			/*
-			 * let qmAmsduAttackDetection check this subframe
+			 * let qmAmsduValidation check this subframe
 			 * before drop it
 			 */
 			if (prSwRfb->ucPayloadFormat
@@ -437,10 +351,10 @@ u_int8_t nic_rxd_v2_sanity_check(
 				fgDrop = FALSE;
 				prSwRfb->fgIsFirstSubAMSDULLCMS = TRUE;
 			}
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 		}
 
-		DBGLOG(RSN, TRACE, "Sanity check to drop:%d\n", fgDrop);
+		DBGLOG(RX, TEMP, "Sanity check to drop:%d\n", fgDrop);
 	}
 
 	/* Drop plain text during security connection */
@@ -469,32 +383,37 @@ u_int8_t nic_rxd_v2_sanity_check(
 				"Don't drop NAN MC pkt for sec\n");
 #endif
 		} else {
-			nic_rxd_v2_parse_drop_pkt(prSwRfb);
-
+			nicRxParseDropPkt(prAdapter, prSwRfb);
+			RX_INC_CNT(prRxCtrl, RX_CIPHER_MISMATCH_DROP_COUNT);
 			fgDrop = TRUE;
-			DBGLOG(RSN, INFO,
+			DBGLOG(RSN, TEMP,
 				"Drop plain text during security connection\n");
 		}
 	}
 
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 	/* Drop fragmented broadcast and multicast frame */
 	if ((prSwRfb->fgIsBC | prSwRfb->fgIsMC)
 		&& (prSwRfb->fgFragFrame == TRUE)) {
+		RX_INC_CNT(prRxCtrl, RX_FRAGMENT_BMC_DROP_COUNT);
 		fgDrop = TRUE;
-		DBGLOG(RSN, INFO,
+		DBGLOG(RSN, TEMP,
 			"Drop fragmented broadcast and multicast\n");
 	}
 
 	if (HAL_MAC_CONNAC2X_RX_STATUS_IS_DAF(prRxStatus))
-		DBGLOG(RSN, INFO, "De-amsdu fail, drop:%d\n", fgDrop);
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+		DBGLOG(RSN, TEMP, "De-amsdu fail, drop:%d\n", fgDrop);
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 
 	/* check CLS for MD */
 	if (HAL_MAC_CONNAC2X_RX_STATUS_GET_DW5_CLS_BITMAP_OFFSET(prRxStatus))
 		DBGLOG(RX, WARN, "RX DW5[0x%08x]\n", prRxStatus->u4DW5);
 
+end:
 	if (fgDrop) {
+		if (prSwRfb->pvPacket == NULL)
+			RX_INC_CNT(prRxCtrl, RX_NULL_PACKET_COUNT);
+
 		if (HAL_MAC_CONNAC2X_RX_STATUS_IS_FCS_ERROR(prRxStatus))
 			RX_INC_CNT(prRxCtrl, RX_FCS_ERR_DROP_COUNT);
 
@@ -504,17 +423,16 @@ u_int8_t nic_rxd_v2_sanity_check(
 		if (HAL_MAC_CONNAC2X_RX_STATUS_IS_ICV_ERROR(prRxStatus))
 			RX_INC_CNT(prRxCtrl, RX_ICV_ERR_DROP_COUNT);
 
-#if CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION
+#if CFG_SUPPORT_FRAG_AGG_VALIDATION
 		if (HAL_MAC_CONNAC2X_RX_STATUS_IS_TKIP_MIC_ERROR(prRxStatus))
 			RX_INC_CNT(prRxCtrl, RX_TKIP_MIC_ERROR_DROP_COUNT);
-#endif /* CFG_SUPPORT_FRAG_AGG_ATTACK_DETECTION */
+#endif /* CFG_SUPPORT_FRAG_AGG_VALIDATION */
 	}
 
 	return fgDrop;
 }
 
-uint8_t nic_rxd_v2_get_HdrTrans(
-	void *prRxStatus)
+uint8_t nic_rxd_v2_get_HdrTrans(void *prRxStatus)
 {
 	return HAL_MAC_CONNAC2X_RX_STATUS_IS_HEADER_TRAN(
 		(struct HW_MAC_CONNAC2X_RX_DESC *)prRxStatus);
@@ -532,6 +450,14 @@ void nic_rxd_v2_check_wakeup_reason(
 	uint16_t u2PktLen = 0;
 	uint32_t u4HeaderOffset;
 	u_int8_t fgDrop = FALSE;
+
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+	//add for mtk connectivity power monitor
+	char pucLogContent[256] = {'\0'};
+	char pucwktypeContent[512] = {'\0'};
+	uint16_t packageType = 0;
+	uint16_t uWkreason = OPLUS_WIFI_RX_OTHERS;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 
 	prChipInfo = prAdapter->chip_info;
 
@@ -552,7 +478,7 @@ void nic_rxd_v2_check_wakeup_reason(
 	switch (prSwRfb->ucPacketType) {
 	case RX_PKT_TYPE_SW_DEFINED:
 	if (prSwRfb->ucOFLD || prSwRfb->fgHdrTran) {
-		DBGLOG(RX, INFO, "Need to treat as data frame.\n");
+		DBGLOG(RX, DEBUG, "Need to treat as data frame.\n");
 		/*
 		 * In order to jump to case RX_PKT_TYPE_RX_DATA,
 		 * DO NOT ADD break here!!!
@@ -569,6 +495,16 @@ void nic_rxd_v2_check_wakeup_reason(
 			nicUpdateWakeupStatistics(prAdapter, RX_EVENT_INT);
 			prAdapter->wake_event_count[prEvent->ucEID]++;
 #endif
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+			packageType = prEvent->ucEID;
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+			if (IS_UNI_EVENT(prEvent))
+				uWkreason = OPLUS_WIFI_RX_EVENT_Uni;
+			else
+#endif
+				uWkreason = OPLUS_WIFI_RX_EVENT;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
+
 			DBGLOG(RX, INFO, "Event 0x%02x wakeup host\n",
 				prEvent->ucEID);
 			break;
@@ -614,12 +550,20 @@ void nic_rxd_v2_check_wakeup_reason(
 			ucSubtype = (prWlanMgmtHeader->u2FrameCtrl &
 				MASK_FC_SUBTYPE) >> OFFSET_OF_FC_SUBTYPE;
 
-			DBGLOG(RX, INFO,
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+			packageType = ucSubtype;
+			uWkreason = OPLUS_WIFI_RX_MGMT;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
+			DBGLOG(RX, DEBUG,
 				" frame subtype:%d, SeqCtrl %d wakeup host\n",
 				ucSubtype, prWlanMgmtHeader->u2SeqCtrl);
-			DBGLOG_MEM8(RX, INFO,
+			DBGLOG_MEM8(RX, DEBUG,
 					pvHeader, u2PktLen > 50 ? 50:u2PktLen);
 		} else {
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+			packageType = NIC_RX_GET_U2_SW_PKT_TYPE(prSwRfb->prRxStatus);
+			uWkreason = OPLUS_WIFI_OUT_OF_DEF;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 			DBGLOG(RX, ERROR,
 			"[%s]: u2PktTYpe(0x%04X) is OUT OF DEF.!!!\n",
 			__func__,
@@ -628,6 +572,7 @@ void nic_rxd_v2_check_wakeup_reason(
 		}
 		break;
 	}
+	kal_fallthrough;
 	case RX_PKT_TYPE_RX_DATA:
 	{
 		uint16_t u2Temp = 0;
@@ -663,7 +608,11 @@ void nic_rxd_v2_check_wakeup_reason(
 
 			if ((prWlanMacHeader->u2FrameCtrl & MASK_FRAME_TYPE) ==
 				MAC_FRAME_BLOCK_ACK_REQ) {
-				DBGLOG(RX, INFO,
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+				packageType = MAC_FRAME_BLOCK_ACK_REQ;
+				uWkreason = OPLUS_WIFI_RX_FRAME;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
+				DBGLOG(RX, DEBUG,
 					"BAR frame[SSN:%d,TID:%d] wakeup host\n"
 					, prSwRfb->u2SSN, prSwRfb->ucTid);
 				break;
@@ -675,15 +624,25 @@ void nic_rxd_v2_check_wakeup_reason(
 		switch (u2Temp) {
 		case ETH_P_IPV4:
 			u2Temp = *(uint16_t *) &pvHeader[ETH_HLEN + 4];
-			DBGLOG(RX, INFO,
+			DBGLOG(RX, DEBUG,
 				"IP Packet from:%d.%d.%d.%d,\n",
 				pvHeader[ETH_HLEN + 12],
 				pvHeader[ETH_HLEN + 13],
 				pvHeader[ETH_HLEN + 14],
 				pvHeader[ETH_HLEN + 15]);
-			DBGLOG(RX, INFO,
+			DBGLOG(RX, DEBUG,
 				" IP ID 0x%04x wakeup host\n",
 				u2Temp);
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+			//add for mtk connectivity power monitor
+			snprintf(pucLogContent, sizeof(pucLogContent), "wakeup_reason=%d;%d.%d.%d.%d;%u;%d.%d.%d.%d;%u;", pvHeader[ETH_HLEN + 9],
+				pvHeader[ETH_HLEN + 12], pvHeader[ETH_HLEN + 13], pvHeader[ETH_HLEN + 14], pvHeader[ETH_HLEN + 15],
+				(pvHeader[ETH_HLEN + 20] << 8) | pvHeader[ETH_HLEN + 21],
+				pvHeader[ETH_HLEN + 16], pvHeader[ETH_HLEN + 17], pvHeader[ETH_HLEN + 18], pvHeader[ETH_HLEN + 19],
+				(pvHeader[ETH_HLEN + 22] << 8) | pvHeader[ETH_HLEN + 23]);
+			packageType = oplusStatsParseIPV4Info((struct sk_buff *)(prSwRfb->pvPacket), &pvHeader[ETH_HLEN]);
+			uWkreason = OPLUS_WIFI_RX_DATA;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 			break;
 		case ETH_P_ARP:
 			break;
@@ -695,9 +654,21 @@ void nic_rxd_v2_check_wakeup_reason(
 		case ETH_P_AARP:
 		case ETH_P_IPV6:
 		case ETH_P_IPX:
-		case 0x8100: /* VLAN */
-		case 0x890d: /* TDLS */
-			DBGLOG(RX, INFO,
+		case ETH_P_VLAN:
+		case ETH_PRO_TDLS:
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+			//add for mtk connectivity power monitor
+			if (u2Temp == ETH_P_IPV6) {
+				snprintf(pucLogContent, sizeof(pucLogContent), "wakeup_reason=%d;%pI6;%u;%pI6;%u;", pvHeader[ETH_HLEN + 6],
+					&(pvHeader[ETH_HLEN + 8]),
+					(pvHeader[ETH_HLEN + 40] << 8) | pvHeader[ETH_HLEN + 41],
+					&(pvHeader[ETH_HLEN + 24]),
+					(pvHeader[ETH_HLEN + 42] << 8) | pvHeader[ETH_HLEN + 43]);
+			}
+			packageType = u2Temp;
+			uWkreason = OPLUS_WIFI_RX_DATA;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
+			DBGLOG(RX, DEBUG,
 				"Data Packet, EthType 0x%04x wakeup host\n",
 				u2Temp);
 			break;
@@ -705,15 +676,19 @@ void nic_rxd_v2_check_wakeup_reason(
 			if (HAL_MAC_CONNAC2X_RX_STATUS_IS_LLC_MIS(prRxStatus)) {
 				DBGLOG(RX, WARN,
 					"abnormal packet, Header translate fail\n");
-				DBGLOG_MEM8(RX, INFO,
+				DBGLOG_MEM8(RX, DEBUG,
 					(uint8_t *)prSwRfb->prRxStatus,
 					prChipInfo->rxd_size);
-				DBGLOG_MEM8(RX, INFO, pvHeader, u2PktLen);
+				DBGLOG_MEM8(RX, DEBUG, pvHeader, u2PktLen);
 			} else {
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+				packageType = u2Temp;
+				uWkreason = OPLUS_WIFI_RX_DATA;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 				DBGLOG(RX, WARN,
 					"abnormal packet, EthType 0x%04x wakeup host\n",
 					u2Temp);
-				DBGLOG_MEM8(RX, INFO,
+				DBGLOG_MEM8(RX, DEBUG,
 					pvHeader, u2PktLen > 50 ? 50:u2PktLen);
 			}
 			break;
@@ -726,10 +701,24 @@ void nic_rxd_v2_check_wakeup_reason(
 #if CFG_SUPPORT_WAKEUP_STATISTICS
 		nicUpdateWakeupStatistics(prAdapter, RX_OTHERS_INT);
 #endif
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+		//packageType = ParseRxPackage(prSwRfb, OPLUS_WIFI_RX_OTHERS, 0);
+		packageType = prSwRfb->ucPacketType;
+		uWkreason = OPLUS_WIFI_RX_OTHERS;
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 		DBGLOG(RX, WARN, "Unknown Packet %d wakeup host\n",
 			prSwRfb->ucPacketType);
 		break;
 	}
+#ifdef OPLUS_FEATURE_CONN_POWER_MONITOR
+	if (pucLogContent[0] != 0) {
+		snprintf(pucwktypeContent, sizeof(pucwktypeContent), "%s,wakeup_type=%d_%d", pucLogContent, uWkreason, packageType);
+	} else {
+		snprintf(pucwktypeContent, sizeof(pucwktypeContent), "wakeup_reason= ,wakeup_type=%d_%d", uWkreason, packageType);
+	}
+	oplusLpmSendUevent(prAdapter, pucwktypeContent);
+	DBGLOG(RX, INFO, "wf wakeup reason is %d,type is 0x%02x\n", uWkreason, packageType);
+#endif /* OPLUS_FEATURE_CONN_POWER_MONITOR */
 }
 #endif /* CFG_SUPPORT_WAKEUP_REASON_DEBUG */
 
@@ -738,7 +727,7 @@ uint8_t nic_rxd_v2_fill_radiotap(
 	struct ADAPTER *prAdapter,
 	struct SW_RFB *prSwRfb)
 {
-	struct RX_CTRL *prRxCtrl = &prAdapter->rRxCtrl;
+	struct GLUE_INFO *prGlueInfo = prAdapter->prGlueInfo;
 	struct mt66xx_chip_info *prChipInfo;
 	struct HW_MAC_CONNAC2X_RX_DESC *prRxStatus;
 	struct HW_MAC_RX_STS_GROUP_2 *prRxStatusGroup2 = NULL;
@@ -747,39 +736,33 @@ uint8_t nic_rxd_v2_fill_radiotap(
 	struct IEEE80211_RADIOTAP_INFO *prRadiotapInfo;
 	uint16_t u2RxStatusOffset;
 	uint32_t u4HeaderOffset;
+	uint8_t ucHwChnlNum;
 
 	prChipInfo = prAdapter->chip_info;
-	prRxStatus = (struct HW_MAC_CONNAC2X_RX_DESC *)
-			prSwRfb->prRxStatus;
+	prRxStatus = (struct HW_MAC_CONNAC2X_RX_DESC *)prSwRfb->prRxStatus;
 	u2RxStatusOffset = prChipInfo->rxd_size;
 	prSwRfb->ucGroupVLD =
-		(uint8_t) HAL_MAC_CONNAC2X_RX_STATUS_GET_GROUP_VLD(
-				prRxStatus);
+		(uint8_t) HAL_MAC_CONNAC2X_RX_STATUS_GET_GROUP_VLD(prRxStatus);
 
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_4)) {
-		u2RxStatusOffset +=
-			sizeof(struct HW_MAC_RX_STS_GROUP_4);
+		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_4);
 	}
 
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_1)) {
-		u2RxStatusOffset +=
-			sizeof(struct HW_MAC_RX_STS_GROUP_1);
+		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_1);
 	}
 
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_2)) {
 		prRxStatusGroup2 = (struct HW_MAC_RX_STS_GROUP_2 *)
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
-		u2RxStatusOffset +=
-			sizeof(struct HW_MAC_RX_STS_GROUP_2);
+		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_2);
 
 	}
 
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_3)) {
-		prRxStatusGroup3 =
-			(struct HW_MAC_RX_STS_GROUP_3_V2 *)
+		prRxStatusGroup3 = (struct HW_MAC_RX_STS_GROUP_3_V2 *)
 			((uint8_t *) prRxStatus + u2RxStatusOffset);
-		u2RxStatusOffset +=
-			sizeof(struct HW_MAC_RX_STS_GROUP_3_V2);
+		u2RxStatusOffset += sizeof(struct HW_MAC_RX_STS_GROUP_3_V2);
 	}
 
 	if (prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_5)) {
@@ -793,108 +776,93 @@ uint8_t nic_rxd_v2_fill_radiotap(
 		prRxStatusGroup5 == NULL)
 		return FALSE;
 
-	prSwRfb->u2RxByteCount = (uint16_t)
-		HAL_MAC_CONNAC2X_RX_STATUS_GET_RX_BYTE_CNT(
+	prSwRfb->u2RxByteCount =
+		(uint16_t) HAL_MAC_CONNAC2X_RX_STATUS_GET_RX_BYTE_CNT(
 			prRxStatus);
 
-	if (HAL_MAC_CONNAC2X_RX_STATUS_GET_RXV_SEQ_NO(
-		prRxStatus) != 0)
-		RX_INC_CNT(prRxCtrl, RX_SNIFFER_LOG_COUNT);
+	prSwRfb->ucHwBandIdx =
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_BAND_IDX(prRxStatus);
+	prSwRfb->ucHwBssIdx =
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_BSSID(prRxStatus);
+
+	if (HAL_MAC_CONNAC2X_RX_STATUS_GET_RXV_SEQ_NO(prRxStatus) != 0)
+		prGlueInfo->u4AmpduRefNum[prSwRfb->ucHwBandIdx] += 1;
 
 	u4HeaderOffset = (uint32_t) (
-		HAL_MAC_CONNAC2X_RX_STATUS_GET_HEADER_OFFSET(
-			prRxStatus));
+		HAL_MAC_CONNAC2X_RX_STATUS_GET_HEADER_OFFSET(prRxStatus));
 	u2RxStatusOffset += u4HeaderOffset;
 
 	prRadiotapInfo = prSwRfb->prRadiotapInfo;
 	prRadiotapInfo->u2VendorLen = u2RxStatusOffset;
 	prRadiotapInfo->ucSubNamespace = 2;
-	prRadiotapInfo->u4AmpduRefNum = RX_GET_CNT(prRxCtrl,
-					RX_SNIFFER_LOG_COUNT);
+	prRadiotapInfo->u4AmpduRefNum =
+		prGlueInfo->u4AmpduRefNum[prSwRfb->ucHwBandIdx];
 	prRadiotapInfo->u4Timestamp = prRxStatusGroup2->u4Timestamp;
 	prRadiotapInfo->ucFcsErr =
 		HAL_MAC_CONNAC2X_RX_STATUS_IS_FCS_ERROR(prRxStatus);
-	prRadiotapInfo->ucFrag =
-		HAL_MAC_CONNAC2X_RX_STATUS_IS_FRAG(prRxStatus);
-	prRadiotapInfo->ucChanNum =
-		HAL_MAC_CONNAC2X_RX_STATUS_GET_CHNL_NUM(prRxStatus);
+	prRadiotapInfo->ucFrag = HAL_MAC_CONNAC2X_RX_STATUS_IS_FRAG(prRxStatus);
+	ucHwChnlNum = HAL_MAC_CONNAC2X_RX_STATUS_GET_CHNL_NUM(prRxStatus);
 	prRadiotapInfo->ucRfBand =
 		HAL_MAC_CONNAC2X_RX_STATUS_GET_RF_BAND(prRxStatus);
+	prRadiotapInfo->ucChanNum =
+		nicRxdChNumTranslate(prRaidotapInfo->ucRfBand, ucHwChnlNum);
 	prRadiotapInfo->ucTxMode =
-		HAL_MAC_CONNAC2X_RX_VT_GET_RX_MODE(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_GET_RX_MODE(prRxStatusGroup5);
 	prRadiotapInfo->ucFrMode =
-		HAL_MAC_CONNAC2X_RX_VT_GET_FR_MODE(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_GET_FR_MODE(prRxStatusGroup5);
 	prRadiotapInfo->ucShortGI =
-		HAL_MAC_CONNAC2X_RX_VT_GET_SHORT_GI(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_GET_SHORT_GI(prRxStatusGroup5);
 	prRadiotapInfo->ucSTBC =
-		HAL_MAC_CONNAC2X_RX_VT_GET_STBC(
-			prRxStatusGroup5);
-	prRadiotapInfo->ucNess = HAL_MAC_CONNAC2X_RX_VT_GET_NESS(
-			prRxStatusGroup5);
-	prRadiotapInfo->ucLDPC = HAL_MAC_CONNAC2X_RX_VT_GET_LDPC(
-			prRxStatusGroup3);
-	prRadiotapInfo->ucMcs = HAL_MAC_CONNAC2X_RX_VT_GET_RX_RATE(
-			prRxStatusGroup3);
-	prRadiotapInfo->ucRcpi0 = HAL_MAC_CONNAC2X_RX_VT_GET_RCPI0(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_GET_STBC(prRxStatusGroup5);
+	prRadiotapInfo->ucNess =
+		HAL_MAC_CONNAC2X_RX_VT_GET_NESS(prRxStatusGroup5);
+	prRadiotapInfo->ucLDPC =
+		HAL_MAC_CONNAC2X_RX_VT_GET_LDPC(prRxStatusGroup3);
+	prRadiotapInfo->ucMcs =
+		HAL_MAC_CONNAC2X_RX_VT_GET_RX_RATE(prRxStatusGroup3);
+	prRadiotapInfo->ucRcpi0 =
+		HAL_MAC_CONNAC2X_RX_VT_GET_RCPI0(prRxStatusGroup5);
+	prRadiotapInfo->ucRcpi1 =
+		HAL_MAC_CONNAC2X_RX_VT_GET_RCPI1(prRxStatusGroup5);
+	prRadiotapInfo->ucTxopPsNotAllow = HAL_MAC_CONNAC2X_RX_VT_TXO
 	prRadiotapInfo->ucTxopPsNotAllow =
-		HAL_MAC_CONNAC2X_RX_VT_TXOP_PS_NOT_ALLOWED(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_TXOP_PS_NOT_ALLOWED(prRxStatusGroup5);
 	prRadiotapInfo->ucLdpcExtraOfdmSym =
-		HAL_MAC_CONNAC2X_RX_VT_LDPC_EXTRA_OFDM_SYM(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_LDPC_EXTRA_OFDM_SYM(prRxStatusGroup5);
 	prRadiotapInfo->ucVhtGroupId =
-		HAL_MAC_CONNAC2X_RX_VT_GET_GROUP_ID(
-			prRxStatusGroup5);
+		HAL_MAC_CONNAC2X_RX_VT_GET_GROUP_ID(prRxStatusGroup5);
 	prRadiotapInfo->ucNsts =
-		HAL_MAC_CONNAC2X_RX_VT_GET_NSTS(
-			prRxStatusGroup3) + 1;
+		HAL_MAC_CONNAC2X_RX_VT_GET_NSTS(prRxStatusGroup3) + 1;
 	prRadiotapInfo->ucBeamFormed =
-		HAL_MAC_CONNAC2X_RX_VT_GET_BEAMFORMED(
-			prRxStatusGroup3);
+		HAL_MAC_CONNAC2X_RX_VT_GET_BEAMFORMED(prRxStatusGroup3);
 
 	if (prRadiotapInfo->ucTxMode & TX_RATE_MODE_HE_SU) {
 		prRadiotapInfo->ucPeDisamb =
-			HAL_MAC_CONNAC2X_RX_VT_GET_PE_DIS_AMB(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_PE_DIS_AMB(prRxStatusGroup5);
 		prRadiotapInfo->ucNumUser =
-			HAL_MAC_CONNAC2X_RX_VT_GET_NUM_USER(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_NUM_USER(prRxStatusGroup5);
 		prRadiotapInfo->ucSigBRU0 =
-			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU0(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU0(prRxStatusGroup5);
 		prRadiotapInfo->ucSigBRU1 =
-			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU1(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU1(prRxStatusGroup5);
 		prRadiotapInfo->ucSigBRU2 =
-			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU2(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU2(prRxStatusGroup5);
 		prRadiotapInfo->ucSigBRU3 =
-			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU3(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_SIGB_RU3(prRxStatusGroup5);
 		prRadiotapInfo->u2VhtPartialAid =
-			HAL_MAC_CONNAC2X_RX_VT_GET_PART_AID(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_PART_AID(prRxStatusGroup5);
 		prRadiotapInfo->u2RuAllocation =
-			((HAL_MAC_CONNAC2X_RX_VT_GET_RU_ALLOC1(
-				prRxStatusGroup3) >> 1) |
-			 (HAL_MAC_CONNAC2X_RX_VT_GET_RU_ALLOC2(
-				prRxStatusGroup3) << 3));
+		(HAL_MAC_CONNAC2X_RX_VT_GET_RU_ALLOC1(prRxStatusGroup3) |
+		(HAL_MAC_CONNAC2X_RX_VT_GET_RU_ALLOC2(prRxStatusGroup3) << 4));
 		prRadiotapInfo->u2BssClr =
-			HAL_MAC_CONNAC2X_RX_VT_GET_BSS_COLOR(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_BSS_COLOR(prRxStatusGroup5);
 		prRadiotapInfo->u2BeamChange =
 			HAL_MAC_CONNAC2X_RX_VT_GET_BEAM_CHANGE(
 				prRxStatusGroup5);
 		prRadiotapInfo->u2UlDl =
-			HAL_MAC_CONNAC2X_RX_VT_GET_UL_DL(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_UL_DL(prRxStatusGroup5);
 		prRadiotapInfo->u2DataDcm =
-			HAL_MAC_CONNAC2X_RX_VT_GET_DCM(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_DCM(prRxStatusGroup5);
 		prRadiotapInfo->u2SpatialReuse1 =
 			HAL_MAC_CONNAC2X_RX_VT_GET_SPATIAL_REUSE1(
 				prRxStatusGroup5);
@@ -908,14 +876,11 @@ uint8_t nic_rxd_v2_fill_radiotap(
 			HAL_MAC_CONNAC2X_RX_VT_GET_SPATIAL_REUSE4(
 				prRxStatusGroup5);
 		prRadiotapInfo->u2Ltf =
-			HAL_MAC_CONNAC2X_RX_VT_GET_LTF(
-				prRxStatusGroup5) + 1;
+			HAL_MAC_CONNAC2X_RX_VT_GET_LTF(prRxStatusGroup5) + 1;
 		prRadiotapInfo->u2Doppler =
-			HAL_MAC_CONNAC2X_RX_VT_GET_DOPPLER(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_DOPPLER(prRxStatusGroup5);
 		prRadiotapInfo->u2Txop =
-			HAL_MAC_CONNAC2X_RX_VT_GET_TXOP(
-				prRxStatusGroup5);
+			HAL_MAC_CONNAC2X_RX_VT_GET_TXOP(prRxStatusGroup5);
 	}
 
 	return TRUE;

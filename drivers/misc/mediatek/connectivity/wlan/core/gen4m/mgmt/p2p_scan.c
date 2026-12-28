@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+// SPDX-License-Identifier: BSD-2-Clause
 /*
- ** Id: @(#) p2p_scan.c@@
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "p2p_scan.c"
@@ -76,6 +26,7 @@
 
 #include "precomp.h"
 
+#if CFG_ENABLE_WIFI_DIRECT
 /*******************************************************************************
  *                              C O N S T A N T S
  ******************************************************************************
@@ -112,15 +63,17 @@
  */
 
 void
-scanP2pProcessBeaconAndProbeResp(IN struct ADAPTER *prAdapter,
-		 IN struct SW_RFB *prSwRfb,
-		 IN uint32_t *prStatus,
-		 IN struct BSS_DESC *prBssDesc,
-		 IN struct WLAN_BEACON_FRAME *prWlanBeaconFrame)
+scanP2pProcessBeaconAndProbeResp(struct ADAPTER *prAdapter,
+		 struct SW_RFB *prSwRfb,
+		 uint32_t *prStatus,
+		 struct BSS_DESC *prBssDesc,
+		 struct WLAN_BEACON_FRAME *prWlanBeaconFrame)
 {
 	u_int8_t fgIsBeacon = FALSE;
 	u_int8_t fgIsSkipThisBeacon = FALSE;
 	u_int8_t fgIsP2pNetRegistered = FALSE;
+	u_int8_t fgScanSpecificSSID = FALSE;
+	void *prScanRequest = NULL;
 
 	/* Sanity check for p2p net device state */
 	GLUE_SPIN_LOCK_DECLARATION();
@@ -149,13 +102,13 @@ scanP2pProcessBeaconAndProbeResp(IN struct ADAPTER *prAdapter,
 		struct BSS_INFO *prP2pBssInfo =
 			(struct BSS_INFO *) NULL;
 
-		for (u4Idx = 0; u4Idx < prAdapter->ucHwBssIdNum; u4Idx++) {
+		for (u4Idx = 0; u4Idx < prAdapter->ucSwBssIdNum; u4Idx++) {
 			/* Check BSS for P2P. */
 			/* Check BSSID. */
 			prP2pBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter,
 					(uint8_t) u4Idx);
 
-			if (!IS_BSS_ACTIVE(prP2pBssInfo))
+			if ((!prP2pBssInfo) || (!IS_BSS_ACTIVE(prP2pBssInfo)))
 				continue;
 
 			if ((prP2pBssInfo->eNetworkType != NETWORK_TYPE_P2P) ||
@@ -169,29 +122,52 @@ scanP2pProcessBeaconAndProbeResp(IN struct ADAPTER *prAdapter,
 			}
 			/* P2P GC */
 			/* Connected */
-			if ((prP2pBssInfo->eCurrentOPMode ==
-					OP_MODE_INFRASTRUCTURE) &&
-				(prP2pBssInfo->eConnectionState ==
-					MEDIA_STATE_CONNECTED)) {
-				fgIsSkipThisBeacon = TRUE;
-				/* First Time. */
-				if ((!prP2pBssInfo->ucDTIMPeriod)) {
-					prP2pBssInfo->ucDTIMPeriod =
-						prBssDesc->ucDTIMPeriod;
-					nicPmIndicateBssConnected(
-					prAdapter,
+			if (prP2pBssInfo->eCurrentOPMode !=
+				OP_MODE_INFRASTRUCTURE ||
+			    prP2pBssInfo->eConnectionState !=
+				MEDIA_STATE_CONNECTED)
+				continue;
+
+			fgIsSkipThisBeacon = TRUE;
+			/* First Time. */
+			if (!prP2pBssInfo->ucDTIMPeriod) {
+				prP2pBssInfo->ucDTIMPeriod =
+					prBssDesc->ucDTIMPeriod;
+				nicPmIndicateBssConnected(prAdapter,
 					prP2pBssInfo->ucBssIndex);
-				}
 			}
 
+#if (CFG_P2P2_SUPPORT_CAP_NOTIFICATION == 1)
+			if (prP2pBssInfo->fgReSyncCap) {
+				struct STA_RECORD *prStarec;
+
+				prP2pBssInfo->fgReSyncCap = FALSE;
+
+				prStarec = prP2pBssInfo->prStaRecOfAP;
+				p2pRlmReSyncCapAfterCsa(prAdapter,
+							prP2pBssInfo,
+							prStarec);
+			}
+#endif /* CFG_P2P2_SUPPORT_CAP_NOTIFICATION */
 		}
 
 	}
 
-	/* Skip report beacon to upper layer if no p2p scan */
-	if (prAdapter->prGlueInfo->prP2PDevInfo->prScanRequest == NULL &&
-			fgIsBeacon)
+	/* Skip report beacon to upper layer if no p2p scan. Note that a p2p
+	 * device may scan a specific SSID when it tries to join the GO. The
+	 * scan requests may be mixed up with wlan's scan requests. In this
+	 * case, we still need to report beacon to supplicant. Otherwise,
+	 * supplicant may not be able to find WPS IE and result in inviation
+	 * fails.
+	 */
+	prScanRequest = kalGetP2pDevScanReq(prAdapter->prGlueInfo);
+	fgScanSpecificSSID =
+		kalGetP2pDevScanSpecificSSID(prAdapter->prGlueInfo);
+	if (fgIsBeacon && prScanRequest == NULL && !fgScanSpecificSSID) {
+		DBGLOG(P2P, TRACE,
+			"Skip beacon, p2pScanRequest NULL, scanSpecificSSID NULL\n");
 		fgIsSkipThisBeacon = TRUE;
+	}
 
 	if (fgIsBeacon && fgIsSkipThisBeacon) {
 		/* Only report Probe Response frame
@@ -225,6 +201,9 @@ scanP2pProcessBeaconAndProbeResp(IN struct ADAPTER *prAdapter,
 			prBssDesc->ucRCPI,
 			prBssDesc->rUpdateTime);
 
+		DBGLOG_MEM8(P2P, LOUD, prSwRfb->pvHeader,
+				prSwRfb->u2PacketLen);
+
 		kalP2PIndicateBssInfo(prAdapter->prGlueInfo,
 				(uint8_t *) prSwRfb->pvHeader,
 				(uint32_t) prSwRfb->u2PacketLen,
@@ -234,17 +213,15 @@ scanP2pProcessBeaconAndProbeResp(IN struct ADAPTER *prAdapter,
 	} while (FALSE);
 }
 
-void scnEventReturnChannel(IN struct ADAPTER *prAdapter,
-		IN uint8_t ucScnSeqNum)
+void scnEventReturnChannel(struct ADAPTER *prAdapter,
+		uint8_t ucScnSeqNum)
 {
 
-	struct CMD_SCAN_CANCEL rCmdScanCancel;
+	struct CMD_SCAN_CANCEL rCmdScanCancel = {0};
 
 	/* send cancel message to firmware domain */
 	rCmdScanCancel.ucSeqNum = ucScnSeqNum;
 	rCmdScanCancel.ucIsExtChannel = (uint8_t) FALSE;
-	rCmdScanCancel.aucReserved[0] = 0;
-	rCmdScanCancel.aucReserved[1] = 0;
 
 	wlanSendSetQueryCmd(prAdapter,
 			    CMD_ID_SCAN_CANCEL,
@@ -254,30 +231,44 @@ void scnEventReturnChannel(IN struct ADAPTER *prAdapter,
 			    (uint8_t *)&rCmdScanCancel, NULL, 0);
 }				/* scnEventReturnChannel */
 
-void scanRemoveAllP2pBssDesc(IN struct ADAPTER *prAdapter)
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+static u_int8_t scanP2pNeedTriggerMlScan(struct ADAPTER *prAdapter,
+	struct BSS_DESC_SET *prBssDescSet,
+	struct BSS_DESC *prBssDesc)
 {
-	struct LINK *prBSSDescList;
-	struct BSS_DESC *prBssDesc;
-	struct BSS_DESC *prBSSDescNext;
+	u_int8_t fgIsMlEnable =
+		mldIsMultiLinkEnabled(prAdapter, NETWORK_TYPE_P2P, FALSE);
 
-	ASSERT(prAdapter);
-
-	prBSSDescList = &(prAdapter->rWifiVar.rScanInfo.rBSSDescList);
-
-	/* Search BSS Desc from current SCAN result list. */
-	LINK_FOR_EACH_ENTRY_SAFE(prBssDesc, prBSSDescNext, prBSSDescList,
-		rLinkEntry, struct BSS_DESC) {
-		scanRemoveP2pBssDesc(prAdapter, prBssDesc);
+	/* mlo NOT enabled or peer is non-mlo */
+	if (!fgIsMlEnable ||
+	    prBssDesc->rMlInfo.fgMldType == MLD_TYPE_ICV_METHOD_V1 ||
+	    prBssDesc->rMlInfo.fgValid == FALSE ||
+	    prBssDesc->rMlInfo.ucMaxSimuLinks <= 1) {
+		DBGLOG(P2P, TRACE,
+		       "[ML] do not trigger ML scan enable=%u, type=%u, valid=%u, maxSimuLinks=%u\n",
+		       fgIsMlEnable,
+		       prBssDesc->rMlInfo.fgMldType,
+		       prBssDesc->rMlInfo.fgValid,
+		       prBssDesc->rMlInfo.ucMaxSimuLinks);
+		return FALSE;
 	}
-}				/* scanRemoveAllP2pBssDesc */
 
-void scanRemoveP2pBssDesc(IN struct ADAPTER *prAdapter,
-		IN struct BSS_DESC *prBssDesc)
-{
-}				/* scanRemoveP2pBssDesc */
+	/*
+	 * peer is mld with multi links and
+	 * peer's multi links scanned including main link
+	 */
+	if (prBssDescSet->ucLinkNum > 1 &&
+	    prBssDesc->rMlInfo.ucLinkId == 0)
+		return FALSE;
 
-struct BSS_DESC *scanP2pSearchDesc(IN struct ADAPTER *prAdapter,
-		IN struct P2P_CONNECTION_REQ_INFO *prConnReqInfo)
+	return TRUE;
+}
+#endif
+
+struct BSS_DESC *scanP2pSearchDesc(struct ADAPTER *prAdapter,
+		struct BSS_INFO *prBssInfo,
+		struct P2P_CONNECTION_REQ_INFO *prConnReqInfo,
+		struct P2P_JOIN_INFO *prJoinInfo)
 {
 	struct BSS_DESC *prCandidateBssDesc = (struct BSS_DESC *) NULL,
 		*prBssDesc = (struct BSS_DESC *) NULL;
@@ -358,5 +349,40 @@ struct BSS_DESC *scanP2pSearchDesc(IN struct ADAPTER *prAdapter,
 
 	} while (FALSE);
 
+	if (prJoinInfo) {
+		struct BSS_DESC_SET *prBssDescSet = &prJoinInfo->rBssDescSet;
+
+		if (prCandidateBssDesc) {
+			/* setup primary link */
+			prBssDescSet->ucLinkNum = 1;
+			prBssDescSet->aprBssDescW[0] =
+				&prBssDescSet->arBssDescWPool[0];
+			scanFillBssDescW(prBssDescSet->aprBssDescW[0],
+				prCandidateBssDesc);
+			prBssDescSet->prMainBssDesc = prCandidateBssDesc;
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+			p2pScanFillSecondaryLink(prAdapter, prBssInfo,
+						 prBssDescSet);
+			if (prBssDescSet->ucLinkNum > 1)
+				prCandidateBssDesc =
+					prBssDescSet->prMainBssDesc;
+
+			if (scanP2pNeedTriggerMlScan(prAdapter,
+						     prBssDescSet,
+						     prCandidateBssDesc)) {
+				DBGLOG(P2P, INFO, "Enable ML probe\n");
+				prCandidateBssDesc = NULL;
+				kalMemZero(prBssDescSet, sizeof(*prBssDescSet));
+				prJoinInfo->fgNeedMlScan = TRUE;
+			}
+#endif
+		} else {
+			prBssDescSet->ucLinkNum = 0;
+			prBssDescSet->prMainBssDesc = NULL;
+		}
+	}
+
 	return prCandidateBssDesc;
 }				/* scanP2pSearchDesc */
+#endif /* CFG_ENABLE_WIFI_DIRECT */

@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: //Department/DaVinci/TRUNK/MT6620_5931_WiFi_Driver/include/mgmt/wnm.h#1
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file  wnm.h
@@ -92,23 +42,32 @@ struct TIMINGMSMT_PARAM {
 };
 
 struct BSS_TRANSITION_MGT_PARAM {
+	/* bssidx to response */
+	uint8_t ucRspBssIndex;
 	/* for Query */
 	uint8_t ucQueryDialogToken;
 	uint8_t fgWaitBtmRequest;
 	/* for Request */
 	uint8_t ucDialogToken;
 	uint8_t ucRequestMode;
-	uint16_t u2DisassocTimer;
+	uint32_t u4ReauthDelay;
 	uint16_t u2TermDuration;
 	uint8_t aucTermTsf[8];
 	uint8_t ucSessionURLLen;
 	uint8_t aucSessionURL[255];
+	uint8_t ucDisImmiState;
+	uint8_t aucBSSID[MAC_ADDR_LEN];
+#if CFG_EXT_ROAMING_WTC
+	uint8_t ucIsCisco;
+#endif
 	/* for Respone */
 	uint8_t fgPendingResponse:1;
 	uint8_t fgIsMboPresent:1;
-	uint8_t fgWaitBtmRespDone:1;
-	u_int8_t fgReserved:5;
+	u_int8_t fgReserved:6;
 	uint8_t ucStatusCode;
+#if CFG_EXT_ROAMING_WTC
+	uint8_t ucVsieReasonCode;
+#endif
 };
 
 /*******************************************************************************
@@ -133,6 +92,17 @@ struct BSS_TRANSITION_MGT_PARAM {
 #define WNM_BSS_TM_REQ_DISASSOC_IMMINENT BIT(2)
 #define WNM_BSS_TM_REQ_BSS_TERMINATION_INCLUDED BIT(3)
 #define WNM_BSS_TM_REQ_ESS_DISASSOC_IMMINENT BIT(4)
+#define WNM_BSS_TM_REQ_LINK_REMOVAL_IMMINENT BIT(5)
+
+#define BSS_TRANSITION_MGT_STATUS_ACCEPT			0
+#define BSS_TRANSITION_MGT_STATUS_UNSPECIFIED			1
+#define BSS_TRANSITION_MGT_STATUS_NEED_SCAN			2
+#define BSS_TRANSITION_MGT_STATUS_CAND_NO_CAPACITY		3
+#define BSS_TRANSITION_MGT_STATUS_TERM_UNDESIRED		4
+#define BSS_TRANSITION_MGT_STATUS_TERM_DELAY_REQUESTED		5
+#define BSS_TRANSITION_MGT_STATUS_CAND_LIST_PROVIDED		6
+#define BSS_TRANSITION_MGT_STATUS_CAND_NO_CANDIDATES		7
+#define BSS_TRANSITION_MGT_STATUS_LEAVING_ESS			8
 
 /* IEEE Std 802.11-2012 - Table 8-253 */
 enum BSS_TRANS_MGMT_STATUS_CODE {
@@ -159,26 +129,39 @@ enum BSS_TRANS_MGMT_STATUS_CODE {
  *******************************************************************************
  */
 
-void wnmWNMAction(IN struct ADAPTER *prAdapter,
-		  IN struct SW_RFB *prSwRfb);
+void wnmWNMAction(struct ADAPTER *prAdapter,
+		  struct SW_RFB *prSwRfb);
 
-void wnmReportTimingMeas(IN struct ADAPTER *prAdapter,
-			 IN uint8_t ucStaRecIndex, IN uint32_t u4ToD,
-			 IN uint32_t u4ToA);
+void wnmReportTimingMeas(struct ADAPTER *prAdapter,
+			 uint8_t ucStaRecIndex, uint32_t u4ToD,
+			 uint32_t u4ToA);
 
 #if WNM_UNIT_TEST
 void wnmTimingMeasUnitTest1(struct ADAPTER *prAdapter,
 			    uint8_t ucStaRecIndex);
 #endif
 
-void wnmRecvBTMRequest(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb);
+void wnmSendBTMQueryFrame(struct ADAPTER *prAdapter,
+		 struct STA_RECORD *prStaRec, uint8_t ucQueryReason);
 
-void wnmSendBTMQueryFrame(IN struct ADAPTER *prAdapter,
-		 IN struct STA_RECORD *prStaRec, IN uint8_t ucQueryReason);
+#if CFG_SUPPORT_802_11V_BTM_OFFLOAD
+void wnmRecvBTMRequest(struct ADAPTER *prAdapter, struct SW_RFB *prSwRfb);
 
-uint8_t wnmSendBTMResponse(IN struct ADAPTER *prAdapter,
-	IN const uint8_t *aucBssid, IN uint8_t ucStatus,
-	IN uint8_t ucReason, IN uint8_t ucBssIndex);
+void wnmSendBTMResponseFrame(struct ADAPTER *adapter,
+	struct STA_RECORD *staRec, PFN_TX_DONE_HANDLER pfTxDoneHandler,
+	uint8_t dialogToken, uint8_t status, uint8_t reason, uint8_t delay,
+	const uint8_t *bssid);
+#endif /* CFG_SUPPORT_802_11V_BTM_OFFLOAD */
+
+#if CFG_AP_80211V_SUPPORT
+void wnmMulAPAgentSendBTMRequestFrame(
+			struct ADAPTER *prAdapter,
+			struct STA_RECORD *prStaRec,
+			struct PARAM_CUSTOM_BTM_REQ_STRUCT *prSetBtmReqInfo);
+
+void wnmMulAPAgentRecvBTMResponse(struct ADAPTER *prAdapter,
+	struct SW_RFB *prSwRfb);
+#endif /* CFG_AP_80211V_SUPPORT */
 
 /*******************************************************************************
  *                              F U N C T I O N S

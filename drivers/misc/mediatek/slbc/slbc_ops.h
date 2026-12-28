@@ -9,6 +9,78 @@
 #include <linux/list.h>
 #include <linux/bitops.h>
 
+#ifndef SLC_DATA_MAGIC
+#define SLC_DATA_MAGIC 0x51ca11ca
+#endif
+
+/* SLC all-cache mode IDs used by the Android 6.12 display stack. */
+enum slc_ach_uid {
+	ID_PD,
+	ID_CPU,
+	ID_GPU,
+	ID_GPU_W,
+	ID_OVL_R,
+	ID_VDEC_FRAME,
+	ID_VDEC_UBE,
+	ID_SMMU,
+	ID_MD,
+	ID_ADSP,
+	ID_AOV,
+	ID_IMG,
+	ID_CAM,
+	ID_MAE,
+	ID_DMR,
+	ID_OD,
+	ID_DBI,
+	ID_NPU_ADL_DC,
+	ID_NPU,
+	ID_VENC_EC,
+	ID_SMMU_H,
+	ID_DUMMY,
+	ID_MAX,
+};
+
+struct slbc_gid_data {
+	unsigned int sign;
+	unsigned int buffer_fd;
+	unsigned int producer;
+	unsigned int consumer;
+	unsigned int height;
+	unsigned int width;
+	unsigned int dma_size;
+	unsigned int max_size;
+	unsigned int min_size;
+	unsigned int bw;
+	unsigned int fps;
+	unsigned int flag;
+	bool slb_like;
+};
+
+/*
+ * The 5.10-derived SLBC driver in this tree does not implement the newer
+ * GID/SLC-all-cache interface.  Keep the new display/MML code building and
+ * fall back to the classic SLC path.
+ */
+static inline int slbc_gid_request(enum slc_ach_uid uid, int *gid,
+				   struct slbc_gid_data *data)
+{
+	if (gid)
+		*gid = -1;
+	return -5;
+}
+static inline int slbc_gid_release(enum slc_ach_uid uid, int gid)
+{
+	return -5;
+}
+static inline int slbc_validate(enum slc_ach_uid uid, int gid)
+{
+	return -5;
+}
+static inline int slbc_invalidate(enum slc_ach_uid uid, int gid)
+{
+	return -5;
+}
+
 /* error code */
 #define EWAIT_RELEASE		1 /* wait for release */
 #define ENOT_AVAILABLE		2 /* not available for now */
@@ -50,6 +122,19 @@ enum slbc_uid {
 	UID_TEST_CACHE,
 	UID_TEST_ACP,
 	UID_DISP,
+	UID_AOV_DC,
+	UID_AOV_APU,
+	UID_AISR_APU,
+	UID_AISR_MML,
+	UID_SH_P1,
+	UID_SMT,
+	UID_APU,
+	UID_AOD,
+	UID_BIF,
+	UID_MM_VENC_SL,
+	UID_SENSOR,
+	UID_MM_VENC_FHD,
+	UID_MM_VENC_EXT,
 	UID_MAX,
 };
 
@@ -61,6 +146,9 @@ enum slbc_uid {
 
 #define UID_MM_BITS_3 (BIT(UID_MML) | BIT(UID_DISP))
 #define BIT_IN_MM_BITS_3(x) ((x) & UID_MM_BITS_3)
+
+#define UID_MM_BITS_4 (BIT(UID_AISR_APU) | BIT(UID_AISR_MML))
+#define BIT_IN_MM_BITS_4(x) ((x) & UID_MM_BITS_4)
 
 enum slbc_type {
 	TP_BUFFER = 0,
@@ -103,6 +191,7 @@ struct slbc_data {
 	unsigned int sid;
 	unsigned int slot_used;
 	void *config;
+	void *user_cb_data;
 	int ref;
 	int pwr_ref;
 	struct slbc_data *private;
@@ -124,8 +213,13 @@ struct slbc_ops {
 	struct list_head node;
 	struct slbc_data *data;
 	int (*activate)(struct slbc_data *data);
-	void (*deactivate)(struct slbc_data *data);
+	int (*deactivate)(struct slbc_data *data);
 };
+
+static inline int slbc_register_activate_ops(struct slbc_ops *ops)
+{
+	return 0;
+}
 
 extern int slbc_enable;
 extern char *slbc_uid_str[UID_MAX];

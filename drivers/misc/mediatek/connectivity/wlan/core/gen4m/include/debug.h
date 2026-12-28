@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- ** Id: include/debug.h
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   debug.h
@@ -67,27 +17,33 @@
  *                         C O M P I L E R   F L A G S
  *******************************************************************************
  */
-#ifndef BUILD_QA_DBG
-#define BUILD_QA_DBG 0
+#ifndef DBG_DISABLE_ALL_LOG
+#define DBG_DISABLE_ALL_LOG             0
 #endif
 
-#define DBG_DISABLE_ALL_LOG             1
+/*------------------------------------------------------------------------------
+ * Disable chip debug info
+ * Default 0, if need, define 1 in makefile
+ *------------------------------------------------------------------------------
+ */
+#ifndef DBG_DISABLE_ALL_INFO
+#define DBG_DISABLE_ALL_INFO	0
+#endif
 
 /*******************************************************************************
  *                    E X T E R N A L   R E F E R E N C E S
  *******************************************************************************
  */
 #include "gl_typedef.h"
+#include "gl_vendor.h"
 
 extern u_int8_t wlan_fb_power_down;
-extern uint8_t aucDebugModule[];
+extern uint16_t au2DebugModule[];
 extern uint32_t au4LogLevel[];
-
-extern void set_logtoomuch_enable(int value) __attribute__((weak));
-extern int get_logtoomuch_enable(void) __attribute__((weak));
-extern uint32_t get_wifi_standalone_log_mode(void) __attribute__((weak));
-
 extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
+#if CFG_SUPPORT_SA_LOG
+extern uint32_t get_wifi_standalone_log_mode(void);
+#endif
 
 /*******************************************************************************
  *                              C O N S T A N T S
@@ -95,6 +51,7 @@ extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
  */
 /* Define debug category (class):
  * (1) ERROR (2) WARN (3) STATE (4) EVENT (5) TRACE (6) INFO (7) LOUD (8) TEMP
+ * (9) DEBUG
  */
 #define DBG_CLASS_ERROR         BIT(0)
 #define DBG_CLASS_WARN          BIT(1)
@@ -104,20 +61,28 @@ extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
 #define DBG_CLASS_INFO          BIT(5)
 #define DBG_CLASS_LOUD          BIT(6)
 #define DBG_CLASS_TEMP          BIT(7)
-#define DBG_CLASS_MASK          BITS(0, 7)
+#define DBG_CLASS_DEBUG         BIT(8)
+#define DBG_CLASS_MASK          BITS(0, 8)
 
 #define DBG_LOG_LEVEL_DEFAULT \
-	(DBG_CLASS_ERROR)
+	(DBG_CLASS_ERROR | \
+	DBG_CLASS_WARN | \
+	DBG_CLASS_STATE | \
+	DBG_CLASS_EVENT | \
+	DBG_CLASS_INFO | \
+	DBG_CLASS_DEBUG)
 #define DBG_LOG_LEVEL_MORE \
 	(DBG_LOG_LEVEL_DEFAULT | \
-	DBG_CLASS_TRACE | \
+	DBG_CLASS_TRACE)
+#define DBG_LOG_LEVEL_EXTREME \
+	(DBG_LOG_LEVEL_MORE | \
+	DBG_CLASS_LOUD)
+#define DBG_LOG_LEVEL_UV \
+	(DBG_CLASS_ERROR | \
 	DBG_CLASS_WARN | \
 	DBG_CLASS_STATE | \
 	DBG_CLASS_EVENT | \
 	DBG_CLASS_INFO)
-#define DBG_LOG_LEVEL_EXTREME \
-	(DBG_LOG_LEVEL_MORE | \
-	DBG_CLASS_LOUD)
 
 #if defined(LINUX)
 #define DBG_PRINTF_64BIT_DEC    "lld"
@@ -133,15 +98,17 @@ extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
 #define DEG_HIF_PSE             BIT(4)
 #define DEG_HIF_PLE             BIT(5)
 #define DEG_HIF_MAC             BIT(6)
+#define DEG_HIF_PLATFORM_DBG    BIT(7)
 
 #define DEG_HIF_DEFAULT_DUMP					\
 	(DEG_HIF_HOST_CSR | DEG_HIF_PDMA | DEG_HIF_DMASCH |	\
-	 DEG_HIF_PSE | DEG_HIF_PLE)
+	 DEG_HIF_PSE | DEG_HIF_PLE | DEG_HIF_PLATFORM_DBG)
 
-#define HIF_CHK_TX_HANG         BIT(1)
+#define HIF_CHK_TX_TIMEOUT      BIT(1)
 #define HIF_DRV_SER             BIT(2)
 #define HIF_TRIGGER_FW_DUMP     BIT(3)
-#define HIF_CHK_MD_TX_HANG      BIT(4)
+#define HIF_CHK_MD_TX_TIMEOUT   BIT(4)
+#define HIF_CHK_MD_RX_STALL     BIT(5)
 
 #define DUMP_MEM_SIZE 64
 
@@ -151,8 +118,19 @@ extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
 #endif
 
 #define CFG_STAT_DBG_PEER_NUM		10
-#define AGG_RANGE_SEL_4BYTE_NUM		4
 
+#if (CFG_SUPPORT_CONNAC3X == 1)
+#define AGG_RANGE_SEL_4BYTE_NUM		8
+#else
+#define AGG_RANGE_SEL_4BYTE_NUM		4
+#endif
+
+#if (CFG_SUPPORT_CONNAC3X == 1)
+#define AGG_RANGE_SEL_0_MASK		BITS(0, 9)
+#define AGG_RANGE_SEL_0_OFFSET		0
+#define AGG_RANGE_SEL_1_MASK		BITS(16, 25)
+#define AGG_RANGE_SEL_1_OFFSET		16
+#else
 #define AGG_RANGE_SEL_0_MASK		BITS(0, 7)
 #define AGG_RANGE_SEL_0_OFFSET		0
 #define AGG_RANGE_SEL_1_MASK		BITS(8, 15)
@@ -167,11 +145,23 @@ extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
 #define AGG_RANGE_SEL_5_OFFSET		AGG_RANGE_SEL_1_OFFSET
 #define AGG_RANGE_SEL_6_MASK		AGG_RANGE_SEL_2_MASK
 #define AGG_RANGE_SEL_6_OFFSET		AGG_RANGE_SEL_2_OFFSET
+#endif
 
-#define DBG_PLE_INT_TX_MASK        BIT(8)
+#define DBG_PLE_INT_MOD_RX				0
+#define DBG_PLE_INT_MOD_TX				1
+#define DBG_PLE_INT_MOD_UMAC			4
+#define DBG_PLE_INT_MOD_WFDMA			5
+#define DBG_PLE_INT_MOD_SEC				10
+
+#define DBG_PLE_INT_REASON_MANUAL		0
+#define DBG_PLE_INT_REASON_UMAC_TX		1
+#define DBG_PLE_INT_REASON_UMAC_RX		2
+#define DBG_PLE_INT_REASON_WFDMA		5
+
 #define DBG_PLE_INT_FW_SYNC_MASK   BIT(29)
 #define DBG_PLE_INT_DRV_SYNC_MASK  BIT(30)
 #define DBG_PLE_INT_TRIGGER_MASK   BIT(31)
+#define DBG_PLE_INT_MODULE_SHIFT   8
 #define DBG_PLE_INT_BAND_BSS_SHIFT 14
 #define DBG_PLE_INT_VER_SHIFT      24
 #define DBG_PLE_INT_FW_READY_MASK  0xFFFF
@@ -181,7 +171,7 @@ extern struct MIB_INFO_STAT g_arMibInfo[ENUM_BAND_NUM];
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
-/* Define debug module index */
+/* Define debug module index, sync with apcDbModuleName */
 enum ENUM_DBG_MODULE {
 	DBG_INIT_IDX = 0,	/* 0x00 *//* For driver initial */
 	DBG_HAL_IDX,		/* 0x01 *//* For HAL(HW) Layer */
@@ -218,12 +208,24 @@ enum ENUM_DBG_MODULE {
 	DBG_WNM_IDX,		/* 0x20 *//* WNM */
 	DBG_WMM_IDX,		/* 0x21 *//* WMM */
 	DBG_TRACE_IDX,		/* 0x22 *//* TRACE *//* don't add before */
-	DBG_TWT_REQUESTER_IDX,
-	DBG_TWT_PLANNER_IDX,
-	DBG_RRM_IDX,
-#if CFG_SUPPORT_NAN
-	DBG_NAN_IDX,
-#endif
+	DBG_TWT_REQUESTER_IDX,	/* 0x23 *//* TWT REQ */
+	DBG_TWT_PLANNER_IDX,	/* 0x24 *//* TWT Planner */
+	DBG_TWT_RESPONDER_IDX,	/* 0x25 *//* TWT Hotspot */
+	DBG_SMC_IDX,		/* 0x26 *//* SMC */
+	DBG_RRM_IDX,		/* 0x27 *//* radio resource management */
+	DBG_ML_IDX,		/* 0x28 *//* multi-link operation */
+	DBG_RTT_IDX,		/* 0x29 */
+	DBG_NAN_IDX,		/* 0x2A */
+	DBG_ICS_IDX,		/* 0x2B *//* In-chip sniffer */
+	DBG_HIF_WMM_ENHANCE_IDX,/* 0x2C */
+	DBG_APS_IDX,		/* 0x2D *//* AP selection */
+	DBG_SA_IDX,		/* 0x2E *//* standalone log */
+	DBG_MET_IDX,		/* 0x2F *//* Connsys MET log */
+	DBG_FILS_IDX,		/* 0x30 *//* FILS */
+	DBG_AM_IDX,		/* 0x31 *//* ARP Monitor */
+	DBG_CCM_IDX,		/* 0x32 *//* CCM */
+	DBG_PASN_IDX,		/* 0x33 *//* PASN */
+	DBG_UNI_FWDL_IDX,	/* 0x34 *//* UNI_FWDL */
 	DBG_MODULE_NUM		/* Notice the XLOG check */
 };
 enum ENUM_DBG_ASSERT_CTRL_LEVEL {
@@ -235,6 +237,16 @@ enum ENUM_DBG_ASSERT_PATH {
 	DBG_ASSERT_PATH_WIFI,
 	DBG_ASSERT_PATH_WMT
 };
+enum ENUM_MCU_DBG_FLAG {
+	DBG_MCU_DBG_CURRENT_PC,
+	DBG_MCU_DBG_ALL
+};
+
+enum FAIL_SCENARIO {
+	SLEEP = 0,
+	SLAVENORESP,
+};
+
 
 struct wfdma_group_info {
 	char name[20];
@@ -258,6 +270,8 @@ struct CODA_CR_INFO {
 	uint32_t u4Shift;
 };
 
+#define DMASHDL_LITE_LMAC_QUEUE_MAX_NUM 100
+
 enum ENUM_DMASHDL_GROUP_IDX {
 	ENUM_DMASHDL_GROUP_0 = 0,
 	ENUM_DMASHDL_GROUP_1,
@@ -275,21 +289,27 @@ enum ENUM_DMASHDL_GROUP_IDX {
 	ENUM_DMASHDL_GROUP_13,
 	ENUM_DMASHDL_GROUP_14,
 	ENUM_DMASHDL_GROUP_15,
-	ENUM_DMASHDL_GROUP_NUM
+	ENUM_DMASHDL_GROUP_NUM,
+	ENUM_DMASHDL_LITE_GROUP_NUM = 64
 };
 
 struct DMASHDL_CFG {
 	u_int8_t fgSlotArbiterEn;
 	uint16_t u2PktPleMaxPage;
 	uint16_t u2PktPseMaxPage;
-	u_int8_t afgRefillEn[ENUM_DMASHDL_GROUP_NUM];
-	uint16_t au2MaxQuota[ENUM_DMASHDL_GROUP_NUM];
-	uint16_t au2MinQuota[ENUM_DMASHDL_GROUP_NUM];
-	uint8_t aucQueue2Group[ENUM_DMASHDL_GROUP_NUM * 2];
+	u_int8_t afgRefillEn[ENUM_DMASHDL_LITE_GROUP_NUM];
+	uint32_t u4RefillCtrl;
+	uint16_t au2MaxQuota[ENUM_DMASHDL_LITE_GROUP_NUM];
+	uint16_t au2MinQuota[ENUM_DMASHDL_LITE_GROUP_NUM];
+	uint8_t aucQueue2Group[DMASHDL_LITE_LMAC_QUEUE_MAX_NUM];
+	uint32_t u4Queue2Group[DMASHDL_LITE_LMAC_QUEUE_MAX_NUM >> 2];
 	uint8_t aucPriority2Group[ENUM_DMASHDL_GROUP_NUM];
+	uint32_t u4Priority2Group[2];
 	uint16_t u2HifAckCntTh;
 	uint16_t u2HifGupActMap;
 	uint32_t u4GroupNum;
+	uint8_t ucQueueNum;
+	uint8_t ucPriorityNum;
 
 	struct CODA_CR_INFO rPlePacketMaxSize;
 	struct CODA_CR_INFO rPsePacketMaxSize;
@@ -310,6 +330,16 @@ struct DMASHDL_CFG {
 	struct CODA_CR_INFO rStatusRdFreePageCnt;
 	struct CODA_CR_INFO rHifPgInfoHifRsvCnt;
 	struct CODA_CR_INFO rHifPgInfoHifSrcCnt;
+
+	/* lite */
+	uint16_t u2PleTotalPageSize;
+	uint16_t u2PseTotalPageSize;
+	struct CODA_CR_INFO rMainControl;
+	struct CODA_CR_INFO rPleTotalPageSize;
+	struct CODA_CR_INFO rPseTotalPageSize;
+	struct CODA_CR_INFO rGroupSnChk;
+	struct CODA_CR_INFO rGroupUdfChk;
+	struct CODA_CR_INFO rStatusRdGp0AckCnt;
 };
 
 struct PLE_TOP_CR {
@@ -476,6 +506,7 @@ struct CHIP_DBG_OPS {
 	void (*showDmaschInfo)(struct ADAPTER *prAdapter);
 	void (*dumpMacInfo)(struct ADAPTER *prAdapter);
 	void (*dumpTxdInfo)(struct ADAPTER *prAdapter, uint8_t *tmac_info);
+	void (*dumpWfBusSectionA)(struct ADAPTER *prAdapter);
 	uint32_t (*getFwDebug)(struct ADAPTER *prAdapter);
 	void (*setFwDebug)(struct ADAPTER *prAdapter, bool fgTrigger,
 			   uint32_t u4SetMask, uint32_t u4ClrMask);
@@ -484,13 +515,11 @@ struct CHIP_DBG_OPS {
 		uint32_t u4Index,
 		char *pcCommand,
 		int32_t i4TotalLen);
-#if (CFG_SUPPORT_CONNAC2X == 1)
-	int32_t (*showUmacFwtblInfo)(
+	int32_t (*showUmacWtblInfo)(
 		struct ADAPTER *prAdapter,
 		uint32_t u4Index,
 		char *pcCommand,
 		int32_t i4TotalLen);
-#endif /* CFG_SUPPORT_CONNAC2X == 1 */
 	void (*showHifInfo)(struct ADAPTER *prAdapter);
 	void (*printHifDbgInfo)(struct ADAPTER *prAdapter);
 	int32_t (*show_rx_rate_info)(
@@ -498,6 +527,11 @@ struct CHIP_DBG_OPS {
 		char *pcCommand,
 		int32_t i4TotalLen,
 		uint8_t ucStaIdx);
+	void (*get_rssi_from_wtbl)(
+		struct ADAPTER *prAdapter, uint32_t u4Index,
+		int32_t *pi4Rssi0, int32_t *pi4Rssi1,
+		int32_t *pi4Rssi2, int32_t *pi4Rssi3
+	);
 	int32_t (*show_rx_rssi_info)(
 		struct ADAPTER *prAdapter,
 		char *pcCommand,
@@ -511,35 +545,61 @@ struct CHIP_DBG_OPS {
 		struct PARAM_GET_STA_STATISTICS *prQueryStaStatistics,
 		uint8_t fgResetCnt,
 		uint32_t u4StatGroup);
-#if defined(_HIF_PCIE) || defined(_HIF_AXI)
-	void (*show_wfdma_dbg_probe_info)(IN struct ADAPTER *prAdapter,
-		IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
-	void (*show_wfdma_wrapper_info)(IN struct ADAPTER *prAdapter,
-		IN enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-	int (*get_rx_rate_info)(
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	int32_t (*show_mld_info)(
 		struct ADAPTER *prAdapter,
-		uint8_t ucBssIdx,
-		uint32_t *pu4Rate,
-		uint32_t *pu4Nss,
-		uint32_t *pu4RxMode,
-		uint32_t *pu4FrMode,
-		uint32_t *pu4Sgi);
+		char *pcCommand,
+		int32_t i4TotalLen,
+		struct PARAM_MLD_REC *mld);
 #endif
+	void (*show_wfdma_dbg_probe_info)(struct ADAPTER *prAdapter,
+		enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
+#if defined(_HIF_PCIE) || defined(_HIF_AXI)
+	void (*show_wfdma_wrapper_info)(struct ADAPTER *prAdapter,
+		enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
 #endif
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+	int (*get_rx_rate_info)(
+		const uint32_t *prRxV,
+		struct RxRateInfo *prRxRateInfo);
+#endif
+	int32_t (*get_tx_info_from_txv)(
+		char *pcCommand, int i4TotalLen,
+		struct TX_VECTOR_BBP_LATCH *prTxV);
 
 #if CFG_SUPPORT_LLS
 	void (*get_rx_link_stats)(
-		IN struct ADAPTER *prAdapter,
-		IN struct SW_RFB *prRetSwRfb,
-		IN uint32_t u4RxVector0);
+		struct ADAPTER *prAdapter,
+		struct SW_RFB *prRetSwRfb,
+		uint32_t *pu4RxV);
 #endif
-};
-
-enum PKT_PHASE {
-	PHASE_XMIT_RCV,
-	PHASE_ENQ_QM,
-	PHASE_HIF_TX,
+	u_int8_t (*show_mcu_debug_info)(
+		struct ADAPTER *prAdapter,
+		uint8_t *pucBuf,
+		uint32_t u4Max,
+		uint8_t ucFlag,
+		uint32_t *pu4Length);
+#if (CFG_SUPPORT_DEBUG_SOP == 1)
+	u_int8_t (*show_debug_sop_info)(
+		struct ADAPTER *prAdapter,
+		uint8_t ucCase);
+#endif
+#if CFG_MTK_WIFI_WFDMA_WB
+	void (*show_wfdma_wb_info)(struct ADAPTER *prAdapter);
+#endif
+	void (*dumpwfsyscpupcr)(struct ADAPTER *prAdapter);
+	void (*dumpBusStatus)(struct ADAPTER *prAdapter);
+	u_int8_t (*dumpPcieStatus)(struct GLUE_INFO *prGlueInfo);
+#if (CFG_MTK_WIFI_CONNV3_SUPPORT == 1)
+	void (*dumpPcieCr)(void);
+	bool (*checkDumpViaBt)(struct ADAPTER *prAdapter);
+#endif
+#if CFG_MTK_WIFI_MBU
+	uint8_t (*getMbuTimeoutStatus)(void);
+#endif
+#if CFG_MTK_WIFI_DEVAPC
+	void (*showDevapcDebugInfo)(void);
+#endif
 };
 
 struct WLAN_DEBUG_INFO {
@@ -565,6 +625,45 @@ enum WAKE_DATA_TYPE {
 #define DBG_ASSERT_PATH_DEFAULT DBG_ASSERT_PATH_WIFI
 #endif
 #define DBG_ASSERT_CTRL_LEVEL_DEFAULT DBG_ASSERT_CTRL_LEVEL_ERROR
+
+enum WAIT_TO_PERIOD {
+	WLAN_WAIT_TIME_ONE_HALF = 1,
+	WLAN_WAIT_TIME_THREE_QUARTER
+};
+
+#if (CFG_SUPPORT_STATISTICS == 1)
+
+#define WAKE_MAX_CMD_EVENT_NUM		20
+#define WAKE_STR_BUFFER_LEN	(60 + 20 * WAKE_MAX_CMD_EVENT_NUM)
+
+struct WAKE_CMD_T {
+	uint8_t ucCmdId;
+	uint8_t ucFlagIsUesd;
+	uint16_t u2Cnt;
+};
+
+struct WAKE_EVENT_T {
+	uint8_t ucEventId;
+	uint8_t ucFlagIsUesd;
+	uint16_t u2Cnt;
+};
+
+struct WAKE_INFO_T {
+	struct WAKE_CMD_T arCmd[WAKE_MAX_CMD_EVENT_NUM];
+	uint8_t ucCmdCnt;
+	uint32_t u4TotalCmd;
+
+	struct WAKE_EVENT_T arEvent[WAKE_MAX_CMD_EVENT_NUM];
+	uint8_t ucEventCnt;
+	uint32_t u4TotalEvent;
+
+	uint32_t au4TxDataCnt[WLAN_WAKE_MAX_NUM];
+	uint32_t u4TxCnt;
+	uint32_t au4RxDataCnt[WLAN_WAKE_MAX_NUM];
+	uint32_t u4RxCnt;
+};
+#endif
+
 /*******************************************************************************
  *                            P U B L I C   D A T A
  *******************************************************************************
@@ -616,7 +715,7 @@ enum WAKE_DATA_TYPE {
 #define DIV2DEC(_dividend, _divisor) \
 		((_divisor) ? (((_dividend) * 100) / (_divisor)) % 100 : 0)
 /* for HIDE some information for user load */
-#ifdef BUILD_QA_DBG
+#if BUILD_QA_DBG
 #define HIDE(_str) _str
 #else
 #define HIDE(_str) "***"
@@ -630,90 +729,177 @@ enum WAKE_DATA_TYPE {
  */
 #define LOG_FUNC                kalPrint
 #define LOG_FUNC_LIMITED	kalPrintLimited
+#define TRACE_FUNC(_Module, _Class, _Str) \
+	DBGLOG(_Module, _Class, _Str, __func__)
 
-/* If __FUNCTION__ is already defined by compiler, we just use it. */
-#define DEBUGFUNC(_Func)
-/* Disabled due to AOSP
- * #if defined(__FUNCTION__)
- *    #define DEBUGFUNC(_Func)
- * #else
- *    #define DEBUGFUNC(_Func) static const char __FUNCTION__[] = _Func;
- * #endif
- */
 #if DBG_DISABLE_ALL_LOG
 #define DBGLOG(_Module, _Class, _Fmt, ...)
 #define DBGLOG_LIMITED(_Module, _Class, _Fmt, ...)
-#define DBGFWLOG(_Module, _Class, _Fmt, ...)
-#define TOOL_PRINTLOG(_Module, _Class, _Fmt, ...)
+#define DBGLOG_BY_OPTION(_Module, _Class, _isUnlimited, _Fmt, ...)
 #define DBGLOG_HEX(_Module, _Class, _StartAddr, _Length)
 #define DBGLOG_MEM8(_Module, _Class, _StartAddr, _Length)
 #define DBGLOG_MEM32(_Module, _Class, _StartAddr, _Length)
 #define DBGLOG_MEM128(_Module, _Class, _StartAddr, _Length)
+#define DBGDUMP_HEX(_Module, _Class, _Title, _StartAddr, _Length)
+#define DBGDUMP_MEM8(_Module, _Class, _Title, _StartAddr, _Length)
+#define DBGDUMP_MEM32(_Module, _Class, _Title, _StartAddr, _Length)
+#define DBGDUMP_MEM128(_Module, _Class, _Title, _StartAddr, _Length)
 #else
+#if CFG_SUPPORT_SA_LOG
+#define DBG_LOG_CLASS_SALOG \
+	(DBG_CLASS_ERROR | \
+	DBG_CLASS_WARN | \
+	DBG_CLASS_STATE | \
+	DBG_CLASS_EVENT)
+
 #define DBGLOG(_Mod, _Clz, _Fmt, ...) \
 	do { \
-		if ((aucDebugModule[DBG_##_Mod##_IDX] & \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
+			DBG_CLASS_##_Clz) == 0) \
+			break; \
+		LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ") " _Fmt, \
+			KAL_GET_CURRENT_THREAD_ID(), \
+			__func__, ##__VA_ARGS__); \
+		if ((DBG_CLASS_##_Clz & DBG_LOG_CLASS_SALOG) && \
+			(get_wifi_standalone_log_mode() == 1)) \
+			pr_info(WLAN_TAG _Fmt, ##__VA_ARGS__); \
+	} while (0)
+#define DBGLOG_LIMITED(_Mod, _Clz, _Fmt, ...) \
+	do { \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
+			DBG_CLASS_##_Clz) == 0) \
+			break; \
+		LOG_FUNC_LIMITED("[%u]%s:(" #_Mod " " #_Clz ") " _Fmt, \
+			KAL_GET_CURRENT_THREAD_ID(), \
+			__func__, ##__VA_ARGS__); \
+		if ((DBG_CLASS_##_Clz & DBG_LOG_CLASS_SALOG) && \
+			(get_wifi_standalone_log_mode() == 1)) \
+			pr_info_ratelimited(WLAN_TAG _Fmt, ##__VA_ARGS__); \
+	} while (0)
+#else
+#if CFG_SUPPORT_MULTI_CARD
+#define DBGLOG(_Mod, _Clz, _Fmt, ...) \
+	do { \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
+			 DBG_CLASS_##_Clz) == 0) \
+			break; \
+		LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ")(%s) " _Fmt, \
+			 KAL_GET_CURRENT_THREAD_ID(), \
+			 __func__, wlanGetWlanLog(), \
+			 ##__VA_ARGS__); \
+	} while (0)
+#else /* !CFG_SUPPORT_MULTI_CARD */
+#define DBGLOG(_Mod, _Clz, _Fmt, ...) \
+	do { \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
 			 DBG_CLASS_##_Clz) == 0) \
 			break; \
 		LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ") " _Fmt, \
 			 KAL_GET_CURRENT_THREAD_ID(), \
 			 __func__, ##__VA_ARGS__); \
 	} while (0)
+#endif /* CFG_SUPPORT_MULTI_CARD */
 #define DBGLOG_LIMITED(_Mod, _Clz, _Fmt, ...) \
 	do { \
-		if ((aucDebugModule[DBG_##_Mod##_IDX] & \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
 			 DBG_CLASS_##_Clz) == 0) \
 			break; \
 		LOG_FUNC_LIMITED("[%u]%s:(" #_Mod " " #_Clz ") " _Fmt, \
 			KAL_GET_CURRENT_THREAD_ID(), \
 			__func__, ##__VA_ARGS__); \
 	} while (0)
-#define DBGFWLOG(_Mod, _Clz, _Fmt, ...) \
+#endif
+#define DBGLOG_BY_OPTION(_Mod, _Clz, _isUnlimited, _Fmt, ...) \
 	do { \
-		if ((aucDebugModule[DBG_##_Mod##_IDX] & \
-			 DBG_CLASS_##_Clz) == 0) \
-			break; \
-		wlanPrintFwLog(NULL, 0, DEBUG_MSG_TYPE_DRIVER, \
-			 "[%u]%s:(" #_Mod " " #_Clz ") " _Fmt, \
-			 KAL_GET_CURRENT_THREAD_ID(), \
-			 __func__, ##__VA_ARGS__); \
+		if (_isUnlimited) \
+			DBGLOG(_Mod, _Clz, _Fmt, __VA_ARGS__); \
+		else \
+			DBGLOG_LIMITED(_Mod, _Clz, _Fmt, __VA_ARGS__); \
 	} while (0)
 #define TOOL_PRINTLOG(_Mod, _Clz, _Fmt, ...) \
 	do { \
-		if ((aucDebugModule[DBG_##_Mod##_IDX] & \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
 			 DBG_CLASS_##_Clz) == 0) \
 			break; \
 		LOG_FUNC(_Fmt, ##__VA_ARGS__); \
 	} while (0)
 #define DBGLOG_HEX(_Mod, _Clz, _Adr, _Len) \
 	{ \
-		if (aucDebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
 			LOG_FUNC("%s:(" #_Mod " " #_Clz ")\n", __func__); \
-			dumpHex((uint8_t *)(_Adr), (uint32_t)(_Len)); \
+			dumpHex((_Adr), (uint32_t)(_Len)); \
 		} \
 	}
 #define DBGLOG_MEM8(_Mod, _Clz, _Adr, _Len) \
 	{ \
-		if (aucDebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
 			LOG_FUNC("%s:(" #_Mod " " #_Clz ")\n", __func__); \
 			dumpMemory8((uint8_t *)(_Adr), (uint32_t)(_Len)); \
 		} \
 	}
 #define DBGLOG_MEM32(_Mod, _Clz, _Adr, _Len) \
 	{ \
-		if (aucDebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
 			LOG_FUNC("%s:(" #_Mod " " #_Clz ")\n", __func__); \
 			dumpMemory32((uint32_t *)(_Adr), (uint32_t)(_Len)); \
 		} \
 	}
+#define DBGFWLOG(_Mod, _Clz, _PrAd, _Fmt, ...) \
+	do { \
+		if ((au2DebugModule[DBG_##_Mod##_IDX] & \
+			 DBG_CLASS_##_Clz) == 0) \
+			break; \
+		wlanPrintFwLog(_PrAd, NULL, 0, DEBUG_MSG_TYPE_DRIVER, \
+			 "[%u]%s:(" #_Mod " " #_Clz ") " _Fmt, \
+			 KAL_GET_CURRENT_THREAD_ID(), \
+			 __func__, ##__VA_ARGS__); \
+	} while (0)
+
 #define DBGLOG_MEM128(_Mod, _Clz, _Adr, _Len) \
 	{ \
-		if (aucDebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
 			dumpMemory128((uint32_t *)(_Adr), (uint32_t)(_Len)); \
 		} \
 	}
-#endif
-#define DISP_STRING(_str)       _str
+
+#define DBGDUMP_HEX(_Mod, _Clz, _Title, _Adr, _Len) \
+	{ \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+			LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ") %s", \
+				 KAL_GET_CURRENT_THREAD_ID(), \
+				 __func__, _Title); \
+			dumpHex((_Adr), (uint32_t)(_Len)); \
+		} \
+	}
+#define DBGDUMP_MEM8(_Mod, _Clz, _Title, _Adr, _Len) \
+	{ \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+			LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ") %s", \
+				 KAL_GET_CURRENT_THREAD_ID(), \
+				 __func__, _Title); \
+			dumpMemory8((uint8_t *)(_Adr), (uint32_t)(_Len)); \
+		} \
+	}
+#define DBGDUMP_MEM32(_Mod, _Clz, _Title, _Adr, _Len) \
+	{ \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+			LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ") %s", \
+				 KAL_GET_CURRENT_THREAD_ID(), \
+				 __func__, _Title); \
+			dumpMemory32((uint32_t *)(_Adr), (uint32_t)(_Len)); \
+		} \
+	}
+#define DBGDUMP_MEM128(_Mod, _Clz, _Title, _Adr, _Len) \
+	{ \
+		if (au2DebugModule[DBG_##_Mod##_IDX] & DBG_CLASS_##_Clz) { \
+			LOG_FUNC("[%u]%s:(" #_Mod " " #_Clz ") %s", \
+				 KAL_GET_CURRENT_THREAD_ID(), \
+				 __func__, _Title); \
+			dumpMemory128((uint32_t *)(_Adr), (uint32_t)(_Len)); \
+		} \
+	}
+#endif /* DBG_DISABLE_ALL_LOG */
+
 #undef ASSERT
 #undef ASSERT_REPORT
 #if (BUILD_QA_DBG || DBG)
@@ -722,6 +908,18 @@ enum WAKE_DATA_TYPE {
 	LOG_FUNC("alloate memory failed at %s:%d\n", __FILE__, __LINE__); \
 	kalSendAeeWarning("Wlan_Gen4 No Mem", "Memory Alloate Failed %s:%d",\
 		__FILE__, __LINE__); \
+}
+#define ASSERT_QUEUE_DEBUG() \
+{ \
+	LOG_FUNC("queue debug failed at %s:%d\n", __FILE__, __LINE__); \
+	kalSendAeeWarning("Wlan_Gen4 Queue Debug",\
+		"Queue Debug Failed %s:%d", __FILE__, __LINE__); \
+}
+#define ASSERT_HIF_TX_OVERFLOW() \
+{ \
+	LOG_FUNC("hif tx overflow failed at %s:%d\n", __FILE__, __LINE__); \
+	kalSendAeeWarning("Wlan_Gen4 HIF Tx Overflow",\
+		"HIF Tx Overflow Failed %s:%d", __FILE__, __LINE__); \
 }
 #ifdef _lint
 #define ASSERT(_exp) \
@@ -771,6 +969,20 @@ enum WAKE_DATA_TYPE {
 		__FILE__, __LINE__); \
 }
 
+#define ASSERT_QUEUE_DEBUG() \
+{ \
+	LOG_FUNC("queue debug failed at %s:%d\n", __FILE__, __LINE__); \
+	kalSendAeeWarning("Wlan_Gen4 Queue Debug",\
+		"Queue Debug Failed %s:%d", __FILE__, __LINE__); \
+}
+
+#define ASSERT_HIF_TX_OVERFLOW() \
+{ \
+	LOG_FUNC("hif tx overflow failed at %s:%d\n", __FILE__, __LINE__); \
+	kalSendAeeWarning("Wlan_Gen4 HIF Tx Overflow",\
+		"HIF Tx Overflow Failed %s:%d", __FILE__, __LINE__); \
+}
+
 #define ASSERT(_exp) \
 	{ \
 		if (!(_exp)) { \
@@ -791,18 +1003,34 @@ enum WAKE_DATA_TYPE {
 #endif /* WINDOWS_CE */
 #else
 #define ASSERT_NOMEM() {}
+#define ASSERT_QUEUE_DEBUG() {}
+#define ASSERT_HIF_TX_OVERFLOW() {}
 #define ASSERT(_exp) {}
 #define ASSERT_REPORT(_exp, _fmt) {}
 #endif /* BUILD_QA_DBG */
+
+#if DBG
+#define ASSERT_BREAK(_exp) \
+	{ \
+		if (!(_exp)) { \
+			ASSERT(FALSE); \
+			break; \
+		} \
+	}
+
+#else
+#define ASSERT_BREAK(_exp)
+#endif
+
 /* LOG function for print to buffer */
 /* If buffer pointer is NULL, redirect to normal DBGLOG */
 #define LOGBUF(_pucBuf, _maxLen, _curLen, _Fmt, ...) \
 	{ \
 		if (_pucBuf) \
-			(_curLen) += kalSnprintf((_pucBuf) + (_curLen), \
+			(_curLen) += kalScnprintf((_pucBuf) + (_curLen), \
 			(_maxLen) - (_curLen), _Fmt, ##__VA_ARGS__); \
 		else \
-			DBGLOG(SW4, INFO, _Fmt, ##__VA_ARGS__); \
+			DBGLOG(SW4, DEBUG, _Fmt, ##__VA_ARGS__); \
 	}
 /* The following macro is used for debugging packed structures. */
 #ifndef DATA_STRUCT_INSPECTING_ASSERT
@@ -819,64 +1047,68 @@ enum WAKE_DATA_TYPE {
 #define log_mem8_dbg		DBGLOG_MEM8
 #define log_mem32_dbg		DBGLOG_MEM32
 #define log_tool_dbg		TOOL_PRINTLOG
+
+#define DBG_IS_LEVEL_SET(_Mod, _Cls) \
+({								\
+	uint32_t u4DebugLevel = 0;				\
+	wlanGetDriverDbgLevel(DBG_##_Mod##_IDX, &u4DebugLevel);	\
+	(u4DebugLevel & DBG_CLASS_##_Cls);			\
+})
+
 /*******************************************************************************
  *                  F U N C T I O N   D E C L A R A T I O N S
  *******************************************************************************
  */
-void dumpHex(IN uint8_t *pucStartAddr, uint16_t u2Length);
-void dumpMemory8(IN uint8_t *pucStartAddr,
-		 IN uint32_t u4Length);
-void dumpMemory32(IN uint32_t *pu4StartAddr,
-		  IN uint32_t u4Length);
-void dumpMemory128(IN uint32_t *pu4StartAddr,
-		  IN uint32_t u4Length);
-void wlanPrintFwLog(uint8_t *pucLogContent,
+void dumpHex(const void *pBuffer, uint16_t u2Length);
+void dumpMemory8(uint8_t *pucStartAddr,
+		 uint32_t u4Length);
+void dumpMemory32(uint32_t *pu4StartAddr,
+		  uint32_t u4Length);
+void dumpMemory128(uint32_t *pu4StartAddr,
+		  uint32_t u4Length);
+void wlanPrintFwLog(struct ADAPTER *prAdapter,
+			uint8_t *pucLogContent,
 		    uint16_t u2MsgSize, uint8_t ucMsgType,
 		    const uint8_t *pucFmt, ...);
 
 void wlanDbgLogLevelInit(void);
 void wlanDbgLogLevelUninit(void);
-uint32_t wlanDbgLevelUiSupport(IN struct ADAPTER *prAdapter,
+uint32_t wlanDbgLevelUiSupport(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t ucModule);
-uint32_t wlanDbgGetLogLevelImpl(IN struct ADAPTER *prAdapter,
+uint32_t wlanDbgGetLogLevelImpl(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t ucModule);
-void wlanDbgSetLogLevelImpl(IN struct ADAPTER *prAdapter,
+void wlanDbgSetLogLevelImpl(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t u4Module, uint32_t u4level);
-void wlanDbgSetLogLevel(IN struct ADAPTER *prAdapter,
+void wlanDbgSetLogLevel(struct ADAPTER *prAdapter,
 		uint32_t u4Version, uint32_t u4Module,
 		uint32_t u4level, u_int8_t fgEarlySet);
 void wlanDriverDbgLevelSync(void);
 u_int8_t wlanDbgGetGlobalLogLevel(uint32_t u4Module, uint32_t *pu4Level);
 u_int8_t wlanDbgSetGlobalLogLevel(uint32_t u4Module, uint32_t u4Level);
 
-void wlanFillTimestamp(struct ADAPTER *prAdapter, void *pvPacket,
-		       uint8_t ucPhase);
+#if (CFG_SUPPORT_WF_DUMP_BT_COREDUMP == 1)
+u_int8_t wlanBtCoreDumpInfo(u_int8_t fgIsSet, u_int8_t fgval);
+#endif
 
-void halShowPseInfo(IN struct ADAPTER *prAdapter);
+void halShowPseInfo(struct ADAPTER *prAdapter);
 uint32_t halGetPleInt(struct ADAPTER *prAdapter);
 void halSetPleInt(struct ADAPTER *prAdapter, bool fgTrigger,
 		  uint32_t u4SetMask, uint32_t u4ClrMask);
-void halShowPleInfo(IN struct ADAPTER *prAdapter,
+void halShowPleInfo(struct ADAPTER *prAdapter,
 	u_int8_t fgDumpTxd);
-void halShowDmaschInfo(IN struct ADAPTER *prAdapter);
-void haldumpMacInfo(IN struct ADAPTER *prAdapter);
-void halDumpTxdInfo(IN struct ADAPTER *prAdapter, uint8_t *tmac_info);
+void halShowDmaschInfo(struct ADAPTER *prAdapter);
+void haldumpMacInfo(struct ADAPTER *prAdapter);
 void halShowTxdInfo(
 	struct ADAPTER *prAdapter,
 	u_int32_t fid);
 int32_t halShowStatInfo(struct ADAPTER *prAdapter,
-			IN char *pcCommand, IN int i4TotalLen,
+			char *pcCommand, int i4TotalLen,
 			struct PARAM_HW_WLAN_INFO *prHwWlanInfo,
 			struct PARAM_GET_STA_STATISTICS *prQueryStaStatistics,
 			u_int8_t fgResetCnt, uint32_t u4StatGroup);
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
-int connac_get_rx_rate_info(struct ADAPTER *prAdapter,
-	uint8_t ucBssIdx,
-	uint32_t *pu4Rate,
-	uint32_t *pu4Nss,
-	uint32_t *pu4RxMode,
-	uint32_t *pu4FrMode,
-	uint32_t *pu4Sgi);
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+int connac_get_rx_rate_info(const uint32_t *prRxV,
+		struct RxRateInfo *prRxRateInfo);
 #endif
 
 #if (CFG_SUPPORT_CONNAC2X == 1)
@@ -891,6 +1123,11 @@ int32_t connac2x_show_wtbl_info(
 	uint32_t u4Index,
 	char *pcCommand,
 	int i4TotalLen);
+void connac2x_get_rssi_from_wtbl(
+	struct ADAPTER *prAdapter, uint32_t u4Index,
+	int32_t *pi4Rssi0, int32_t *pi4Rssi1,
+	int32_t *pi4Rssi2, int32_t *pi4Rssi3
+);
 int32_t connac2x_show_umac_wtbl_info(
 	struct ADAPTER *prAdapter,
 	uint32_t u4Index,
@@ -936,15 +1173,17 @@ void connac2x_show_wfdma_dbg_flag_log(
 	struct ADAPTER *prAdapter,
 	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
 	uint32_t u4DmaNum);
-void connac2x_show_wfdma_desc(IN struct ADAPTER *prAdapter);
+void connac2x_show_wfdma_desc(struct ADAPTER *prAdapter);
+
+void connac2xDumpPPDebugCr(struct ADAPTER *prAdapter);
 
 void connac2x_show_wfdma_info_by_type(
 	struct ADAPTER *prAdapter,
 	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
 	uint32_t u4DmaNum);
 
-void connac2x_show_wfdma_info(IN struct ADAPTER *prAdapter);
-void connac2x_show_dmashdl_info(IN struct ADAPTER *prAdapter);
+void connac2x_show_wfdma_info(struct ADAPTER *prAdapter);
+void connac2x_show_dmashdl_info(struct ADAPTER *prAdapter);
 uint32_t connac2x_get_ple_int(struct ADAPTER *prAdapter);
 void connac2x_set_ple_int(struct ADAPTER *prAdapter, bool fgTrigger,
 			  uint32_t u4ClrMask, uint32_t u4SetMask);
@@ -960,31 +1199,248 @@ void connac2x_dump_format_memory32(
 void connac2x_DumpCrRange(
 	struct ADAPTER *prAdapter,
 	uint32_t cr_start, uint32_t word_count, char *str);
-#ifdef CFG_SUPPORT_LINK_QUALITY_MONITOR
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
 int connac2x_get_rx_rate_info(
-	struct ADAPTER *prAdapter,
-	uint8_t ucBssIdx,
-	uint32_t *pu4Rate,
-	uint32_t *pu4Nss,
-	uint32_t *pu4RxMode,
-	uint32_t *pu4FrMode,
-	uint32_t *pu4Sgi);
+	const uint32_t *prRxV,
+	struct RxRateInfo *prRxRateInfo);
 #endif
-
 #endif /* CFG_SUPPORT_CONNAC2X == 1 */
 
-#if (CFG_SUPPORT_CONNINFRA == 1)
-void fw_log_bug_hang_register(void *);
+#if (CFG_SUPPORT_CONNAC3X == 1)
+#if (DBG_DISABLE_ALL_INFO == 0)
+void connac3x_show_txd_Info(
+	struct ADAPTER *prAdapter,
+	u_int32_t fid);
+void connac3x_dump_tmac_info(
+	struct ADAPTER *prAdapter,
+	uint8_t *tmac_info);
+void connac3x_get_lwtbl(
+	struct ADAPTER *prAdapter,
+	uint32_t u4Index,
+	uint8_t *wtbl_raw_dw
+);
+int32_t connac3x_show_wtbl_info(
+	struct ADAPTER *prAdapter,
+	uint32_t u4Index,
+	char *pcCommand,
+	int i4TotalLen);
+int32_t connac3x_show_umac_wtbl_info(
+	struct ADAPTER *prAdapter,
+	uint32_t u4Index,
+	char *pcCommand,
+	int i4TotalLen);
+int32_t connac3x_show_rx_rate_info(
+	struct ADAPTER *prAdapter,
+	char *pcCommand,
+	int32_t i4TotalLen,
+	uint8_t ucStaIdx);
+void connac3x_get_rssi_from_wtbl(
+	struct ADAPTER *prAdapter, uint32_t u4Index,
+	int32_t *pi4Rssi0, int32_t *pi4Rssi1,
+	int32_t *pi4Rssi2, int32_t *pi4Rssi3);
+
+int32_t connac3x_show_rx_rssi_info(
+	struct ADAPTER *prAdapter,
+	char *pcCommand,
+	int32_t i4TotalLen,
+	uint8_t ucStaIdx);
+
+int32_t connac3x_show_stat_info(
+	struct ADAPTER *prAdapter,
+	char *pcCommand,
+	int32_t i4TotalLen,
+	struct PARAM_HW_WLAN_INFO *prHwWlanInfo,
+	struct PARAM_GET_STA_STATISTICS *prQueryStaStatistics,
+	uint8_t fgResetCnt,
+	uint32_t u4StatGroup);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+int32_t connac3x_show_mld_info(
+		struct ADAPTER *prAdapter,
+		char *pcCommand,
+		int32_t i4TotalLen,
+		struct PARAM_MLD_REC *mld);
 #endif
 
+void connac3x_show_wfdma_interrupt_info(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac3x_show_wfdma_glo_info(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac3x_show_wfdma_ring_info(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
+
+void connac3x_show_wfdma_dbg_flag_log(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac3x_show_wfdma_info_by_type(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac3x_show_wfdma_info(struct ADAPTER *prAdapter);
+void connac3x_show_dmashdl_info(struct ADAPTER *prAdapter);
+void connac3x_show_dmashdl_lite_info(struct ADAPTER *prAdapter);
+uint32_t connac3x_get_ple_int(struct ADAPTER *prAdapter);
+void connac3x_set_ple_int(struct ADAPTER *prAdapter, bool fgTrigger,
+			  uint32_t u4ClrMask, uint32_t u4SetMask);
+void connac3x_set_ple_int_no_read(struct ADAPTER *prAdapter, bool fgTrigger,
+			  uint32_t u4ClrMask, uint32_t u4SetMask);
+void connac3x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd);
+void connac3x_show_pse_info(struct ADAPTER *prAdapter);
+#if (CFG_SUPPORT_HOST_OFFLOAD == 1)
+void connac3x_show_mawd_info(struct ADAPTER *prAdapter);
+void connac3x_show_rro_info(struct ADAPTER *prAdapter);
+#endif
+#if CFG_MTK_WIFI_WFDMA_WB
+void connac3x_show_wfdma_wb_info(struct ADAPTER *prAdapter);
+#endif
+void connac3x_dump_format_memory32(
+	uint32_t *pu4StartAddr, uint32_t u4Count, char *aucInfo);
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+int connac3x_get_rx_rate_info(
+	const uint32_t *prRxV,
+	struct RxRateInfo *prRxRateInfo);
+#endif
+#if CFG_SUPPORT_LLS
+#define INVALID_RX_RATE_TIMEOUT 1000 /* ms */
+void connac3x_dbg_invalid_rx_rate(struct ADAPTER *ad,
+	struct SW_RFB *prSwRfb, struct STATS_LLS_WIFI_RATE *rate);
+#endif /* CFG_SUPPORT_LLS */
+int32_t connac3x_get_tx_info_from_txv(
+	char *pcCommand, int i4TotalLen,
+	struct TX_VECTOR_BBP_LATCH *prTxV);
+#endif /* DBG_DISABLE_ALL_INFO == 0 */
+#endif /* CFG_SUPPORT_CONNAC3X == 1 */
+
+#if (CFG_SUPPORT_CONNAC5X == 1)
+#if (DBG_DISABLE_ALL_INFO == 0)
+void connac5x_show_txd_Info(
+	struct ADAPTER *prAdapter,
+	u_int32_t fid);
+void connac5x_dump_tmac_info(
+	struct ADAPTER *prAdapter,
+	uint8_t *tmac_info);
+void connac5x_get_lwtbl(
+	struct ADAPTER *prAdapter,
+	uint32_t u4Index,
+	uint8_t *wtbl_raw_dw
+);
+int32_t connac5x_show_wtbl_info(
+	struct ADAPTER *prAdapter,
+	uint32_t u4Index,
+	char *pcCommand,
+	int i4TotalLen);
+int32_t connac5x_show_umac_wtbl_info(
+	struct ADAPTER *prAdapter,
+	uint32_t u4Index,
+	char *pcCommand,
+	int i4TotalLen);
+int32_t connac5x_show_rx_rate_info(
+	struct ADAPTER *prAdapter,
+	char *pcCommand,
+	int32_t i4TotalLen,
+	uint8_t ucStaIdx);
+void connac5x_get_rssi_from_wtbl(
+	struct ADAPTER *prAdapter, uint32_t u4Index,
+	int32_t *pi4Rssi0, int32_t *pi4Rssi1,
+	int32_t *pi4Rssi2, int32_t *pi4Rssi3);
+
+int32_t connac5x_show_rx_rssi_info(
+	struct ADAPTER *prAdapter,
+	char *pcCommand,
+	int32_t i4TotalLen,
+	uint8_t ucStaIdx);
+
+int32_t connac5x_show_stat_info(
+	struct ADAPTER *prAdapter,
+	char *pcCommand,
+	int32_t i4TotalLen,
+	struct PARAM_HW_WLAN_INFO *prHwWlanInfo,
+	struct PARAM_GET_STA_STATISTICS *prQueryStaStatistics,
+	uint8_t fgResetCnt,
+	uint32_t u4StatGroup);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+int32_t connac5x_show_mld_info(
+		struct ADAPTER *prAdapter,
+		char *pcCommand,
+		int32_t i4TotalLen,
+		struct PARAM_MLD_REC *mld);
+#endif
+
+void connac5x_show_wfdma_interrupt_info(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac5x_show_wfdma_glo_info(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac5x_show_wfdma_ring_info(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type);
+
+void connac5x_show_wfdma_dbg_flag_log(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac5x_show_wfdma_info_by_type(
+	struct ADAPTER *prAdapter,
+	enum _ENUM_WFDMA_TYPE_T enum_wfdma_type,
+	uint32_t u4DmaNum);
+
+void connac5x_show_wfdma_info(struct ADAPTER *prAdapter);
+void connac5x_show_dmashdl_info(struct ADAPTER *prAdapter);
+void connac5x_show_dmashdl_lite_info(struct ADAPTER *prAdapter);
+uint32_t connac5x_get_ple_int(struct ADAPTER *prAdapter);
+void connac5x_set_ple_int(struct ADAPTER *prAdapter, bool fgTrigger,
+			  uint32_t u4ClrMask, uint32_t u4SetMask);
+void connac5x_set_ple_int_no_read(struct ADAPTER *prAdapter, bool fgTrigger,
+			  uint32_t u4ClrMask, uint32_t u4SetMask);
+void connac5x_show_ple_info(struct ADAPTER *prAdapter, u_int8_t fgDumpTxd);
+void connac5x_show_pse_info(struct ADAPTER *prAdapter);
+#if (CFG_SUPPORT_HOST_OFFLOAD == 1)
+void connac5x_show_mawd_info(struct ADAPTER *prAdapter);
+void connac5x_show_rro_info(struct ADAPTER *prAdapter);
+#endif
+void connac5x_dump_format_memory32(
+	uint32_t *pu4StartAddr, uint32_t u4Count, char *aucInfo);
+#if CFG_SUPPORT_LINK_QUALITY_MONITOR
+int connac5x_get_rx_rate_info(
+	const uint32_t *prRxV,
+	struct RxRateInfo *prRxRateInfo);
+#endif
+#if CFG_SUPPORT_LLS
+#define INVALID_RX_RATE_TIMEOUT 1000 /* ms */
+void connac5x_dbg_invalid_rx_rate(struct ADAPTER *ad,
+	struct SW_RFB *prSwRfb, struct STATS_LLS_WIFI_RATE *rate);
+#endif /* CFG_SUPPORT_LLS */
+int32_t connac5x_get_tx_info_from_txv(
+	char *pcCommand, int i4TotalLen,
+	struct TX_VECTOR_BBP_LATCH *prTxV);
+#endif /* DBG_DISABLE_ALL_INFO == 0 */
+#endif /* CFG_SUPPORT_CONNAC5X == 1 */
+
 #if (CFG_SUPPORT_STATISTICS == 1)
-void wlanWakeStaticsInit(void);
-void wlanWakeStaticsUninit(void);
-uint32_t wlanWakeLogCmd(uint8_t ucCmdId);
-uint32_t wlanWakeLogEvent(uint8_t ucEventId);
-void wlanLogTxData(enum WAKE_DATA_TYPE dataType);
-void wlanLogRxData(enum WAKE_DATA_TYPE dataType);
-uint32_t wlanWakeDumpRes(void);
+void wlanWakeStaticsInit(struct GLUE_INFO *prGlueInfo);
+void wlanWakeStaticsUninit(struct GLUE_INFO *prGlueInfo);
+uint32_t wlanWakeLogCmd(struct GLUE_INFO *prGlueInfo, uint8_t ucCmdId);
+uint32_t wlanWakeLogEvent(struct GLUE_INFO *prGlueInfo, uint8_t ucEventId);
+void wlanLogTxData(struct GLUE_INFO *prGlueInfo, enum WAKE_DATA_TYPE dataType);
+void wlanLogRxData(struct GLUE_INFO *prGlueInfo, enum WAKE_DATA_TYPE dataType);
+uint32_t wlanWakeDumpRes(struct GLUE_INFO *prGlueInfo);
 #endif
 
 #if (CFG_SUPPORT_RA_GEN == 1)
@@ -1008,6 +1464,38 @@ int32_t mt6632_show_stat_info(struct ADAPTER *prAdapter,
 			struct PARAM_GET_STA_STATISTICS *prQueryStaStatistics,
 			uint8_t fgResetCnt, uint32_t u4StatGroup);
 #endif
+
+#ifndef UINT64_MAX
+#define UINT64_MAX	(~0ULL)
+#endif
+
+#ifndef UINT32_MAX
+#define UINT32_MAX	(~0U)
+#endif
+
+#ifndef UINT16_MAX
+#define UINT16_MAX	((uint16_t) ~0U >> 16)
+#endif
+
+#ifndef UINT8_MAX
+#define UINT8_MAX	0xFF
+#endif
+
+#define checkAddOverflow(a, b) ({			\
+	(sizeof(a) == sizeof(uint8_t) && a > UINT8_MAX - b) || \
+	(sizeof(a) == sizeof(uint16_t) && a > UINT16_MAX - b) || \
+	(sizeof(a) == sizeof(uint32_t) && a > UINT32_MAX - b) ? \
+	TRUE : FALSE;	\
+})
+
+#define checkMulOverflow(a, b) ({			\
+	b != 0 &&					\
+	((sizeof(a) == sizeof(uint8_t) && a > UINT8_MAX / b) || \
+	(sizeof(a) == sizeof(uint16_t) && a > UINT16_MAX / b) || \
+	(sizeof(a) == sizeof(uint32_t) && a > UINT32_MAX / b)) ? \
+	TRUE : FALSE;		\
+})
+
 /*******************************************************************************
  *                              F U N C T I O N S
  *******************************************************************************

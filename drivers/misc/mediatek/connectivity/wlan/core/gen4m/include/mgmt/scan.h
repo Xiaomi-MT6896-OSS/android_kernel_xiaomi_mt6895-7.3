@@ -1,56 +1,6 @@
-/******************************************************************************
- *
- * This file is provided under a dual license.  When you use or
- * distribute this software, you may choose to be licensed under
- * version 2 of the GNU General Public License ("GPLv2 License")
- * or BSD License.
- *
- * GPLv2 License
- *
- * Copyright(C) 2016 MediaTek Inc.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of version 2 of the GNU General Public License as
- * published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
- *
- * BSD LICENSE
- *
- * Copyright(C) 2016 MediaTek Inc. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *  * Neither the name of the copyright holder nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
- * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
- * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- *****************************************************************************/
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Id: @(#)
+ * Copyright (c) 2021 MediaTek Inc.
  */
 
 /*! \file   "scan.h"
@@ -100,12 +50,12 @@
 /* Remove SCAN result except the specific one. */
 #define SCN_RM_POLICY_EXCLUDE_SPECIFIC_SSID	BIT(5)
 
-/* This is used by POLICY SMART WEAKEST, If exceed this value, remove weakest
- * struct BSS_DESC with same SSID first in large network.
- */
-#define SCN_BSS_DESC_SAME_SSID_THRESHOLD	20
+/* Remove SCAN result over missed counts. */
+#define SCN_RM_POLICY_MISS_COUNT		BIT(6)
 
-#define SCN_BSS_DESC_STALE_SEC			20 /* Scan Request Timeout */
+#define SCN_BSS_DESC_MISS_COUNT_LIMIT		2
+
+#define SCN_BSS_DESC_STALE_SEC KAL_SCN_BSS_DESC_STALE_SEC
 
 /* For WFD scan need about 15s. */
 #define SCN_BSS_DESC_STALE_SEC_WFD		30
@@ -120,7 +70,8 @@
 #endif
 #endif
 
-#define SCAN_DONE_DIFFERENCE			3
+#define SCAN_DONE_DIFFERENCE				3
+#define SCAN_DONE_VERSION_SUPPORT_CU			4
 
 /* Full2Partial */
 /* Define a full scan as scan channel number larger than this number */
@@ -142,10 +93,18 @@
 #define SCAN_CHANNEL_DWELL_TIME_MSEC_APP	(40)
 
 /* dwell time setting for OCE certification */
-#define SCAN_CHANNEL_DWELL_TIME_OCE         (42 + 28)
-
+#define SCAN_CHANNEL_DWELL_TIME_OCE         (42 + 8)
 /* dwell time setting for VOE certification */
 #define SCAN_CHANNEL_DWELL_TIME_VOE         (42 + 8)
+
+#if (CFG_SUPPORT_WIFI_RNR == 1)
+#define SCAN_TBTT_INFO_SET_OFFSET		(4)
+#endif
+
+#if CFG_SUPPORT_LLW_SCAN
+#define SCAN_CUST_DWELL_GAP_FOR_MAX_AND_MIN (10)
+#define SCAN_CUST_LLW_DWELLTIME_THRESHOLD (40)
+#endif
 
 /*----------------------------------------------------------------------------*/
 /* MSG_SCN_SCAN_REQ                                                           */
@@ -163,13 +122,6 @@
 #define SCN_SSID_MAX_NUM			CFG_SCAN_SSID_MAX_NUM
 #define SCN_SSID_MATCH_MAX_NUM			CFG_SCAN_SSID_MATCH_MAX_NUM
 
-#if CFG_SUPPORT_AGPS_ASSIST
-#define SCN_AGPS_AP_LIST_MAX_NUM		32
-#endif
-
-#define SCN_BSS_JOIN_FAIL_CNT_RESET_SEC		15
-#define SCN_BSS_JOIN_FAIL_RESET_STEP		2
-
 #if CFG_SUPPORT_BATCH_SCAN
 /*----------------------------------------------------------------------------*/
 /* SCAN_BATCH_REQ                                                             */
@@ -179,20 +131,31 @@
 #define SCAN_BATCH_REQ_RESULT			BIT(2)
 #endif
 
-/* Support AP Setection */
-#define SCN_BSS_JOIN_FAIL_THRESOLD          4
-
 #define SCN_CTRL_SCAN_CHANNEL_LISTEN_TIME_ENABLE	BIT(1)
 #define SCN_CTRL_IGNORE_AIS_FIX_CHANNEL			BIT(1)
 #define SCN_CTRL_ENABLE					BIT(0)
 
 #define SCN_CTRL_DEFAULT_SCAN_CTRL		SCN_CTRL_IGNORE_AIS_FIX_CHANNEL
 
-#define SCN_SCAN_DONE_PRINT_BUFFER_LENGTH	350
+#define SCN_SCAN_DONE_PRINT_BUFFER_LENGTH	500
+
+#define SCN_SCAN_OOB_PRINT_BUFFER_LENGTH	500
+
+#define SCN_2G_BAND_CHNL_SLOT_NUM	14
+
+#if (CFG_SUPPORT_UNII4 == 1)
+#define SCN_5G_BAND_CHNL_SLOT_NUM	28
+#else
+#define SCN_5G_BAND_CHNL_SLOT_NUM	25
+#endif
+
+#define SCN_6G_BAND_CHNL_SLOT_NUM	59
+
 /*******************************************************************************
  *                             D A T A   T Y P E S
  *******************************************************************************
  */
+
 enum ENUM_SCAN_TYPE {
 	SCAN_TYPE_PASSIVE_SCAN = 0,
 	SCAN_TYPE_ACTIVE_SCAN,
@@ -234,6 +197,23 @@ enum ENUM_SCAN_CHANNEL {
 	SCAN_CHANNEL_FULL_NO_DFS = 7,
 	SCAN_CHANNEL_6G = 8,
 	SCAN_CHANNEL_NUM
+};
+
+static const char * const apucScanTypeStr[SCAN_TYPE_NUM] = {
+	"PASSIVE",
+	"ACTIVE",
+};
+
+static const char * const apucScanChnlStr[SCAN_CHANNEL_NUM] = {
+	"FULL",
+	"2G4",
+	"5G",
+	"P2P_SOCIAL",
+	"SPECIFIED",
+	"5G_NO_DFS",
+	"5G_DFS_ONLY",
+	"FULL_NO_DFS",
+	"6G",
 };
 
 struct MSG_SCN_FSM {
@@ -280,6 +260,35 @@ enum ENUM_SCAN_LOG_PREFIX {
 	LOG_SCAN_MAX
 };
 
+/* IEEE Std 802.11 2020 Table 9-283 */
+enum ESP_TRAFFIC_AC {
+	ESP_AC_BK = 0,
+	ESP_AC_BE = 1,
+	ESP_AC_VI = 2,
+	ESP_AC_VO = 3,
+	ESP_AC_NUM = 4,
+};
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct ML_INFO {
+	uint8_t fgValid;
+	uint8_t aucMldAddr[MAC_ADDR_LEN];
+	uint8_t ucLinkId;
+	uint8_t ucMldId;
+	uint16_t u2ValidLinks;
+	uint8_t ucMaxSimuLinks;
+	uint8_t fgMlrcOp;
+	uint16_t u2EmlCap;
+	uint16_t u2MldCap;
+	uint16_t u2ExtMldCap;
+	uint16_t u2DisabledLinks;
+	uint16_t u2ApRemovalTimer;
+	uint8_t fgMldType;
+	struct MLD_BLOCKLIST_ITEM *prBlock;
+	uint8_t fgIsEmlsrPermittedAP;
+};
+#endif
+
 /*----------------------------------------------------------------------------*/
 /* BSS Descriptors                                                            */
 /*----------------------------------------------------------------------------*/
@@ -287,6 +296,16 @@ struct BSS_DESC {
 	struct LINK_ENTRY rLinkEntry;
 	/* Support AP Selection*/
 	struct LINK_ENTRY rLinkEntryEss[KAL_AIS_NUM];
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	/* For MLO, the MldAddr is to save common MLD MAC address */
+	struct ML_INFO rMlInfo;
+#endif
+
+	uint8_t fgIsInUse; /* Indicate if this entry is in use or not */
+
+	/* flag used to check whether this rfb is generated by driver */
+	uint8_t fgDriverGen;
 
 	uint8_t aucBSSID[MAC_ADDR_LEN];
 
@@ -304,6 +323,12 @@ struct BSS_DESC {
 	 * Is a Bitmap, Bit0: BSS0, Bit1: Bss1
 	 */
 	u_int8_t fgIsConnected;
+
+	/* If we are in beacon timeout procedure, don't removed
+	 * this record from BSS list to keep its channel. And we should not
+	 * take the BSS as connection candidate for AP selection.
+	 */
+	u_int8_t fgIsInBTO;
 
 	/* When this flag is TRUE, means the SSID of this
 	 * BSS is not known yet.
@@ -332,13 +357,26 @@ struct BSS_DESC {
 #if (CFG_SUPPORT_802_11AX == 1)
 	u_int8_t fgIsHEPresent;
 	uint8_t ucHePhyCapInfo[HE_PHY_CAP_BYTE_NUM];
+	uint8_t ucBssColorInfo;
 #if (CFG_SUPPORT_WIFI_6G == 1)
 	u_int8_t fgIsHE6GPresent;
 	u_int8_t fgIsCoHostedBssPresent;
+	u_int8_t He6gRegInfo;
 #endif
 #endif
 #if (CFG_SUPPORT_802_11BE == 1)
 	u_int8_t fgIsEHTPresent;
+	union {
+		uint8_t ucEpcsPriAccess;
+		struct {
+		/* 0b'01 EPCS
+		 * 0b'10, Unsolicited EPCS
+		 */
+			uint8_t fgEpcsCap: 1;
+			uint8_t fgUEpcsCap: 1;
+		};
+	};
+	uint8_t ucEhtPhyCapInfo[EHT_PHY_CAP_BYTE_NUM];
 #endif
 
 #if (CFG_SUPPORT_802_11V_MBSSID == 1)
@@ -351,6 +389,10 @@ struct BSS_DESC {
 	*/
 	u_int8_t ucMBSSIDIndex;
 #endif
+
+#if (CFG_SUPPORT_FILS_SK_OFFLOAD == 1)
+	u_int8_t ucIsFilsSkSupport;
+#endif /* CFG_SUPPORT_FILS_SK_OFFLOAD */
 
 	uint8_t ucPhyTypeSet;	/* Available PHY Type Set of this BSS */
 
@@ -377,9 +419,9 @@ struct BSS_DESC {
 	u_int8_t fgIsLargerTSF;
 
 	uint8_t ucRCPI;
+	uint8_t aucRCPIAnt[MAX_ANTENNA_NUM];
 
-	/* A flag to indicate this BSS's WMM capability */
-	uint8_t ucWmmFlag;
+	uint8_t fgIsUapsdSupported;
 
 	/*! \brief The srbiter Search State will matched the scan result,
 	 *   and saved the selected cipher and akm, and report the score,
@@ -388,7 +430,11 @@ struct BSS_DESC {
 	 */
 	uint32_t u4RsnSelectedGroupCipher;
 	uint32_t u4RsnSelectedPairwiseCipher;
+	uint32_t u4RsnSelectedGroupMgmtCipher;
 	uint32_t u4RsnSelectedAKMSuite;
+	uint32_t u4RsnSelectedProto;
+	uint32_t u4RsnSelectedPmf;
+	enum ENUM_PARAM_AUTH_MODE eRsnSelectedAuthMode;
 
 	uint16_t u2RsnCap;
 	uint16_t u2RsnxCap;
@@ -404,32 +450,28 @@ struct BSS_DESC {
 	u_int8_t fgIEWPA;
 	u_int8_t fgIEOsen;
 	u_int8_t fgIERSNX;
+	u_int8_t fgIEOWETM;
 
-	/*! \brief RSN parameters selected for connection */
-	/*! \brief The Select score for final AP selection,
-	 *  0, no sec, 1,2,3 group cipher is WEP, TKIP, CCMP
-	 */
-	uint8_t ucEncLevel;
+#if (CFG_SUPPORT_RSNO == 1)
+	enum ENUM_RSN_OVERRIDE eRsnSelectedRSNOverride;
+
+	struct RSN_INFO rRSNOInfo;
+	struct RSN_INFO rRSNO2Info;
+	struct RSNX_INFO rRSNXOInfo;
+	u_int8_t fgIERSNO;
+	u_int8_t fgIERSNO2;
+	u_int8_t fgIERSNXO;
+
+	uint16_t u2RsnoCap;
+	uint16_t u2Rsno2Cap;
+	uint16_t u2RsnxoCap;
+#endif /* CFG_SUPPORT_RSNO */
 
 #if CFG_ENABLE_WIFI_DIRECT
 	u_int8_t fgIsP2PPresent;
 	u_int8_t fgIsP2PReport;	/* TRUE: report to upper layer */
 	struct P2P_DEVICE_DESC *prP2pDesc;
-
-	/* For IBSS, the SrcAddr is different from BSSID */
-	uint8_t aucIntendIfAddr[MAC_ADDR_LEN];
-
-#if 0 /* TODO: Remove this */
-	/* Device Capability Attribute. (P2P_DEV_CAPABILITY_XXXX) */
-	uint8_t ucDevCapabilityBitmap;
-
-	/* Group Capability Attribute. (P2P_GROUP_CAPABILITY_XXXX) */
-	uint8_t ucGroupCapabilityBitmap;
-#endif
-
 	struct LINK rP2pDeviceList;
-
-/* P_LINK_T prP2pDeviceList; */
 
 	/* For
 	 *    1. P2P Capability.
@@ -445,9 +487,13 @@ struct BSS_DESC {
 	 * use FT when supported clients connect
 	 */
 	uint8_t ucIsAdaptive11r;
+	uint8_t fgIsFtOverDS;
+	u_int8_t fgSupportBTM; /* Indicates whether to support BTM */
 
-	/* The received IE length exceed the maximum IE buffer size */
-	u_int8_t fgIsIEOverflow;
+	/* for Cistco CCX AP that supports single PMK
+	 * don't use PMKID thus always use auth SAE
+	 */
+	uint8_t ucIsCiscoCCXIePresent;
 
 	uint16_t u2RawLength;		/* The byte count of aucRawBuf[] */
 	uint16_t u2IELength;		/* The byte count of aucIEBuf[] */
@@ -456,42 +502,68 @@ struct BSS_DESC {
 	union ULARGE_INTEGER u8TimeStamp;
 
 	uint8_t aucRawBuf[CFG_RAW_BUFFER_SIZE];
-	uint8_t aucIEBuf[CFG_IE_BUFFER_SIZE];
-	uint16_t u2JoinStatus;
+	uint8_t *pucIeBuf;
 	OS_SYSTIME rJoinFailTime;
 
 	/* Support AP Selection */
-	struct AIS_BLACKLIST_ITEM *prBlack;
+	struct AIS_BLOCKLIST_ITEM *prBlock;
+	uint16_t u2Score;
+	uint32_t u4Tput;
+	uint8_t fgPicked;
+	uint8_t fgIsMatchBssid;
+	uint8_t fgIsMatchBssidHint;
 
 #if CFG_SUPPORT_802_11K
 	struct NEIGHBOR_AP *prNeighbor;
 	uint8_t fgQueriedCandidates;
 #endif
-#if CFG_SUPPORT_MBO
+	uint16_t u2CurrCountryCode;
 	uint8_t fgIsDisallowed;
 	uint8_t fgExistEspIE;
-	uint32_t u4EspInfo[WIFI_AC_MAX];
-#endif
+	uint32_t u4EspInfo[ESP_AC_NUM];
+	uint8_t fgExistEspOutIE;
+	uint8_t ucEspOutInfo[ESP_AC_NUM];
+	uint8_t fgIsRWMValid;
+	uint16_t u2DownlinkAvailCap;
+	uint16_t u2UplinkAvailCap;
+	u_int8_t fgExistTxPwr;
+	int8_t cTransmitPwr;
 	uint16_t u2StaCnt;
 	uint16_t u2AvaliableAC; /* Available Admission Capacity */
 	uint8_t ucJoinFailureCount;
+	uint8_t ucTempRejectCount;
 	uint8_t ucChnlUtilization;
 	uint8_t ucSNR;
 	u_int8_t fgSeenProbeResp;
-	u_int8_t fgExsitBssLoadIE;
+	u_int8_t fgExistBssLoadIE;
 	u_int8_t fgMultiAnttenaAndSTBC;
+	u_int8_t fgIsMCC;
 	uint32_t u4UpdateIdx;
+	uint8_t ucScanMissCount;
 	uint8_t fgIotApActionValid;
-	uint8_t ucIotApAct;
-#if CFG_SUPPORT_RSN_SCORE
-	u_int8_t fgIsRSNSuitableBss;
-#endif
+	uint8_t ucIotVer;
+	uint64_t u8IotApAct;
+	uint16_t u2MaximumMpdu;
 	/* end Support AP Selection */
 	int8_t cPowerLimit;
 	uint8_t aucRrmCap[5];
 #if CFG_SUPPORT_HE_ER
 	uint8_t fgIsERSUDisable;
 	uint8_t ucDCMMaxConRx;
+#endif
+#if CFG_SUPPORT_MLR
+	uint8_t ucMlrType;
+	uint8_t ucMlrLength;
+	uint8_t ucMlrSupportBitmap;
+#endif
+#if (CFG_SUPPORT_TX_PWR_ENV == 1)
+	uint8_t fgIsTxPwrEnvPresent;
+	uint8_t ucTxPwrEnvPwrLmtNum;
+	int8_t aicTxPwrEnvMaxTxPwr[TX_PWR_ENV_MAX_TXPWR_BW_NUM];
+	uint8_t fgExtSpecMgmtCap;
+#endif
+#if (CFG_SUPPORT_WIFI_6G_PWR_MODE == 1)
+	enum ENUM_PWR_MODE_6G_TYPE e6GPwrMode;
 #endif
 };
 
@@ -508,10 +580,10 @@ struct SCAN_PARAM {	/* Used by SCAN FSM */
 	uint8_t ucShortSSIDNum;
 
 	/* Length of Specified SSID */
-	uint8_t ucSpecifiedSSIDLen[SCN_SSID_MAX_NUM];
+	uint8_t ucSpecifiedSSIDLen[CFG_SCAN_SSID_MAX_NUM];
 
 	/* Specified SSID */
-	uint8_t aucSpecifiedSSID[SCN_SSID_MAX_NUM][ELEM_MAX_LEN_SSID];
+	uint8_t aucSpecifiedSSID[CFG_SCAN_SSID_MAX_NUM][ELEM_MAX_LEN_SSID];
 
 #if CFG_ENABLE_WIFI_DIRECT
 	u_int8_t fgFindSpecificDev;	/* P2P: Discovery Protocol */
@@ -525,7 +597,15 @@ struct SCAN_PARAM {	/* Used by SCAN FSM */
 	uint16_t u2ChannelDwellTime;
 	uint16_t u2ChannelMinDwellTime;
 	uint16_t u2TimeoutValue;
+#if CFG_SUPPORT_LLW_SCAN
+	uint16_t u2OpChStayTime;
+	uint8_t ucDfsChDwellTime;
+	uint8_t ucPerScanChCnt;
+	uint16_t u2LLWChannelDwellTime;
+	uint16_t u2LLWChannelMinDwellTime;
+#endif
 
+	uint8_t ucBssidNum;
 	uint8_t aucBSSID[CFG_SCAN_OOB_MAX_NUM][MAC_ADDR_LEN];
 
 	enum ENUM_MSG_ID eMsgId;
@@ -541,19 +621,40 @@ struct SCAN_PARAM {	/* Used by SCAN FSM */
 
 	/* random mac */
 	uint8_t ucScnFuncMask;
+	uint32_t u4ScnFuncMaskExtend;
 	uint8_t aucRandomMac[MAC_ADDR_LEN];
 
 	/* Feedback information */
 	uint8_t ucSeqNum;
 
-	/* For 6G OOB discovery*/
+	/* For OOB discovery*/
 	uint8_t ucBssidMatchCh[CFG_SCAN_OOB_MAX_NUM];
 	uint8_t ucBssidMatchSsidInd[CFG_SCAN_OOB_MAX_NUM];
-	u_int8_t fg6gOobRnrParseEn;
+	u_int8_t fgOobRnrParseEn;
+
+#ifdef CFG_SUPPORT_UNIFIED_COMMAND
+	/* Short SSID */
+	uint8_t aucShortSSID[CFG_SCAN_OOB_MAX_NUM][MAX_SHORT_SSID_LEN];
+	uint8_t ucBssidMatchShortSsidInd[CFG_SCAN_OOB_MAX_NUM];
+#endif
 
 	/* Information Element */
 	uint16_t u2IELen;
 	uint8_t aucIE[MAX_IE_LENGTH];
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	uint8_t fgCollectMldAP;
+	uint16_t u2IELenMl;
+	uint8_t aucIEMl[MAX_BAND_IE_LENGTH];
+	uint16_t u2IELen2G4;
+	uint8_t aucIE2G4[MAX_BAND_IE_LENGTH];
+	uint16_t u2IELen5G;
+	uint8_t aucIE5G[MAX_BAND_IE_LENGTH];
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t u2IELen6G;
+	uint8_t aucIE6G[MAX_BAND_IE_LENGTH];
+#endif
+#endif
 };
 
 struct SCHED_SCAN_PARAM {	/* Used by SCAN FSM */
@@ -579,6 +680,30 @@ struct SCAN_LOG_CACHE {
 	struct SCAN_LOG_ELEM_BSS arBSSListBufCFG[SCAN_LOG_BUFF_SIZE];
 };
 
+struct CHNL_IDLE_SLOT {
+	uint16_t au2ChIdleTime2G[SCN_2G_BAND_CHNL_SLOT_NUM];
+	uint16_t au2ChIdleTime5G[SCN_5G_BAND_CHNL_SLOT_NUM];
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t au2ChIdleTime6G[SCN_6G_BAND_CHNL_SLOT_NUM];
+#endif
+};
+
+struct CHNL_DWELL_TIME {
+	uint16_t au2ChDwellTime2G[SCN_2G_BAND_CHNL_SLOT_NUM];
+	uint16_t au2ChDwellTime5G[SCN_5G_BAND_CHNL_SLOT_NUM];
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t au2ChDwellTime6G[SCN_6G_BAND_CHNL_SLOT_NUM];
+#endif
+};
+
+struct CHNL_UTIL_VAL {
+	uint16_t au2ChUtilVal2G[SCN_2G_BAND_CHNL_SLOT_NUM];
+	uint16_t au2ChUtilVal5G[SCN_5G_BAND_CHNL_SLOT_NUM];
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t au2ChUtilVal6G[SCN_6G_BAND_CHNL_SLOT_NUM];
+#endif
+};
+
 struct SCAN_INFO {
 	/* Store the STATE variable of SCAN FSM */
 	enum ENUM_SCAN_STATE eCurrentState;
@@ -590,6 +715,8 @@ struct SCAN_INFO {
 
 	uint32_t u4NumOfBssDesc;
 
+	uint8_t ucScanDoneVersion;
+
 	uint8_t aucScanBuffer[SCN_MAX_BUFFER_SIZE];
 
 	struct LINK rBSSDescList;
@@ -597,6 +724,10 @@ struct SCAN_INFO {
 	struct LINK rFreeBSSDescList;
 
 	struct LINK rPendingMsgList;
+
+#if CFG_SUPPORT_802_11BE_MLO
+	struct LINK rMldAPInfoList;
+#endif
 
 	/* Sparse Channel Detection */
 	u_int8_t fgIsSparseChannelValid;
@@ -612,15 +743,17 @@ struct SCAN_INFO {
 	uint32_t au4ChannelBitMap[SCAN_CHANNEL_BITMAP_ARRAY_LEN];
 
 	/*channel idle count # Mike */
-	uint8_t		ucSparseChannelArrayValidNum;
-	uint8_t		aucReserved[3];
-	uint8_t		aucChannelNum[64];
+	uint8_t	 ucSparseChannelArrayValidNum;
+	uint8_t	 aucReserved[3];
+	uint8_t	 aucChannelNum[64];
 	uint16_t	au2ChannelIdleTime[64];
 	/* Mdrdy Count in each Channel  */
-	uint8_t		aucChannelMDRDYCnt[64];
+	uint8_t	 aucChannelMDRDYCnt[64];
 	/* Beacon and Probe Response Count in each Channel */
-	uint8_t		aucChannelBAndPCnt[64];
+	uint8_t	 aucChannelBAndPCnt[64];
 	uint16_t	au2ChannelScanTime[64];
+	/* CU value in each Channel  */
+	uint8_t	 aucChannelUtilVal[64];
 	/* eBand infor for differing the 2g4/6g */
 	enum ENUM_BAND aeChannelBand[64];
 
@@ -629,17 +762,36 @@ struct SCAN_INFO {
 	/* Scan log cache */
 	struct SCAN_LOG_CACHE rScanLogCache;
 
+	struct CHNL_IDLE_SLOT rSlotInfo;
+
+	struct CHNL_DWELL_TIME rDwellInfo;
+
+	struct CHNL_UTIL_VAL rChUtilVal;
+
 #if CFG_SUPPORT_SCAN_NO_AP_RECOVERY
 	uint8_t		ucScnZeroMdrdyTimes;
 	uint8_t		ucScnZeroMdrdySerCnt;
 	uint8_t		ucScnZeroMdrdySubsysResetCnt;
 	uint8_t		ucScnTimeoutTimes;
 	uint8_t		ucScnTimeoutSubsysResetCnt;
+#if CFG_EXT_SCAN
+	uint8_t		ucScnZeroChannelCnt;
+	uint8_t		ucScnZeroChSubsysResetCnt;
+#endif
 #endif
 	/*Skip DFS channel scan or not */
 	u_int8_t	fgSkipDFS;
 	uint8_t		fgIsScanTimeout;
 	OS_SYSTIME rLastScanStartTime;
+
+#if (CFG_SUPPORT_WIFI_RNR == 1)
+	struct LINK rNeighborAPInfoList;
+#endif
+
+#if CFG_SUPPORT_SCAN_LOG
+	uint8_t fgBcnReport;
+#endif
+	uint8_t fgWifiOnFirstScan;
 };
 
 /* Incoming Mailbox Messages */
@@ -673,29 +825,50 @@ struct MSG_SCN_SCAN_REQ_V2 {
 	uint8_t ucSSIDType;
 
 	uint8_t ucSSIDNum;
-	struct PARAM_SSID *prSsid;
+	struct PARAM_SSID arSsid[CFG_SCAN_SSID_MAX_NUM];
 	uint16_t u2ProbeDelay;
 	uint16_t u2ChannelDwellTime;	/* In TU. 1024us. */
 	uint16_t u2ChannelMinDwellTime;	/* In TU. 1024us. */
 	uint16_t u2TimeoutValue;	/* ms unit */
-
+#if CFG_SUPPORT_LLW_SCAN
+	uint16_t u2OpChStayTime;	/* ms unit */
+	uint8_t ucDfsChDwellTime;	/* ms unit */
+	uint8_t ucPerScanChCnt;
+	uint16_t u2LLWChannelDwellTime;
+	uint16_t u2LLWChannelMinDwellTime;
+#endif
 	uint8_t aucBSSID[MAC_ADDR_LEN];
 	enum ENUM_SCAN_CHANNEL eScanChannel;
 	uint8_t ucChannelListNum;
 	struct RF_CHANNEL_INFO arChnlInfoList[MAXIMUM_OPERATION_CHANNEL_LIST];
 	uint8_t ucScnFuncMask;
+	uint32_t u4ScnFuncMaskExtend;
 	uint8_t aucRandomMac[MAC_ADDR_LEN];	/* random mac */
 
 	/* pass from PARAM_SCAN_REQUEST_ADV.aucBssid */
 	uint8_t aucExtBssid[CFG_SCAN_OOB_MAX_NUM][MAC_ADDR_LEN];
 	uint8_t ucShortSSIDNum;
-	/* For 6G OOB discovery*/
+	/* For OOB discovery*/
 	uint8_t ucBssidMatchCh[CFG_SCAN_OOB_MAX_NUM];
 	uint8_t ucBssidMatchSsidInd[CFG_SCAN_OOB_MAX_NUM];
-	u_int8_t fg6gOobRnrParseEn;
+	u_int8_t fgOobRnrParseEn;
 
 	uint16_t u2IELen;
 	uint8_t aucIE[MAX_IE_LENGTH];
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+	uint8_t fgNeedMloScan;
+	uint16_t u2IELenMl;
+	uint8_t aucIEMl[MAX_BAND_IE_LENGTH];
+	uint16_t u2IELen2G4;
+	uint8_t	aucIE2G4[MAX_BAND_IE_LENGTH];
+	uint16_t u2IELen5G;
+	uint8_t	aucIE5G[MAX_BAND_IE_LENGTH];
+#if (CFG_SUPPORT_WIFI_6G == 1)
+	uint16_t u2IELen6G;
+	uint8_t	aucIE6G[MAX_BAND_IE_LENGTH];
+#endif
+#endif
 };
 
 struct MSG_SCN_SCAN_CANCEL {
@@ -722,33 +895,76 @@ struct MSG_SCN_SCAN_DONE {
 	enum ENUM_SCAN_STATUS eScanStatus;
 };
 
-#if CFG_SUPPORT_AGPS_ASSIST
-enum AP_PHY_TYPE {
-	AGPS_PHY_A,
-	AGPS_PHY_B,
-	AGPS_PHY_G,
-};
-
-struct AGPS_AP_INFO {
-	uint8_t aucBSSID[MAC_ADDR_LEN];
-	int16_t i2ApRssi;	/* -127..128 */
-	uint16_t u2Channel;	/* 0..256 */
-	enum AP_PHY_TYPE ePhyType;
-};
-
-struct AGPS_AP_LIST {
-	uint8_t ucNum;
-	struct AGPS_AP_INFO arApInfo[SCN_AGPS_AP_LIST_MAX_NUM];
-};
-#endif
-
 #if (CFG_SUPPORT_WIFI_RNR == 1)
+
+#define MAXIMUM_RNR_BSSID_LIST		16
+
+struct NEIGHBOR_AP_PARAM {
+	/* Specified SSID Type */
+	uint8_t ucSSIDType;
+	uint8_t ucSSIDNum;
+	uint8_t ucShortSSIDNum;
+
+	/* Length of Specified SSID */
+	uint8_t ucSpecifiedSSIDLen[CFG_SCAN_SSID_MAX_NUM];
+
+	/* Specified SSID */
+	uint8_t aucSpecifiedSSID[CFG_SCAN_SSID_MAX_NUM][ELEM_MAX_LEN_SSID];
+
+	uint8_t ucBssidNum;
+	uint8_t aucBSSID[MAXIMUM_RNR_BSSID_LIST][MAC_ADDR_LEN];
+	uint8_t ucBssidStartIdx;
+
+	/* channel information */
+	enum ENUM_SCAN_CHANNEL eScanChannel;
+	uint8_t ucChannelListNum;
+	struct RF_CHANNEL_INFO arChnlInfoList[MAXIMUM_OPERATION_CHANNEL_LIST];
+
+	/* random mac */
+	uint8_t ucScnFuncMask;
+	uint8_t aucRandomMac[MAC_ADDR_LEN];
+
+	/* short SSID */
+	uint8_t aucShortSSID[MAXIMUM_RNR_BSSID_LIST][MAX_SHORT_SSID_LEN];
+};
+
 struct NEIGHBOR_AP_INFO {
 	struct LINK_ENTRY rLinkEntry;
-	struct PARAM_SCAN_REQUEST_ADV rScanRequest;
-	uint8_t aucScanIEBuf[MAX_IE_LENGTH];
+	struct NEIGHBOR_AP_PARAM rNeighborParam;
 };
 #endif
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct MLD_AP_INFO {
+	struct LINK_ENTRY rLinkEntry;
+	struct BSS_DESC *prBssDesc;
+};
+#endif
+
+/* BSS_DESC_WRAPPER */
+struct BSS_DESC_W {
+	struct BSS_DESC *prBssDesc;
+	enum ENUM_BAND eBand;
+	enum ENUM_CHANNEL_WIDTH eChannelWidth;
+	uint8_t ucLinkId;
+	uint8_t fgUnSyncOm;
+	uint8_t fgApRemoval;
+};
+
+struct BSS_DESC_SET {
+	struct BSS_DESC *prMainBssDesc;
+	uint8_t ucLinkNum; /* must smaller than MLD_LINK_MAX */
+	uint8_t ucRfBandBmap;
+	uint16_t u2ValidLinks;
+	uint8_t fgIsMatchBssid;
+	uint8_t fgIsMatchBssidHint;
+	uint8_t fgIsAllLinkInBlockList;
+	uint8_t fgIsAllLinkConnected;
+	enum ENUM_MLO_MODE eMloMode;
+	uint8_t ucMaxSimuLinks;
+	struct BSS_DESC_W *aprBssDescW[MLD_LINK_MAX];
+	struct BSS_DESC_W arBssDescWPool[MLD_LINK_MAX];
+};
 
 /*******************************************************************************
  *                            P U B L I C   D A T A
@@ -770,7 +986,7 @@ extern const char aucScanLogPrefix[][SCAN_LOG_PREFIX_MAX_LEN];
 #else /* DBG_DISABLE_ALL_LOG */
 #define scanlog_dbg(prefix, _Clz, _Fmt, ...) \
 	do { \
-		if ((aucDebugModule[DBG_SCN_IDX] & \
+		if ((au2DebugModule[DBG_SCN_IDX] & \
 			DBG_CLASS_##_Clz) == 0) \
 			break; \
 		LOG_FUNC("[%u]SCANLOG:(SCN " #_Clz ") %s " _Fmt, \
@@ -779,8 +995,15 @@ extern const char aucScanLogPrefix[][SCAN_LOG_PREFIX_MAX_LEN];
 	} while (0)
 #endif /* DBG_DISABLE_ALL_LOG */
 
-#define IS_6G_OP_CLASS(_opClass) \
-	((_opClass >= 131) && (_opClass <= 135))
+#define IS_2G_OP_CLASS(_opClass)	((_opClass >= 81) && (_opClass <= 84))
+#define IS_5G_OP_CLASS(_opClass)	((_opClass >= 115) && (_opClass <= 130))
+#define IS_5G_LOW_ONLY_OP_CLASS(_opClass)	\
+	((_opClass >= 115) && (_opClass <= 117))
+#define IS_5G_HIGH_ONLY_OP_CLASS(_opClass)	\
+	((_opClass >= 124) && (_opClass <= 127))
+#define IS_6G_OP_CLASS(_opClass)	((_opClass >= 131) && (_opClass <= 137))
+#define IS_EHT_OP_CLASS(_opClass)	(_opClass == 137)
+#define IS_6G_PSC_CHANNEL(_ch)		(((_ch - 5) % 16) == 0)
 
 /*******************************************************************************
  *                   F U N C T I O N   D E C L A R A T I O N S
@@ -789,163 +1012,186 @@ extern const char aucScanLogPrefix[][SCAN_LOG_PREFIX_MAX_LEN];
 /*----------------------------------------------------------------------------*/
 /* Routines in scan.c                                                         */
 /*----------------------------------------------------------------------------*/
-void scnInit(IN struct ADAPTER *prAdapter);
+void scnFreeAllPendingScanRquests(struct ADAPTER *prAdapter);
 
-void scnUninit(IN struct ADAPTER *prAdapter);
+void scnInit(struct ADAPTER *prAdapter);
+
+void scnUninit(struct ADAPTER *prAdapter);
 
 /* Scan utilities */
-uint32_t scanCountBits(IN uint32_t bitMap[], IN uint32_t bitMapSize);
+uint32_t scanCountBits(uint32_t bitMap[], uint32_t bitMapSize);
 
-void scanSetRequestChannel(IN struct ADAPTER *prAdapter,
-		IN uint32_t u4ScanChannelNum,
-		IN struct RF_CHANNEL_INFO arChannel[],
-		IN uint32_t u4ScanFlags,
-		IN uint8_t fgIsOnlineScan,
-		OUT struct MSG_SCN_SCAN_REQ_V2 *prScanReqMsg);
+void scanSetRequestChannel(struct ADAPTER *prAdapter,
+		uint32_t u4ScanChannelNum,
+		struct RF_CHANNEL_INFO arChannel[],
+		uint32_t u4ScanFlags,
+		uint8_t fgIsOnlineScan,
+		struct MSG_SCN_SCAN_REQ_V2 *prScanReqMsg);
 
 /* BSS-DESC Search */
-struct BSS_DESC *scanSearchBssDescByBssid(IN struct ADAPTER *prAdapter,
-					  IN uint8_t aucBSSID[]);
+struct BSS_DESC *scanSearchBssDescByBssid(struct ADAPTER *prAdapter,
+					  uint8_t aucBSSID[]);
+
 
 struct BSS_DESC *
-scanSearchBssDescByBssidAndSsid(IN struct ADAPTER *prAdapter,
-				IN uint8_t aucBSSID[],
-				IN u_int8_t fgCheckSsid,
-				IN struct PARAM_SSID *prSsid);
-
-struct BSS_DESC *scanSearchBssDescByTA(IN struct ADAPTER *prAdapter,
-				       IN uint8_t aucSrcAddr[]);
+scanSearchBssDescByBssidAndChnl(struct ADAPTER *prAdapter,
+	uint8_t aucBSSID[], enum ENUM_BAND eBand, uint8_t ucChannel);
 
 struct BSS_DESC *
-scanSearchBssDescByTAAndSsid(IN struct ADAPTER *prAdapter,
-			     IN uint8_t aucSrcAddr[],
-			     IN u_int8_t fgCheckSsid,
-			     IN struct PARAM_SSID *prSsid);
+scanSearchBssDescByBssidAndSsid(struct ADAPTER *prAdapter,
+				uint8_t aucBSSID[],
+				u_int8_t fgCheckSsid,
+				struct PARAM_SSID *prSsid);
+
+struct BSS_DESC *scanSearchBssDescByTA(struct ADAPTER *prAdapter,
+				       uint8_t aucSrcAddr[]);
+
+struct BSS_DESC *
+scanSearchBssDescByTAAndSsid(struct ADAPTER *prAdapter,
+			     uint8_t aucSrcAddr[],
+			     u_int8_t fgCheckSsid,
+			     struct PARAM_SSID *prSsid);
+
+#if (CFG_SUPPORT_802_11BE_MLO == 1)
+struct BSS_DESC *
+scanSearchBssDescByLinkIdMldAddrSsid(struct ADAPTER *prAdapter,
+				  uint8_t ucLinkId,
+				  uint8_t aucMldAddr[],
+				  u_int8_t fgCheckSsid,
+				  struct PARAM_SSID *prSsid);
+
+uint8_t
+scanSearchBssDescCountByMldAddrSsid(struct ADAPTER *prAdapter,
+				  uint8_t aucMldAddr[],
+				  u_int8_t fgCheckSsid,
+				  struct PARAM_SSID *prSsid);
+#endif
 
 /* BSS-DESC Search - Alternative */
 struct BSS_DESC *
-scanSearchExistingBssDesc(IN struct ADAPTER *prAdapter,
-			  IN enum ENUM_BSS_TYPE eBSSType,
-			  IN uint8_t aucBSSID[],
-			  IN uint8_t aucSrcAddr[]);
+scanSearchExistingBssDesc(struct ADAPTER *prAdapter,
+			  enum ENUM_BSS_TYPE eBSSType,
+			  uint8_t aucBSSID[],
+			  uint8_t aucSrcAddr[]);
 
 struct BSS_DESC *
-scanSearchExistingBssDescWithSsid(IN struct ADAPTER *prAdapter,
-				  IN enum ENUM_BSS_TYPE eBSSType,
-				  IN uint8_t aucBSSID[],
-				  IN uint8_t aucSrcAddr[],
-				  IN u_int8_t fgCheckSsid,
-				  IN struct PARAM_SSID *prSsid);
+scanSearchExistingBssDescWithSsid(struct ADAPTER *prAdapter,
+				  enum ENUM_BSS_TYPE eBSSType,
+				  uint8_t aucBSSID[],
+				  uint8_t aucSrcAddr[],
+				  u_int8_t fgCheckSsid,
+				  struct PARAM_SSID *prSsid);
 
 /* BSS-DESC Allocation */
-struct BSS_DESC *scanAllocateBssDesc(IN struct ADAPTER *prAdapter);
+struct BSS_DESC *scanAllocateBssDesc(struct ADAPTER *prAdapter);
 
 /* BSS-DESC Removal */
-void scanRemoveBssDescsByPolicy(IN struct ADAPTER *prAdapter,
-				IN uint32_t u4RemovePolicy);
+void scanRemoveBssDescsByPolicy(struct ADAPTER *prAdapter,
+				uint32_t u4RemovePolicy,
+				struct SW_RFB *prSwRfb);
 
-void scanRemoveBssDescByBssid(IN struct ADAPTER *prAdapter,
-			      IN uint8_t aucBSSID[]);
+void scanRemoveBssDescByBssid(struct ADAPTER *prAdapter,
+			      uint8_t aucBSSID[]);
 
 void scanRemoveBssDescByBandAndNetwork(
-				IN struct ADAPTER *prAdapter,
-				IN enum ENUM_BAND eBand,
-				IN uint8_t ucBssIndex);
+				struct ADAPTER *prAdapter,
+				enum ENUM_BAND eBand,
+				uint8_t ucBssIndex);
 
 /* BSS-DESC State Change */
-void scanRemoveConnFlagOfBssDescByBssid(IN struct ADAPTER *prAdapter,
-					IN uint8_t aucBSSID[],
-					IN uint8_t ucBssIndex);
+void scanRemoveConnFlagOfBssDescByBssid(struct ADAPTER *prAdapter,
+					uint8_t aucBSSID[],
+					uint8_t ucBssIndex);
 
 /* BSS-DESC Insertion - ALTERNATIVE */
-struct BSS_DESC *scanAddToBssDesc(IN struct ADAPTER *prAdapter,
-				  IN struct SW_RFB *prSwRfb);
+struct BSS_DESC *scanAddToBssDesc(struct ADAPTER *prAdapter,
+				  struct SW_RFB *prSwRfb,
+				  uint8_t fgHasMLElement);
 
-uint32_t scanProcessBeaconAndProbeResp(IN struct ADAPTER *prAdapter,
-				       IN struct SW_RFB *prSWRfb);
+uint32_t scanProcessBeaconAndProbeResp(struct ADAPTER *prAdapter,
+				       struct SW_RFB *prSWRfb);
 
 void
-scanBuildProbeReqFrameCommonIEs(IN struct MSDU_INFO *prMsduInfo,
-				IN uint8_t *pucDesiredSsid,
-				IN uint32_t u4DesiredSsidLen,
-				IN uint16_t u2SupportedRateSet);
+scanBuildProbeReqFrameCommonIEs(struct MSDU_INFO *prMsduInfo,
+				uint8_t *pucDesiredSsid,
+				uint32_t u4DesiredSsidLen,
+				uint16_t u2SupportedRateSet);
 
-uint32_t scanSendProbeReqFrames(IN struct ADAPTER *prAdapter,
-				IN struct SCAN_PARAM *prScanParam);
+uint32_t scanSendProbeReqFrames(struct ADAPTER *prAdapter,
+				struct SCAN_PARAM *prScanParam);
 
-void scanUpdateBssDescForSearch(IN struct ADAPTER *prAdapter,
-				IN struct BSS_DESC *prBssDesc);
+void scanUpdateBssDescForSearch(struct ADAPTER *prAdapter,
+				struct BSS_DESC *prBssDesc);
 
-struct BSS_DESC *scanSearchBssDescByPolicy(IN struct ADAPTER *prAdapter,
-					   IN uint8_t ucBssIndex);
+uint32_t scanAddScanResult(struct ADAPTER *prAdapter,
+			   struct BSS_DESC *prBssDesc,
+			   struct SW_RFB *prSwRfb);
 
-uint32_t scanAddScanResult(IN struct ADAPTER *prAdapter,
-			   IN struct BSS_DESC *prBssDesc,
-			   IN struct SW_RFB *prSwRfb);
-
-void scanReportBss2Cfg80211(IN struct ADAPTER *prAdapter,
-			    IN enum ENUM_BSS_TYPE eBSSType,
-			    IN struct BSS_DESC *SpecificprBssDesc);
+void scanReportBss2Cfg80211(struct ADAPTER *prAdapter,
+			    enum ENUM_BSS_TYPE eBSSType,
+			    struct BSS_DESC *SpecificprBssDesc);
 
 bool scnEnableSplitScan(struct ADAPTER *prAdapter,
-				uint8_t ucBssIndex);
+				uint8_t ucBssIndex,
+				struct CMD_SCAN_REQ_V2 *prCmdScanReq);
 
 /*----------------------------------------------------------------------------*/
 /* Routines in scan_fsm.c                                                     */
 /*----------------------------------------------------------------------------*/
-void scnFsmSteps(IN struct ADAPTER *prAdapter,
-		 IN enum ENUM_SCAN_STATE eNextState);
+void scnFsmSteps(struct ADAPTER *prAdapter,
+		 enum ENUM_SCAN_STATE eNextState);
 
 /*----------------------------------------------------------------------------*/
 /* Command Routines                                                           */
 /*----------------------------------------------------------------------------*/
-void scnSendScanReq(IN struct ADAPTER *prAdapter);
+void scnSendScanReq(struct ADAPTER *prAdapter);
 
-void scnSendScanReqV2(IN struct ADAPTER *prAdapter);
+void scnSendScanReqV2(struct ADAPTER *prAdapter);
 
 /*----------------------------------------------------------------------------*/
 /* RX Event Handling                                                          */
 /*----------------------------------------------------------------------------*/
-void scnEventScanDone(IN struct ADAPTER *prAdapter,
-		      IN struct EVENT_SCAN_DONE *prScanDone,
+void scnEventScanDone(struct ADAPTER *prAdapter,
+		      struct EVENT_SCAN_DONE *prScanDone,
 		      u_int8_t fgIsNewVersion);
 
-void scnEventSchedScanDone(IN struct ADAPTER *prAdapter,
-		     IN struct EVENT_SCHED_SCAN_DONE *prSchedScanDone);
+void scnEventSchedScanDone(struct ADAPTER *prAdapter,
+		     struct EVENT_SCHED_SCAN_DONE *prSchedScanDone);
 
 /*----------------------------------------------------------------------------*/
 /* Mailbox Message Handling                                                   */
 /*----------------------------------------------------------------------------*/
-void scnFsmMsgStart(IN struct ADAPTER *prAdapter,
-		    IN struct MSG_HDR *prMsgHdr);
+void scnFsmMsgStart(struct ADAPTER *prAdapter,
+		    struct MSG_HDR *prMsgHdr);
 
-void scnFsmMsgAbort(IN struct ADAPTER *prAdapter,
-		    IN struct MSG_HDR *prMsgHdr);
+void scnFsmMsgAbort(struct ADAPTER *prAdapter,
+		    struct MSG_HDR *prMsgHdr);
 
-void scnFsmHandleScanMsg(IN struct ADAPTER *prAdapter,
-			 IN struct MSG_SCN_SCAN_REQ *prScanReqMsg);
+void scnFsmHandleScanMsg(struct ADAPTER *prAdapter,
+			 struct MSG_SCN_SCAN_REQ *prScanReqMsg);
 
-void scnFsmHandleScanMsgV2(IN struct ADAPTER *prAdapter,
-			   IN struct MSG_SCN_SCAN_REQ_V2 *prScanReqMsg);
+void scnFsmHandleScanMsgV2(struct ADAPTER *prAdapter,
+			   struct MSG_SCN_SCAN_REQ_V2 *prScanReqMsg);
 
-void scnFsmRemovePendingMsg(IN struct ADAPTER *prAdapter,
-			    IN uint8_t ucSeqNum,
-			    IN uint8_t ucBssIndex);
+void scnFsmRemovePendingMsg(struct ADAPTER *prAdapter,
+			    uint8_t ucSeqNum,
+			    uint8_t ucBssIndex);
 
 /*----------------------------------------------------------------------------*/
 /* Mailbox Message Generation                                                 */
 /*----------------------------------------------------------------------------*/
 void
-scnFsmGenerateScanDoneMsg(IN struct ADAPTER *prAdapter,
-			  IN enum ENUM_MSG_ID eMsgId,
-			  IN uint8_t ucSeqNum,
-			  IN uint8_t ucBssIndex,
-			  IN enum ENUM_SCAN_STATUS eScanStatus);
+scnFsmGenerateScanDoneMsg(struct ADAPTER *prAdapter,
+			  enum ENUM_MSG_ID eMsgId,
+			  uint8_t ucSeqNum,
+			  uint8_t ucBssIndex,
+			  enum ENUM_SCAN_STATUS eScanStatus,
+			  enum EUNM_MSG_SEND_METHOD eMethod);
 
 /*----------------------------------------------------------------------------*/
 /* Query for sparse channel                                                   */
 /*----------------------------------------------------------------------------*/
-u_int8_t scnQuerySparseChannel(IN struct ADAPTER *prAdapter,
+u_int8_t scnQuerySparseChannel(struct ADAPTER *prAdapter,
 			       enum ENUM_BAND *prSparseBand,
 			       uint8_t *pucSparseChannel);
 
@@ -954,43 +1200,45 @@ u_int8_t scnQuerySparseChannel(IN struct ADAPTER *prAdapter,
 /*----------------------------------------------------------------------------*/
 #if CFG_SUPPORT_PASSPOINT
 struct BSS_DESC *scanSearchBssDescByBssidAndLatestUpdateTime(
-						IN struct ADAPTER *prAdapter,
-						IN uint8_t aucBSSID[]);
+						struct ADAPTER *prAdapter,
+						uint8_t aucBSSID[]);
 #endif /* CFG_SUPPORT_PASSPOINT */
 
-#if CFG_SUPPORT_AGPS_ASSIST
-void scanReportScanResultToAgps(struct ADAPTER *prAdapter);
-#endif
-
 #if CFG_SUPPORT_SCHED_SCAN
-u_int8_t scnFsmSchedScanRequest(IN struct ADAPTER *prAdapter,
-			IN struct PARAM_SCHED_SCAN_REQUEST *prSchedScanRequest);
+u_int8_t scnFsmSchedScanRequest(struct ADAPTER *prAdapter,
+			struct PARAM_SCHED_SCAN_REQUEST *prSchedScanRequest);
 
-u_int8_t scnFsmSchedScanStopRequest(IN struct ADAPTER *prAdapter);
+u_int8_t scnFsmSchedScanStopRequest(struct ADAPTER *prAdapter);
 
-u_int8_t scnFsmSchedScanSetAction(IN struct ADAPTER *prAdapter,
-			IN enum ENUM_SCHED_SCAN_ACT ucSchedScanAct);
+u_int8_t scnFsmSchedScanSetAction(struct ADAPTER *prAdapter,
+			enum ENUM_SCHED_SCAN_ACT ucSchedScanAct);
 
-u_int8_t scnFsmSchedScanSetCmd(IN struct ADAPTER *prAdapter,
-			IN struct CMD_SCHED_SCAN_REQ *prSchedScanCmd);
+u_int8_t scnFsmSchedScanSetCmd(struct ADAPTER *prAdapter,
+			struct CMD_SCHED_SCAN_REQ *prSchedScanCmd);
 
-void scnSetSchedScanPlan(IN struct ADAPTER *prAdapter,
-			IN struct CMD_SCHED_SCAN_REQ *prSchedScanCmd);
+void scnSetSchedScanPlan(struct ADAPTER *prAdapter,
+			struct CMD_SCHED_SCAN_REQ *prSchedScanCmd,
+			uint16_t u2ScanInterval);
 
 #endif /* CFG_SUPPORT_SCHED_SCAN */
 
-#if CFG_SUPPORT_SCAN_NO_AP_RECOVERY
-void scnDoZeroMdrdyRecoveryCheck(IN struct ADAPTER *prAdapter,
-			IN struct EVENT_SCAN_DONE *prScanDone,
-			IN struct SCAN_INFO *prScanInfo, IN uint8_t ucBssIndex);
-void scnDoScanTimeoutRecoveryCheck(IN struct ADAPTER *prAdapter,
-			IN uint8_t ucBssIndex);
+u_int8_t scnDoAllowScanCheck(struct ADAPTER *prAdapter);
 
+#if CFG_SUPPORT_SCAN_NO_AP_RECOVERY
+void scnDoZeroMdrdyRecoveryCheck(struct ADAPTER *prAdapter,
+			struct EVENT_SCAN_DONE *prScanDone,
+			struct SCAN_INFO *prScanInfo, uint8_t ucBssIndex);
+void scnDoScanTimeoutRecoveryCheck(struct ADAPTER *prAdapter,
+			uint8_t ucBssIndex);
+#if CFG_EXT_SCAN
+void scnDoZeroChRecoveryCheck(struct ADAPTER *prAdapter,
+			struct SCAN_INFO *prScanInfo);
+#endif
 #endif
 
-void scnFsmNotifyEvent(IN struct ADAPTER *prAdapter,
-			IN enum ENUM_SCAN_STATUS eStatus,
-			IN uint8_t ucBssIndex);
+void scnFsmNotifyEvent(struct ADAPTER *prAdapter,
+			enum ENUM_SCAN_STATUS eStatus,
+			uint8_t ucBssIndex);
 void scanLogEssResult(struct ADAPTER *prAdapter);
 void scanInitEssResult(struct ADAPTER *prAdapter);
 #if CFG_SUPPORT_SCAN_CACHE_RESULT
@@ -1011,34 +1259,74 @@ void scanLogCacheFlushBSS(struct LINK *prList,
 void scanLogCacheFlushAll(struct ADAPTER *prAdapter,
 	struct SCAN_LOG_CACHE *prScanLogCache,
 	enum ENUM_SCAN_LOG_PREFIX prefix);
+uint8_t *scanLogSSIDType(uint8_t ucSSIDType);
 
-void scanRemoveBssDescFromList(IN struct LINK *prBSSDescList,
-			       IN struct BSS_DESC *prBssDesc,
-			       IN struct ADAPTER *prAdapter);
-void scanInsertBssDescToList(IN struct LINK *prBSSDescList,
-			     IN struct BSS_DESC *prBssDesc,
-			     IN u_int8_t init);
-void scanResetBssDesc(IN struct ADAPTER *prAdapter,
-		      IN struct BSS_DESC *prBssDesc);
+void scanFillChnlInfo(struct ADAPTER *ad, enum ENUM_BAND eBand,
+	uint8_t ucChNum, uint16_t u2IdleTime, uint16_t u2DwellTime,
+	uint8_t ucChUtilVal);
+
+uint16_t scanGetChnlIdleSlot(struct ADAPTER *ad, enum ENUM_BAND eBand,
+	uint8_t ucChNum);
+
+uint16_t scanGetChnlDwellTime(struct ADAPTER *ad, enum ENUM_BAND eBand,
+	uint8_t ucChNum);
+
+uint8_t scanGetChnlUtilVal(struct ADAPTER *ad, enum ENUM_BAND eBand,
+	uint8_t ucChNum);
+
+void scanRemoveBssDescFromList(struct ADAPTER *prAdapter,
+			       struct LINK *prBSSDescList,
+			       struct BSS_DESC *prBssDesc);
+void scanInsertBssDescToList(struct LINK *prBSSDescList,
+			     struct BSS_DESC *prBssDesc,
+			     u_int8_t init);
+void scanResetBssDesc(struct ADAPTER *prAdapter,
+		      struct BSS_DESC *prBssDesc);
+
+void scanFillBssDescW(struct BSS_DESC_W *prBssDescW,
+	struct BSS_DESC *prBssDesc);
 
 /* Check if VHT IE filled in Epigram IE */
-void scanCheckEpigramVhtIE(IN uint8_t *pucBuf, IN struct BSS_DESC *prBssDesc);
-void scanParseVHTCapIE(IN uint8_t *pucIE, IN struct BSS_DESC *prBssDesc);
-void scanParseVHTOpIE(IN uint8_t *pucIE, IN struct BSS_DESC *prBssDesc);
+void scanCheckEpigramVhtIE(uint8_t *pucBuf, struct BSS_DESC *prBssDesc);
+void scanParseVHTCapIE(uint8_t *pucIE, struct BSS_DESC *prBssDesc);
+void scanParseVHTOpIE(uint8_t *pucIE, struct BSS_DESC *prBssDesc);
 
-void scanCheckAdaptive11rIE(IN uint8_t *pucBuf, IN struct BSS_DESC *prBssDesc);
+void scanCheckAdaptive11rIE(uint8_t *pucBuf, struct BSS_DESC *prBssDesc);
+void scanCheckCiscoCCXIE(uint8_t *pucBuf, struct BSS_DESC *prBssDesc);
+void scanParseCheckMTKOuiIE(struct ADAPTER *prAdapter,
+	uint8_t *pucIE, struct BSS_DESC *prBssDesc,
+	enum ENUM_BAND eHwBand, uint16_t u2FrameCtrl);
+void scanParseWMMIE(struct ADAPTER *prAdapter,
+	uint8_t *pucIE, struct BSS_DESC *prBssDesc);
 
-void scanHandleOceIE(IN struct SCAN_PARAM *prScanParam,
-	IN struct CMD_SCAN_REQ_V2 *prCmdScanReq);
+void scanHandleOceIE(struct SCAN_PARAM *prScanParam,
+	struct CMD_SCAN_REQ_V2 *prCmdScanReq);
 
-void scnFsmDumpScanDoneInfo(IN struct ADAPTER *prAdapter,
-	IN struct EVENT_SCAN_DONE *prScanDone);
+uint8_t	*scanGetFilsCacheIdFromBssDesc(struct BSS_DESC *bss);
+
+void scnFsmDumpScanDoneInfo(struct ADAPTER *prAdapter,
+	struct EVENT_SCAN_DONE *prScanDone);
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
-void scanParseHEOpIE(IN uint8_t *pucIE, IN struct BSS_DESC *prBssDesc,
-	IN enum ENUM_BAND eHwBand);
+void scanParseHEOpIE(uint8_t *pucIE, struct BSS_DESC *prBssDesc,
+	enum ENUM_BAND eHwBand);
 #endif
+
+#if (CFG_SUPPORT_802_11BE == 1)
+void scanParseEhtCapIE(uint8_t *pucIE, struct BSS_DESC *prBssDesc);
+void scanParseEhtOpIE(uint8_t *pucIE, struct BSS_DESC *prBssDesc,
+	enum ENUM_BAND eHwBand);
+#endif
+
+enum ENUM_BAND scanOpClassToBand(uint8_t ucOpClass);
 
 void updateLinkStatsApRec(struct ADAPTER *prAdapter,
 		struct BSS_DESC *prBssDesc);
+
+const char *SSID2STR(const uint8_t *ssid, uint8_t ssid_len);
+
+#if (CONFIG_BAND_NUM > 2)
+uint8_t scnCheckIsOnlyAbandP2PConnected(struct ADAPTER *prAdapter);
+#endif
+
 #endif /* _SCAN_H */

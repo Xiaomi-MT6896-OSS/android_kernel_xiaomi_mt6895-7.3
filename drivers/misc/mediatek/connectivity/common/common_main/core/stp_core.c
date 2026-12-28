@@ -30,6 +30,7 @@
 
 #define STP_DEL_SIZE   2	/* STP delimiter length */
 #define STP_MAX_TX_TIMEOUT_LOOP 3
+#define STP_MAX_PKT_LEN 2000
 
 INT32 gStpDbgLvl = STP_LOG_INFO;
 unsigned int chip_reset_only;
@@ -679,6 +680,11 @@ VOID stp_do_tx_timeout(VOID)
 
 	STP_WARN_FUNC
 	    ("==============================================================================\n");
+	if (mtk_wcn_stp_is_wmt_last_close()) {
+		STP_WARN_FUNC("Return directly because wmt is closed.\n");
+		return;
+	}
+
 	osal_dump_thread_state("btif_rxd");
 	if (!mtk_wcn_stp_is_sdio_mode())
 		mtk_wcn_consys_stp_btif_logger_ctrl(BTIF_DUMP_BTIF_IRQ);
@@ -743,8 +749,6 @@ VOID stp_do_tx_timeout(VOID)
 		/*And not to retry again */
 		if (stp_core_ctx.sequence.retry_times > MTKSTP_RETRY_LIMIT) {
 			do {
-				int reason = 42;
-
 				if (tx_pending_state > 0 || (tx_pending_state == 0 && rx_pending_state > 0)) {
 					if (stp_core_ctx.sequence.tx_timeout_loop < STP_MAX_TX_TIMEOUT_LOOP) {
 						stp_core_ctx.sequence.retry_times = 0;
@@ -754,10 +758,6 @@ VOID stp_do_tx_timeout(VOID)
 					}
 
 					STP_ERR_FUNC("there are still some data in tx/rx buffer.\n");
-					/* Reason number 45 means that stp data path still has data,
-					 * possibly a driver problem
-					 */
-					reason = 45;
 				}
 
 				wmt_lib_cmd_tx_timeout_dump();
@@ -1028,7 +1028,6 @@ static INT32 wmt_parser_data(PUINT8 buffer, UINT32 length, UINT8 type)
 				osal_buffer_dump(buffer, "coex_packet_print", length, 128);
 #else
 			STP_WARN_FUNC("BT/WIFI & LTE coex in non-LTE projects,drop it...\n");
-			fgRxOk = 0;
 #endif
 		} else {
 			fgRxOk = stp_add_to_rx_queue(buffer + parser_length, packet_length + 4, type);
@@ -1769,7 +1768,6 @@ static INT32 stp_parser_data_in_mand_mode(UINT32 length, UINT8 *p_data)
 	UINT8 padding_len = 0;
 	INT32 remain_length = 0;
 	INT32 i = 0;
-	INT32 i_ret = 0;
 
 	i = length;
 	while (i > 0) {
@@ -1925,7 +1923,6 @@ static INT32 stp_parser_data_in_mand_mode(UINT32 length, UINT8 *p_data)
 			break;
 
 		case MTKSTP_FW_MSG:
-			i_ret = -2;
 			if (stp_core_ctx.parser.length == 0) {
 				STP_INFO_FUNC("FW Assert len = 0, ignore this pkg\n");
 				/*discard CRC */
@@ -2261,6 +2258,10 @@ static INT32 stp_parser_data_in_full_mode(UINT32 length, UINT8 *p_data)
 
 			if (mtk_wcn_stp_get_wmt_trg_assert() == 1)
 				stp_btm_stop_trigger_assert_timer(STP_BTM_CORE(stp_core_ctx));
+			else
+				/* clear debug info if triggered by fw */
+				stp_dbg_clear_cpupcr_reg_info();
+
 			if (STP_IS_READY(stp_core_ctx))
 				mtk_wcn_stp_dbg_dump_package();
 
@@ -2555,8 +2556,7 @@ INT32 mtk_wcn_stp_set_wmt_last_close(UINT32 value)
 {
 	STP_INFO_FUNC("set wmt_last_close flag (%d)\n", value);
 
-	/* test whether last_close can be removed safely */
-	/* STP_SET_WMT_LAST_CLOSE(stp_core_ctx, value); */
+	STP_SET_WMT_LAST_CLOSE(stp_core_ctx, value);
 
 	return 0;
 }
@@ -2592,6 +2592,11 @@ INT32 mtk_wcn_stp_send_data(const PUINT8 buffer, const UINT32 length, const UINT
 
 	/* osal_buffer_dump(buffer,"tx", length, 32); */
 	osal_ftrace_print("%s|S|T%d|L%d\n", __func__, type, length);
+
+	if (length == 0 || length > STP_MAX_PKT_LEN - MTKSTP_HEADER_SIZE) {
+		STP_WARN_FUNC("failed due to length is %d\n", length);
+		return -1;
+	}
 
 	if (STP_WMT_LAST_CLOSE(stp_core_ctx) != 0) {
 		STP_ERR_FUNC("WMT lats close,should not have tx request!\n");
@@ -3386,9 +3391,8 @@ INT32 mtk_wcn_stp_wakeup_consys(VOID)
 *****************************************************************************/
 INT32 mtk_wcn_stp_dpidle_ctrl(UINT32 en_flag)
 {
-#ifdef CONFIG_MTK_BTIF
 	mtk_wcn_consys_stp_btif_dpidle_ctrl(en_flag);
-#endif
+
 	return 0;
 }
 

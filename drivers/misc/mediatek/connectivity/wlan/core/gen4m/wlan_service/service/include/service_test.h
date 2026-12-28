@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (c) 2021 MediaTek Inc.
  */
+
 #ifndef __SERVICE_TEST_H__
 #define __SERVICE_TEST_H__
 
@@ -73,7 +74,8 @@ enum {
 	SERV_TEST_EEPROM_WRITE,
 	SERV_TEST_EEPROM_READ_BULK,
 	SERV_TEST_EEPROM_WRITE_BULK,
-	SERV_TEST_EEPROM_GET_FREE_EFUSE_BLOCK
+	SERV_TEST_EEPROM_GET_FREE_EFUSE_BLOCK,
+	SERV_TEST_EEPROM_WRITE_WRITE_BUFFER_DONE
 };
 
 /* Service test mps related operation */
@@ -88,6 +90,27 @@ enum {
 	SERV_TEST_TXPWR_GET_PWR,
 	SERV_TEST_TXPWR_SET_PWR_INIT,
 	SERV_TEST_TXPWR_SET_PWR_MAN,
+	SERV_TEST_TXPWR_GET_DEFAULT_PWR,
+	SERV_TEST_TXPWR_SET_GET_PWR_TYPE,
+};
+
+/* Service test frequency offset type */
+enum {
+	SERV_FREQ_C1 = 1,
+	SERV_FREQ_C2,
+
+};
+
+/* Service test EFUSE mode */
+enum {
+	SERV_BUFFER_MODE = 0,
+	SERV_EFUSE_MODE = 1,
+};
+
+/* Service test interpret inband command used EFUSE mode */
+enum {
+	SERV_INBAND_EFUSE_MODE = 0,
+	SERV_INBAND_BUFFER_MODE = 1,
 };
 
 /*****************************************************************************
@@ -154,14 +177,17 @@ s_int32 mt_serv_start_tx(struct service_test *serv_test);
 s_int32 mt_serv_stop_tx(struct service_test *serv_test);
 s_int32 mt_serv_start_rx(struct service_test *serv_test);
 s_int32 mt_serv_stop_rx(struct service_test *serv_test);
-s_int32 mt_serv_set_freq_offset(struct service_test *serv_test);
+s_int32 mt_serv_set_freq_offset(struct service_test *serv_test, u_int32 type);
 s_int32 mt_serv_tx_power_operation(
 	struct service_test *serv_test, u_int32 item);
 s_int32 mt_serv_get_freq_offset(
-	struct service_test *serv_test, u_int32 *freq_offset);
+	struct service_test *serv_test, u_int32 type, u_int32 *freq_offset);
 s_int32 mt_serv_get_cfg_on_off(
 	struct service_test *serv_test,
-	u_int32 type, u_int32 *result);
+	u_int32 type,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 *result);
 s_int32 mt_serv_get_tx_tone_pwr(
 	struct service_test *serv_test,
 	u_int32 ant_idx, u_int32 *power);
@@ -176,6 +202,13 @@ s_int32 mt_serv_set_dpd(
 	struct service_test *serv_test,
 	u_int32 on_off,
 	u_int32 wf_sel);
+
+#if (CFG_SUPPORT_CONNAC3X == 1) || (CFG_SUPPORT_CONNAC5X == 1)
+s_int32 mt_serv_set_max_pac_ext(
+	struct service_test *serv_test,
+	u_int32 max_pac_ext);
+#endif
+
 s_int32 mt_serv_set_tssi(
 	struct service_test *serv_test,
 	u_int32 on_off,
@@ -245,7 +278,12 @@ s_int32 mt_serv_get_band_mode(struct service_test *serv_test);
 s_int32 mt_serv_log_on_off(
 	struct service_test *serv_test, u_int32 log_type,
 	u_int32 log_ctrl, u_int32 log_size);
-s_int32 mt_serv_set_cfg_on_off(struct service_test *serv_test);
+s_int32 mt_serv_set_cfg_on_off(
+	struct service_test *serv_test,
+	u_int32 type,
+	u_int32 enable,
+	u_int32 band_idx,
+	u_int32 ch_band);
 s_int32 mt_serv_set_rx_filter_pkt_len(struct service_test *serv_test);
 s_int32 mt_serv_get_wf_path_comb(struct service_test *serv_test,
 	u_int8 band_idx, boolean dbdc_mode_en, u_int8 *path, u_int8 *path_len);
@@ -277,9 +315,41 @@ s_int32 mt_serv_dbdc_continuous_tx(struct service_test *serv_test);
 s_int32 mt_serv_get_tx_info(struct service_test *serv_test);
 s_int32 mt_serv_main(struct service_test *serv_test, u_int32 test_item);
 s_int32 mt_serv_get_rx_stat(struct service_test *serv_test, u_int8 band_idx,
-	u_int8 blk_idx, u_int8 test_rx_stat_cat, struct test_rx_stat_u *st);
+	u_int8 blk_idx, u_int8 test_rx_stat_cat, struct test_rx_stat_u *st,
+	u_int32 precise_rssi);
 s_int32 mt_serv_listmode_cmd(struct service_test *serv_test,
 	u_int8 *para, u_int16 para_len, u_int32 *rsp_len, void *rsp_data);
-
+s_int32 mt_serv_set_efem_mode(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 mode,
+	u_int32 level);
+s_int32 mt_serv_set_tx_gain(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 gain_type,
+	u_int32 value);
+s_int32 mt_serv_set_etssi_gain(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 ch_band,
+	u_int32 wf_path,
+	u_int32 enable,
+	u_int32 gain_value);
+s_int32 mt_serv_get_tssi_meas_dbv(
+	struct service_test *serv_test,
+	u_int32 band_idx,
+	u_int32 wf_path,
+	u_int32 *dbv_value);
+s_int32 mt_serv_get_sleep_check(
+	struct service_test *serv_test,
+	u_int32 action,
+	u_int32 *sleep_result);
 
 #endif /* __SERVICE_TEST_H__ */

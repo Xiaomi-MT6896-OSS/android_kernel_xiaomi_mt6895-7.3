@@ -93,13 +93,11 @@ void gps_dl_log_mod_off(enum gps_dl_log_module_enum mod);
 bool gps_dl_log_reg_rw_is_on(enum gps_dl_log_reg_rw_ctrl_enum log_reg_rw);
 
 void gps_dl_log_info_show(void);
-
 unsigned long gps_dl_opid_enque_timeout_get(void);
 void gps_dl_opid_enque_timeout_set(unsigned long timeout);
 unsigned long gps_dl_opid_opfunc_timeout_get(void);
 void gps_dl_opid_opfunc_timeout_set(unsigned long timeout);
 void gps_dl_opid_timeout_info_show(void);
-
 
 #define _GDL_LOGE(...) \
 	do { if (gps_dl_log_level_get() <= GPS_DL_LOG_LEVEL_ERR) __GDL_LOGE(__VA_ARGS__); } while (0)
@@ -174,6 +172,7 @@ void gps_dl_opid_timeout_info_show(void);
 
 #define GDL_LOGE_EVT(...) GDL_LOGE2(GPS_DL_LOG_MOD_EVENT, __VA_ARGS__)
 #define GDL_LOGW_EVT(...) GDL_LOGW2(GPS_DL_LOG_MOD_EVENT, __VA_ARGS__)
+#define GDL_LOGI_EVT(...) GDL_LOGI2(GPS_DL_LOG_MOD_EVENT, __VA_ARGS__)
 #define GDL_LOGD_EVT(...) GDL_LOGD2(GPS_DL_LOG_MOD_EVENT, __VA_ARGS__)
 
 #define GDL_LOGE_INI(...) GDL_LOGE2(GPS_DL_LOG_MOD_INIT, __VA_ARGS__)
