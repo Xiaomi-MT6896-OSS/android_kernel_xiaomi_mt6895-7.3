@@ -17,8 +17,8 @@
 	do { \
 		if (expr) \
 			break; \
-		pr_err("MML ASSERT FAILED %s, %d\n", __FILE__, __LINE__); \
-		WARN_ON(1); \
+		pr_err_ratelimited("MML ASSERT FAILED %s, %d\n", __FILE__, __LINE__); \
+		WARN_ON_ONCE(1); \
 	} while (0)
 #endif
 
