@@ -11,6 +11,7 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <leds-mtk.h>
+#include <uapi/drm/mediatek_drm.h>
 #include "../drivers/gpu/drm/mediatek/mediatek_v2/mtk_panel_ext.h"
 #include <linux/device.h>
 #include <linux/of.h>
@@ -116,7 +117,7 @@ static int __maybe_unused led_disp_set(struct mt_led_data *mdev,
 	int ret = 0;
 
 	sysfs_notify(&mdev->conf.cdev.dev->kobj, NULL, "brightness");
-	ret = mtkfb_set_backlight_level(brightness);
+	ret = mtkfb_set_backlight_level(brightness, 0, (0x1 << SET_BACKLIGHT_LEVEL));
 	pr_debug("set brightness %d return %d", brightness, ret);
 	if (brightness == 0 && ret == -EINVAL)
 		ret = 0;

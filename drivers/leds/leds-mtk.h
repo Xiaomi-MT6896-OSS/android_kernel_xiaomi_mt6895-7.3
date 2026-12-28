@@ -39,4 +39,6 @@ void mt_leds_classdev_unregister(struct device *parent,
 				     struct mt_led_data *led_dat);
 int mt_leds_call_notifier(unsigned long action, void *data);
 
-extern int mtkfb_set_backlight_level(unsigned int level);
+extern int mtkfb_set_backlight_level(unsigned int level,
+				     unsigned int panel_ext_param,
+				     unsigned int cfg_flag);
