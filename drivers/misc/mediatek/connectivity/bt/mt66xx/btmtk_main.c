@@ -3630,7 +3630,7 @@ static void btmtk_rx_work(struct work_struct *work)
 	BTMTK_DBG("%s enter", __func__);
 
 	if (!skb_queue_len(&bdev->rx_q)) {
-		BTMTK_ERR("%s skb_queue_len is zero", __func__);
+		BTMTK_DBG("%s skb_queue_len is zero", __func__);
 		return;
 	}
 
