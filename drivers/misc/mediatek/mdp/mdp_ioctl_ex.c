@@ -33,6 +33,22 @@
 
 #define MDP_TASK_PAENDING_TIME_MAX	100000000
 
+/*
+ * Android 16 userspace programs the MDP RDMA registers through the CMDQ
+ * prebuilt mechanism, but the ATF on this platform does not support the
+ * extended MDP prebuilt table.  Bypass CMDQ prebuilt for MDP RDMA and
+ * translate the CPR indices directly to hardware register offsets instead.
+ */
+static const u16 mdp_rdma_cpr_offset[] = {
+	0x118, 0x120, 0x128, 0x148, 0x150, 0x200,
+	0xf00, 0xf08, 0xf10, 0xf20, 0xf28, 0xf30, 0xf34,
+	0xf38, 0xf3c, 0xf40, 0xf44, 0xf48, 0xf4c, 0xf50,
+	0x000, 0x020, 0x024, 0x028, 0x030, 0x038,
+	0x060, 0x068, 0x070, 0x078, 0x080, 0x090, 0x098,
+	0x240, 0x244, 0x248, 0x250, 0x254, 0x258, 0x260, 0x264,
+	0x268, 0x270, 0x274, 0x278, 0x280, 0x284, 0x288, 0x290, 0x2a0,
+};
+
 struct mdpsys_con_context {
 	struct device *dev;
 };
@@ -323,6 +339,16 @@ static s32 translate_meta(struct op_meta *meta,
 	u32 reg_addr;
 	s32 status = 0;
 
+	/*
+	 * The Android 16 library uses the MDP prebuilt handshake tokens around
+	 * its RDMA register bank.  Since the RDMA registers are programmed
+	 * directly below, these ATF prebuilt tokens are no longer needed.
+	 */
+	if (meta->op >= CMDQ_MOP_WAIT && meta->op <= CMDQ_MOP_ACQUIRE &&
+	    meta->event >= CMDQ_TOKEN_PREBUILT_MDP_WAIT &&
+	    meta->event <= CMDQ_TOKEN_PREBUILT_MDP_LOCK)
+		return 0;
+
 	switch (meta->op) {
 	case CMDQ_MOP_WRITE_FD:
 	{
@@ -380,8 +406,8 @@ static s32 translate_meta(struct op_meta *meta,
 			return -EINVAL;
 		}
 
-		if ((meta->cpr_idx >= CPR_IDX_MDP_RDMA_SRC_BASE_0) &&
-		    (meta->cpr_idx <= CPR_IDX_MDP_RDMA_UFO_DEC_LENGTH_BASE_C)) {
+		if ((meta->cpr_idx >= CPR_MDP_RDMA_SRC_BASE_0) &&
+		    (meta->cpr_idx <= CPR_MDP_RDMA_UFO_DEC_LENGTH_BASE_C)) {
 
 			/* check platform support LSB/MSB or not */
 			if (gMdpRegMSBSupport) {
@@ -392,15 +418,23 @@ static s32 translate_meta(struct op_meta *meta,
 				src_base_lsb = mva;
 			}
 
-			status = cmdq_op_assign_reg_idx_ex(handle, cmd_buf,
-					CMDQ_CPR_PREBUILT(CMDQ_PREBUILT_MDP,
-							  meta->pipe_idx, meta->cpr_idx),
-					src_base_lsb);
+			reg_addr = cmdq_mdp_get_hw_reg(meta->engine,
+						       mdp_rdma_cpr_offset[meta->cpr_idx]);
+			if (!reg_addr)
+				return -EINVAL;
 
-			status = cmdq_op_assign_reg_idx_ex(handle, cmd_buf,
-					CMDQ_CPR_PREBUILT(CMDQ_PREBUILT_MDP,
-							  meta->pipe_idx, meta->cpr_idx + 5),
-					src_base_msb);
+			status = cmdq_op_write_reg_ex(handle, cmd_buf, reg_addr,
+						      src_base_lsb, ~0);
+			if (status < 0)
+				return status;
+
+			reg_addr = cmdq_mdp_get_hw_reg(meta->engine,
+						       mdp_rdma_cpr_offset[meta->cpr_idx + 5]);
+			if (!reg_addr)
+				return -EINVAL;
+
+			status = cmdq_op_write_reg_ex(handle, cmd_buf, reg_addr,
+						      src_base_msb, ~0);
 		} else {
 			CMDQ_ERR("%s: op:%u, engine %d, rdma_idx %d, cpr_idx %d invalid\n",
 				 __func__, meta->op, meta->engine, rdma_idx, meta->cpr_idx);
@@ -410,7 +444,6 @@ static s32 translate_meta(struct op_meta *meta,
 	}
 	case CMDQ_MOP_WRITE_RDMA:
 	{
-		u32 src_base_lsb, src_base_msb;
 		u32 rdma_idx = translate_engine_rdma(meta->engine);
 
 		if ((rdma_idx != 0) && (rdma_idx != 1)) {
@@ -419,35 +452,49 @@ static s32 translate_meta(struct op_meta *meta,
 			return -EINVAL;
 		}
 
-		if (meta->cpr_idx > CPR_IDX_MDP_RDMA_PIPE_IDX) {
-			CMDQ_ERR("%s: op:%u, engine %d, rdma_idx, cpr_idx %d invalid\n",
+		if (meta->cpr_idx > CPR_MDP_RDMA_PIPE_IDX) {
+			CMDQ_ERR("%s: op:%u, engine %d, rdma_idx %d, cpr_idx %d invalid\n",
 				 __func__, meta->op, meta->engine, rdma_idx, meta->cpr_idx);
 			return -EINVAL;
 		}
 
-		if (meta->cpr_idx == CPR_IDX_MDP_RDMA_PIPE_IDX) {
-			status = cmdq_op_assign_reg_idx_ex(handle, cmd_buf,
-					CMDQ_CPR_PREBUILT_PIPE(CMDQ_PREBUILT_MDP), meta->pipe_idx);
-		} else if ((meta->cpr_idx >= CPR_IDX_MDP_RDMA_SRC_BASE_0) &&
-			   (meta->cpr_idx <= CPR_IDX_MDP_RDMA_UFO_DEC_LENGTH_BASE_C)) {
+		/* The pipe selector is only for the CMDQ prebuilt mechanism. */
+		if (meta->cpr_idx == CPR_MDP_RDMA_PIPE_IDX)
+			break;
 
-			src_base_msb = 0x0;
-			src_base_lsb = meta->value;
+		if (meta->cpr_idx >= ARRAY_SIZE(mdp_rdma_cpr_offset)) {
+			CMDQ_ERR("%s: op:%u, engine %d, rdma_idx %d, cpr_idx %d invalid\n",
+				 __func__, meta->op, meta->engine,
+				 rdma_idx, meta->cpr_idx);
+			return -EINVAL;
+		}
 
-			status = cmdq_op_assign_reg_idx_ex(handle, cmd_buf,
-					CMDQ_CPR_PREBUILT(CMDQ_PREBUILT_MDP,
-							  meta->pipe_idx, meta->cpr_idx),
-					src_base_lsb);
+		reg_addr = cmdq_mdp_get_hw_reg(meta->engine,
+					       mdp_rdma_cpr_offset[meta->cpr_idx]);
+		if (!reg_addr) {
+			CMDQ_ERR("%s: op:%u, engine %d, cpr_idx %d get reg addr fail\n",
+				 __func__, meta->op, meta->engine, meta->cpr_idx);
+			return -EINVAL;
+		}
 
-			status = cmdq_op_assign_reg_idx_ex(handle, cmd_buf,
-					CMDQ_CPR_PREBUILT(CMDQ_PREBUILT_MDP,
-							  meta->pipe_idx, meta->cpr_idx + 5),
-					src_base_msb);
-		} else {
-			status = cmdq_op_assign_reg_idx_ex(handle, cmd_buf,
-					CMDQ_CPR_PREBUILT(CMDQ_PREBUILT_MDP,
-							  meta->pipe_idx, meta->cpr_idx),
-					meta->value);
+		status = cmdq_op_write_reg_ex(handle, cmd_buf, reg_addr,
+					      meta->value, ~0);
+
+		/*
+		 * This metadata variant only supplies the low 32 bits for the
+		 * RDMA source-base/offset registers (CPR 6..10); the high word
+		 * is cleared like the old prebuilt path did.
+		 */
+		if (meta->cpr_idx >= CPR_MDP_RDMA_SRC_BASE_0 &&
+		    meta->cpr_idx <= CPR_MDP_RDMA_UFO_DEC_LENGTH_BASE_C &&
+		    status >= 0) {
+			reg_addr = cmdq_mdp_get_hw_reg(meta->engine,
+						       mdp_rdma_cpr_offset[meta->cpr_idx + 5]);
+			if (!reg_addr)
+				return -EINVAL;
+
+			status = cmdq_op_write_reg_ex(handle, cmd_buf, reg_addr,
+						      0, ~0);
 		}
 		break;
 	}
