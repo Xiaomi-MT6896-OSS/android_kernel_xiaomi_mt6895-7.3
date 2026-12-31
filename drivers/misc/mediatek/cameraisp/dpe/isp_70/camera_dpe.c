@@ -37,6 +37,7 @@
 // V4L2
 #include <linux/mutex.h>
 #include <media/v4l2-device.h>
+#include <media/v4l2-fh.h>
 #include <media/videobuf2-v4l2.h>
 #include <media/v4l2-ioctl.h>
 #define KERNEL_DMA_BUFFER
@@ -439,6 +440,7 @@ unsigned int DVP_Num;
  *
  **************************************************************/
 struct DPE_USER_INFO_STRUCT {
+	struct v4l2_fh fh;
 	pid_t Pid;
 	pid_t Tid;
 };
@@ -5613,11 +5615,27 @@ EXIT:
  ******************************************************************************/
 static int dpe_fop_open(struct file *filp)
 {
-	DPE_open(NULL, filp);
+	int ret = DPE_open(NULL, filp);
+	struct DPE_USER_INFO_STRUCT *pUserInfo;
+
+	if (ret)
+		return ret;
+	pUserInfo = (struct DPE_USER_INFO_STRUCT *)filp->private_data;
+	if (pUserInfo) {
+		v4l2_fh_init(&pUserInfo->fh, video_devdata(filp));
+		v4l2_fh_add(&pUserInfo->fh, filp);
+	}
 	return 0;
 }
 static int dpe_fop_release(struct file *file)
 {
+	struct DPE_USER_INFO_STRUCT *pUserInfo =
+		(struct DPE_USER_INFO_STRUCT *)file->private_data;
+
+	if (pUserInfo) {
+		v4l2_fh_del(&pUserInfo->fh, file);
+		v4l2_fh_exit(&pUserInfo->fh);
+	}
 	DPE_release(NULL, file);
 	return 0;
 }
