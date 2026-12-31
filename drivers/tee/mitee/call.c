@@ -269,11 +269,12 @@ static int auth_ca_name(void)
 	if(DEBUG_CALL) pr_err("pid dentry:%s\n",ca_path);
 
 	if (strncmp(ca_path, "/vendor/bin", 11) == 0 ||
-	    strncmp(ca_path, "/odm/bin", 8) == 0) {
+	    strncmp(ca_path, "/odm/bin", 8) == 0 ||
+	    strncmp(ca_path, "/apex/com.google.android.widevine/bin", 37) == 0) {
 		return 0;
 	}
 
-	pr_err("auth_ca_name error\n");
+	pr_err("auth_ca_name error: %s\n", ca_path);
 	return -1;
 }
 
