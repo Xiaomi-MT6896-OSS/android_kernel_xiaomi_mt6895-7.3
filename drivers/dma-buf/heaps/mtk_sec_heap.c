@@ -589,7 +589,7 @@ static struct sg_table *mtk_sec_heap_page_map_dma_buf(struct dma_buf_attachment 
 			return ERR_PTR(ret);
 		}
 		a->mapped = true;
-		pr_info("%s done, non-iommu-dev(%s)\n", __func__, dev_name(attachment->dev));
+		pr_debug("%s done, non-iommu-dev(%s)\n", __func__, dev_name(attachment->dev));
 		return table;
 	}
 
@@ -613,7 +613,7 @@ static struct sg_table *mtk_sec_heap_page_map_dma_buf(struct dma_buf_attachment 
 			return ERR_PTR(-EINVAL);
 		}
 		a->mapped = true;
-		pr_info("%s done(has mapped), dev:%s(%s), sec_handle:%u, len:0x%lx, iova:0x%lx, id:(%d,%d)\n",
+		pr_debug("%s done(has mapped), dev:%s(%s), sec_handle:%u, len:0x%lx, iova:0x%lx, id:(%d,%d)\n",
 			__func__, dev_name(buffer->dev_info[tab_id][dom_id].dev),
 			dev_name(attachment->dev), buffer->sec_handle, buffer->len,
 			(unsigned long)sg_dma_address(table->sgl),
@@ -645,7 +645,7 @@ static struct sg_table *mtk_sec_heap_page_map_dma_buf(struct dma_buf_attachment 
 	}
 	a->mapped = true;
 
-	pr_info("%s done, dev:%s, sec_handle:%u, len:0x%lx, iova:0x%lx, id:(%d,%d)\n",
+	pr_debug("%s done, dev:%s, sec_handle:%u, len:0x%lx, iova:0x%lx, id:(%d,%d)\n",
 		__func__, dev_name(attachment->dev), buffer->sec_handle, buffer->len,
 		(unsigned long)sg_dma_address(table->sgl), tab_id, dom_id);
 	mutex_unlock(&buffer->map_lock);
@@ -680,7 +680,7 @@ static struct sg_table *mtk_sec_heap_region_map_dma_buf(struct dma_buf_attachmen
 			return ERR_PTR(ret);
 		}
 		a->mapped = true;
-		pr_info("%s done, non-iommu-dev(%s), pa:0x%lx\n", __func__,
+		pr_debug("%s done, non-iommu-dev(%s), pa:0x%lx\n", __func__,
 			dev_name(attachment->dev),
 			(unsigned long)sg_dma_address(table->sgl));
 		return table;
@@ -709,7 +709,7 @@ static struct sg_table *mtk_sec_heap_region_map_dma_buf(struct dma_buf_attachmen
 			return ERR_PTR(-ENOMEM);
 		}
 		sec_heap->heap_mapped = true;
-		pr_info("%s heap_region map success, heap:%s, iova:0x%lx, sz:0x%lx\n",
+		pr_debug("%s heap_region map success, heap:%s, iova:0x%lx, sz:0x%lx\n",
 			__func__, dma_heap_get_name(buffer->heap),
 			(unsigned long)sg_dma_address(sec_heap->region_table->sgl),
 			(unsigned long)sg_dma_len(sec_heap->region_table->sgl));
@@ -730,7 +730,7 @@ static struct sg_table *mtk_sec_heap_region_map_dma_buf(struct dma_buf_attachmen
 			return ERR_PTR(-EINVAL);
 		}
 		a->mapped = true;
-		pr_info("%s done(has mapped), dev:%s(%s), sec_handle:%u, len:0x%lx, pa:0x%llx, iova:0x%lx, id:(%d,%d)\n",
+		pr_debug("%s done(has mapped), dev:%s(%s), sec_handle:%u, len:0x%lx, pa:0x%llx, iova:0x%lx, id:(%d,%d)\n",
 			__func__, dev_name(buffer->dev_info[tab_id][dom_id].dev),
 			dev_name(attachment->dev), buffer->sec_handle, buffer->len,
 			phy_addr, (unsigned long)sg_dma_address(table->sgl),
@@ -751,7 +751,7 @@ static struct sg_table *mtk_sec_heap_region_map_dma_buf(struct dma_buf_attachmen
 			mutex_unlock(&buffer->map_lock);
 			return ERR_PTR(ret);
 		}
-		pr_info("%s reserve_iommu-dev(%s) dma_map_sgtable done, iova:0x%lx, id:(%d,%d)\n",
+		pr_debug("%s reserve_iommu-dev(%s) dma_map_sgtable done, iova:0x%lx, id:(%d,%d)\n",
 			__func__, dev_name(attachment->dev), sg_dma_address(table->sgl),
 			tab_id, dom_id);
 		goto map_done;
@@ -780,7 +780,7 @@ map_done:
 	}
 	a->mapped = true;
 
-	pr_info("%s done, dev:%s, sec_handle:%u, len:0x%lx(0x%x), pa:0x%llx, iova:0x%lx, id:(%d,%d)\n",
+	pr_debug("%s done, dev:%s, sec_handle:%u, len:0x%lx(0x%x), pa:0x%llx, iova:0x%lx, id:(%d,%d)\n",
 		__func__, dev_name(attachment->dev), buffer->sec_handle, buffer->len,
 		sg_dma_len(table->sgl), phy_addr, (unsigned long)sg_dma_address(table->sgl),
 		tab_id, dom_id);
@@ -798,7 +798,7 @@ static void mtk_sec_heap_unmap_dma_buf(struct dma_buf_attachment *attachment,
 	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(attachment->dev);
 
 	if (!fwspec) {
-		pr_info("%s, non-iommu-dev unmap, dev:%s\n", __func__, dev_name(attachment->dev));
+		pr_debug("%s, non-iommu-dev unmap, dev:%s\n", __func__, dev_name(attachment->dev));
 		dma_unmap_sgtable(attachment->dev, table, direction, attr);
 	}
 	a->mapped = false;
@@ -1296,12 +1296,12 @@ u32 dmabuf_to_secure_handle(const struct dma_buf *dmabuf)
 	buffer = dmabuf->priv;
 	heap_base = get_heap_base_type(buffer->heap);
 	if (heap_base != REGION_BASE) {
-		pr_warn("%s failed, heap(%s) not support sec_handle\n",
+		pr_debug("%s failed, heap(%s) not support sec_handle\n",
 			__func__, dma_heap_get_name(buffer->heap));
 		return 0;
 	}
 
-	pr_info("%s done, secure_handle:%u\n", __func__, buffer->sec_handle);
+	pr_debug("%s done, secure_handle:%u\n", __func__, buffer->sec_handle);
 	return buffer->sec_handle;
 }
 EXPORT_SYMBOL_GPL(dmabuf_to_secure_handle);

@@ -461,10 +461,8 @@ int is_dcs_enable(void)
 
 void dcs_enable(int enable)
 {
-	if (g_core_mask_table == NULL || !g_dcs_init) {
-		GED_LOGE("%s fail", __func__);
+	if (g_core_mask_table == NULL || !g_dcs_init)
 		return;
-	}
 	GED_LOGI("dcs_enable %d", enable);
 	mutex_lock(&g_DCS_lock);
 
