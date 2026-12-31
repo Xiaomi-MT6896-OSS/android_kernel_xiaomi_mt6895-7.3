@@ -311,7 +311,28 @@ static void filter_by_fbdc(struct drm_device *dev,
 static bool filter_by_hw_limitation(struct drm_device *dev,
 				    struct drm_mtk_layering_info *disp_info)
 {
-	bool flag = false;
+	struct mtk_drm_private *priv = dev->dev_private;
+	struct drm_mtk_layer_config *c;
+	unsigned int i;
+
+	/*
+	 * MT6895 OVL can read past the end of packed 24-bit AFBC buffers
+	 * during scaling. Route these layers to GLES before RPO assigns
+	 * a resizer, so the hardware scales neither the layer nor the
+	 * already composed client target.
+	 */
+	if (priv->data->mmsys_id == MMSYS_MT6895) {
+		for (i = 0; i < disp_info->layer_num[HRT_PRIMARY]; i++) {
+			c = &disp_info->input_config[HRT_PRIMARY][i];
+			if (!c->compress || (c->src_width == c->dst_width &&
+					     c->src_height == c->dst_height))
+				continue;
+			if (c->src_fmt == DRM_FORMAT_RGB888 ||
+			    c->src_fmt == DRM_FORMAT_BGR888)
+				mtk_rollback_compress_layer_to_GPU(disp_info,
+								  HRT_PRIMARY, i);
+		}
+	}
 
 	filter_by_wcg(dev, disp_info);
 
@@ -320,7 +341,7 @@ static bool filter_by_hw_limitation(struct drm_device *dev,
 	/* Is this nessasary? */
 	filter_2nd_display(disp_info);
 
-	return flag;
+	return false;
 }
 
 static uint16_t get_mapping_table(struct drm_device *dev, int disp_idx,
