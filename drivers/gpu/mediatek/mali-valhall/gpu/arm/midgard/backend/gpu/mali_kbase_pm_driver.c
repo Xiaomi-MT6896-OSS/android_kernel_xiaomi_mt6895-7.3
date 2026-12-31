@@ -4793,8 +4793,7 @@ void kbase_pm_apply_pmode_exit_wa(struct kbase_device *kbdev)
 #if IS_ENABLED(CONFIG_MALI_MTK_PROTECTED_PATCH)
 	/* Can switch back to MTK PDCA here */
 	/* 1. enable pdcv2 */
-	// gpufreq_pdca_config(1);
-	gpufreq_pdca_config(0);
+	gpufreq_pdca_config(1);
 #endif /* CONFIG_MALI_MTK_PROTECTED_PATCH */
 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
 	if (!kbase_pm_no_mcu_core_pwroff(kbdev)) {

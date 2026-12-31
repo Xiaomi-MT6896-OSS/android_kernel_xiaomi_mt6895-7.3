@@ -75,7 +75,7 @@ EXPORT_SYMBOL(gpufreq_active_sleep_control);
 
 void gpufreq_pdca_config(enum gpufreq_power_state power)
 {
-	(void)power;
+	gpufreq_pdc_control(power);
 }
 EXPORT_SYMBOL(gpufreq_pdca_config);
 
@@ -98,9 +98,14 @@ EXPORT_SYMBOL(gpufreq_dump_infra_status_logbuffer);
 int gpufreq_set_mfgsys_config(enum gpufreq_config_target target,
 			      enum gpufreq_config_value val)
 {
-	(void)target;
-	(void)val;
-
-	return 0;
+	switch (target) {
+	case CONFIG_FAKE_MTCMOS_CTRL:
+		if (val == FEAT_ENABLE || val == FEAT_DISABLE)
+			gpufreq_fake_mtcmos_control(val == FEAT_ENABLE ?
+						    POWER_ON : POWER_OFF);
+		return 0;
+	default:
+		return 0;
+	}
 }
 EXPORT_SYMBOL(gpufreq_set_mfgsys_config);
