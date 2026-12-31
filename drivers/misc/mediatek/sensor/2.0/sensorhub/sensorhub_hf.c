@@ -20,6 +20,7 @@
  */
 #include <linux/err.h>
 #include <linux/kernel.h>
+#include <linux/mutex.h>
 #include <linux/string.h>
 
 #include "../core/hf_manager.h"
@@ -30,6 +31,7 @@
 static struct hf_device shub_hf_dev;
 static struct sensor_info shub_hf_list[SENSOR_TYPE_SENSOR_MAX];
 static bool shub_hf_registered;
+static DEFINE_MUTEX(shub_hf_lock);
 
 static int shub_hf_enable(struct hf_device *hfdev, int sensor_type, int en)
 {
@@ -116,10 +118,18 @@ int sensorhub_hf_init(void)
 	unsigned int n;
 	int ret;
 
+	mutex_lock(&shub_hf_lock);
 	n = shub_hf_build_list();
 	if (!n) {
 		pr_info("sensorhub: no firmware sensors yet, hf_manager not registered\n");
+		mutex_unlock(&shub_hf_lock);
 		return -ENODEV;
+	}
+
+	if (shub_hf_registered) {
+		pr_info("sensorhub: hf_manager already registered, refreshed %u sensors\n", n);
+		mutex_unlock(&shub_hf_lock);
+		return 0;
 	}
 
 	shub_hf_dev.dev_name = SHUB_HF_NAME;
@@ -138,6 +148,7 @@ int sensorhub_hf_init(void)
 	ret = hf_device_register(&shub_hf_dev);
 	if (ret) {
 		pr_err("sensorhub: hf_device_register failed: %d\n", ret);
+		mutex_unlock(&shub_hf_lock);
 		return ret;
 	}
 
@@ -145,6 +156,7 @@ int sensorhub_hf_init(void)
 	if (ret) {
 		pr_err("sensorhub: hf_manager_create failed: %d\n", ret);
 		hf_device_unregister(&shub_hf_dev);
+		mutex_unlock(&shub_hf_lock);
 		return ret;
 	}
 
@@ -156,16 +168,21 @@ int sensorhub_hf_init(void)
 	shub_hf_registered = true;
 	pr_info("sensorhub: hf_manager device \"%s\" registered, %u sensors\n",
 		SHUB_HF_NAME, n);
+	mutex_unlock(&shub_hf_lock);
 
 	return 0;
 }
 
 void sensorhub_hf_exit(void)
 {
-	if (!shub_hf_registered)
+	mutex_lock(&shub_hf_lock);
+	if (!shub_hf_registered) {
+		mutex_unlock(&shub_hf_lock);
 		return;
+	}
 
 	hf_manager_destroy(shub_hf_dev.manager);
 	hf_device_unregister(&shub_hf_dev);
 	shub_hf_registered = false;
+	mutex_unlock(&shub_hf_lock);
 }

@@ -1112,7 +1112,7 @@ void halSetFWOwn(struct ADAPTER *prAdapter, u_int8_t fgEnableGlobalInt)
 					prHifInfo->u4WakeupIntSta,
 					pucDbgLog);
 			else
-				DBGLOG(HAL, INFO,
+				DBGLOG(HAL, TRACE,
 					DUMP_FW_OWN_RESULT_WITH_DRV_OWN_INFO,
 					fgResult,
 					prHifInfo->u4WakeupIntSta,
@@ -1126,7 +1126,7 @@ void halSetFWOwn(struct ADAPTER *prAdapter, u_int8_t fgEnableGlobalInt)
 					fgResult,
 					prHifInfo->u4WakeupIntSta);
 			else
-				DBGLOG(HAL, INFO,
+				DBGLOG(HAL, TRACE,
 					DUMP_FW_OWN_RESULT,
 					fgResult,
 					prHifInfo->u4WakeupIntSta);

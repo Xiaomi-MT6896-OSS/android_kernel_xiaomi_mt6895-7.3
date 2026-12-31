@@ -2167,7 +2167,7 @@ int input_suspend_get_flag(void)
 {
 	if(pinfo ==NULL)
 		return 0;
-	chr_err("%s pinfo->input_suspend=%d\n", __func__, pinfo->input_suspend);
+	chr_debug("%s pinfo->input_suspend=%d\n", __func__, pinfo->input_suspend);
 	return pinfo->input_suspend;
 }
 EXPORT_SYMBOL(input_suspend_get_flag);
@@ -4033,7 +4033,7 @@ static int mt_usb_get_property(struct power_supply *psy,
 
 	info = (struct mtk_charger *)power_supply_get_drvdata(psy);
 
-	chr_err("%s psp:%d\n",
+	chr_debug("%s psp:%d\n",
 		__func__, psp);
 
         info->usb_desc.type = get_charger_type(info);
@@ -4370,7 +4370,7 @@ static int input_suspend_get(struct mtk_charger *gm,
 		*val = gm->input_suspend;
 	else
 		*val = 0;
-	chr_err("%s %d\n", __func__, *val);
+	chr_debug("%s %d\n", __func__, *val);
 	return 0;
 }
 

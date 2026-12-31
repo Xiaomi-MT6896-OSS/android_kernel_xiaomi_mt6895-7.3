@@ -1165,8 +1165,14 @@ static void mt6375_chg_bc12_work_func(struct work_struct *work)
 	mutex_lock(&ddata->attach_lock);
 	attach = atomic_read(&ddata->attach);
 	if (pdata->bc12_sel != 0) {
-		dev_err(ddata->dev, "use ext_bc12_sel detect bc12\n");
+		mt_dbg(ddata->dev, "use ext_bc12_sel detect bc12, attach=%d\n", attach);
+		if (!attach) {
+			ddata->psy_desc.type = POWER_SUPPLY_TYPE_UNKNOWN;
+			ddata->psy_usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+		}
 		mutex_unlock(&ddata->attach_lock);
+		if (!attach)
+			power_supply_changed(ddata->psy);
 		return;
 	}
 	mt_dbg(ddata->dev, "attach=%d\n", attach);
@@ -1320,7 +1326,7 @@ static int mt6375_chg_get_property(struct power_supply *psy,
 			val->intval = atomic_read(&ddata->attach);
 		}
 		else if (val->intval) {
-			dev_notice(ddata->dev, "get usb input_suspend is true\n");
+			mt_dbg(ddata->dev, "get usb input_suspend is true\n");
 			val->intval = 0;
 		} else
 			val->intval = atomic_read(&ddata->attach);
@@ -1334,7 +1340,7 @@ static int mt6375_chg_get_property(struct power_supply *psy,
 		vbus = vbus / 1000;
 		if (vbus > 3600 && _val == 1)
 			_val = 4;
-		dev_notice(ddata->dev, "get mt6375 charger status=%d vbus = %d\n", _val, vbus);
+		mt_dbg(ddata->dev, "get mt6375 charger status=%d vbus = %d\n", _val, vbus);
 		val->intval = to_psy_status(_val);
 		break;
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
@@ -1484,6 +1490,7 @@ static int mt6375_chg_set_property(struct power_supply *psy,
 		}
 		mt_dbg(ddata->dev, "xmusb350 set type=%d\n", ddata->psy_desc.type);
 		power_supply_changed(ddata->psy);
+		break;
 	case POWER_SUPPLY_PROP_ENERGY_EMPTY:
 		ddata->vbat0_flag = val->intval;
 		break;

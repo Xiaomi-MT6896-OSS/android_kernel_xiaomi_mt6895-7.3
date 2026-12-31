@@ -69,8 +69,7 @@ extern uint32_t get_wifi_standalone_log_mode(void);
 	DBG_CLASS_WARN | \
 	DBG_CLASS_STATE | \
 	DBG_CLASS_EVENT | \
-	DBG_CLASS_INFO | \
-	DBG_CLASS_DEBUG)
+	DBG_CLASS_INFO)
 #define DBG_LOG_LEVEL_MORE \
 	(DBG_LOG_LEVEL_DEFAULT | \
 	DBG_CLASS_TRACE)

@@ -4413,8 +4413,10 @@ void scanLogEssResult(struct ADAPTER *prAdapter)
 					"%s", strbuf);
 			}
 		}
-		kalStrnCpy(ssid, prEssResult[u4Index].aucSSID, sizeof(ssid));
-		ssid[sizeof(ssid) - 1] = '\0';
+		if (len > PARAM_MAX_LEN_SSID)
+			len = PARAM_MAX_LEN_SSID;
+		kalMemCopy(ssid, prEssResult[u4Index].aucSSID, len);
+		ssid[len] = '\0';
 		pos += kalSnprintf(pos, end - pos, " %s;", ssid);
 	}
 	if (pos != strbuf) {

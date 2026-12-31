@@ -345,18 +345,26 @@ again:
 	start_tick = sched_clock();
 	start_tick_500ms = start_tick;
 	do {
-		i = 0;
-		do {
-			msleep(500);
+		if (!s_spd_cb_num_500ms) {
+			msleep(1000);
 			end_tick = sched_clock();
 			update_end_sample();
-			cal_speed_500ms(start_tick_500ms, end_tick);
-			actions_per_500ms();
-
 			update_start_sample_500ms();
 			start_tick_500ms = end_tick;
-			i++;
-		} while (i < 2);
+		} else {
+			i = 0;
+			do {
+				msleep(500);
+				end_tick = sched_clock();
+				update_end_sample();
+				cal_speed_500ms(start_tick_500ms, end_tick);
+				actions_per_500ms();
+
+				update_start_sample_500ms();
+				start_tick_500ms = end_tick;
+				i++;
+			} while (i < 2);
+		}
 
 		cal_speed_1s(start_tick, end_tick);
 		update_start_sample();
