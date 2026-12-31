@@ -369,11 +369,28 @@ void mtu3_start(struct mtu3 *mtu)
 		mtu3_dev_on_off(mtu, 1);
 }
 
+/* Called with mtu->lock held while the gadget is live. */
+static void mtu3_link_down(struct mtu3 *mtu)
+{
+	if (!mtu->connected)
+		return;
+
+	mtu->connected = 0;
+	mtu->g.speed = USB_SPEED_UNKNOWN;
+	mtu3_gadget_disconnect(mtu);
+	pm_runtime_put(mtu->dev);
+}
+
 void mtu3_stop(struct mtu3 *mtu)
 {
 	dev_dbg(mtu->dev, "%s\n", __func__);
 
 	mtu3_intr_disable(mtu);
+
+	/* A role switch can mask the speed-change IRQ before VBUS falls.
+	 * Disconnect while endpoint registers are still accessible.
+	 */
+	mtu3_link_down(mtu);
 
 	if (mtu->softconnect)
 		mtu3_dev_on_off(mtu, 0);
@@ -725,16 +742,17 @@ static irqreturn_t mtu3_link_isr(struct mtu3 *mtu)
 	mtu3_dbg_trace(mtu->dev, "link speed %s",
 		       usb_speed_string(udev_speed));
 
-	mtu->g.speed = udev_speed;
 	mtu->g.ep0->maxpacket = maxpkt;
 	mtu->ep0_state = MU3D_EP0_STATE_SETUP;
-	mtu->connected = !!(udev_speed != USB_SPEED_UNKNOWN);
 
 	if (udev_speed == USB_SPEED_UNKNOWN) {
-		mtu3_gadget_disconnect(mtu);
-		pm_runtime_put(mtu->dev);
+		mtu3_link_down(mtu);
 	} else {
-		pm_runtime_get(mtu->dev);
+		mtu->g.speed = udev_speed;
+		if (!mtu->connected) {
+			mtu->connected = 1;
+			pm_runtime_get(mtu->dev);
+		}
 		mtu3_ep0_setup(mtu);
 	}
 

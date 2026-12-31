@@ -164,6 +164,7 @@ static void ssusb_mode_sw_work_locked(struct work_struct *work)
 	bool device_attached = desired_role == USB_ROLE_DEVICE;
 	enum usb_role current_role;
 	enum phy_mode phy_mode;
+	unsigned long flags;
 	int i, ret;
 
 	current_role = ssusb->is_host ? USB_ROLE_HOST : USB_ROLE_DEVICE;
@@ -205,7 +206,10 @@ static void ssusb_mode_sw_work_locked(struct work_struct *work)
 	switch (desired_role) {
 	case USB_ROLE_HOST:
 		ssusb_set_force_mode(ssusb, MTU3_DR_FORCE_HOST);
+		spin_lock_irqsave(&mtu->lock, flags);
 		mtu3_stop(mtu);
+		spin_unlock_irqrestore(&mtu->lock, flags);
+		synchronize_irq(mtu->irq);
 		ret = switch_port_to_host(ssusb);
 		if (ret)
 			goto out;
@@ -222,7 +226,9 @@ static void ssusb_mode_sw_work_locked(struct work_struct *work)
 		ret = switch_port_to_device(ssusb);
 		if (ret)
 			goto out;
+		spin_lock_irqsave(&mtu->lock, flags);
 		mtu3_start(mtu);
+		spin_unlock_irqrestore(&mtu->lock, flags);
 		ssusb->is_host = false;
 		break;
 	case USB_ROLE_NONE:
