@@ -217,6 +217,17 @@ static void ssusb_mode_sw_work_locked(struct work_struct *work)
 	case USB_ROLE_HOST:
 		ssusb_set_force_mode(ssusb, MTU3_DR_FORCE_HOST);
 		mtu3_stop(mtu);
+		{
+			unsigned long flags;
+
+			spin_lock_irqsave(&mtu->lock, flags);
+			if (mtu->g.speed != USB_SPEED_UNKNOWN || mtu->connected) {
+				mtu->g.speed = USB_SPEED_UNKNOWN;
+				mtu->connected = 0;
+				mtu3_gadget_disconnect(mtu);
+			}
+			spin_unlock_irqrestore(&mtu->lock, flags);
+		}
 		ret = switch_port_to_host(ssusb);
 		if (ret)
 			goto out;
@@ -472,7 +483,9 @@ int ssusb_otg_switch_init(struct ssusb_mtk *ssusb)
 	INIT_WORK(&otg_sx->dr_work, ssusb_mode_sw_work);
 	mutex_init(&otg_sx->role_lock);
 	otg_sx->sw_vbus_detect = otg_sx->role_sw_used &&
-		of_machine_is_compatible("xiaomi,xaga");
+		(of_machine_is_compatible("xiaomi,xaga") ||
+		 of_machine_is_compatible("xiaomi,pearl") ||
+		 of_machine_is_compatible("mediatek,MT6895"));
 
 	if (otg_sx->manual_drd_enabled)
 		ssusb_dr_debugfs_init(ssusb);
@@ -481,7 +494,10 @@ int ssusb_otg_switch_init(struct ssusb_mtk *ssusb)
 	else
 		ret = ssusb_extcon_register(otg_sx);
 
-	if (!ret && otg_sx->role_sw_used && of_machine_is_compatible("xiaomi,xaga")) {
+	if (!ret && otg_sx->role_sw_used &&
+	    (of_machine_is_compatible("xiaomi,xaga") ||
+	     of_machine_is_compatible("xiaomi,pearl") ||
+	     of_machine_is_compatible("mediatek,MT6895"))) {
 		ret = device_add_group(ssusb->dev, &ssusb_recovery_group);
 		if (ret) {
 			ssusb_otg_switch_exit(ssusb);
