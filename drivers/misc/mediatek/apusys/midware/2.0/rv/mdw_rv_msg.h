@@ -28,6 +28,7 @@ enum {
 	MDW_IPI_MSG_STATUS_BUSY,
 	MDW_IPI_MSG_STATUS_ERR,
 	MDW_IPI_MSG_STATUS_TIMEOUT,
+	MDW_IPI_MSG_STATUS_ABORT,
 };
 
 struct mdw_ipi_ucmd {
@@ -53,6 +54,7 @@ struct mdw_ipi_handshake {
 			uint64_t mem_bmp;
 			uint64_t stat_iova;
 			uint32_t stat_size;
+			uint32_t power_gain_time;
 		} basic;
 		struct {
 			uint32_t type;
@@ -93,6 +95,7 @@ struct mdw_ipi_msg {
 		struct mdw_ipi_param p;
 		struct mdw_ipi_ucmd u;
 	};
+	uint64_t inf_id;
 } __attribute__((__packed__));
 
 struct mdw_ipi_msg_sync {

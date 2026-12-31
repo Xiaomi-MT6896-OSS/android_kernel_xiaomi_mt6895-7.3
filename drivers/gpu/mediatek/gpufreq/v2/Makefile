@@ -32,8 +32,8 @@ endif
 
 mtk_gpufreq_wrapper-y := \
 	gpufreq_v2.o \
+	gpufreq_history.o \
 	gpufreq_debug.o \
-	gpufreq_compat.o \
 	gpu_misc.o
 
 mtk_gpufreq_mt6855-y := \
@@ -52,6 +52,7 @@ mtk_gpufreq_mt6893-y := \
 	gpudfd_mt6893.o
 
 mtk_gpufreq_mt6895-y := \
+	gpufreq_history_mt6895.o \
 	gpuppm.o \
 	gpufreq_mt6895.o
 
