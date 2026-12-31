@@ -837,7 +837,7 @@ void mtk_vdec_force_update_freq(struct mtk_vcodec_dev *dev)
 void mtk_vdec_dvfs_update_dvfs_params(struct mtk_vcodec_ctx *ctx)
 {
 	struct vcodec_inst *inst = 0;
-	bool mmdvfs_in_vcp = (ctx->dev->vdec_reg == 0 && ctx->dev->vdec_mmdvfs_clk == 0);
+	bool mmdvfs_in_vcp = ctx->dev->vdec_dvfs_params.mmdvfs_in_vcp;
 	unsigned long vcp_dvfs_data[1] = {MTK_INST_UPDATE};
 	int ret;
 
