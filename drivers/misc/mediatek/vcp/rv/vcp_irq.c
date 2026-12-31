@@ -35,24 +35,28 @@ static void vcp_A_wdt_handler(void)
 void wait_vcp_wdt_irq_done(void)
 {
 	int retry = 0;
-	unsigned long c0, c1;
+	unsigned long c0, c0_h1 = CORE_RDY_TO_REBOOT, c1;
 
 	/* clr after VCP side INT trigger,
 	 * or VCP may lost INT max wait = 200ms
 	 */
 	for (retry = VCP_AWAKE_TIMEOUT; retry > 0; retry--) {
 		c0 = readl(VCP_GPR_CORE0_REBOOT);
+		if (vcpreg.twohart)
+			c0_h1 = readl(VCP_GPR_C0_H1_REBOOT);
 		c1 = vcpreg.core_nums == 2? readl(VCP_GPR_CORE1_REBOOT):
 			CORE_RDY_TO_REBOOT;
 
-		if ((c0 == CORE_RDY_TO_REBOOT) && (c1 == CORE_RDY_TO_REBOOT))
+		if ((c0 == CORE_RDY_TO_REBOOT) &&
+		    (c0_h1 == CORE_RDY_TO_REBOOT) &&
+		    (c1 == CORE_RDY_TO_REBOOT))
 			break;
 		udelay(1);
 	}
 
 	if (retry == 0)
-		pr_notice("[VCP] VCP wakeup timeout c0:0x%x c1:0x%x, Status: 0x%x\n",
-			c0, c1, readl(R_CORE0_STATUS));
+		pr_notice("[VCP] VCP wakeup timeout c0:0x%lx c0_h1:0x%lx c1:0x%lx, Status: 0x%x\n",
+			c0, c0_h1, c1, readl(R_CORE0_STATUS));
 
 	udelay(10);
 }

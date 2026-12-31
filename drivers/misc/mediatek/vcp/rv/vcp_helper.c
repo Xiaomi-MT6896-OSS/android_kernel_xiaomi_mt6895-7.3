@@ -193,12 +193,55 @@ struct vcp_ipi_irq vcp_ipi_irqs[] = {
 #define IRQ_NUMBER  (sizeof(vcp_ipi_irqs)/sizeof(struct vcp_ipi_irq))
 struct device *vcp_io_devs[VCP_IOMMU_DEV_NUM];
 
+static void __iomem *vcp_helper_get_sram_virt(void)
+{
+	return vcpreg.sram;
+}
+
+static void vcp_helper_register_notify(enum feature_id id, struct notifier_block *nb)
+{
+	vcp_A_register_notify(nb);
+}
+
+static void vcp_helper_unregister_notify(enum feature_id id, struct notifier_block *nb)
+{
+	vcp_A_unregister_notify(nb);
+}
+
+static struct mtk_ipi_device *vcp_helper_get_ipidev(enum feature_id id)
+{
+	return &vcp_ipidev;
+}
+
+static unsigned int vcp_helper_cmd(enum feature_id id, enum vcp_cmd_id cmd_id, char *user)
+{
+	switch (cmd_id) {
+	case VCP_GET_GEN:
+		return get_vcp_generation();
+	case VCP_SET_HALT:
+	case VCP_SET_HALT_MMINFRA:
+	case VCP_DUMP:
+	case VCP_DUMP_MMINFRA:
+		vcp_wdt_reset(0);
+		return 0;
+	default:
+		return 0;
+	}
+}
+
 struct vcp_status_fp vcp_helper_fp = {
 	.vcp_get_reserve_mem_phys	= vcp_get_reserve_mem_phys,
 	.vcp_get_reserve_mem_virt	= vcp_get_reserve_mem_virt,
+	.vcp_get_reserve_mem_size	= vcp_get_reserve_mem_size,
+	.vcp_get_sram_virt		= vcp_helper_get_sram_virt,
 	.vcp_register_feature		= vcp_register_feature,
 	.vcp_deregister_feature		= vcp_deregister_feature,
-	.is_vcp_ready				= is_vcp_ready,
+	.is_vcp_ready			= is_vcp_ready,
+	.vcp_A_register_notify		= vcp_helper_register_notify,
+	.vcp_A_unregister_notify	= vcp_helper_unregister_notify,
+	.vcp_cmd			= vcp_helper_cmd,
+	.get_ipidev			= vcp_helper_get_ipidev,
+	.vcp_get_io_device		= vcp_get_io_device,
 };
 
 #undef pr_debug
@@ -634,7 +677,7 @@ void trigger_vcp_halt(enum vcp_core_id id)
 {
 	if (mmup_enable_count() && vcp_ready[id]) {
 		/* trigger halt isr, force vcp enter wfi */
-		writel(B_GIPC4_SETCLR_0, R_GIPC_IN_SET);
+		writel(B_GIPC3_SETCLR_0, R_GIPC_IN_SET);
 	}
 }
 EXPORT_SYMBOL_GPL(trigger_vcp_halt);
@@ -762,18 +805,23 @@ void vcp_disable_pm_clk(enum feature_id id)
 		flush_workqueue(vcp_reset_workqueue);
 #endif
 		waitCnt = vcp_wait_ready_sync(id);
+
+		mutex_lock(&vcp_A_notify_mutex);
+		vcp_extern_notify(VCP_EVENT_STOP);
+		mutex_unlock(&vcp_A_notify_mutex);
+
 		vcp_disable_irqs();
-		vcp_ready[VCP_A_ID] = 0;
-
-		/* trigger halt isr, force vcp enter wfi */
-		writel(B_GIPC4_SETCLR_1, R_GIPC_IN_SET);
-		wait_vcp_wdt_irq_done();
-
 		flush_workqueue(vcp_workqueue);
 #if VCP_LOGGER_ENABLE
 		vcp_logger_uninit();
 		flush_workqueue(vcp_logger_workqueue);
 #endif
+		vcp_ready[VCP_A_ID] = 0;
+
+		/* trigger halt isr, force vcp enter wfi */
+		writel(B_GIPC3_SETCLR_1, R_GIPC_IN_SET);
+		wait_vcp_wdt_irq_done();
+
 #if VCP_BOOT_TIME_OUT_MONITOR
 		timer_delete(&vcp_ready_timer[VCP_A_ID].tl);
 #endif
@@ -782,9 +830,6 @@ void vcp_disable_pm_clk(enum feature_id id)
 			readl(VCP_BUS_DEBUG_OUT), waitCnt);
 
 		vcp_disable_dapc();
-		mutex_lock(&vcp_A_notify_mutex);
-		vcp_extern_notify(VCP_EVENT_STOP);
-		mutex_unlock(&vcp_A_notify_mutex);
 
 		ret = pm_runtime_put_sync(vcp_io_devs[VCP_IOMMU_256MB1]);
 		if (ret)
@@ -829,7 +874,7 @@ static int vcp_pm_event(struct notifier_block *notifier
 			vcp_ready[VCP_A_ID] = 0;
 
 			/* trigger halt isr, force vcp enter wfi */
-			writel(B_GIPC4_SETCLR_1, R_GIPC_IN_SET);
+			writel(B_GIPC3_SETCLR_1, R_GIPC_IN_SET);
 			wait_vcp_wdt_irq_done();
 
 			flush_workqueue(vcp_workqueue);
@@ -1184,11 +1229,11 @@ enum ipi_debug_opt {
 static inline ssize_t vcp_ipi_test_show(struct device *kobj
 			, struct device_attribute *attr, char *buf)
 {
-	unsigned int value = 0x5A5A;
+	unsigned int value[PIN_OUT_SIZE_TEST_0] = {0x5A5A, 0, 0};
 	int ret;
 
 	if (vcp_ready[VCP_A_ID]) {
-		ret = mtk_ipi_send(&vcp_ipidev, IPI_OUT_TEST_0, 0, &value,
+		ret = mtk_ipi_send(&vcp_ipidev, IPI_OUT_TEST_0, 0, value,
 				   PIN_OUT_SIZE_TEST_0, 0);
 		return scnprintf(buf, PAGE_SIZE
 			, "VCP A ipi send ret=%d\n", ret);

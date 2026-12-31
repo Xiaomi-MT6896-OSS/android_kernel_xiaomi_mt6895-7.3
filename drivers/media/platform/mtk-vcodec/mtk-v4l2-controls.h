@@ -115,7 +115,6 @@
 #define V4L2_EVENT_MTK_VENC_ERROR		(V4L2_EVENT_MTK_VCODEC_START + 3)
 #define V4L2_EVENT_MTK_VDEC_ERROR_INFO		(V4L2_EVENT_MTK_VCODEC_START + 4)
 #define V4L2_EVENT_MTK_VCODEC_VIDEO_GO_INFO	(V4L2_EVENT_MTK_VCODEC_START + 5)
-#define V4L2_EVENT_MTK_VENC_ERROR_INFO		(V4L2_EVENT_MTK_VCODEC_START + 6)
 
 /* Mediatek control IDs */
 #define V4L2_CID_CODEC_MTK_BASE \
@@ -209,8 +208,6 @@
 	(V4L2_CID_CODEC_MTK_DEC_BASE+29)
 #define V4L2_CID_MTK_VIDEO_DEC_OUTPUT_SLOT_MAP \
 	(V4L2_CID_CODEC_MTK_DEC_BASE+30)
-#define V4L2_CID_MTK_VIDEO_DEC_FRAME_RATE  \
-	(V4L2_CID_CODEC_MTK_DEC_BASE+31)
 
 #define V4L2_CID_MTK_VIDEO_ENC_SET_NAL_SIZE_LENGTH \
 	(V4L2_CID_CODEC_MTK_ENC_BASE+0)
@@ -509,14 +506,6 @@ struct v4l2_venc_resolution_change {
 	__u32 height;
 	__u32 framerate;
 	__u32 resolutionchange;
-};
-
-// for V4L2_CID_MTK_VIDEO_ENC_GET_ADAB_CAPABILITY
-struct v4l2_venc_adab_capability {
-	__u32 support_adab;
-	__u32 adab_max_fps;
-	__u32 adab_max_throughput;
-	__u32 adab_max_width;
 };
 
 // for V4L2_CID_MTK_VIDEO_ENC_MULTI_REF

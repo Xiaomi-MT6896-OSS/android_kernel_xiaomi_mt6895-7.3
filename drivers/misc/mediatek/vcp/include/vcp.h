@@ -9,6 +9,7 @@
 #include <linux/soc/mediatek/mtk_tinysys_ipi.h>
 
 #define VCP_MBOX_TOTAL 5
+#define VCP_SYNC_TIMEOUT_MS (1000)
 
 /* core1 */
 /* definition of slot size for send PINs */
@@ -24,7 +25,7 @@
 #define PIN_OUT_SIZE_DVFS_SET_FREQ_0	 1 /* the following will use mbox 1 */
 #define PIN_OUT_C_SIZE_SLEEP_0           2 /* the following will use mbox 1 */
 #define PIN_OUT_R_SIZE_SLEEP_0           1 /* the following will use mbox 1 */
-#define PIN_OUT_SIZE_TEST_0		 1 /* the following will use mbox 1 */
+#define PIN_OUT_SIZE_TEST_0		 3 /* the following will use mbox 1 */
 #define PIN_OUT_SIZE_AUDIO_ULTRA_SND_0	 9 /* the following will use mbox 1 */
 
 /* definition of slot size for received PINs */
@@ -41,7 +42,7 @@
 #define PIN_OUT_SIZE_DVFS_SET_FREQ_1	 1 /* the following will use mbox 3 */
 #define PIN_OUT_C_SIZE_SLEEP_1	         2 /* the following will use mbox 3 */
 #define PIN_OUT_R_SIZE_SLEEP_1	         1 /* the following will use mbox 3 */
-#define PIN_OUT_SIZE_TEST_1		 1 /* the following will use mbox 3 */
+#define PIN_OUT_SIZE_TEST_1		 3 /* the following will use mbox 3 */
 #define PIN_OUT_SIZE_LOGGER_CTRL	 6 /* the following will use mbox 3 */
 #define PIN_OUT_SIZE_VCPCTL_1		 2 /* the following will use mbox 3 */
 
@@ -88,27 +89,43 @@ enum {
 	IPI_IN_VCP_RAM_DUMP_0     = 6,
 	IPI_OUT_VCP_CONNSYS       = 7,
 	IPI_IN_VCP_CONNSYS        = 8,
+	IPI_OUT_MMDVFS_VCP        = 9,
+	IPI_IN_MMDVFS_VCP         = 10,
+	IPI_OUT_MMQOS             = 11,
+	IPI_IN_MMQOS              = 12,
+	IPI_OUT_MMDEBUG           = 13,
+	IPI_IN_MMDEBUG            = 14,
+	IPI_OUT_C_VCP_HWVOTER_DEBUG = 15,
 
 	/* the following will use mbox2 */
-	IPI_OUT_VENC_0	   =  9,
-	IPI_IN_VENC_0	   =  10,
-	IPI_OUT_VCP_MPOOL_0       = 11,
-	IPI_IN_VCP_MPOOL_0        = 12,
+	IPI_OUT_VENC_0            = 16,
+	IPI_IN_VENC_0             = 17,
+	IPI_OUT_VCP_MPOOL_0       = 18,
+	IPI_IN_VCP_MPOOL_0        = 19,
 
 /* core1 */
 	/* the following will use mbox3 */
-	IPI_OUT_C_SLEEP_1         = 13,
-	IPI_OUT_TEST_1            = 14,
-	IPI_OUT_LOGGER_CTRL       = 15,
-	IPI_OUT_VCPCTL_1          = 16,
-	IPI_IN_VCP_ERROR_INFO_1   = 17,
-	IPI_IN_LOGGER_CTRL        = 18,
-	IPI_IN_VCP_READY_1        = 19,
-	IPI_IN_VCP_RAM_DUMP_1     =20,
+	IPI_OUT_C_SLEEP_1         = 20,
+	IPI_OUT_TEST_1            = 21,
+	IPI_OUT_LOGGER_CTRL       = 22,
+	IPI_OUT_LOGGER_CTRL_0     = 22,
+	IPI_OUT_VCPCTL_1          = 23,
+	IPI_IN_VCP_ERROR_INFO_1   = 24,
+	IPI_IN_LOGGER_CTRL        = 25,
+	IPI_IN_LOGGER_CTRL_0      = 25,
+	IPI_IN_VCP_READY_1        = 26,
+	IPI_IN_VCP_RAM_DUMP_1     = 27,
 
 	/* the following will use mbox4 */
-	IPI_OUT_VCP_MPOOL_1       = 21,
-	IPI_IN_VCP_MPOOL_1        = 22,
+	IPI_OUT_VCP_MPOOL_1       = 28,
+	IPI_IN_VCP_MPOOL_1        = 29,
+	IPI_OUT_LOGGER_CTRL_1     = 30,
+	IPI_IN_LOGGER_CTRL_1      = 31,
+	IPI_OUT_VCPCTL_0          = 32,
+	IPI_OUT_MMDVFS_MMUP       = 33,
+	IPI_IN_MMDVFS_MMUP        = 34,
+	IPI_OUT_VDISP             = 35,
+	IPI_OUT_MMQOS_MMUP        = 36,
 	VCP_IPI_COUNT
 };
 
@@ -160,6 +177,34 @@ enum feature_id {
 	GCE_FEATURE_ID,
 	VDISP_FEATURE_ID,
 	NUM_FEATURE_ID,
+};
+
+/* vcp iommus */
+enum VCP_IOMMU_DEV {
+	VCP_IOMMU_256MB1 = 0,
+	VCP_IOMMU_VCP = 0,
+	VCP_IOMMU_VDEC_512MB1 = 1,
+	VCP_IOMMU_VDEC = 1,
+	VCP_IOMMU_VENC_512MB2 = 2,
+	VCP_IOMMU_VENC = 2,
+	VCP_IOMMU_WORK_256MB2 = 3,
+	VCP_IOMMU_WORK = 3,
+	VCP_IOMMU_UBE_LAT = 4,
+	VCP_IOMMU_UBE_CORE = 5,
+	VCP_IOMMU_DEV_NUM,
+	VCP_IOMMU_SEC = 6,
+	VCP_IOMMU_ACP_VDEC = 7,
+	VCP_IOMMU_ACP_VENC = 8,
+	VCP_IOMMU_ACP_CODEC = 9,
+};
+
+/* vcp cmd ID definition */
+enum vcp_cmd_id {
+	VCP_SET_HALT         = 0,
+	VCP_GET_GEN          = 1,
+	VCP_SET_HALT_MMINFRA = 2,
+	VCP_DUMP             = 3,
+	VCP_DUMP_MMINFRA     = 4,
 };
 
 extern struct mtk_mbox_device vcp_mboxdev;

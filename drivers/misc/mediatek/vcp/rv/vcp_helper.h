@@ -84,16 +84,7 @@ enum VCP_RESET_TYPE {
 	RESET_TYPE_TIMEOUT = 3,
 };
 
-/* vcp iommus */
-enum VCP_IOMMU_DEV {
-	VCP_IOMMU_256MB1 = 0,
-	VCP_IOMMU_VDEC_512MB1 = 1,
-	VCP_IOMMU_VENC_512MB2 = 2,
-	VCP_IOMMU_WORK_256MB2 = 3,
-	VCP_IOMMU_UBE_LAT = 4,
-	VCP_IOMMU_UBE_CORE = 5,
-	VCP_IOMMU_DEV_NUM,
-};
+/* vcp iommus defined in vcp.h */
 
 enum mtk_tinysys_vcp_kernel_op {
 	MTK_TINYSYS_VCP_KERNEL_OP_DUMP_START = 0,

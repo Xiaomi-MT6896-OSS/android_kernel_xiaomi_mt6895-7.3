@@ -137,6 +137,7 @@
 #define VCP_GPR_CORE1_REBOOT		(vcpreg.cfg_core1 + 0x0054)
 
 #define VCP_A_GENERAL_REG6		(vcpreg.cfg_core0 + 0x0058)
+#define VCP_GPR_C0_H1_REBOOT		VCP_A_GENERAL_REG6
 #define VCP_A_GENERAL_REG7		(vcpreg.cfg_core0 + 0x005C)
 
 /* bus tracker reg */

@@ -26,15 +26,70 @@ const struct venc_common_if *get_enc_vcu_if(void);
 const struct venc_common_if *get_enc_vcp_if(void);
 #endif
 
-static const struct venc_common_if * get_data_path_ptr(void)
+static const struct venc_common_if *get_data_path_ptr(void)
 {
+#if IS_ENABLED(CONFIG_VIDEO_MEDIATEK_VCU)
 	if (VCU_FPTR(vcu_get_plat_device)) {
-		if (mtk_vcodec_vcp & (1 << MTK_INST_ENCODER))
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
+		if (mtk_vcodec_is_vcp(MTK_INST_ENCODER))
 			return get_enc_vcp_if();
-		else
-			return get_enc_vcu_if();
-	} else
-		return get_enc_vcp_if();
+#endif
+		return get_enc_vcu_if();
+	}
+#endif
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
+	return get_enc_vcp_if();
+#else
+	return NULL;
+#endif
+}
+
+int venc_if_dev_ctx_init(struct mtk_vcodec_dev *dev)
+{
+	struct mtk_vcodec_ctx *ctx = &dev->dev_ctx;
+	struct venc_inst *inst = NULL;
+
+	vcodec_trace_begin_func();
+
+	inst = kzalloc(sizeof(struct venc_inst), GFP_KERNEL);
+	if (inst == NULL) {
+		vcodec_trace_end();
+		return -ENOMEM;
+	}
+	dev->id_counter++;
+	if (dev->id_counter <= 0)
+		dev->id_counter = 1;
+	ctx->id = dev->id_counter;
+	inst->ctx = ctx;
+	inst->vcu_inst.ctx = ctx;
+	inst->vcu_inst.id = IPI_VENC_COMMON;
+	init_waitqueue_head(&inst->vcu_inst.wq_hd);
+
+	ctx->drv_handle = (unsigned long)(inst);
+	ctx->enc_if = get_data_path_ptr();
+
+	ctx->dev = dev;
+	ctx->dev_ctx = ctx;
+	ctx->type = MTK_INST_ENCODER;
+	mutex_init(&ctx->ipi_use_lock);
+	spin_lock_init(&ctx->state_lock);
+	mtk_vcodec_set_state(ctx, MTK_STATE_FREE);
+
+	mtk_vcodec_add_ctx_list(ctx);
+	mtk_v4l2_debug(0, "[%d] init drv_handle = 0x%lx", ctx->id, ctx->drv_handle);
+
+	vcodec_trace_end();
+	return 0;
+}
+
+void venc_if_dev_ctx_deinit(struct mtk_vcodec_dev *dev)
+{
+	struct mtk_vcodec_ctx *ctx = &dev->dev_ctx;
+	struct venc_inst *inst = (struct venc_inst *)ctx->drv_handle;
+
+	ctx->drv_handle = 0;
+	mtk_vcodec_del_ctx_list(ctx);
+	kfree(inst);
 }
 
 int venc_if_init(struct mtk_vcodec_ctx *ctx, unsigned int fourcc)
@@ -46,7 +101,7 @@ int venc_if_init(struct mtk_vcodec_ctx *ctx, unsigned int fourcc)
 
 	switch (fourcc) {
 	case V4L2_PIX_FMT_H264:
-	case V4L2_PIX_FMT_H265:
+	case V4L2_PIX_FMT_HEVC:
 	case V4L2_PIX_FMT_HEIF:
 	case V4L2_PIX_FMT_MPEG4:
 	case V4L2_PIX_FMT_H263:
@@ -67,64 +122,53 @@ int venc_if_init(struct mtk_vcodec_ctx *ctx, unsigned int fourcc)
 int venc_if_get_param(struct mtk_vcodec_ctx *ctx, enum venc_get_param_type type,
 					  void *out)
 {
-	struct venc_inst *inst = NULL;
 	int ret = 0;
-	int drv_handle_exist = 1;
+	bool is_query_cap = (type == GET_PARAM_VENC_CAP_SUPPORTED_FORMATS ||
+			     type == GET_PARAM_VENC_CAP_FRAME_SIZES ||
+			     type == GET_PARAM_VENC_CAP_COMMON);
 
-	if (!ctx->drv_handle) {
-		inst = kzalloc(sizeof(struct venc_inst), GFP_KERNEL);
-		if (!inst)
-			return -ENOMEM;
-		inst->ctx = ctx;
-		ctx->drv_handle = (unsigned long)(inst);
+	vcodec_trace_begin_func();
+
+	if (is_query_cap && ctx->dev_ctx != NULL) {
+		ctx = ctx->dev_ctx;
+		mtk_v4l2_debug(0, "type %d drv_handle = 0x%lx", type, ctx->drv_handle);
+	}
+	if (ctx == ctx->dev_ctx)
 		ctx->enc_if = get_data_path_ptr();
-		mtk_vcodec_add_ctx_list(ctx);
-		drv_handle_exist = 0;
-		mtk_v4l2_debug(0, "%s init drv_handle = 0x%lx",
-			__func__, ctx->drv_handle);
-	}
 
-	ret = ctx->enc_if->get_param(ctx->drv_handle, type, out);
+	if (ctx->enc_if && ctx->drv_handle)
+		ret = ctx->enc_if->get_param(ctx->drv_handle, type, out);
+	else
+		ret = -EINVAL;
 
-	if (!drv_handle_exist) {
-		mtk_vcodec_del_ctx_list(ctx);
-		kfree(inst);
-		ctx->drv_handle = 0;
-		ctx->enc_if = NULL;
-	}
-
+	vcodec_trace_end();
 	return ret;
 }
 
 int venc_if_set_param(struct mtk_vcodec_ctx *ctx,
-	enum venc_set_param_type type, struct venc_enc_param *in)
+	enum venc_set_param_type type, struct venc_enc_param *enc_prm)
 {
-	struct venc_inst *inst = NULL;
 	int ret = 0;
-	int drv_handle_exist = 1;
+	bool is_set_prop = (type == VENC_SET_PARAM_PROPERTY ||
+			    type == VENC_SET_PARAM_VCP_LOG_INFO ||
+			    type == VENC_SET_PARAM_VCU_VPUD_LOG ||
+			    type == VENC_SET_PARAM_CONFIG);
 
-	if (!ctx->drv_handle) {
-		inst = kzalloc(sizeof(struct venc_inst), GFP_KERNEL);
-		if (!inst)
-			return -ENOMEM;
-		inst->ctx = ctx;
-		ctx->drv_handle = (unsigned long)(inst);
+	vcodec_trace_begin_func();
+
+	if (is_set_prop && ctx->dev_ctx != NULL) {
+		ctx = ctx->dev_ctx;
+		mtk_v4l2_debug(0, "type %d drv_handle = 0x%lx", type, ctx->drv_handle);
+	}
+	if (ctx == ctx->dev_ctx)
 		ctx->enc_if = get_data_path_ptr();
-		mtk_vcodec_add_ctx_list(ctx);
-		drv_handle_exist = 0;
-		mtk_v4l2_debug(0, "%s init drv_handle = 0x%lx",
-			__func__, ctx->drv_handle);
-	}
 
-	ret = ctx->enc_if->set_param(ctx->drv_handle, type, in);
+	if (ctx->enc_if && ctx->drv_handle)
+		ret = ctx->enc_if->set_param(ctx->drv_handle, type, enc_prm);
+	else
+		ret = -EINVAL;
 
-	if (!drv_handle_exist) {
-		mtk_vcodec_del_ctx_list(ctx);
-		kfree(inst);
-		ctx->drv_handle = 0;
-		ctx->enc_if = NULL;
-	}
-
+	vcodec_trace_end();
 	return ret;
 }
 
@@ -133,20 +177,30 @@ void venc_encode_prepare(void *ctx_prepare,
 {
 	struct mtk_vcodec_ctx *ctx = (struct mtk_vcodec_ctx *)ctx_prepare;
 
-	if (ctx == NULL || core_id >= MTK_VENC_HW_NUM)
+	if (ctx == NULL || core_id >= MTK_VENC_HW_NUM || ctx->dev->power_in_vcp)
 		return;
 
 	mutex_lock(&ctx->hw_status);
-	mtk_venc_lock(ctx, core_id);
 	spin_lock_irqsave(&ctx->dev->irqlock, *flags);
 	ctx->dev->curr_enc_ctx[core_id] = ctx;
 	spin_unlock_irqrestore(&ctx->dev->irqlock, *flags);
-	mtk_vcodec_enc_clock_on(ctx, core_id);
-	if (!(mtk_vcodec_vcp & (1 << MTK_INST_ENCODER)))
+	mtk_vcodec_enc_clock_on(ctx, core_id, false);
+	if (!mtk_vcodec_is_vcp(MTK_INST_ENCODER) && ctx->dev->enc_irq[core_id] > 0)
 		enable_irq(ctx->dev->enc_irq[core_id]);
-	if (core_id == MTK_VENC_CORE_0)
+	if (core_id == MTK_VENC_CORE_0) {
+		mtk_venc_dvfs_check_boost(ctx->dev); // enable only when mmdvfs_in_adaptive == 1
+		/*
+		 *	In SWRGO, BW needs to request in both VCP and kernel
+		 *	In mp, BW only request in vcp, modify the following pmqos code segment
+		 *	by using if (!qos->need_smi_monitor) in mp branch
+		 */
+		mtk_venc_pmqos_lock_unlock(ctx->dev, true);
+		mtk_venc_pmqos_monitor(ctx->dev, VCODEC_SMI_MONITOR_START);
+		mtk_venc_pmqos_frame_req(ctx);
+		mtk_venc_pmqos_lock_unlock(ctx->dev, false);
+
 		vcodec_trace_count("VENC_HW_CORE_0", 1);
-	else
+	} else
 		vcodec_trace_count("VENC_HW_CORE_1", 1);
 	mutex_unlock(&ctx->hw_status);
 }
@@ -156,7 +210,7 @@ void venc_encode_unprepare(void *ctx_unprepare,
 {
 	struct mtk_vcodec_ctx *ctx = (struct mtk_vcodec_ctx *)ctx_unprepare;
 
-	if (ctx == NULL || core_id >= MTK_VENC_HW_NUM)
+	if (ctx == NULL || core_id >= MTK_VENC_HW_NUM || ctx->dev->power_in_vcp)
 		return;
 
 	mutex_lock(&ctx->hw_status);
@@ -166,18 +220,20 @@ void venc_encode_unprepare(void *ctx_unprepare,
 		mutex_unlock(&ctx->hw_status);
 		return;
 	}
-	if (core_id == MTK_VENC_CORE_0)
+	if (core_id == MTK_VENC_CORE_0) {
+		mtk_venc_pmqos_lock_unlock(ctx->dev, true);
+		mtk_venc_pmqos_monitor(ctx->dev, VCODEC_SMI_MONITOR_STOP);
+		mtk_venc_pmqos_lock_unlock(ctx->dev, false);
 		vcodec_trace_count("VENC_HW_CORE_0", 0);
-	else
+	} else
 		vcodec_trace_count("VENC_HW_CORE_1", 0);
 
-	if (!(mtk_vcodec_vcp & (1 << MTK_INST_ENCODER)))
+	if (!mtk_vcodec_is_vcp(MTK_INST_ENCODER) && ctx->dev->enc_irq[core_id] > 0)
 		disable_irq(ctx->dev->enc_irq[core_id]);
-	mtk_vcodec_enc_clock_off(ctx, core_id);
+	mtk_vcodec_enc_clock_off(ctx, core_id, false);
 	spin_lock_irqsave(&ctx->dev->irqlock, *flags);
 	ctx->dev->curr_enc_ctx[core_id] = NULL;
 	spin_unlock_irqrestore(&ctx->dev->irqlock, *flags);
-	mtk_venc_unlock(ctx, core_id);
 	mutex_unlock(&ctx->hw_status);
 }
 
@@ -200,14 +256,18 @@ int venc_if_encode(struct mtk_vcodec_ctx *ctx,
 {
 	int ret = 0;
 
-	if (ctx->drv_handle == 0)
+	vcodec_trace_begin_func();
+
+	if (ctx->drv_handle == 0) {
+		vcodec_trace_end();
 		return 0;
+	}
 
-	vcodec_trace_begin("%s", __func__);
-	ret = ctx->enc_if->encode(ctx->drv_handle, opt, frm_buf,
-							  bs_buf, result);
+	//vcodec_trace_begin
+	ret = ctx->enc_if->encode(ctx->drv_handle, opt, frm_buf, bs_buf, result);
+	//vcodec_trace_end();
+
 	vcodec_trace_end();
-
 	return ret;
 }
 
@@ -215,8 +275,12 @@ int venc_if_deinit(struct mtk_vcodec_ctx *ctx)
 {
 	int ret = 0;
 
-	if (ctx->drv_handle == 0)
+	vcodec_trace_begin_func();
+	if (ctx->drv_handle == 0) {
+		mtk_venc_deinit_ctx_pm(ctx);
+		vcodec_trace_end();
 		return 0;
+	}
 
 	ret = ctx->enc_if->deinit(ctx->drv_handle);
 
@@ -224,6 +288,7 @@ int venc_if_deinit(struct mtk_vcodec_ctx *ctx)
 
 	mtk_venc_deinit_ctx_pm(ctx);
 
+	vcodec_trace_end();
 	return ret;
 }
 
@@ -239,4 +304,19 @@ void venc_check_release_lock(void *ctx_check)
 			mtk_v4l2_err("[%d] daemon killed when holding lock %d", ctx->id, i);
 		}
 	}
+}
+
+int venc_lock(void *ctx_lock, int core_id, bool sec)
+{
+	struct mtk_vcodec_ctx *ctx = (struct mtk_vcodec_ctx *)ctx_lock;
+
+	return mtk_venc_lock(ctx, core_id, sec);
+
+}
+
+void venc_unlock(void *ctx_unlock, int core_id)
+{
+	struct mtk_vcodec_ctx *ctx = (struct mtk_vcodec_ctx *)ctx_unlock;
+
+	mtk_venc_unlock(ctx, core_id);
 }
