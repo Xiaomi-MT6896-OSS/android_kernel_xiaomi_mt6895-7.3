@@ -10,7 +10,11 @@
 #ifndef __MTK_QMU_H__
 #define __MTK_QMU_H__
 
-#define MAX_GPD_NUM		64
+/*
+ * Android MTP queues up to 128 FunctionFS requests per endpoint at once.
+ * Keep room for the reserved tail GPD and fit the ring in one 4K page.
+ */
+#define MAX_GPD_NUM		256
 #define QMU_GPD_SIZE		(sizeof(struct qmu_gpd))
 #define QMU_GPD_RING_SIZE	(MAX_GPD_NUM * QMU_GPD_SIZE)
 
