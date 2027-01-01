@@ -55,9 +55,6 @@
 #define MML_FMT_IS_ARGB(c)		(MML_FMT_ALPHA(c))
 #define MML_FMT_IS_AYUV(c)		(MML_FMT_ALPHA(c) && MML_FMT_IS_YUV(c))
 #define MML_FMT_AFBC_ARGB(c)		(MML_FMT_AFBC(c) && MML_FMT_IS_ARGB(c))
-
-#define MML_FMT_ARGB_COMPRESS(c)	(MML_FMT_COMPRESS(c) && MML_FMT_IS_ARGB(c))
-#define MML_FMT_YUV_COMPRESS(c)		(MML_FMT_COMPRESS(c) && MML_FMT_IS_YUV(c))
 #define MML_FMT_AFBC_YUV(c)		(MML_FMT_AFBC(c) && MML_FMT_IS_YUV(c))
 
 enum mml_color {
@@ -149,19 +146,6 @@ enum mml_color {
 	MML_FMT_NV12_HYFBC	= MML_FMT(2, 0, 0, 0, 1, 1, 1, 12, 1, 0, 12),
 	/* HyFBC format YUV420 10bit, align size 32x16 */
 	MML_FMT_P010_HYFBC	= MML_FMT(2, 1, 0, 0, 1, 1, 1, 18, 1, 0, 12),
-
-	/* Legacy format aliases used by the pre-6.12 MML implementation */
-	MML_FMT_ARGB1010102	= MML_FMT(0, 1, 0, 0, 1, 0, 0, 32, 0, 1, 3),
-	MML_FMT_ABGR1010102	= MML_FMT(0, 1, 0, 0, 1, 0, 0, 32, 0, 0, 3),
-	MML_FMT_NV12_10P	= MML_FMT(0, 1, 0, 0, 2, 1, 1, 10, 1, 0, 12),
-	MML_FMT_NV21_10P	= MML_FMT(0, 1, 0, 0, 2, 1, 1, 10, 1, 1, 12),
-	MML_FMT_YUV4441010102	= MML_FMT(0, 0, 1, 0, 1, 0, 0, 32, 1, 0, 14),
-	MML_FMT_YV12_10P	= MML_FMT(0, 1, 0, 0, 3, 1, 1, 10, 1, 1, 8),
-	MML_FMT_I422_10P	= MML_FMT(0, 1, 0, 0, 3, 1, 0, 10, 1, 0, 9),
-	MML_FMT_NV16_10P	= MML_FMT(0, 1, 0, 0, 2, 1, 0, 10, 1, 0, 13),
-	MML_FMT_NV61_10P	= MML_FMT(0, 1, 0, 0, 2, 1, 0, 10, 1, 1, 13),
-	MML_FMT_YVU420_AFBC	= MML_FMT(1, 0, 0, 0, 1, 1, 1, 12, 1, 1, 12),
-	MML_FMT_YVU420_10P_AFBC	= MML_FMT(1, 1, 0, 0, 1, 1, 1, 16, 1, 1, 12),
 };
 
 /* Legacy: combine colorspace, xfer_func, ycbcr_encoding, and quantization */
