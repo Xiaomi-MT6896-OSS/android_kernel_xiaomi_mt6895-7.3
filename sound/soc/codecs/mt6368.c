@@ -3976,6 +3976,7 @@ static const struct snd_soc_dapm_route mt6368_dapm_routes[] = {
 	{"VOW TX", NULL, "VOW_UL_SRC_MUX"},
 	{"VOW TX", NULL, "CLK_BUF"},
 	{"VOW TX", NULL, "mt6368_vaud18"},
+	{"VOW TX", NULL, "VAUD18_CTL"},
 	{"VOW TX", NULL, "AUDGLB"},
 	{"VOW TX", NULL, "AUDGLB_VOW", mt_vow_amic_connect},
 	{"VOW TX", NULL, "AUD_CK", mt_vow_amic_connect},
@@ -4037,6 +4038,8 @@ static int mt6368_codec_dai_vow_hw_params(struct snd_pcm_substream *substream,
 		 substream->number);
 
 	priv->vow_channel = channel;
+	if (priv->vow_single_mic_select == MIC_INDEX_IDLE)
+		priv->vow_single_mic_select = MIC_INDEX_MAIN;
 
 	return 0;
 }

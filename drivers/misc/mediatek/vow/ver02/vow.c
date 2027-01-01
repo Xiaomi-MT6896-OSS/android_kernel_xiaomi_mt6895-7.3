@@ -654,6 +654,11 @@ static int vow_service_CopyModel(int slot)
 	vowserv.vow_speaker_model[slot].id = vowserv.vow_info_apuser[0];
 	vowserv.vow_speaker_model[slot].keyword = vowserv.vow_info_apuser[1];
 	vowserv.vow_speaker_model[slot].uuid = vowserv.vow_info_apuser[5];
+	if (vowserv.vow_speaker_model[slot].uuid == 71) {
+		/* SCP VOW 2.2.8 (MT6895/pearl) only initializes MTK engine (0x4d = 77) */
+		VOWDRV_DEBUG("vow CopyModel: remap uuid 71 -> 77 (0x4d) for SCP VOW 2.2.8\n");
+		vowserv.vow_speaker_model[slot].uuid = 77;
+	}
 	vowserv.vow_speaker_model[slot].model_size = vowserv.vow_info_apuser[3];
 
 	return 0;
@@ -808,8 +813,14 @@ static bool vow_service_SetSpeakerModel(unsigned long arg)
 #endif
 
 	I = vow_service_FindFreeSpeakerModel();
-	if (I == -1)
-		return false;
+	if (I == -1) {
+		VOWDRV_DEBUG("vow SetSPKModel: slots full, evicting slot 0 (id=%d)\n",
+			     vowserv.vow_speaker_model[0].id);
+		vow_service_ReleaseSpeakerModel(vowserv.vow_speaker_model[0].id);
+		I = vow_service_FindFreeSpeakerModel();
+		if (I == -1)
+			return false;
+	}
 
 	if (vow_service_GetParameter(arg) != 0)
 		return false;
@@ -2428,6 +2439,17 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 		switch (arg) {
 		case VOWControlCmd_Init:
 			VOWDRV_DEBUG("VOW_SET_CONTROL Init");
+			if (init_flag == 1) {
+				int slot_i;
+				if (VowDrv_GetHWStatus() == VOW_PWR_ON) {
+					VowDrv_EnableHW(0);
+					vow_service_Disable();
+				}
+				for (slot_i = 0; slot_i < MAX_VOW_SPEAKER_MODEL; slot_i++) {
+					if (vowserv.vow_speaker_model[slot_i].flag)
+						vow_service_ReleaseSpeakerModel(vowserv.vow_speaker_model[slot_i].id);
+				}
+			}
 			vow_service_Init();
 			break;
 		case VOWControlCmd_Reset:
