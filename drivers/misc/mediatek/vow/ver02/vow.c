@@ -2581,6 +2581,7 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 			break;
 		}
 		VowDrv_SetMtkifType(mtkif_arg);
+		atomic_set(&vow_scp_recover_event_flag, 0);
 		VowDrv_EnableHW(1);
 		VowDrv_ChangeStatus();
 		vow_service_Enable();
@@ -2599,6 +2600,9 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg)
 		VowDrv_EnableHW(0);
 		VowDrv_ChangeStatus();
 		vow_service_Disable();
+		vow_scp_recover_state = 0;
+		atomic_set(&vow_scp_recover_event_flag, 1);
+		wake_up_interruptible(&VowScpRecover_Wait_Queue);
 		pr_debug("-VOW_RECOG_DISABLE(%lu)-", arg);
 		break;
 	}

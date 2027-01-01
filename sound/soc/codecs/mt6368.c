@@ -4030,6 +4030,7 @@ static int mt6368_codec_dai_vow_hw_params(struct snd_pcm_substream *substream,
 	struct snd_soc_component *cmpnt = dai->component;
 	struct mt6368_priv *priv = snd_soc_component_get_drvdata(cmpnt);
 	unsigned int channel = params_channels(params);
+	unsigned int amic0_sel = 0;
 
 	dev_info(priv->dev, "%s(), substream->stream %d, channel %d, number %d\n",
 		 __func__,
@@ -4038,7 +4039,12 @@ static int mt6368_codec_dai_vow_hw_params(struct snd_pcm_substream *substream,
 		 substream->number);
 
 	priv->vow_channel = channel;
-	if (priv->vow_single_mic_select == MIC_INDEX_IDLE)
+	regmap_read(priv->regmap, MT6368_AFE_VOW_TOP_CON8, &amic0_sel);
+	amic0_sel = (amic0_sel >> RG_VOW_AMIC_ADC1_SOURCE_SEL_SFT) &
+		    RG_VOW_AMIC_ADC1_SOURCE_SEL_MASK;
+	if (amic0_sel == VOW_AMIC_MUX_ADC_R)
+		priv->vow_single_mic_select = MIC_INDEX_THIRD;
+	else
 		priv->vow_single_mic_select = MIC_INDEX_MAIN;
 
 	return 0;
