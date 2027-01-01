@@ -352,11 +352,11 @@ static void lcm_panel_init(struct lcm *ctx)
 			__func__, PTR_ERR(ctx->reset_gpio));
 		return;
 	}
-	gpiod_set_value(ctx->reset_gpio, 1);
+	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	usleep_range(10 * 1000, (10 * 1000)+20);
-	gpiod_set_value(ctx->reset_gpio, 0);
+	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(1 * 1000, (1 * 1000)+20);
-	gpiod_set_value(ctx->reset_gpio, 1);
+	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	usleep_range(10 * 1000, (10 * 1000)+20);
 	devm_gpiod_put(ctx->dev, ctx->reset_gpio);
 
@@ -403,7 +403,7 @@ static int lcm_unprepare(struct drm_panel *panel)
 				__func__, PTR_ERR(ctx->reset_gpio));
 			return PTR_ERR(ctx->reset_gpio);
 		}
-		gpiod_set_value(ctx->reset_gpio, 0);
+		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 		devm_gpiod_put(ctx->dev, ctx->reset_gpio);
 
 		lm36273_brightness_set(0);
@@ -411,7 +411,7 @@ static int lcm_unprepare(struct drm_panel *panel)
 		/*LED EN Power off */
 		ctx->leden_gpio =
 		    devm_gpiod_get_index(ctx->dev, "leden", 0, GPIOD_OUT_HIGH);
-		gpiod_set_value(ctx->leden_gpio, 0);
+		gpiod_set_value_cansleep(ctx->leden_gpio, 0);
 		devm_gpiod_put(ctx->dev, ctx->leden_gpio);
 		udelay(1000);
 
@@ -423,7 +423,7 @@ static int lcm_unprepare(struct drm_panel *panel)
 				__func__, PTR_ERR(ctx->dvdd_gpio));
 			return PTR_ERR(ctx->dvdd_gpio);
 		}
-		gpiod_set_value(ctx->dvdd_gpio, 0);
+		gpiod_set_value_cansleep(ctx->dvdd_gpio, 0);
 		devm_gpiod_put(ctx->dev, ctx->dvdd_gpio);
 		udelay(1000);
 #if 0
@@ -440,7 +440,7 @@ static int lcm_unprepare(struct drm_panel *panel)
 				__func__, PTR_ERR(ctx->dvdd_gpio));
 			return PTR_ERR(ctx->dvdd_gpio);
 		}
-		gpiod_set_value(ctx->dvdd_gpio, 0);
+		gpiod_set_value_cansleep(ctx->dvdd_gpio, 0);
 		devm_gpiod_put(ctx->dev, ctx->dvdd_gpio);
 	}
 	ctx->error = 0;
@@ -483,7 +483,7 @@ static int lcm_prepare(struct drm_panel *panel)
 				__func__, PTR_ERR(ctx->dvdd_gpio));
 			return PTR_ERR(ctx->dvdd_gpio);
 		}
-		gpiod_set_value(ctx->dvdd_gpio, 1);
+		gpiod_set_value_cansleep(ctx->dvdd_gpio, 1);
 		devm_gpiod_put(ctx->dev, ctx->dvdd_gpio);
 
 		udelay(1000);
@@ -496,7 +496,7 @@ static int lcm_prepare(struct drm_panel *panel)
 				__func__, PTR_ERR(ctx->leden_gpio));
 			return PTR_ERR(ctx->leden_gpio);
 		}
-		gpiod_set_value(ctx->leden_gpio, 1);
+		gpiod_set_value_cansleep(ctx->leden_gpio, 1);
 		devm_gpiod_put(ctx->dev, ctx->leden_gpio);
 
 		lm36273_bl_bias_conf();
@@ -510,7 +510,7 @@ static int lcm_prepare(struct drm_panel *panel)
 				__func__, PTR_ERR(ctx->dvdd_gpio));
 			return PTR_ERR(ctx->dvdd_gpio);
 		}
-		gpiod_set_value(ctx->dvdd_gpio, 1);
+		gpiod_set_value_cansleep(ctx->dvdd_gpio, 1);
 		devm_gpiod_put(ctx->dev, ctx->dvdd_gpio);
 	}
 	udelay(12*1000);
@@ -1224,7 +1224,7 @@ static int panel_ext_reset(struct drm_panel *panel, int on)
 			__func__, PTR_ERR(ctx->reset_gpio));
 		return PTR_ERR(ctx->reset_gpio);
 	}
-	gpiod_set_value(ctx->reset_gpio, on);
+	gpiod_set_value_cansleep(ctx->reset_gpio, on);
 	devm_gpiod_put(ctx->dev, ctx->reset_gpio);
 
 	return 0;
@@ -1664,7 +1664,7 @@ static int lcm_probe(struct mipi_dsi_device *dsi)
 		dev_err(ctx->dev, "%s: cannot get cam gpio %ld\n",
 			__func__, PTR_ERR(ctx->cam_gpio));
 	} else {
-		gpiod_set_value(ctx->cam_gpio, 1);
+		gpiod_set_value_cansleep(ctx->cam_gpio, 1);
 	}
 
 	ctx->dvdd_gpio = devm_gpiod_get_index(dev, "dvdd", 0, GPIOD_OUT_HIGH);
